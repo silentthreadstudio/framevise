@@ -426,7 +426,7 @@ describe("stills of a scene with a named area", () => {
     assert.match(said, /glanceAreas 0 has no box for 16x9, so it leaves nothing out there/);
   });
 
-  test("passes, records what was excused, and is asked again when the area changes", async () => {
+  test("passes, records what was excused, and is asked again when the area changes before the pick", async () => {
     const film = makeFilm("demo");
     for (const beat of ["b1", "b2"]) paint(film.dir, beat, art.text);
     paint(film.dir, "b1", art.small);
@@ -467,10 +467,12 @@ describe("stills of a scene with a named area", () => {
     film.process.openGate("styleframes");
     await approve();
 
+    // The pick is of pictures, and an area changes none: it is not asked for again.
     name(film, [area]);
     const next = film.process.next()?.step as string;
-    await assert.rejects(async () => film.process.submit(next), asked);
-    assert.equal((await stills()).status, "done");
+    assert.notEqual(next, "styleframes");
+    await film.process.submit(next);
+    assert.notEqual(film.process.next()?.step, "styleframes");
     assert.equal(renders().length, drawn);
   });
 });

@@ -59,7 +59,8 @@ export function openApprovals({
     const { recorded } = approvalsOf(journal, film, v.gate.id);
     if (!recorded || Object.keys(recorded).length === 0) return undefined;
     const now = inputsNow?.(v.stage.id);
-    return now && changedInputs(recorded, now);
+    // An engine before this one recorded more than an approval is held to now.
+    return now && changedInputs(recordable(v.stage.id, recorded), now);
   };
   /** The inputs the latest submission of a gate's stage recorded, if it recorded any. */
   const submittedInputs = (v: View) => {

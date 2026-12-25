@@ -961,19 +961,49 @@ describe("an approval and the areas a scene names as seen and not read", () => {
         await approve(r, step);
       });
     }
+  }
 
-    test(`of the ${step}: one already given comes back, with no render to repeat`, async () => {
-      const r = await rig({ at: step });
-      await videos(r);
-      await approve(r, step);
+  test("of the film: one already given comes back, with no render to repeat", async () => {
+    const r = await rig();
+    await r.deliverables();
+    await approve(r, "film");
+    name(r, [AREA]);
+    const next = r.film.process.next()?.step as string;
+    assert.match(
+      await refusal(() => r.submit(next)),
+      /scene b1's areas.*run framevise submit film/,
+    );
+    await approve(r, "film");
+    assert.equal(r.film.process.next()?.step, next);
+  });
+
+  for (const [when, recorded] of [
+    ["", false],
+    [", recorded with them by an engine before this too", true],
+  ] as const) {
+    test(`of the motion test: one already given stands, for the film's shows them${when}`, async () => {
+      const r = await rig({ at: "beat" });
+      await hardest(r);
+      await approve(r, "beat");
+      const inputs = recordedInputs(r.journal, "demo", "demo.beat") ?? {};
+      assert.ok(Object.keys(inputs).length > 0);
+      assert.ok(!Object.keys(inputs).some((name) => name.startsWith("scene ")));
+      if (recorded) {
+        const areas = { "scene b1's areas, which framevise check reads,": "a".repeat(64) };
+        const record = { ...inputs, ...areas };
+        r.journal.appendApproval("demo", {
+          gate_id: "demo.beat",
+          what: "recorded",
+          inputs: record,
+        });
+      }
       name(r, [AREA]);
       const next = r.film.process.next()?.step as string;
-      assert.match(
-        await refusal(() => r.submit(next)),
-        new RegExp(`scene b1's areas.*run framevise submit ${step}`),
-      );
-      await approve(r, step);
+      await r.submit(next);
       assert.equal(r.film.process.next()?.step, next);
+      // What does change its picture still brings it back.
+      writeFileSync(join(r.dir, "beats/b1/renders/b1-9x16.mp4"), "another video");
+      assert.match(await refusal(() => r.submit(next)), /b1-9x16\.mp4.*run framevise submit beat/);
     });
   }
 

@@ -266,16 +266,16 @@ export function openFilms(options: FilmsOptions): Films {
     };
     /**
      * Polishing the hardest scene in the finished film does not undo the motion test: of a scene
-     * that a round of the film names, its own videos and its areas count as they were approved
-     * there. The film's gate shows both as they are now.
+     * that a round of the film names, its own videos count as they were approved there. The film's
+     * gate shows them as they are now.
      */
     const keepMotionTest = (inputs: Inputs) => {
       const recorded = recordedInputs(journal, slug, `${slug}.beat`);
       const scenes = polishedScenes(dir, "film");
       if (!recorded || scenes.size === 0) return;
       for (const [name, hash] of Object.entries(recorded)) {
-        const scene = /^scene (\S+)'s areas, |\/renders\/(\S+)-\d+x\d+\.mp4$/.exec(name);
-        if (scenes.has(scene?.[1] ?? scene?.[2] ?? "")) inputs[name] = hash;
+        const scene = /\/renders\/(\S+)-\d+x\d+\.mp4$/.exec(name);
+        if (scenes.has(scene?.[1] ?? "")) inputs[name] = hash;
       }
     };
     /** `call`, with those inputs in the process's hands and nothing between it and the journal. */

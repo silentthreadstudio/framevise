@@ -86,9 +86,14 @@ export const UNTIL_APPROVED: Record<string, readonly string[]> = {
   script: ["script.md", "research/script.md"],
 };
 
+/** The name of an input that holds the areas of a scene whose small text is seen and not read. */
+const AREAS = /^scene \S+'s areas, /;
+
 /**
  * What the approval of `step` records of what was submitted. A concept's sketches and the polish
  * rounds are held to its submit and left out here, so that a later change to one opens nothing again.
+ * So are the areas a scene names, but at the film: they change no picture, so no look is picked and
+ * no motion test approved again for one, and the film's gate shows the owner every one there is.
  */
 export const recordable = (step: string, submitted: Inputs): Inputs =>
   Object.fromEntries(
@@ -96,6 +101,7 @@ export const recordable = (step: string, submitted: Inputs): Inputs =>
       ([name]) =>
         !UNTIL_APPROVED[step]?.includes(name) &&
         !name.startsWith(ROUNDS) &&
+        !(step !== "film" && AREAS.test(name)) &&
         !(step === "concept" && (name.startsWith(SKETCHES) || name === SKETCHES_TOLD)),
     ),
   );

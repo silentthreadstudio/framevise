@@ -440,9 +440,30 @@ const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change]
     (f) => beats(f, (all) => all.pop()),
     twoBeats,
   ],
+  // What only the checks read reopens no pick and no motion test.
+  [
+    "an area named",
+    ["film"],
+    (f) => {
+      const box = { "9x16": { x: 0, y: 0, w: 9, h: 9 } };
+      const beat = JSON.parse(readFileSync(join(f.dir, "beats/b2/beat.json"), "utf8")) as Json;
+      const glanceAreas = [{ box, glance: "a drawn screen" }];
+      f.write("beats/b2/beat.json", JSON.stringify({ ...beat, glanceAreas }));
+    },
+    twoBeats,
+  ],
+  [
+    "a rest declared still",
+    ["film"],
+    (f) => {
+      const spec = JSON.parse(readFileSync(join(f.dir, "film.json"), "utf8")) as Json;
+      const intendedStill = [{ from: 0, to: 0.2, why: "the end card holds" }];
+      f.write("film.json", JSON.stringify({ ...spec, intendedStill }));
+    },
+  ],
   [
     "a beat with a named area taken out",
-    ["styleframes", "beat", "film"],
+    ["film"],
     (f) => beats(f, (all) => all.pop()),
     (f) => {
       twoBeats(f);

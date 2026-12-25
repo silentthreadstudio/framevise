@@ -272,7 +272,8 @@ async function collect(
 
   /**
    * Each scene's areas, apart from the picture, which they are no part of: they excuse text from
-   * being read, so the owner approves them. One per scene, so that a refusal names it.
+   * being read, so the owner approves them. One per scene, so that a refusal names it. After its
+   * approval only the film's gate is held to them (`recordable`).
    */
   const areas = (command: string) => {
     const spec = json();
