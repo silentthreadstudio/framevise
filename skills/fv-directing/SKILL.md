@@ -1,83 +1,116 @@
 ---
 name: fv-directing
-description: Runs a framevise film one step at a time. It asks the engine for the next step, does the step with the named skill or agent, submits it, opens the owner's gate and polls until the owner decides. Use when the user wants to make, continue or resume a film, asks what the next step is, or mentions a gate, a submit, a refusal or the owner's notes. Not for changing framevise itself or for one-off media work outside a film.
+description: Runs a framevise film one step at a time with its user - the story in the chat, then storyboard, animatic, style frames, motion test and film. It asks the engine for the next step, does it with the named skill or agent, submits it, opens the user's gate and waits. Holds how to write to the user, the label of each video, and which step to go back to when one fails. Use when the user wants to make, continue or resume a film, asks what comes next, or mentions a gate, a refusal or notes. Not for changing framevise itself or for media work outside a film.
 license: Apache-2.0
 metadata:
-  version: 0.3.0
+  version: 0.4.0
 ---
 
 # Directing a framevise film
 
-The engine owns the order of the work. You ask it for the next step, do that step, and hand the
-result back. The owner decides at each gate. These rules hold for the whole session:
-
-- Only the main session opens gates, polls `gate wait` and talks to the owner.
-- Call `{{profile.cli.name}}` with `--json` and read the JSON, not the prose.
-- Never decide a gate, close a note or edit the journal yourself.
+The engine owns the order of the work, the user decides at each gate, you do the rest. In every fv
+skill, *must* or no mark at all is a rule; *good* worked in films that people liked; *try* is unproven:
+look twice at what comes out.
 
 ## The loop
 
-1. **Ask.** Run `{{profile.cli.name}} next --json`. The step names its `stage`, the `skill` to load,
-   the `agent` to delegate to, the `refs` to read, the `inputs`, and the files it `expects`. Its
-   `brief`, when there is one, is the stage's own rules.
-2. **Load.** Load the named `fv-…` skill. It holds the craft for that stage. A `skill` of `none` has
-   no skill: the `brief` says all.
-3. **Do.** An `agent` of `none` means the step is yours. Otherwise do it yourself, or delegate it to
-   the named agent with the step id, `refs`, `expects` and `brief`. Write only what `expects` lists
-   or `brief` names; the notes of the working loop go in `turns/`, and pictures for a stranger
-   outside the film folder. To render, run `{{profile.cli.name}} render` and run the same command
-   again while its `status` is `pending`.
-4. **Submit.** Run `{{profile.cli.name}} submit <step> --json`. On misses, fix each one and submit
-   again. Do what its `notes` ask and tell the owner what is left.
-5. **Gate.** When the submit names a gate, run `{{profile.cli.name}} gate open <stage> --json` and
-   give the owner the `url`. Then run `{{profile.cli.name}} gate wait <gate_id> --json` again while
-   `status` is `pending`. Each wait returns within 45 seconds, inside both hosts' shell timeouts.
-6. **Read.** When `status` is `decided`, read the `decision` and every note, then ask for the next
-   step. Notes come back as fix steps.
+1. **Ask:** `{{profile.cli.name}} next --json`. It names the step, its `skill`, `agent`, `refs`,
+   `inputs`, the files it `expects`, and a `brief`: the step's own rules.
+2. **Load** the named skill. `none`: the `brief` says all.
+3. **Do it.** An `agent` of `none` means you. Otherwise you, or that agent with the step id, `refs`,
+   `expects`, `brief` and the user's exact words. An agent cannot reach the user: it returns, you talk
+   and submit. Write only what `expects` or the `brief` names, and working notes in `turns/`.
+4. **Submit:** `{{profile.cli.name}} submit <step> --json`. Mend each miss, submit again.
+5. **No gate named?** Go straight on: ask `next`. **A gate?** `{{profile.cli.name}} gate open <step>
+   --json`, send the message below, then `{{profile.cli.name}} gate wait <gate_id> --json`, again while
+   `pending`.
+6. **Decided:** read the decision and every note, then ask `next`.
 
-## When the engine refuses
+Exit code 3 means out of order: do what the `hint` says, never work around it. Never decide a gate,
+close a note or edit the journal. Commands, fields, exit codes: [commands](references/commands.md).
 
-Exit code 3 means the call was out of order. The JSON says what the engine expected and gives a
-`hint`, such as the `gate wait` to run. Do what the hint says. A refusal is never worked around.
+## What the user sees, in this order
 
-The exit codes and the JSON each command returns are in
-[references/commands.md](references/commands.md). Read it when a reply is not one you expected.
+| Stop | Step | They get | Label |
+|---|---|---|---|
+| **Idea** | `research`, `concept`; no gate | three tiny stories in the chat, then the one they take, second by second, until they say yes | none, it is text |
+| **Storyboard** | `concept` | that story in 4 to 8 simple still pictures, one a second, silent | SKETCH |
+| **Animatic** | `script` | the whole film in the same flat shapes, moving, with basic sound | SKETCH |
+| **Style frames** | `styleframes` | one moment in 2 or 3 looks, each with the time that the whole film would take to draw | TEST |
+| **Motion test** | `beat` | 3 to 10 s of the hardest part, finished | TEST |
+| **Film** | `film` | the film, after its polish rounds. Never the first try | FINISHED FILM |
 
-## Delegating a step
+`research`, `look`, `build`, `assemble` and `critique` have no stop: one line of news, and on. (An
+older film also stops at `research` and `look`: `submit` says so.)
 
-A subagent cannot reach the owner, so it does the work and returns. Give it the step id, the `refs`,
-the `expects`, the `brief` and the owner's words about that step: for research, the notes in
-`decisions/research.json`, when there are any. When it returns, check its files against `expects`
-(`research/references.md` is there only with a reference), then submit from the main session.
+## When a step fails, go back one step
 
-## Talking to the owner
+A small note is mended where it is (`fv-eye`). But when they do not want it, or a second repair
+does not help, do not polish: the cause lies one step earlier. Say which step and why in two lines,
+ask, go. How, command by command: [going back](references/commands.md#going-back-a-step).
 
-Say what ran, what was submitted and which gate is open, with its url. Ask nothing that a gate
-already asks. While a gate is pending, keep polling: the owner decides in the room or in the
-terminal.
-
-CONFIRMED means that the person whose films taught us this has said it.
-
-**The order is idea, story, sketch, a few finished seconds, film.** CONFIRMED. The story is told in
-the chat, beat by beat, and improved until they say yes, before anything is drawn (`fv-plot`). This
-is the one talk that no gate asks for; the approval is still given at the gate.
-
-**Every video you show has a label, above its link.** CONFIRMED. Without one, a person judges the
-colours of a sketch or takes a test for the film.
-
-```
-SKETCH | TEST | FINISHED FILM · <seconds> · <with sound | silent>
-It tests: <one thing>
-Look at: <what to watch, with its second; never what the story means>
-Ignore: <what is not done yet, such as colour, joins, the voice>
-```
-
-| Step | Label |
+| Refused | Go back to |
 |---|---|
-| concept, script | SKETCH: a few seconds; then the whole film in grey |
-| styleframes, beat | TEST of the look: stills; then a few finished seconds |
-| film | FINISHED FILM: ignore nothing |
+| storyboard | the idea: another story, in the chat |
+| animatic | the storyboard |
+| style frames | two or three new looks; the animatic if the moment itself is weak |
+| motion test | the style frames |
+| film | argument: storyboard · joins, shapes: animatic · look, reading: style frames · polish of movement: motion test |
 
-**Try things on the real film.** CONFIRMED. If you doubt a look, a join or a sound, test it on this
-film's own seconds, not in a small exercise beside it. Never send a menu of unrelated things to
-judge at once: one film, one question.
+## Working with the user
+
+- **First say what you will make:** what, how it looks, how long, which shape, what you assumed. Two
+  lines, in the same message as the ideas.
+- **A first picture about 5 minutes after the yes to the story:** the storyboard, or its first and last
+  picture. Then news every 5 minutes of work: one line, what is done and what runs now.
+- **One thing at a time:** one film, one step, one question, as the last line. Never a list of things to
+  judge, never a small exercise in place of their film.
+- **Short,** for a phone: under 100 words, their language, no file names, no step names of the engine, no
+  praise of your own work.
+- **"Good" is not a yes, silence neither.** What to offer then: `fv-idea`, "Hear the answer".
+- **Never choose a look for them.** Show pictures of the same moment. Asked for your pick, give it with one
+  reason; they still press.
+- **A note changes only its own seconds.** Keep their words exactly as written.
+- **"Stop" stops everything:** `{{profile.cli.name}} job cancel <id>` for each running job, the agents, the
+  waiting. Answer "Stopped. Nothing runs. Say go when you want to go on." Then do nothing, not even a
+  small thing, until they say go.
+- **Say what nobody checked.** You see frames; you cannot hear, or watch at speed.
+
+## The message at a gate
+
+Attach the file itself, small enough for a phone: [how](references/commands.md#a-copy-for-the-phone). The
+gate's link opens only on the computer that makes the film. A yes in the chat is not the approval: ask
+them to press it there.
+
+```
+<SKETCH | TEST | FINISHED FILM> · <seconds> · <with sound | silent>
+It tests: <one thing>
+Look at: <what to watch, with its second; never what it means>
+Ignore: <what is not done yet>
+<one question>
+Yes, or what to change: <url>
+```
+
+*A storyboard:*
+
+> **SKETCH** · 6 s · silent
+> It tests: the story, nothing else.
+> Look at: the fourth picture.
+> Ignore: the plain drawing, no movement, no sound.
+>
+> What happens in it, in your words?
+> Yes, or what to change: http://… (on your Mac)
+
+*Style frames:*
+
+> **TEST of the look** · 3 stills of the same second
+> It tests: what the film is made of.
+> Look at: the mitten and the light on it.
+> Ignore: movement. These are single pictures.
+>
+> A: wool and frost, about 6 minutes to draw the film
+> B: cut paper, about 4
+> C: ink on wet paper, about 15
+>
+> Which one is your film: A, B or C?
+> Pick it here: http://… (on your Mac)
