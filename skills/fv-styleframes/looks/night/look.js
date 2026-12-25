@@ -9,7 +9,7 @@
  * `x`, `y`, its middle; `r`, half its width; `top`, its upper edge; `home`, the zero of its group, to which its texture is
  * fixed; `k`, its size; `turn`, its angle; `seen`, its opacity; `node`, what move.js made.
  */
-const fvPaint = () => {
+globalThis.fvPaint = () => {
   const stage = document.getElementById("s");
   const { width: W, height: H } = stage.viewBox.baseVal;
   /** Another canvas, to build a thing on before it is laid down. */
