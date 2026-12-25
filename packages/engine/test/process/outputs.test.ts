@@ -671,6 +671,77 @@ describe("submit on a new film", () => {
     }));
 });
 
+describe("the looks a submit offers", () => {
+  const row = (look: string) => ({ id: look, look, beat: "b1", t: 1, why: "it carries the film" });
+  /** The misses of the styleframes step of a film whose plan has these rows. */
+  const misses = async (moments: object[], options?: string[], graph = stageGraph()) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "fv-looks-")));
+    try {
+      for (const folder of ["styleframes", "looks"]) mkdirSync(join(dir, folder));
+      writeFileSync(join(dir, "styleframes/plan.json"), JSON.stringify({ moments }));
+      const stage = graph.stages.find((s) => s.id === "styleframes") as Stage;
+      const offered = options && { options: options.map((id) => ({ id, line: `the ${id} one` })) };
+      return checkOutputs(dir, { ...stage, ...offered }).map((m) => m.message);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  };
+  const looks = [row("ink"), row("paper"), row("wire")];
+
+  test("takes each look offered once, in any order", async () => {
+    assert.deepEqual(await misses(looks, ["wire", "ink", "paper"]), []);
+  });
+
+  for (const [name, options, why] of [
+    ["none offered", undefined, "none is offered"],
+    ["one left out", ["ink", "paper"], "left out: wire"],
+    ["one twice", ["ink", "paper", "wire", "ink"], "offered twice: ink"],
+    ["one that is no look", ["ink", "paper", "wire", "clay"], "not in the file: clay"],
+  ] as const) {
+    test(`refuses ${name}, giving the whole offer`, async () => {
+      const [said = "", ...more] = await misses(looks, options && [...options]);
+      assert.deepEqual(more, []);
+      assert.ok(said.includes(`once, by its name (${why}). Offer: --option 'ink=`), said);
+      assert.match(said, /--option 'paper=.*--option 'wire=/);
+    });
+  }
+
+  const plain = { id: "hook", beat: "b1", t: 0, why: "the opening" };
+  test("refuses a plan with no look, in a film whose look is picked from them", async () => {
+    const [said = "", ...more] = await misses([plain]);
+    assert.deepEqual(more, []);
+    assert.match(said, /shows no look to pick from: give it a row for each of 2 or 3 looks/);
+  });
+
+  test("holds the written look to the pick, by its name as a word", () =>
+    withFilm("film", ({ dir, put }) => {
+      const look = stageGraph().stages.find((s) => s.id === "look") as Stage;
+      const said = (stylesheet: string, stage = look) => {
+        put("stylesheet.md", stylesheet);
+        return checkOutputs(dir, stage).map((m) => m.message);
+      };
+      assert.deepEqual(said("Night blue."), [], "nothing is picked");
+      const at = "2026-12-21T10:00:00Z";
+      const decisions = [
+        { verdict: "approve", at, pick: "paper" },
+        { verdict: "changes", at, note: "too sweet" },
+        { verdict: "approve", at, pick: "ink" },
+      ];
+      const gate = { gate_id: "demo.styleframes", stage: "styleframes", status: "decided" };
+      put("decisions/styleframes.json", JSON.stringify({ ...gate, decisions }));
+      assert.deepEqual(said("The pick: Ink, a wet line."), []);
+      for (const other of ["The pick: paper.", "Pink, and thinking.", "The pick: ink-wash."]) {
+        assert.match(said(other).join(), /does not name "ink", the look the user picked/, other);
+      }
+      const earlier = earlierGraph().stages.find((s) => s.id === "look") as Stage;
+      assert.deepEqual(said("Night blue.", earlier), []);
+    }));
+
+  test("asks an earlier film's plan for no look and no option", async () => {
+    assert.deepEqual(await misses([plain], undefined, earlierGraph()), []);
+  });
+});
+
 describe("the script step's source files", () => {
   const script = stageGraph().stages.find((s) => s.id === "script") as Stage;
   const voice = {

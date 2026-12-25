@@ -1,9 +1,10 @@
 /**
  * What a submitted step's outputs lack: each path the stage expects, the files that have a spec
  * schema (`film.json`, `concept.json`), and for a new film's paths, the user's words before research,
- * the fact check on the script and, where the grey film is shown, beats that can be joined. On the
- * script step, a voice's take is held to the bytes and the words its manifest row records, and what
- * it says to `script.md`, so that no number is spoken that the fact check did not see.
+ * the fact check on the script, an option for each look of the style frames, the name of the picked
+ * one in the stylesheet and, where the grey film is shown, beats that can be joined. On the script
+ * step, a voice's take is held to the bytes and the words its manifest row records, and what it says
+ * to `script.md`, so that no number is spoken that the fact check did not see.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, readlinkSync, statSync } from "node:fs";
@@ -19,9 +20,11 @@ import {
   Fact,
   Film,
   filmSources,
+  GateDecisions,
   type GateOption,
   type Miss,
   Slug,
+  StyleframePlan,
   type Submission,
   TextLine,
   VISIBLE,
@@ -41,6 +44,9 @@ import { checkFacts } from "../research/index.ts";
 import { REFERENCES, SKETCHES } from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 import { absence, readJson } from "./sketches.ts";
+
+/** Where a film whose look is picked keeps each look, `looks/<look>/`. */
+export const LOOKS = "looks/";
 
 type ConceptIssues = NonNullable<ReturnType<typeof Concept.safeParse>["error"]>["issues"];
 
@@ -68,6 +74,9 @@ export function checkOutputs(dir: string, stage: Submission): Miss[] {
   if (stage.expects.includes("film.json")) misses.push(...filmMisses(dir));
   if (stage.expects.includes("concept.json"))
     misses.push(...conceptMisses(dir, stage.gate ? (stage.options ?? []) : undefined));
+  if (stage.expects.includes("styleframes/")) misses.push(...lookMisses(dir, stage));
+  // With a gate of its own the look is written before any is picked: an earlier film's.
+  if (stage.expects.includes("stylesheet.md") && !stage.gate) misses.push(...pickMisses(dir));
   // Only a new film's graph has these paths; an imported film keeps its own.
   if (stage.expects.includes("research/measurements/")) misses.push(...ideaMisses(dir));
   if (stage.expects.includes("script.md")) {
@@ -533,34 +542,17 @@ function offeredMisses(
     if (id.success) file.set(id.data, TextLine.safeParse(valueAt(option, ["sentence"])).data);
   }
   const words = (text: string) => text.normalize("NFC").trim();
-  const ids = offered.map(({ id }) => id);
-  const say = (what: string, which: string[]) =>
-    which.length > 0 ? [`${what}: ${[...new Set(which)].join(", ")}`] : [];
   const reworded = offered.filter(({ id, line }) => {
     const sentence = file.get(id);
     return sentence !== undefined && words(sentence) !== words(line);
   });
-  const wrong =
-    offered.length === 0 && file.size > 0
-      ? ["none is offered"]
-      : [
-          ...say(
-            "left out",
-            [...file.keys()].filter((id) => !ids.includes(id)),
-          ),
-          ...say(
-            "offered twice",
-            ids.filter((id, i) => ids.indexOf(id) !== i),
-          ),
-          ...say(
-            "not in the file",
-            ids.filter((id) => !file.has(id)),
-          ),
-          ...say(
-            "other words for",
-            reworded.map(({ id }) => id),
-          ),
-        ];
+  const wrong = [
+    ...offerFaults([...file.keys()], offered),
+    ...named(
+      "other words for",
+      reworded.map(({ id }) => id),
+    ),
+  ];
   if (wrong.length === 0) return [];
   const flags = [...file].flatMap(([id, sentence]) =>
     sentence === undefined ? [] : [`--option '${`${id}=${sentence}`.replaceAll("'", "'\\''")}'`],
@@ -571,6 +563,76 @@ function offeredMisses(
     `--option: offer every option of ${path} once, by its id and sentence ` +
     `(${wrong.join("; ")}). If you take an option out of ${path}, name it to the owner with ` +
     `the reason: never drop one in silence.${use}`;
+  return [{ path, message }];
+}
+
+const named = (what: string, which: string[]) =>
+  which.length > 0 ? [`${what}: ${[...new Set(which)].join(", ")}`] : [];
+
+/** How what is offered differs from the options a file holds, each of which is offered once. */
+function offerFaults(held: readonly string[], offered: readonly GateOption[]): string[] {
+  if (offered.length === 0 && held.length > 0) return ["none is offered"];
+  const ids = offered.map(({ id }) => id);
+  return [
+    ...named(
+      "left out",
+      held.filter((id) => !ids.includes(id)),
+    ),
+    ...named(
+      "offered twice",
+      ids.filter((id, i) => ids.indexOf(id) !== i),
+    ),
+    ...named(
+      "not in the file",
+      ids.filter((id) => !held.includes(id)),
+    ),
+  ];
+}
+
+const STILLS_PLAN = "styleframes/plan.json";
+
+/**
+ * What keeps the user from picking a look: a plan that shows none, in a film whose look is picked
+ * from its style frames, or looks that are not each offered once. A plan that cannot be read is
+ * said by the check of the stills (`withStillMisses`), which reads it too.
+ */
+function lookMisses(dir: string, stage: Submission): Miss[] {
+  const path = STILLS_PLAN;
+  const read = readJson(dir, path);
+  const plan = "miss" in read ? undefined : StyleframePlan.safeParse(read.value).data;
+  if (!plan) return [];
+  const looks = plan.moments.flatMap(({ look }) => look ?? []);
+  if (looks.length === 0) {
+    if (!stage.expects.includes(LOOKS)) return [];
+    const message =
+      `${path} shows no look to pick from: give it a row for each of 2 or 3 looks, ` +
+      '{"id": <look>, "look": <look>, "beat", "t", "why"}, all of one beat and one t, then run ' +
+      "framevise render styleframes";
+    return [{ path, message }];
+  }
+  const wrong = offerFaults(looks, stage.options ?? []);
+  if (wrong.length === 0) return [];
+  const flags = looks.map((look) => `--option '${look}=<what it is, and its time>'`).join(" ");
+  const message = `--option: offer every look of ${path} once, by its name (${wrong.join("; ")}). Offer: ${flags}`;
+  return [{ path, message }];
+}
+
+/**
+ * What says that the look written down is another than the user picked: a stylesheet that does not
+ * hold the pick's name as a word. Nothing where no pick is recorded.
+ */
+function pickMisses(dir: string): Miss[] {
+  const read = readJson(dir, "decisions/styleframes.json");
+  const kept = "miss" in read ? undefined : GateDecisions.safeParse(read.value).data;
+  const pick = kept?.decisions.findLast((d) => d.verdict === "approve")?.pick;
+  if (pick === undefined) return [];
+  const path = "stylesheet.md";
+  const text = readFilmFile(dir, path).toString("utf8");
+  if (new RegExp(`(?<![\\w-])${pick}(?![\\w-])`, "i").test(text)) return [];
+  const message =
+    `${path} does not name "${pick}", the look the user picked: write that look down in it, ` +
+    `beginning with "The pick: ${pick}", and copy ${LOOKS}${pick}/look/ into the scene's look/, ` +
+    "then run framevise submit look";
   return [{ path, message }];
 }
 
