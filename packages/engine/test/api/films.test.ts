@@ -30,6 +30,7 @@ import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
 import { gone } from "../helpers/child-exit.ts";
 import { test, waitMs } from "../helpers/spawning.ts";
+import { earlierGraph } from "../process/earlier.ts";
 import { reach } from "./helpers.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
@@ -89,7 +90,7 @@ const BEFORE: Record<string, Partial<ProcessDefinition["stages"][number]>> = {
 
 /** The graph `framevise new` stored before today's: the old order, names, paths and jobs. */
 function storedBefore(): ProcessDefinition {
-  const today = new Map(stageGraph().stages.map((s) => [s.id, s]));
+  const today = new Map(earlierGraph(DEFAULT_STAGES).stages.map((s) => [s.id, s]));
   return {
     mode: "film",
     stages: DEFAULT_STAGES.map((id) => {
@@ -165,11 +166,8 @@ describe("the graph a registered film is loaded with", () => {
   };
   const pending = () => journal.gates("promo").filter((g) => g.status === "pending");
 
-  /** Today's fields in the order an old film was stored with. */
-  const inOldOrder = () => {
-    const today = new Map(stageGraph().stages.map((s) => [s.id, s]));
-    return { mode: "film", stages: DEFAULT_STAGES.map((id) => today.get(id)) };
-  };
+  /** Today's names and jobs, in the order and with the gates an old film was stored with. */
+  const inOldOrder = () => earlierGraph(DEFAULT_STAGES);
 
   test("keeps the order of a film made before, and takes today's fields", () => {
     const film = registered(storedBefore()).load();
