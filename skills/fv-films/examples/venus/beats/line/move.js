@@ -1,6 +1,6 @@
 // One line, seen close, so that everybody knows what a line is before there are many.
 // The planets step four days, stop, and a line joins them. The steps get shorter until they run.
-const { clamp, mix, arrive, travel } = fvMotion;
+const { clamp, mix, span, arrive, travel, ring } = fvMotion;
 const { cues, dur } = sky.times();
 const { rose } = sky.JOINS;
 const { EVERY, MID } = sky;
@@ -18,14 +18,19 @@ function dayAt(t) {
   return EVERY * (i - 1 + mix(travel(u, 0, 1), u, clamp((0.45 - (to - from)) / 0.25)));
 }
 
+const first = (t) =>
+  mix(span(t, cues.line[0], cues.touch), travel(t, cues.line[0], cues.touch), 0.5);
+
 sky.play((t) => {
   const day = dayAt(t);
   const go = (key, from) => sky.between(t, cues.leave, dur, from, rose[key]);
   const name = arrive(t, 0, 0.4) * (1 - travel(t, cues.leave + 0.9, cues.leave + 1.3));
   return {
     day,
-    // The first line is drawn slowly: it is the one to understand.
-    grown: (i) => arrive(t, cues.line[i] ?? dur + 1, (cues.line[i] ?? dur + 1) + (i ? 0.3 : 1.1)),
+    // The first line is drawn as slowly as its sentence is read, and Venus feels it arrive.
+    grown: (i) =>
+      i ? arrive(t, cues.line[i] ?? dur + 1, (cues.line[i] ?? dur + 1) + 0.3) : first(t),
+    hit: 0.9 * ring(t - cues.touch, 1.6, 5),
     path: [tail, day],
     // While the planets wait, the camera still comes nearer: no picture stands still.
     zoom: t < cues.leave ? 1.02 + 0.035 * (t - cues.leave) : go("zoom", [1.02, 0.035]),

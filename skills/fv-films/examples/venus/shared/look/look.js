@@ -24,11 +24,11 @@
   const paintView = ({ lines, beads, state, big, sun, venus }) => {
     ink.globalCompositeOperation = "lighter";
     ink.lineCap = "round";
-    for (const { from, to, fresh } of lines) {
+    for (const { from, to, fresh, held } of lines) {
       const light = (0.27 + 0.68 * fresh) * state.lines;
       const colour = ink.createLinearGradient(...from, ...to);
       // Seen from Earth all lines meet there: each one starts dark, or the middle would burn out.
-      colour.addColorStop(0, `rgba(${EARTH}, ${light * (1 - (0.95 - 0.5 * fresh) * state.stand)})`);
+      colour.addColorStop(0, `rgba(${EARTH}, ${light * (1 - (0.95 - 0.5 * fresh) * held)})`);
       colour.addColorStop(1, `rgba(${VENUS}, ${light})`);
       ink.strokeStyle = colour;
       ink.lineWidth = 1.3 + 2 * fresh * fresh * big;

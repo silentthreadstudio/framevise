@@ -1,9 +1,9 @@
-// One sky, two views. The loops step aside, and their own lines fly over and are the rose. Then one
-// light runs through the same lines in both, and the five loops become the word.
+// One clock, two views. The loops step aside, and their own lines fly over and are the rose. Then
+// Earth, Venus and the line between them go on in both: the same line, seen from two places.
 const { mix, travel, arrive } = fvMotion;
 const { cues, dur } = sky.times();
 const { name } = sky.JOINS;
-const { LAP, LIGHT, NEAR, VENUS } = sky;
+const { LAP, NEAR, VENUS } = sky;
 const { word, aside, rose, middle, size } = sky.layout();
 
 const { make, put, stroke } = fvPage();
@@ -17,11 +17,11 @@ const letters = [...WORD].map((letter) => {
 });
 
 const zoom = name.zoom[0];
-const dayAt = (t) => sky.between(t, 0, dur, name.day, [name.day[0] + 20 * dur, 20]);
-const light = (t) => ({
-  sweep: LIGHT * (t - cues.go),
-  fresh: travel(t, cues.there, cues.there + 0.6),
-});
+const both = (t) => {
+  const day = sky.between(t, 0, dur, name.day, [name.day[0] + 62 * dur, 70]);
+  // The light in the lines is the trail of the live one.
+  return { day, zoom, sweep: day - 2 * LAP, fresh: travel(t, cues.there, cues.there + 0.6) };
+};
 
 /** Where the loops are, on their way to the side. */
 function loopsAt(t) {
@@ -31,14 +31,13 @@ function loopsAt(t) {
 }
 
 // From the Sun: line after line leaves the loops and lands in the rose.
-const LONG = 0.9;
+const LONG = 0.9; // seconds that one line flies
 sky.play((t) => {
   const done = travel(t, cues.build + LONG, cues.there);
-  const day = dayAt(t);
+  const { day, ...same } = both(t);
   return {
-    ...light(t),
+    ...same,
     day,
-    zoom,
     middle: rose.slice(0, 2),
     size: rose[2],
     from: loopsAt(t),
@@ -46,7 +45,8 @@ sky.play((t) => {
       const start = mix(cues.build, cues.there - LONG, i);
       return travel(t, start, start + LONG);
     },
-    planets: 0,
+    planets: done,
+    live: done,
     trace: done,
     sunlight: done,
     path: [day - VENUS.year, day],
@@ -57,13 +57,11 @@ sky.play((t) => {
 sky.play((t) => {
   const u = travel(t, cues.go, cues.aside);
   return {
-    ...light(t),
+    ...both(t),
     ...loopsAt(t),
-    day: dayAt(t),
+    live: 1,
     // sound.mjs hears the lines fly.
     moved: travel(t, cues.build, cues.there),
-    planets: 1 - u,
-    live: 1 - u,
     sunlight: name.sunlight * (1 - u),
     path: [LAP - 150, name.day[0]],
     beads: 1 - 0.5 * u,

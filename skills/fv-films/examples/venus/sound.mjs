@@ -22,6 +22,7 @@ const scenes = film.beats.map(({ id, dur, dir }) => {
   );
   for (const file of ["times.js", "motion.js", "sky.js"])
     vm.runInContext(readFileSync(`${dir}/${file}`, "utf8"), world);
+  // A scene with two views is heard from the last.
   vm.runInContext("sky.play = (at) => { globalThis.at = at; };", world);
   vm.runInContext(readFileSync(`${dir}/move.js`, "utf8"), world);
   const scene = { id, dur, start, at: world.at, sky: world.sky, cues: world.sky.times().cues };
@@ -149,7 +150,8 @@ hum((t) => {
 });
 
 // One bell for each line, on the moment it is born: a short line is high, a long one low.
-const born = [...by.line.cues.line];
+// The first sounds when it touches Venus: it was drawn slowly.
+const born = [by.line.cues.touch, ...by.line.cues.line.slice(1)];
 for (let t = by.rose.start; born.length < sky.LINES.length; t += 0.0005)
   while (born.length < sky.LINES.length && skyAt(t).day >= sky.LINES[born.length].day) born.push(t);
 born.forEach((t, i) => {
@@ -159,19 +161,25 @@ born.forEach((t, i) => {
   bell(t, note(high), 0.17 / crowd ** 0.62, { ring: i < 11 ? 0.32 : 0.1, pan: side("EARTH", day) });
 });
 
-// The rose is there.
+// The rose is there, both times.
 const full = by.rose.start + by.rose.cues.full;
+const whole = by.name.start + by.name.cues.there;
 const chord = (t, ring, notes) => {
   for (const [n, loud] of notes) bell(t, note(n), loud, { ring });
 };
-chord(full, 1.3, [
-  [0, 0.2],
-  [3, 0.12],
-  [6, 0.09],
-  [10, 0.06],
-]);
+for (const [at, ring] of [
+  [full, 1.3],
+  [whole, 0.9],
+])
+  chord(at, ring, [
+    [0, 0.2],
+    [3, 0.12],
+    [6, 0.09],
+    [10, 0.06],
+  ]);
 
-// The view turns, and at the end the lines fly over. The air is as loud as they are fast.
+// Earth pulls the lines to the middle, and at the end they fly to the Sun again: air, as loud as
+// they are fast.
 const call = by.turn.start + by.turn.cues.call;
 bell(call, note(15), 0.1, { ring: 0.7, pan: -0.2 });
 air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * (change("stand", t) + change("moved", t)), 0]);

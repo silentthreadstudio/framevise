@@ -20,10 +20,11 @@ globalThis.sky = (() => {
 
   /** Days that a planet has gone since day 0, when both stand in one line with the Sun. */
   function gone(planet, day) {
-    // After eight years both are 2 degrees short of their first place. While the view turns, the
-    // sky makes that good, so that the second round runs exactly over the first.
+    // After eight years both are 2 degrees short of their first place. The sky makes that good at
+    // the start of each new round, so that it runs exactly over the first.
     const short = Math.round(LAP / planet.year) * planet.year - LAP;
-    return day + short * span(day, LAP, LAP + 290);
+    const made = (round, days) => span(day, round * LAP, round * LAP + days);
+    return day + short * (made(1, 290) + made(2, 40));
   }
   /** Where a planet stands, seen from above: the Sun is [0, 0], Earth is 1 away from it. */
   function place(planet, day) {
@@ -83,7 +84,7 @@ globalThis.sky = (() => {
       tail: -21,
       close: 0.3,
       aside: [265, 800, 171],
-      rose: [640, 1370, 350],
+      rose: [640, 1352, 338],
       word: [78, 575, 145],
     },
   };
@@ -108,7 +109,11 @@ globalThis.sky = (() => {
     live: 0,
     names: [0, 0, 0],
     pen: 4,
-    path: [0, 0],
+    path: [0, 0], // the days of Venus's own way that are drawn
+    // `stand` for each line alone, by how far round the orbit it is from Earth on the day `since`:
+    // 0 is where Earth is then, 1 the other side. So Earth goes first and pulls the ends after it.
+    pull: undefined,
+    since: LAP,
   };
 
   /** What look.js paints: one entry for each view. */
@@ -142,21 +147,30 @@ globalThis.sky = (() => {
     const count = document.getElementById("count");
     const shown = [...document.querySelectorAll("[data-text]")];
 
-    /** From a place in space, on one day, to the picture. `stand` 0: the Sun stays. 1: Earth. */
-    const lens = ({ middle = home.middle, size = home.size, zoom, stand, x: sx, y: sy }) => {
-      const long = size * Math.exp(zoom) * room(stand);
-      return ([x, y], [ex, ey]) => [
-        middle[0] + long * (x - stand * ex - sx),
-        middle[1] - long * (y - stand * ey - sy),
-      ];
+    /** From a place on one day to the picture. `stand` 0: the Sun stays. 1: Earth does. */
+    const lens = ({ middle = home.middle, size = home.size, ...s }) => {
+      const long = size * Math.exp(s.zoom) * room(s.stand);
+      const standOf = (day) => {
+        if (!s.pull) return s.stand;
+        const round = Math.abs((s.since - day) / EARTH.year) % 1;
+        return s.pull(day > s.since ? 0 : 2 * Math.min(round, 1 - round));
+      };
+      const see = ([x, y], day, stand = standOf(day)) => {
+        const [ex, ey] = place(EARTH, day);
+        return [
+          middle[0] + long * (x - stand * ex - s.x),
+          middle[1] - long * (y - stand * ey - s.y),
+        ];
+      };
+      return { see, standOf };
     };
 
     run((t) => {
       const s = { ...REST, ...at(t) };
       const { size = home.size } = s;
-      const see = lens(s);
-      const before = s.from && lens({ ...REST, ...s.from });
-      const seen = (planet, day) => see(place(planet, day), place(EARTH, day));
+      const { see, standOf } = lens(s);
+      const before = s.from && lens({ ...REST, ...s.from }).see;
+      const seen = (planet, day) => see(place(planet, day), day);
       const path = (planet, from, to, step = 3) => {
         const n = Math.max(1, Math.ceil((to - from) / step));
         const points = Array.from({ length: n + 1 }, (_, i) =>
@@ -169,30 +183,35 @@ globalThis.sky = (() => {
 
       // Every line that has been drawn by this day, for the canvas of look/look.js.
       const lines = [];
+      const beads = [];
       for (const { day, ends } of LINES) {
         const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
         if (grown <= 0) continue;
         // `flown`: this line comes flying from another view, `from`. It does not turn on the way.
         const flown = s.flown ? s.flown(day / LAP) : 1;
         if (flown <= 0) continue;
+        const stand = standOf(day);
         const [a, b] = ends.map((end) => {
-          const here = see(end, ends[0]);
-          const there = flown < 1 ? before(end, ends[0]) : here;
+          const here = see(end, day, stand);
+          if (flown === 1) return here;
+          const there = before(end, day);
           return [mix(there[0], here[0], flown), mix(there[1], here[1], flown)];
         });
+        if (s.beads) beads.push(b); // Venus is one dot on every line: they are the way that it takes
         // `sweep`: a day that runs through the finished lines again, and lights them.
         const age = s.sweep === undefined ? s.day - day : (s.sweep - day + LAP) % LAP;
         lines.push({
           from: a,
           to: [mix(a[0], b[0], grown), mix(a[1], b[1], grown)],
           fresh: Math.max(s.fresh * (1 - span(age, 12, 110)), 0.6 * (1 - flown)),
+          held: stand,
           day,
         });
       }
 
       const now = seen(EARTH, s.day);
       const then = seen(VENUS, s.day);
-      const centre = see([0, 0], place(EARTH, s.day));
+      const centre = see([0, 0], s.day);
       const big = Math.exp(s.zoom / 2) * Math.sqrt(size / home.size); // discs grow less than distances
 
       put(ringEarth, { d: path(EARTH, Math.max(tail, s.day - 366), s.day), opacity: s.trace });
@@ -213,7 +232,7 @@ globalThis.sky = (() => {
         "stroke-width": 24 * big,
         opacity: s.planets,
       });
-      dotAt(venus, ...then, 12 * big);
+      dotAt(venus, ...then, 12 * big * (1 + (s.hit ?? 0)));
       put(venus, { opacity: s.planets });
 
       const ring = s.call ?? 0; // a ring that goes out from Earth
@@ -231,7 +250,7 @@ globalThis.sky = (() => {
       Object.assign(view, {
         state: s,
         lines,
-        beads: s.beads ? LINES.map(({ ends }) => see(ends[1], ends[0])) : [],
+        beads,
         big,
         sun: centre,
         venus: then,
