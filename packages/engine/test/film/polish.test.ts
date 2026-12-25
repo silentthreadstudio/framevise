@@ -226,83 +226,119 @@ describe("a later round", () => {
 });
 
 describe("the end of the rounds", () => {
-  test("is written down, and which end fits is told", async () => {
-    const low = await redone({ score: 6 });
+  /** The film judged in round 0, sent on with the critique, then redone in round 1. */
+  async function atFilm(...later: Parameters<typeof round>[2][]) {
+    const r = await rig();
+    drew(r.journal, "demo", "b1", "0");
+    write(r, "film", round("film", 0, { score: 5 }));
+    keepPolish(r.journal, r.film, "critique");
+    for (const [i, last] of later.entries()) {
+      drew(r.journal, "demo", "b1", String(i + 1));
+      write(r, "film", round("film", i + 1, last));
+    }
+    return r;
+  }
+  /** The scores of the seven parts, in the order of the card. */
+  const scored = (n: number, ...scores: number[]) =>
+    round("film", n).scores.map((s, i) => ({ ...s, score: scores[i] ?? 8 }));
+
+  for (const place of ["animatic", "beat"] as const) {
+    test(`comes at the ${place} after one real round, whatever the scores`, async () => {
+      const r = await rig();
+      drew(r.journal, "demo", "b1", "0");
+      assembled(r, place === "beat" ? "beats/b1/renders/b1-9x16.mp4" : "film/animatic/a.mp4");
+      write(r, place, round(place, 0, { score: 5 }), round(place, 1, { score: 4 }));
+      assert.match(lacks(r, STEP[place]), /in no other way/);
+      drew(r.journal, "demo", "b1", "1");
+      assert.equal(lacks(r, STEP[place]), "");
+    });
+  }
+
+  test("tells what stayed weak where the next place is judged", async () => {
+    const r = await redone();
     assert.match(
-      lacks(low, "script"),
-      /1\.json has no "stop".*argument has 6 of 8.* Next: go on: redo/,
+      lacks(r, "beat"),
+      /Still weak in the last round of the animatic, so look there too: "enter-1" \(scene b1,/,
     );
-    const high = await redone();
-    assert.match(lacks(high, "script"), /no "stop".* write in it "stop": "at the measure"/);
+  });
+
+  test("is written down in the film, and which end fits is told", async () => {
+    const low = lacks(await atFilm({ score: 6 }), "film");
+    assert.match(low, /1\.json has no "stop".*argument has 6 of 8.* Next: go on: redo/);
+    assert.match(low, /if the owner asked to see it now: "stop": "asked" with his words/);
+    const high = lacks(await atFilm({}), "film");
+    assert.match(high, /no "stop".* write in it "stop": "at the measure"/);
   });
 
   test("at the measure names each part below it", async () => {
-    const r = await redone({ stop: "at the measure" });
-    const last = round("animatic", 1, { stop: "at the measure" });
-    const scores = last.scores.map((s) => (s.part === "shapes" ? { ...s, score: 7 } : s));
-    write(r, "animatic", { ...last, scores });
-    const said = lacks(r, "script");
+    const r = await atFilm({ stop: "at the measure", scores: scored(1, 8, 8, 8, 7) });
+    const said = lacks(r, "film");
     assert.match(said, /stops "at the measure", but shapes has 7 of 8\. Next: go on/);
-    assert.match(said, /then write critique\/rounds\/animatic\/2\.json/);
+    assert.match(said, /then write critique\/rounds\/film\/2\.json/);
   });
 
-  test("has the film beside it as its measure, part by part", async () => {
-    const r = await redone();
-    const last = round("animatic", 1, { score: 6, stop: "at the measure", beside: "a clock film" });
-    const against = (beside: number) => ({
-      ...last,
-      scores: last.scores.map((s) =>
-        s.part === "shapes" ? { ...s, beside } : { ...s, beside: 6 },
-      ),
-    });
-    write(r, "animatic", against(6));
-    assert.equal(lacks(r, "script"), "");
-    write(r, "animatic", against(9));
-    assert.match(lacks(r, "script"), /but shapes has 6 of 9\./);
+  test("a better film beside it raises its measure, and a worse one does not lower it", async () => {
+    const against = (score: number, beside: number) =>
+      atFilm({
+        stop: "at the measure",
+        beside: "a clock film",
+        scores: scored(1).map((s) => ({ ...s, score, beside })),
+      });
+    assert.match(lacks(await against(8, 9), "film"), /argument has 8 of 9/);
+    assert.match(lacks(await against(6, 4), "film"), /argument has 6 of 8/);
+    assert.equal(lacks(await against(8, 4), "film"), "");
   });
 
+  const cause = { step: "script" as const, why: "nothing lives through the cuts" };
   test("no gain takes two rounds that raised no part, and the step of the cause", async () => {
-    const r = await redone({ score: 5, stop: "no gain" });
-    assert.match(lacks(r, "script"), /"no gain" too early: that takes two rounds in a row/);
-    write(r, "animatic", round("animatic", 1, { score: 5 }));
-    drew(r.journal, "demo", "b1", "third");
-    write(r, "animatic", round("animatic", 2, { score: 6, stop: "no gain" }));
-    assert.match(
-      lacks(r, "script"),
-      /but the last two rounds raised argument, transitions, shapes and/,
-    );
-    write(r, "animatic", round("animatic", 2, { score: 5, stop: "no gain" }));
-    assert.match(
-      lacks(r, "script"),
-      /does not name the step where the cause lies.*"step": "script"/,
-    );
-    const cause = { step: "concept" as const, why: "the picture says nothing" };
-    write(r, "animatic", round("animatic", 2, { score: 5, stop: "no gain", cause }));
-    assert.equal(lacks(r, "script"), "");
+    const one = await atFilm({ score: 5, stop: "no gain", cause });
+    assert.match(lacks(one, "film"), /"no gain" too early: that takes two rounds in a row/);
+    const up = await atFilm({ score: 5 }, { score: 6, stop: "no gain", cause });
+    assert.match(lacks(up, "film"), /but the last two rounds raised argument, .* above the best/);
+    const bare = await atFilm({ score: 5 }, { score: 5, stop: "no gain" });
+    assert.match(lacks(bare, "film"), /"cause" has no step\. Next: .*"step":"script"/);
+    const whole = await atFilm({ score: 5 }, { score: 5, stop: "no gain", cause });
+    assert.equal(lacks(whole, "film"), "");
   });
 
-  test("two rounds without gain and no stop are told to go to the cause", async () => {
-    const r = await redone({ score: 5 });
-    drew(r.journal, "demo", "b1", "third");
-    write(r, "animatic", round("animatic", 2, { score: 5 }));
-    assert.match(lacks(r, "script"), /raised no part\. Next: write in it "stop": "no gain"/);
+  test("scores that only change places are no gain", async () => {
+    const [a, b] = [
+      [7, 8, 8, 8],
+      [8, 7, 8, 8],
+    ] as const;
+    const r = await atFilm(
+      { scores: scored(1, ...a) },
+      { scores: scored(2, ...b) },
+      { scores: scored(3, ...a) },
+      { scores: scored(4, ...b) },
+    );
+    assert.match(lacks(r, "film"), /raised no part\. Next: write in it "stop": "no gain"/);
+  });
+
+  test("the animatic's cause lies in the idea or the storyboard", async () => {
+    const r = await redone({ stop: "no gain", cause });
+    const said = lacks(r, "script");
+    assert.match(said, /names script, which does not come before the animatic/);
+    assert.match(said, /one of research \(the idea\), concept \(the storyboard\), such as/);
+    assert.match(said, /"step":"concept"/);
+    assert.doesNotMatch(said, /styleframes|"step":"script"/);
+    write(
+      r,
+      "animatic",
+      round("animatic", 1, { stop: "no gain", cause: { ...cause, step: "concept" } }),
+    );
+    assert.equal(lacks(r, "script"), "");
   });
 
   test("asked carries the owner's words, after one whole round", async () => {
     const r = await redone({ score: 5, stop: "asked" });
     assert.match(lacks(r, "script"), /without his words\. Next: add them, such as/);
-    write(
-      r,
-      "animatic",
-      round("animatic", 1, { score: 5, stop: "asked", cause: { why: "show me now" } }),
-    );
+    const asked = { score: 5, stop: "asked" as const, cause: { why: "show me now" } };
+    write(r, "animatic", round("animatic", 1, asked));
     assert.equal(lacks(r, "script"), "");
+    assert.equal(lacks(await atFilm(asked), "film"), "");
     const early = await judged();
-    write(
-      early,
-      "animatic",
-      round("animatic", 0, { stop: "asked", cause: { why: "show me now" } }),
-    );
+    write(early, "animatic", round("animatic", 0, asked));
     assert.match(lacks(early, "script"), /1\.json is missing.* the gate opens after one round/);
   });
 });
@@ -314,43 +350,76 @@ describe("once for each approval", () => {
     await r.greyFilm();
     return r;
   }
+  /** A step taken once more, as a submit of it journals. */
+  const sentAgain = (r: Rig, step: string) => {
+    const stage = r.film.definition.stages.find((s) => s.id === step);
+    assert.ok(stage);
+    r.journal.appendStage("demo", stage);
+    keepPolish(r.journal, r.film, step);
+  };
 
   test("one opened again wants a round newer than those it stood on", async () => {
     const r = await approved();
     assert.match(lacks(r, "script"), /animatic\/2\.json is missing.* never shown it again/);
-    write(r, "animatic", round("animatic", 2, { stop: "at the measure" }));
+    write(r, "animatic", round("animatic", 2));
     assert.match(lacks(r, "script"), /2\.json says .* in no other way/);
     drew(r.journal, "demo", "b1", "for the second approval");
     assert.equal(lacks(r, "script"), "");
   });
 
-  test("the owner's changes at the gate, or at a later one, ask for no round", async () => {
+  test("the owner's own words are enough for the change he asks for after it", async () => {
+    const r = await approved();
+    const shown = example(lacks(r, "script"), '{"round"');
+    assert.ok(PolishRound.safeParse(shown).success);
+    r.write(roundPath("animatic", 2), JSON.stringify(shown));
+    assert.match(lacks(r, "script"), /names "example-street" in "weakest".* no such scene/);
+    r.write(roundPath("animatic", 2), JSON.stringify({ ...shown, weakest: [] }));
+    assert.equal(lacks(r, "script"), "");
+    r.write(roundPath("animatic", 2), JSON.stringify({ ...shown, weakest: [], cause: null }));
+    assert.notEqual(lacks(r, "script"), "");
+  });
+
+  test("the owner's changes ask for no round at the gate he answered, and at no other", async () => {
     const r = await rig();
     r.answered("script", "changes");
     assert.equal(lacks(r, "script"), "");
     const later = await approved();
-    later.answered("beat", "changes");
-    assert.equal(lacks(later, "script"), "");
-    // They are his notes on that step: the film's own first rounds are still asked for.
-    assert.match(lacks(later, "film"), /film\/0\.json is missing/);
+    later.answered("film", "changes");
+    assert.equal(lacks(later, "film"), "");
+    assert.match(lacks(later, "script"), /animatic\/2\.json is missing/);
+    assert.match(lacks(later, "beat"), /beat\/0\.json is missing/);
   });
 
-  test("a new animatic asks the motion test for a round of its own", async () => {
-    const r = await rig();
-    write(r, "beat", round("beat", 0, { score: 5 }), round("beat", 1, { stop: "at the measure" }));
-    keepPolish(r.journal, r.film, "script");
-    assert.match(lacks(r, "beat"), /beat\/2\.json is missing/);
-  });
-
-  test("a loop that ended with no gain asks for a round after the step back", async () => {
-    const r = await rig();
-    const cause = { step: "styleframes" as const, why: "the look is flat" };
+  test("a new animatic after his changes at the film is polished at each place again", async () => {
+    const r = await approved();
+    write(r, "beat", round("beat", 0), round("beat", 1));
+    keepPolish(r.journal, r.film, "beat");
+    r.answered("beat");
     write(r, "film", round("film", 0), round("film", 1, { stop: "at the measure" }));
-    keepPolish(r.journal, r.film, "styleframes");
-    assert.doesNotMatch(lacks(r, "film"), /2\.json/);
-    write(r, "film", round("film", 1, { stop: "no gain", cause }));
-    keepPolish(r.journal, r.film, "styleframes");
+    r.answered("film", "changes");
+    film(r, (f) => f.beats.push({ ...f.beats[1], id: "b3" } as never));
+    assert.match(lacks(r, "script"), /animatic\/2\.json is missing/);
+    sentAgain(r, "script");
+    assert.match(lacks(r, "beat"), /beat\/2\.json is missing/);
     assert.match(lacks(r, "film"), /film\/2\.json is missing/);
+    // Made anew, not changed as he asked: his words alone are not a round here.
+    const asked = {
+      stop: "asked" as const,
+      cause: { why: "a third scene" },
+      scores: [],
+      weakest: [],
+    };
+    write(r, "beat", round("beat", 2, asked));
+    assert.match(lacks(r, "beat"), /beat\/2\.json has no score for/);
+  });
+
+  test("a step back asks for a round at each place after it, not before", async () => {
+    const r = await approved();
+    write(r, "film", round("film", 0), round("film", 1, { stop: "at the measure" }));
+    sentAgain(r, "styleframes");
+    assert.match(lacks(r, "film"), /film\/2\.json is missing/);
+    assert.match(lacks(r, "beat"), /beat\/0\.json is missing/);
+    assert.equal(lacks(await redone(), "script"), "");
   });
 });
 

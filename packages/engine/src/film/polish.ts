@@ -2,15 +2,23 @@
  * The polish rounds of a new film: `critique/rounds/<animatic|beat|film>/<n>.json`, judged before
  * its owner is shown the animatic, the motion test or the film, so that he never gets a first try.
  *
+ * One real round, 0 and then 1 with its redoing, is enough at the animatic and at the motion test,
+ * whatever the scores: what is still weak is told at the next place. The film goes on until every
+ * part is at the measure, or two rounds in a row bring nothing more.
+ *
  * What is proved is that scenes were scored, redone and compared, never that a score was honest.
- * A scene counts as redone when framevise has since drawn it as it never had (each render's row in
- * the journal names the picture it drew), counted from version 0: the videos the critique was
- * submitted on, else the first ones assembled at the step.
+ * A scene counts as redone when framevise has since drawn it as it never had: each render's row in
+ * the journal names the picture it drew, a hash of the scene's files, so any change in its folder
+ * counts, one that nobody sees too. It is counted from version 0: the videos the critique was
+ * submitted on, else the first ones assembled at the step. There, a mend drawn after that video and
+ * before round 0 counts as round 1's. The journal holds the same rows either way, and the time of
+ * the round's file would not tell them apart: mending a typing error in round 0 moves it.
  *
  * An accepted submit journals how many rounds and jobs it stood on, under a key that is no gate's.
- * Rounds are asked for once for each approval: after one, a round is wanted that is newer than the
- * last it stood on, unless the owner has sent something back since. The same holds after a step back
- * that makes the film anew: a new animatic, or any earlier step once a loop ended with "no gain".
+ * After an approval, and at each place after a step that was submitted again, a round is wanted
+ * that is newer than the last there was. The owner's "changes" frees the gate it was given at, until
+ * an earlier step is submitted again. After an approval, his own words are enough for the change he
+ * asked for (`asked`).
  */
 import { createHash } from "node:crypto";
 import {
@@ -47,6 +55,13 @@ const SAID: Record<PolishPlace, string> = {
   animatic: "the animatic",
   beat: "the motion test",
   film: "the film",
+};
+
+/** The steps before each place's own that have a gate: submitted again, they make anew what was judged there. */
+const STEPS_BEFORE: Record<PolishPlace, readonly string[]> = {
+  animatic: ["research", "concept"],
+  beat: ["research", "concept", "script", "styleframes"],
+  film: ["research", "concept", "script", "styleframes", "beat"],
 };
 
 interface Of {
@@ -142,6 +157,18 @@ const EXAMPLE = {
 } satisfies PolishRound;
 const SHAPE = JSON.stringify(EXAMPLE);
 
+/** A round written because the owner asked for a change. Its scene is of no film either. */
+const askedLike = (n: number) =>
+  JSON.stringify({
+    ...EXAMPLE,
+    round: n,
+    by: "maker",
+    scores: [],
+    weakest: [{ ...EXAMPLE.weakest[0], scenes: ["example-street"] }],
+    stop: "asked",
+    cause: { why: "make the street a little darker" },
+  });
+
 /** A filled `redone` entry for a weak moment. */
 const redoneLike = (id: string) =>
   JSON.stringify({
@@ -200,25 +227,34 @@ function gaps(
       `Next: write three in "weakest", each such as ${JSON.stringify(EXAMPLE.weakest[0])}`;
     misses.push(refused(path, message));
   }
+  return [...misses, ...strangers(place, round, scenes, drawn)];
+}
+
+/** The scenes a round names that the film never had. */
+function strangers(
+  place: PolishPlace,
+  round: PolishRound,
+  scenes: ReadonlySet<string> | undefined,
+  drawn: ReadonlySet<string>,
+): Miss[] {
   // One the film once had and has no more was taken out since: that is not a wrong name.
   const unknown = scenes
     ? [...new Set(round.weakest.flatMap((w) => w.scenes))].filter(
         (id) => !scenes.has(id) && !drawn.has(id),
       )
     : [];
-  if (scenes && unknown.length > 0) {
-    const message =
-      `${path} names ${listed(unknown.map((id) => `"${id}"`))} in "weakest", and the film has no ` +
-      `such scene. Next: write the scene's id from film.json: ${[...scenes].join(", ")}. For ` +
-      `example "scenes": ["${[...scenes][0]}"]`;
-    misses.push(refused(path, message));
-  }
-  return misses;
+  if (!scenes || unknown.length === 0) return [];
+  const path = roundFile(place, round.round);
+  const message =
+    `${path} names ${listed(unknown.map((id) => `"${id}"`))} in "weakest", and the film has no ` +
+    `such scene. Next: write the scene's id from film.json: ${[...scenes].join(", ")}. For ` +
+    `example "scenes": ["${[...scenes][0]}"]`;
+  return [refused(path, message)];
 }
 
-/** What the score of a part must reach: that of the film beside it, else the fixed measure. */
+/** What the score of a part must reach: the fixed measure, or a better film's score beside it. */
 const measureOf = (round: PolishRound, score: PolishRound["scores"][number]) =>
-  (round.beside ? score.beside : undefined) ?? POLISH_MEASURE;
+  Math.max(POLISH_MEASURE, (round.beside ? score.beside : undefined) ?? 0);
 
 /** The scores of a round that count at `place`. */
 const counting = (place: PolishPlace, round: PolishRound) =>
@@ -229,73 +265,97 @@ const belowMeasure = (place: PolishPlace, round: PolishRound) =>
     s.score < measureOf(round, s) ? [`${s.part} has ${s.score} of ${measureOf(round, s)}`] : [],
   );
 
-/** The parts the last two rounds brought above where they were before both. */
+/** The parts the last two rounds brought above their best score before both. */
 function raised(place: PolishPlace, rounds: readonly PolishRound[]): PolishPart[] | undefined {
-  const [before, ...two] = rounds.slice(-3);
-  if (!before || two.length < 2) return undefined;
-  return counting(place, before).flatMap(({ part, score }) =>
-    two.some((r) => r.scores.some((s) => s.part === part && s.score > score)) ? [part] : [],
+  if (rounds.length < 3) return undefined;
+  const best = (of: readonly PolishRound[]) => {
+    const scores = new Map<PolishPart, number>();
+    for (const { part, score } of of.flatMap((round) => counting(place, round))) {
+      scores.set(part, Math.max(score, scores.get(part) ?? 0));
+    }
+    return scores;
+  };
+  const now = best(rounds.slice(-2));
+  return [...best(rounds.slice(0, -2))].flatMap(([part, before]) =>
+    (now.get(part) ?? 0) > before ? [part] : [],
   );
 }
 
-const CAUSE =
-  '"cause": {"step": "script", "why": "nothing lives through the cuts, so no join holds"}';
-const STEPS_BACK =
-  "research (the idea), concept (the storyboard), script (the animatic), styleframes (the look) " +
-  "or beat (the motion test)";
+const STEP_SAID: Record<string, string> = {
+  research: "research (the idea)",
+  concept: "concept (the storyboard)",
+  script: "script (the animatic)",
+  styleframes: "styleframes (the look)",
+  beat: "beat (the motion test)",
+};
+/** The steps the cause may lie in at `place`, and one written out. */
+const causeAt = (place: PolishPlace) => {
+  const cause =
+    place === "animatic"
+      ? { step: "concept", why: "the storyboard never says what the door is for" }
+      : { step: "script", why: "nothing lives through the cuts, so no join holds" };
+  const steps = STEPS_BEFORE[place].map((step) => STEP_SAID[step]).join(", ");
+  return (
+    `the step where the cause lies, one of ${steps}, such as "cause": ${JSON.stringify(cause)}. ` +
+    "Then ask the owner whether to go back there"
+  );
+};
+const HIS_WORDS = '"cause": {"why": "show me now, I have ten minutes"}';
 
-/** Why the loop may not end at the last round; `rounds` are those since the last approval. */
+/** Why the rounds may not end at the last one; `rounds` are those since the last approval. */
 function ending(place: PolishPlace, rounds: readonly PolishRound[]): Miss[] {
   const last = rounds.at(-1) as PolishRound;
   const path = roundFile(place, last.round);
+  const say = (message: string) => [refused(path, message)];
+  if (last.stop === "asked" && !last.cause) {
+    return say(
+      `${path} stops because the owner asked, without his words. Next: add them, such as ` +
+        `${HIS_WORDS}. If he did not ask, write "stop": null`,
+    );
+  }
+  const step = last.cause?.step;
+  if (last.stop === "no gain" && !(step && STEPS_BEFORE[place].includes(step))) {
+    const which = step ? `names ${step}, which does not come before ${SAID[place]}` : "has no step";
+    return say(
+      `${path} stops with "no gain", and its "cause" ${which}. Next: write ${causeAt(place)}`,
+    );
+  }
+  if (place !== "film" || last.stop === "asked") return [];
+
   const below = belowMeasure(place, last);
   const up = raised(place, rounds);
   const goOn = `go on: ${nextRound(place, last)}`;
-  const say = (message: string) => [refused(path, message)];
   if (!last.stop) {
-    const what = `${path} has no "stop", so polishing ${SAID[place]} is not finished`;
+    const what = `${path} has no "stop", so polishing the film is not finished`;
     if (below.length === 0) {
       return say(
         `${what}. Every part is at the measure. Next: write in it "stop": "at the measure"`,
       );
     }
+    const now = `. Or, if the owner asked to see it now: "stop": "asked" with his words, ${HIS_WORDS}`;
     if (up?.length === 0) {
       return say(
-        `${what}. The last two rounds raised no part. Next: write in it "stop": "no gain" and the ` +
-          `step where the cause lies, ${STEPS_BACK}, such as ${CAUSE}. Then ask the owner whether ` +
-          "to go back there",
+        `${what}. The last two rounds raised no part. Next: write in it "stop": "no gain" and ` +
+          causeAt(place) +
+          now,
       );
     }
-    return say(`${what}: ${below.join(", ")}. Next: ${goOn}`);
+    return say(`${what}: ${below.join(", ")}. Next: ${goOn}${now}`);
   }
-  if (last.stop === "at the measure" && below.length > 0) {
+  if (last.stop === "at the measure") {
+    if (below.length === 0) return [];
     return say(`${path} stops "at the measure", but ${below.join(", ")}. Next: ${goOn}`);
   }
-  if (last.stop === "no gain") {
-    if (!up) {
-      return say(
-        `${path} stops with "no gain" too early: that takes two rounds in a row that raise ` +
-          `nothing. Next: take the "stop" out and ${goOn}`,
-      );
-    }
-    if (up.length > 0) {
-      return say(
-        `${path} stops with "no gain", but the last two rounds raised ${listed(up)}. Next: take ` +
-          `the "stop" out and ${goOn}`,
-      );
-    }
-    if (!last.cause?.step) {
-      return say(
-        `${path} stops with "no gain" and does not name the step where the cause lies. Next: add ` +
-          `it, ${STEPS_BACK}, such as ${CAUSE}. Then ask the owner whether to go back there`,
-      );
-    }
-  }
-  if (last.stop === "asked" && !last.cause) {
+  if (!up) {
     return say(
-      `${path} stops because the owner asked, without his words. Next: add them, such as ` +
-        '"cause": {"why": "show me now, I have ten minutes"}. If he did not ask, write no "stop" and ' +
-        goOn,
+      `${path} stops with "no gain" too early: that takes two rounds in a row that raise ` +
+        `nothing. Next: take the "stop" out and ${goOn}`,
+    );
+  }
+  if (up.length > 0) {
+    return say(
+      `${path} stops with "no gain", but the last two rounds raised ${listed(up)} above the best ` +
+        `score before them. Next: take the "stop" out and ${goOn}`,
     );
   }
   return [];
@@ -397,11 +457,11 @@ function undrawn(
         ? `since ${SAID[place]} was first assembled, which is what round 0 judges`
         : `since round ${before.round}`;
     const message =
-      `${path} says that ${listed(left.map((w) => `"${w.id}"`))} ${left.length > 1 ? "were" : "was"} redone, but framevise has ` +
-      `drawn ${ids.length > 1 ? "scenes" : "scene"} ${listed(ids)} in no other way ${since}. ` +
-      `Next: change what carries ${left.length > 1 ? "those moments" : "that moment"}, ` +
-      `${listed(left.map(told))}; run ${make(place, ids)}; compare old and new, and write in ` +
-      `"redone" what you changed and which one stays, such as ${redoneLike(left[0]?.id ?? "")}`;
+      `${path} says that ${listed(left.map(told))} ${left.length > 1 ? "were" : "was"} redone, but ` +
+      `framevise has drawn ${ids.length > 1 ? "scenes" : "scene"} ${listed(ids)} in no other way ` +
+      `${since}. Next: change ${left.length > 1 ? "them" : "it"}; run ${make(place, ids)}; compare ` +
+      `old and new, and write in "redone" what you changed and which one stays, such as ` +
+      redoneLike(left[0]?.id ?? "");
     return [refused(path, message)];
   }
   return [];
@@ -442,12 +502,6 @@ const stood = (journal: Journal, slug: string, step: string): Stood[] =>
     };
   });
 
-/** The steps before each place's own whose submit can make anew what was judged there. */
-const STEPS_BEFORE: Record<PolishPlace, readonly string[]> = {
-  animatic: ["research", "concept"],
-  beat: ["research", "concept", "script", "styleframes"],
-  film: ["research", "concept", "script", "styleframes", "beat"],
-};
 const stepOf = (place: PolishPlace) => (place === "animatic" ? "script" : place);
 
 /** When the gate of `place` was last approved; 0 when it never was. */
@@ -463,14 +517,15 @@ const approvedOn = (journal: Journal, slug: string, place: PolishPlace): Stood |
 
 /**
  * The number of the round the next one of `place` answers: the last its approval stood on, or the
- * last there was when a later step back made the film anew. Undefined while its first loop runs.
+ * last there was when an earlier step was submitted again. Undefined while its first loop runs.
  */
-function answers(journal: Journal, slug: string, place: PolishPlace): number | undefined {
+function answers(journal: Journal, slug: string, place: PolishPlace) {
   const own = approvedOn(journal, slug, place);
   const back = kept(journal, slug, STEPS_BEFORE[place]).findLast(
     ({ inputs }) => inputs[place] !== undefined,
   );
-  return back && back.seq > (own?.seq ?? 0) ? Number(back.inputs[place]) : own?.round;
+  if (back && back.seq > (own?.seq ?? 0)) return { round: Number(back.inputs[place]) };
+  return own?.round === undefined ? undefined : { round: own.round, approved: true };
 }
 
 /**
@@ -495,17 +550,13 @@ function version0(
   return first < 0 ? jobs.length : first + 1;
 }
 
-/** Whether the owner sent this gate back, or any since he last approved this one. */
+/** Whether the owner sent this gate back, and no earlier step was submitted again since. */
 function sentBack(journal: Journal, slug: string, place: PolishPlace): boolean {
-  const seq = approvedAt(journal, slug, place);
-  return journal
-    .decisions(slug)
-    .some(
-      (d) =>
-        d.decision.verdict === "changes" &&
-        d.seq > seq &&
-        (seq > 0 || d.gate_id === `${slug}.${GATES[place]}`),
-    );
+  const answer = journal.decisions(slug).findLast((d) => d.gate_id === `${slug}.${GATES[place]}`);
+  if (answer?.decision.verdict !== "changes") return false;
+  return !journal
+    .submissions(slug)
+    .some(({ seq, stage }) => seq > answer.seq && STEPS_BEFORE[place].includes(stage.id));
 }
 
 /** The ids of the film's scenes; undefined when `film.json` does not say them. */
@@ -525,21 +576,26 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
   const first = step === "critique";
   if (!first && sentBack(journal, slug, place)) return [];
   const before = first ? undefined : answers(journal, slug, place);
-  const from = before ?? 0;
+  const from = before?.round ?? 0;
   const { rounds: all, miss } = readRounds(dir, place, from);
   const rounds = first ? all.slice(0, 1) : all;
   if (miss && !(first && rounds.length > 0)) return [miss];
   const start = rounds[0];
-  if (!start) return [noRound(place, from, first)];
+  if (!start) return [noRound(dir, place, from, first)];
 
   const scenes = scenesOf(dir);
   const drawn = new Set(
     journal.jobs(slug).flatMap((j) => Drew.safeParse(j.drew).data?.of?.beat ?? []),
   );
+  const last = rounds.at(-1) as PolishRound;
+  // The change he asked for after he approved: his words are its round.
+  if (before?.approved && rounds.length > 1 && last.stop === "asked" && last.cause) {
+    return strangers(place, last, scenes, drawn);
+  }
   const lacking = rounds.flatMap((r) => gaps(place, r, scenes, drawn));
   if (lacking.length > 0 || first) return lacking;
   const { judged } =
-    (step === "film" && before === undefined && stood(journal, slug, "critique").at(-1)) || {};
+    (step === "film" && from === 0 && stood(journal, slug, "critique").at(-1)) || {};
   if (judged !== undefined && judged !== JSON.stringify(start)) {
     const path = roundFile(place, 0);
     const message =
@@ -553,9 +609,11 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
     const message =
       `${path} is missing: the weakest moments of round ${from} were not redone, and the owner is ` +
       `never shown ${why}. Next: ${nextRound(place, start)}` +
-      (start.stop === "asked"
-        ? ". If he wants to see it now, tell him where the video lies; the gate opens after one round"
-        : "");
+      (before?.approved
+        ? `. Or, if he asked for the change himself, write only his words: ${askedLike(from + 1)}`
+        : start.stop === "asked"
+          ? ". If he wants to see it now, tell him where the video lies; the gate opens after one round"
+          : "");
     return [refused(path, message)];
   }
   const untold = rounds.slice(1).flatMap((round, i) => {
@@ -574,8 +632,17 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
   return undone.length > 0 ? undone : ending(place, rounds);
 }
 
+/** What the last round of the place before `place` still named weak, for the next one to look at. */
+function stillWeak(dir: string, place: PolishPlace): string {
+  const before = PolishPlace.options[PolishPlace.options.indexOf(place) - 1];
+  if (!before) return "";
+  const weak = readRounds(dir, before).rounds.at(-1)?.weakest ?? [];
+  if (weak.length === 0) return "";
+  return `Still weak in the last round of ${SAID[before]}, so look there too: ${listed(weak.map(told))}. `;
+}
+
 /** The refusal where the first round wanted is not there. */
-function noRound(place: PolishPlace, n: number, first: boolean): Miss {
+function noRound(dir: string, place: PolishPlace, n: number, first: boolean): Miss {
   const path = roundFile(place, n);
   if (n > 0) {
     const message =
@@ -590,7 +657,7 @@ function noRound(place: PolishPlace, n: number, first: boolean): Miss {
     `${path} is missing: nobody has judged ${SAID[place]} yet. Next: with ${SAID[place]} ` +
     `assembled, let a new viewer score it and write round 0: for each part (` +
     `${POLISH_PARTS[place].join(", ")}) a score from 1 to 10, the second and the reason, and the ` +
-    `three weakest moments. ${then}. One entry of each, filled in: ${SHAPE}`;
+    `three weakest moments. ${then}. ${stillWeak(dir, place)}One entry of each, filled in: ${SHAPE}`;
   return refused(path, message);
 }
 
@@ -602,7 +669,7 @@ export function keepPolish(journal: Journal, { slug, dir }: Of, step: string): v
   const place = PLACES[step];
   const inputs: Inputs = {};
   if (place) {
-    const { rounds } = readRounds(dir, place, answers(journal, slug, place) ?? 0);
+    const { rounds } = readRounds(dir, place, answers(journal, slug, place)?.round ?? 0);
     const last = rounds.at(-1);
     if (last) inputs.round = String(last.round);
     if (step === "critique" && rounds[0]) inputs.judged = JSON.stringify(rounds[0]);
@@ -610,7 +677,7 @@ export function keepPolish(journal: Journal, { slug, dir }: Of, step: string): v
   for (const later of PolishPlace.options) {
     if (!STEPS_BEFORE[later].includes(step)) continue;
     const last = readRounds(dir, later).rounds.at(-1);
-    if (last && (step === "script" || last.stop === "no gain")) inputs[later] = String(last.round);
+    if (last) inputs[later] = String(last.round);
   }
   if (!place && Object.keys(inputs).length === 0) return;
   inputs.jobs = String(journal.jobs(slug).length);
