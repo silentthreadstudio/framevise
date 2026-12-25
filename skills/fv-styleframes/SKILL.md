@@ -23,7 +23,6 @@ looks. Then ask the story three questions. Each answer is one look.
 
 Write the line that the user will read: "It is made of **(stuff)**, because **(something true in this
 story)**." Three for a fish that was seen once, by lamplight, in 1932:
-
 - *Engraving:* "All that is left of it is a drawing in a book, so the film looks like that plate."
 - *Night:* "Nobody saw more than the lamp reached, so you do not either."
 - *Plaster:* "There was never a specimen, so it is a pale cast, and only what was alive has a colour."
@@ -70,11 +69,7 @@ Its faults show only in motion. Put each look into the scene once, and render al
 rm -rf beats/<scene>/look && cp -R looks/night/look beats/<scene>/look
 ```
 
-Then this line alone, again and again until it says `done` (`pending` means it still draws):
-
-```sh
-{{profile.cli.name}} render <scene> --format 16x9 --json
-```
+Then `{{profile.cli.name}} render <scene> --format 16x9 --json`, only this, until it says `done`. Then:
 
 ```sh
 F='.fv/frames/<scene>/16x9.noindex/*.png'
@@ -83,9 +78,8 @@ ffmpeg -v error -y -pattern_type glob -i "$F" -vf "select=between(n\,60\,62),cro
 ffmpeg -v error -y -framerate 30 -pattern_type glob -i "$F" -pix_fmt yuv420p turns/night.mp4
 ```
 
-The scene, three pictures a second, up to 10 s (longer: `15` for `10` in the first line); three neighbouring frames at
-full size (`60` to `62` and `crop` are examples: choose where something moves or grows, inside the scene, or no picture
-comes); a film for the user. Look for:
+You get the first 10 s, three pictures a second (longer: `15` for `10`); three neighbouring frames at full size (choose
+your own for `60`, `62` and `crop`: where something moves or grows); a film for the user. Look for:
 
 - **Texture that crawls.** It is fixed to what stands still, or rides whole with its thing. Its slant, gaps and
   number never follow a size that changes: a growing bar uncovers more of a hatching that begins at its foot.
@@ -120,17 +114,15 @@ turn the frame grey: the main thing must still come first.
 | Cheap | Made |
 |---|---|
 | a small thing in a large empty frame | it fills half of the width, or goes off the edge |
-| the default typeface, white, centred | letters of the same age and stuff as the picture |
 | everything in the same middle grey | three steps: one dark, one middle, one light, unequal in area |
 | a glow on everything | one or two lights, each a thing that shines |
-| shadows that point in different directions | one light: say where it stands, and check each shadow |
 | an outline round everything | shapes told apart by light and dark; a line only where it says more |
 | perfect circles in "paper" | the stuff's own faults: a cut, a slip of the press |
 
 **Open each picture itself, at full size, then 270 px wide.** What is seen first? Cover the words: is it
-still this story? Then all looks side by side, small and grey: can you
-still tell them apart? Mend the weakest first, by the picture, not its spacing. **Three tries for each look
-at least:** the first is ordinary. One that stays ordinary is not offered: two good ones beat three.
+still this story? Then all looks side by side, small and grey: can you still tell them apart? Mend the weakest
+first, by the picture, not its spacing. **Three tries for each look at least:** the first is ordinary. One that
+stays ordinary is not offered: two good ones beat three.
 
 ## 7. Under 20 minutes
 
@@ -155,5 +147,4 @@ for your pick, say it with one reason, after the pictures.
 3. `film.json`, only `world.tokens` (colours and type, names and strings) and `formats.<id>.floors`
    (`textPx`, `labelCapPx`, `codePx` when code is shown).
 
-Light, shadow and drawn people: `fv-light`. One idea in the frame; screens, and small text in them that
-nobody has to read: `fv-frame`.
+Light, shadow and drawn people: `fv-light`. One idea in the frame, and drawn screens: `fv-frame`.
