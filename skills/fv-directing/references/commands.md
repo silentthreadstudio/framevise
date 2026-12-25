@@ -1,8 +1,8 @@
 # Commands
 
 Each takes `--json` (one JSON object on stdout) and `--film <dir>`; without it the film is the nearest `film.json` at or
-above this folder; `--help` after any of them lists the rarer flags. `render`, `mix`, `assemble` and `job run` answer within 45 seconds: while `status` is `pending`, run the
-**same** command again; it starts no second job.
+above this folder; `--help` lists the rarer flags. `render`, `mix`, `assemble` and `job run` answer within 45 seconds: while
+`status` is `pending`, run the **same** command again; it starts no second job.
 
 | Exit | Meaning | Do |
 |---|---|---|
@@ -39,9 +39,11 @@ above this folder; `--help` after any of them lists the rarer flags. `render`, `
   that say what to mend. It asks for: every path in `expects`; a valid `film.json`, `concept.json` and `idea.md`; a
   source, a measurement or a `notAClaim` reason in `research/facts.json` for each number in `script.md` and `world.text`;
   renders and `times.js` of the files as they are now; the polish rounds. `notes` are worth doing and refuse nothing.
-  `look` wants a `stylesheet.md` that begins with `The pick: <look>`, the look that the user chose.
+  `look` wants a `stylesheet.md` that begins with `The pick: <look>`, the look that the user chose. **A wish given with the
+  pick** ("paper, but redder"): paint it in the scene's `look/` now, and write it in `stylesheet.md`; they see it in the motion
+  test. It makes another look of it (another material, another light)? A new still first: back to the style frames.
   At `concept` offer every option of `concept.json`, word for word its `sentence`; at `styleframes` every look.
-- A file changed while its gate waits makes the approval impossible: submit again, open the gate again.
+- Change no file while its gate waits: the user could not approve, and nothing can be drawn until they press "changes".
 - `{{profile.cli.name}} status --json`: the step, open gates, jobs, notes, what waits for the user.
 
 ## Draw
@@ -67,16 +69,13 @@ above this folder; `--help` after any of them lists the rarer flags. `render`, `
 
 ### How long the whole film takes to draw
 
-Under 20 minutes, and known **before** a look is offered. The time beside a style frame is a first hint only: most of it is the
-renderer's start. So for each look, at `styleframes`:
+It must be under 20 minutes. The time of one style frame says nothing: most of it is the renderer's start, so tell no time with
+the looks. At `beat`, once the scene is painted, `render`'s own `note` says it: tell the user. At 60 frames a second everything
+takes twice as long as at 30: a film of 30 s can pass 20 minutes.
 
-1. Keep a copy of the hardest scene's `look/` in `turns/`. Copy `looks/<look>/look/` over it, and time `render <scene>` from the call
-   to `done`. Open one frame: is it painted in that look? After the last look put the old `look/` back.
-2. That time × length of the film ÷ length of the scene = the whole film, in one format. Say it beside the look.
-
-Take the short scene if the hardest is long: 30 frames or more. The `look` step copies the picked look in again. At `beat` the
-render's own `note` says it exactly. At 60 frames a second everything takes twice as long as at 30: a film of 30 s can pass
-20 minutes.
+**A look that is surely heavy** (3D, much blur, thousands of parts) you time before you offer it: keep a copy of the hardest scene's
+`look/` in `turns/`, copy `looks/<look>/look/` over it, time `render <scene>` from the call to `done`, put the old `look/` back. That time
+× length of the film ÷ length of the scene. Over 20 minutes: make it lighter, or offer another.
 
 ## Sound and files
 
@@ -86,12 +85,8 @@ render's own `note` says it exactly. At 60 frames a second everything takes twic
   [--author <name>] --json`: copies a file into the film and writes its row in `manifest.jsonl`, which is never edited: give all
   you know. `<c>`: `image`, `image-edit`, `video`, `model3d`, `music`, `voice`, `sfx`, `capture`, `render` or `font`. A page
   draws only files in its own folder: copy pictures and fonts there.
-- `{{profile.cli.name}} job run voice [--speed <n>] [--id <take>] --json`: speaks `voice/lines.json`,
-  `{ "lines": ["A cache is a bet."], "spoken": { "$5": "five dollars" } }`, each line word for word from `script.md`, `spoken`
-  for odd names and every amount. The free local voice; `--voice <name>` only when the user named another. `done` returns
-  `heard`, each `line` and how it is `said`: show the user every line, and let them listen before anything is timed to it. Then
-  put the returned `sources` into `film.json`, and give each scene `"voice": { "slice": [from, to], "at": 0 }`. If the voice is
-  not installed, the refusal says what to run and its size: ask the user first.
+- `{{profile.cli.name}} job run voice [--speed <n>] [--id <take>] --json`: speaks `voice/lines.json`. Fields and steps:
+  [sound files](../../fv-beat-plan/references/sound-files.md#the-voice).
 - `{{profile.cli.name}} job list --json`, `{{profile.cli.name}} job cancel <id> --json`: what runs, and stop it.
 
 ## The user's side
@@ -110,39 +105,47 @@ render's own `note` says it exactly. At 60 frames a second everything takes twic
 
 ### A copy for the phone
 
-Outside the film folder, so that nothing of the film changes; under about 20 MB:
+Outside the film folder, so that nothing of the film changes; under about 20 MB. Only some seconds of it: `-ss <from> -t <length>`
+before `-i`.
 
 ```sh
 ffmpeg -v error -y -i <video> -vf "scale=720:720:force_original_aspect_ratio=increase:force_divisible_by=2" -crf 26 \
   -c:a aac -movflags +faststart <folder outside>/animatic.mp4
 ```
 
-If you cannot attach files, give the full path, alone on its line. Say that the copy is smaller than the film.
+You cannot attach files? Say that the link shows it. A path only when they ask for one.
 
 ## Polish rounds
 
 At `script`, `beat` and `film` the user is never shown the first try. How to judge and redo: `fv-eye`. What the engine reads is
-one file for each round, `critique/rounds/<animatic|beat|film>/<n>.json`, from 0. A missing or unfinished one is refused, with
-its whole form in the message.
+one file for each round, `critique/rounds/<animatic|beat|film>/<n>.json`, from 0. Copy an example and change it: animatic
+[1](../../fv-eye/examples/rounds/animatic/1.json), motion test [1](../../fv-eye/examples/rounds/beat/1.json), film
+[0](../../fv-eye/examples/rounds/film/0.json) and [1](../../fv-eye/examples/rounds/film/1.json).
 
-- **`assemble` first, then round 0.** What was redone counts only from the first assembled video on. For the film, round 0
+- **`assemble` first, then round 0.** What was redone counts only from the first assembled video on, at
+  `beat` from the first `assemble --beat`. For the film, round 0
   belongs to `critique`, and is not changed afterwards.
-- **`scores`:** `argument`, `transitions`, `shapes`, `reading`; at `beat` and `film` also `animation`, `look`, `sound`. Each with
-  its second and its reason.
+- **`scores`:** `argument`, `transitions`, `shapes`, `reading`; at `beat` and `film` also `animation`, `look`, `sound`.
 - **`weakest`:** three moments, each with its scenes. At `beat` and `film` movement opens only in a scene named here.
-- **`redone`,** from round 1, one for each of the three before: `{ "id", "change": "<what>", "kept": "new", "why" }`, or `"old"` when
-  the first one was better. The scene must have been drawn anew.
+- **`redone`,** from round 1, one for each of the three before. The scene must have been drawn anew.
 - **`by`:** `viewer`, or `maker` when you judged your own work.
 - **How many.** `script` and `beat`: round 0 and one real round 1, whatever the scores. Tell the user in one line what is still
-  weak: the next step's round 0 looks there too. Only `film` goes on until its last round has a `stop`: `at the measure` (every part 8, or
-  the score of the film beside it) or `no gain` (two rounds raised no part above its best score so far; `cause` names the step to
-  go back to: ask the user).
-- **The user speaks up meanwhile:** their exact words go into `cause.why` of that round. A change they ask for is one of its
-  weakest moments. "Show me now" is `"stop": "asked"`; before round 1 it opens no gate, so send the file.
-- **They want a change after they approved:** the next round is only their wish: `scores` and `redone` `[]`, that one moment in
-  `weakest`, `"stop": "asked"`, their words in `cause.why`. Then change it, make it anew, submit, open the gate.
-- **"Changes" at a gate** needs no new round at that gate. Once an earlier step is submitted again, the steps after it need their
-  rounds again.
+  weak. Only `film` goes on until its last round has a `stop`: `at the measure` (every part 8, or more where the film beside it
+  has more) or `no gain` (two rounds raised no part above its best score so far; `cause` names the step to go back to: ask the
+  user).
+
+### The user asks for a change
+
+| They | Do |
+|---|---|
+| write it while you still work, before the gate is open | their exact words go into `cause.why` of the next round, and the change is one of its `weakest`. "Show me now" is `"stop": "asked"`; before round 1 it opens no gate, so send the file |
+| write it only in the chat, and the gate waits | nothing can be drawn or submitted now: ask them to press "changes" there. Then the next row |
+| pressed "changes" | mend, draw, `submit`, open the gate: no new round. Movement at `beat` or `film`: the wish round first |
+| ask after they approved the animatic or the film | change it, `submit` that step: refused, and so opened again. Draw, the wish round, `submit`, open the gate |
+| ask after they approved the motion test | paint: change it now, at `build`. Movement: at `film`, as one of the `weakest` of a round. Say when they will see it |
+
+**The wish round** is the next `<n>.json`: `"by": "maker"`, `scores` and `redone` `[]`, that one moment in `weakest`, `"stop":
+"asked"`, their words in `cause.why`. Once an earlier step is submitted again, the steps after it need full rounds again.
 
 ## Going back a step
 

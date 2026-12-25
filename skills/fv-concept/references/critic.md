@@ -1,5 +1,12 @@
 # Concept critic
 
+**For the main session.** Give one new subagent everything below the line and the film folder, and no opinion. Mend what
+fails and run it once more; if that changes what happens, tell the user that beat again. Write the last answer into
+`critic` as it is: `failed` holds `{ "question", "why" }` for each failure, and for a part that it names under `feeling`.
+No subagents: answer it yourself, `"by": "author"`.
+
+---
+
 You judge concept options that you did not write. Change no file. Read `idea.md`, the research, `concepts.md`
 and `concept.json`. Judge what they say, not what you could add.
 

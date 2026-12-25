@@ -70,7 +70,7 @@ pictures, and how to test them on a stranger: `fv-plot`, [the pictures](../fv-pl
 | `feeling` | what the viewer should feel |
 | `tension` | the two things that pull against each other |
 | `carrier` | what stays, what changes it, and why; or "nothing stays, because …" |
-| `grammar` | how one beat becomes the next, and the pace |
+| `grammar` | for each beat: what stays into the next one, and what causes the change; then the pace. A cut has its reason |
 | `music` | the plan, or "none" and why |
 | `material` | a list of `{ "what", "path" }` or `{ "what", "url" }`: real things the film shows, never a note; `[]` for none |
 | `technique` | from `fv-connect`, `fv-shapes`, `fv-techniques` or your own, and why it carries this subject |
@@ -79,11 +79,7 @@ pictures, and how to test them on a stranger: `fv-plot`, [the pictures](../fv-pl
 | `drivenBy` | the real data or recording behind the picture, or "none" and what replaces it |
 | `critic` | `{ "by": "critic", "failed": [] }`, below |
 
-**The critic.** The main session gives one new subagent the whole text of [the critic](references/critic.md)
-and the film folder, and no opinion. Mend what fails and run it once more; if that changes what happens,
-tell the user that beat again. Write the last answer down as it is: `failed` holds `{ "question", "why" }`
-for each failure and for a part it names under `feeling`. No subagents: answer it yourself, `"by":
-"author"`.
+**The critic** is a new subagent, or you: [how](references/critic.md).
 
 ## 5. Show it
 

@@ -14,17 +14,11 @@ look twice at what comes out.
 
 ## The loop
 
-1. **Ask:** `{{profile.cli.name}} next --json`. It names the step, its `skill`, `agent` and `refs`, the
-   files it `expects`, and a `brief`: the step's own rules. **Load** the skill; `none`: the `brief` says all.
-2. **Do it** yourself, or give the `agent` the step id, `refs`, `expects`, `brief` and the user's exact
-   words. An agent cannot reach the user: it returns, you talk and submit.
-3. **Submit:** `{{profile.cli.name}} submit <step> --json`. Mend each miss, submit again.
-4. **No gate named?** Go straight on with 1. **A gate?** `{{profile.cli.name}} gate open <step> --json`, send
-   the message below, then `{{profile.cli.name}} gate wait <gate_id> --json`, again while `pending`.
-5. **Decided:** read the decision and every note, then 1.
+It is in the project's rules: `next`, the named skill, `submit`, the gate. What they do not say:
 
-Never decide a gate, close a note or edit the journal. Commands, fields, exit codes:
-[commands](references/commands.md).
+- An `agent` gets the step id, `refs`, `expects`, `brief` and the user's exact words. It cannot reach the user: it returns,
+  you talk and submit. A `skill` of `none`: the `brief` says all.
+- Commands, fields, exit codes: [commands](references/commands.md).
 
 ## What the user sees, in this order
 
@@ -33,8 +27,8 @@ Never decide a gate, close a note or edit the journal. Commands, fields, exit co
 | **Idea** | `research`, `concept`; no gate | three tiny stories in the chat, then the one they take, second by second, until they say yes | none, it is text |
 | **Storyboard** | `concept` | that story in 4 to 8 simple still pictures, one a second, silent | SKETCH |
 | **Animatic** | `script` | the whole film in the same flat shapes, moving, with basic sound | SKETCH |
-| **Style frames** | `styleframes` | one moment in 2 or 3 looks, each with the time that the whole film would take to draw | TEST |
-| **Motion test** | `beat` | 3 to 10 s of the hardest part, finished | TEST |
+| **Style frames** | `styleframes` | one moment in 2 or 3 looks, as pictures side by side | TEST |
+| **Motion test** | `beat` | 3 to 10 s of the hardest part, finished, and how long the whole film will take to draw | TEST |
 | **Film** | `film` | the film, after its polish rounds. Never the first try | FINISHED FILM |
 
 `research`, `look`, `build`, `assemble` and `critique` have no stop: one line of news, and on. (Older
@@ -58,14 +52,16 @@ ask, go. How, command by command: [going back](references/commands.md#going-back
 
 - **First say what you will make:** what, how it looks, how long, which shape, what you assumed. Two
   lines, in the same message as the ideas.
-- **After each yes, before you work: one line,** what you make now and what they see next. "Drawing it now.
-  You get eight simple pictures in about five minutes."
-- **A first picture about 5 minutes after the yes to the story:** the storyboard, or its first and last
-  picture. Then **news every 5 minutes** of work: one line, what is done and what runs now.
+- **After each yes, before you work: one line,** what you make now and what they see next. "Drawing it now:
+  you get eight simple pictures."
+- **A first picture about 5 minutes after the yes to the story:** the storyboard, or its first and last picture.
+- **News while you work,** one line: what is done, what runs now. You cannot write while an agent works. So give out
+  work in parts of about 5 minutes, or do it yourself, and write between the parts. Never promise a time that you
+  cannot keep.
 - **One thing at a time:** one film, one step, one question. Never a list of things to
   judge, never a small exercise in place of their film.
-- **Short,** for a phone: under 100 words (told stories may be longer), their language, no file names, no
-  step names of the engine, no praise of your own work.
+- **At most 60 words in a message,** the stories apart: it is read on a phone. Their language, no step names of the
+  engine, no file path unless they ask, no praise of your own work.
 - **"Good" is not a yes, silence neither.** What to offer then: `fv-idea`, "Hear the answer".
 - **Never choose a look for them.** Show pictures of the same moment. Asked for your pick, give it with one
   reason; they still press.
@@ -77,39 +73,30 @@ ask, go. How, command by command: [going back](references/commands.md#going-back
 
 ## The message at a gate
 
-Attach the file itself, small enough for a phone: [how](references/commands.md#a-copy-for-the-phone). The
-gate's link opens only on the computer that makes the film. A yes in the chat is not the approval: ask
-them to press it there.
+Attach the file itself, [small enough for a phone](references/commands.md#a-copy-for-the-phone). A yes in the chat is not
+the approval: the link is, and it opens only on the computer that makes the film. So it stands last.
 
 ```
-<SKETCH | TEST | FINISHED FILM> · <seconds> · <with sound | silent>
-It tests: <one thing>
+<SKETCH | TEST | FINISHED FILM>, <seconds>, <with sound | silent>. It tests <one thing>.
 Look at: <what to watch, with its second; never what it means>
 Ignore: <what is not done yet>
+
 <one question>
-Yes, or what to change: <url>
+
+Opens on your Mac: <url>
 ```
 
-*A storyboard:*
+*An animatic:*
 
-> **SKETCH** · 6 s · silent
-> It tests: the story, nothing else.
-> Look at: the fourth picture.
-> Ignore: the plain drawing, no movement, no sound.
+> **SKETCH**, 8 s, with rough sound. It tests how the film moves.
+> Look at: the mitten, from 3 to 5 s.
+> Ignore: colour and light. They come next.
+> I measured the sound, but nobody has heard it yet.
 >
-> What happens in it, in your words?
-> Yes, or what to change: http://… (opens on the computer that makes the film)
+> Do you want to see this one finished?
+>
+> Opens on your Mac: http://…
 
-*Style frames:*
-
-> **TEST of the look** · 3 stills of the same second
-> It tests: what the film is made of.
-> Look at: the mitten and the light on it.
-> Ignore: movement. These are single pictures.
->
-> A: wool and frost, about 6 minutes to draw the film
-> B: cut paper, about 4
-> C: ink on wet paper, about 15
->
-> Which one is your film: A, B or C?
-> Pick it here: http://… (opens on the computer that makes the film)
+The one question: at the storyboard "What happens in it, in your words?" · at the style frames "Which one is your film:
+A, B or C?", each with three words for what it is made of · at the motion test "Shall the whole film look like this?" ·
+at the film "Is this your finished film?"
