@@ -55,13 +55,15 @@ const farSea = path("", "sea-far", painting),
 // THE TRACE: the same outline, in the colour of bare paper. The boat uncovers it as it goes.
 const empty = path(BOAT, "empty", frame);
 
+// Its shadow lies on the wall, so it goes behind the bowl and never has to be switched off.
+const shadow = path(BOAT, "shade");
+
 // ---- the bowl: back water, the boat, front water, what swims in it, glass
 disc(bowl.x, bowl.y, bowl.r - 4, "cut", make("clipPath", { id: "round" }));
 const inside = { "clip-path": "url(#round)" };
 const back = path("", "water", make("g", inside, world));
 
-const shadow = path(BOAT, "shade"),
-  boat = make("g", {}, world);
+const boat = make("g", {}, world);
 const thick = path(BOAT, "boat-side", boat);
 path(MAST, "mast", boat);
 path(SAILS, "sail", boat);
@@ -126,7 +128,9 @@ const last = inPicture(GO),
   TIPPED = lean(GO);
 const FALL = Math.sqrt((2 * (bowl.level - from[1])) / G),
   HIT = GO + FALL;
-const sideways = (bowl.x - 20 - from[0]) / FALL;
+// It tips over the edge: its speed to the side grows for PUSH seconds, then nothing pushes any more.
+const PUSH = 0.24;
+const sideways = (bowl.x - 20 - from[0]) / (FALL + PUSH / 2);
 // Its own turning, one curve from the first doubt to the last rocking: no seam where it lets go.
 const own = curve([
   [EDGE - 0.05, 0],
@@ -155,15 +159,22 @@ function boatAt(t) {
   if (t <= GO) {
     const p = inPicture(t);
     const [x, y] = onWall(t, p.x, p.y);
-    return { x, y, turn: rides(t) + lean(t) + own(t), out: p.over };
+    const s = Math.max(0, t - GO + PUSH);
+    return {
+      x: x + (sideways * s * s) / 2 / PUSH,
+      y,
+      turn: rides(t) + lean(t) + own(t),
+      out: p.over,
+    };
   }
   const s = Math.min(t, HIT) - GO;
+  const braked = t < HIT ? 0 : 1 - Math.exp(-9 * (t - HIT));
   const calm = 5 * Math.sin(2.1 * t) * span(t, HIT + 1.4, HIT + 2.4);
   const y = t < HIT ? from[1] + (G * s * s) / 2 : bowl.level + calm;
   const under =
     t < HIT ? 0 : t < HIT + 0.24 ? glide(t, [HIT, 0, 1500], [HIT + 0.24, 196, 0]) : deep(t);
   return {
-    x: from[0] + sideways * s - 30 * travel(t, HIT, HIT + 0.9),
+    x: from[0] + sideways * (PUSH / 2 + s + braked / 9),
     y: y + under,
     turn: TIPPED + own(t),
     out: 1,
@@ -232,7 +243,6 @@ play((t) => {
   const far = b.out * (t < GO ? 20 : 20 + 34 * span(t, GO, GO + 0.3));
   put(shadow, {
     transform: `translate(${b.x + far} ${b.y + 1.3 * far}) ${pose}`,
-    visibility: t < HIT - 0.14 ? "visible" : "hidden",
   });
 
   put(back, { d: surface(t) });
