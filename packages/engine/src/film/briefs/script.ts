@@ -10,6 +10,7 @@ export const BRIEF: readonly string[] = [
   `A rest over ${MAX_NEAR_STILL_SECONDS} s needs intendedStill with its reason; at most ${MAX_STILL_SHARE * 100} % of the film is still.`,
   "A page that draws another file writes its path out: never build it by script.",
   "Do one polish round before submit: critique/rounds/animatic/<n>.json, from 0 (fv-eye).",
-  "If the story is what fails, go back: write why in concepts.md, then framevise submit concept with no --option.",
-  "That submit is refused and opens the storyboard again: draw the new one, then submit it with its --option.",
+  "If the story is what fails, go back. If the animatic's gate waits, the user first answers it with changes.",
+  "Write why in concepts.md and the new story in concept.json, then framevise submit concept with no --option.",
+  "That submit is refused and opens the storyboard again: draw and render the new one, then submit it with --option.",
 ];

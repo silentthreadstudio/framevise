@@ -58,7 +58,7 @@ describe("stage briefs", () => {
   test("critique has a stranger look and score, and a maker who judges says so", () => {
     const critique = briefFor("critique").join("\n");
     assert.match(critique, /new fv-viewer says what it saw, then fills in the scorecard/);
-    assert.match(critique, /you judge your own film\. Tell the owner/);
+    assert.match(critique, /you judge your own film\. Tell the user/);
   });
 
   test("each step that is polished names its own folder of rounds, and the skill that has the loop", () => {
@@ -77,7 +77,7 @@ describe("stage briefs", () => {
   test("a step that can fail says the submit that opens the one before it", () => {
     assert.match(
       briefFor("script").join("\n"),
-      /concepts\.md, then framevise submit concept with no --option/,
+      /concepts\.md and the new story in concept\.json, then framevise submit concept with no --option/,
     );
     assert.match(
       briefFor("styleframes").join("\n"),
@@ -91,8 +91,8 @@ describe("stage briefs", () => {
 
   test("film locks the story and says how a note is handed back", () => {
     const brief = briefFor("film").join("\n");
-    assert.match(brief, /Locked until his note asks: scenes, their order and length, words/);
-    assert.match(brief, /movement too, but in a scene a round names/);
+    assert.match(brief, /Locked until the user's note asks: scenes, their order and length, words/);
+    assert.match(brief, /Movement is locked too, except in a scene that a round names/);
     assert.match(brief, /framevise note ready <id> --fix <file> --say/);
   });
 
@@ -124,11 +124,12 @@ describe("stage briefs", () => {
     assert.match(concept, /before any file: three tiny stories/);
     assert.match(concept, /beat by beat until the user says yes .*concepts\.md/);
     assert.match(concept, /storyboard, sketches\/<id>\/<format>\.html: 4 to 8 s/);
+    assert.match(concept, /framevise render sketches\/<id> and look at the strip before submit/);
   });
 
   test("styleframes shows looks of one moment, each offered, and never picks for the owner", () => {
     const styleframes = briefFor("styleframes").join("\n");
-    assert.match(styleframes, /one moment of the film in 2 or 3 looks.*Never pick it for him/);
+    assert.match(styleframes, /one moment of the film in 2 or 3 looks.*Never pick for them/);
     assert.match(styleframes, /looks\/<look>\/, a whole copy of that scene's folder/);
     assert.match(styleframes, /Offer every look: .*--option <look>=/);
   });
@@ -147,8 +148,9 @@ describe("stage briefs", () => {
   test("look writes down the pick, and says what to do in a film with none", () => {
     const look = briefFor("look").join("\n");
     assert.match(look, /the pick in decisions\/styleframes\.json/);
-    assert.match(look, /No looks\/ in inputs: an older film/);
-    assert.match(briefFor("styleframes").join("\n"), /No looks\/ in expects: an older film/);
+    assert.match(look, /^No looks\/ in inputs: an older film/);
+    assert.match(briefFor("styleframes").join("\n"), /^No looks\/ in expects: an older film/);
+    assert.match(briefFor("beat").join("\n"), /No looks\/ in inputs: an older film.*submit look/);
   });
 
   test("concept says what counts as material", () => {
