@@ -169,7 +169,7 @@ globalThis.sky = (() => {
       });
 
       [now, then, centre].forEach(([x, y], i) => {
-        put(names[i], { x: x + (i === 0 ? -34 : 34), y: y + 19, opacity: s.names[i] });
+        put(names[i], { x: x + (i === 0 ? -34 : 34), y, opacity: s.names[i] });
       });
       if (count && s.count) count.textContent = s.count;
       titles(t);

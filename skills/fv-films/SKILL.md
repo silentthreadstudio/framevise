@@ -60,7 +60,8 @@ Change one thing, render that scene, look, then change the next.
   it changes there. The scene before ends in it and the scene after begins in it.
 - **One thing first** (must). One line, seen close, with three seconds of its own. 730 lines mean
   something only to somebody who has understood one.
-- **The clock never stops** (good). Also at rest the planets go on slowly, so no picture is frozen.
+- **Something always moves** (good). At rest the planets go on slowly; where they wait for a line, the
+  camera comes nearer. No picture is frozen.
 - **A quiet second before the turn** (good). Picture and sound both rest; so the turn is felt.
 - **No sound without a cause** (must). A bell is a line that was born, and its height is the length of
   that line. When a time in the picture moves, run `node sound.mjs` again, and add the files under

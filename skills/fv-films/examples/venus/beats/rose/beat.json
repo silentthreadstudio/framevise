@@ -44,5 +44,27 @@
   "roots": {
     "16x9": "beats/rose/16x9.html",
     "9x16": "beats/rose/9x16.html"
-  }
+  },
+  "glanceAreas": [
+    {
+      "box": {
+        "16x9": {
+          "x": 860,
+          "y": 40,
+          "w": 980,
+          "h": 1000
+        },
+        "9x16": {
+          "x": 20,
+          "y": 700,
+          "w": 1040,
+          "h": 1060
+        }
+      },
+      "from": {
+        "t": 2.4
+      },
+      "glance": "the drawn figure: hundreds of thin lines and points, and no words in it"
+    }
+  ]
 }

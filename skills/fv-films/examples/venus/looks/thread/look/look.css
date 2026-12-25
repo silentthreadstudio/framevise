@@ -42,8 +42,9 @@ body {
 .name-earth,
 .name-venus,
 .name-sun {
-  font-size: 66px;
+  font-size: 90px;
   fill: #33261a;
+  dominant-baseline: central;
 }
 .name-earth {
   text-anchor: end;

@@ -46,8 +46,9 @@ body {
 .name-earth,
 .name-venus,
 .name-sun {
-  font-size: 58px;
+  font-size: 62px;
   font-weight: 700;
+  dominant-baseline: central;
 }
 .name-earth {
   fill: #2f6fc0;
@@ -55,4 +56,9 @@ body {
 }
 .name-sun {
   fill: #1d2433;
+}
+.tall .name-earth,
+.tall .name-venus,
+.tall .name-sun {
+  font-size: 78px;
 }

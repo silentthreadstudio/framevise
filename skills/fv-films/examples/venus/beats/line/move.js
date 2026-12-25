@@ -21,12 +21,13 @@ function dayAt(t) {
 sky.play((t) => {
   const day = dayAt(t);
   const go = (key, from) => sky.between(t, cues.leave, dur, from, rose[key]);
-  const name = arrive(t, 0.2, 0.6) * (1 - travel(t, cues.leave, cues.leave + 0.4));
+  const name = arrive(t, 0.2, 0.6) * (1 - travel(t, cues.leave - 0.3, cues.leave + 0.1));
   return {
     day,
     grown: (i) => arrive(t, cues.line[i] ?? dur + 1, (cues.line[i] ?? dur + 1) + 0.3),
     path: [tail, day],
-    zoom: go("zoom", [1.02, 0]),
+    // While the planets wait, the camera still comes nearer: no picture stands still.
+    zoom: t < cues.leave ? 1.02 + 0.035 * (t - cues.leave) : go("zoom", [1.02, 0.035]),
     x: go("x", [-0.83, 0]),
     // The camera goes down with the planets, so that the newest line is always in the middle.
     y: sky.between(t, cues.line[1], dur, [0.06, 0], rose.y),
