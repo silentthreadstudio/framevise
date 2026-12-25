@@ -4,242 +4,54 @@
  * journaled record, as `assemble` leaves.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import {
   closeSync,
-  copyFileSync,
   ftruncateSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import { after, describe } from "node:test";
-import {
-  DEFAULT_HYPERFRAMES_VERSION,
-  DEFAULT_STAGES,
-  type FilmLock,
-  type Verdict,
-} from "@framevise/spec";
-import { buildCueFile } from "../../src/api/cues.ts";
-import { openFilms } from "../../src/api/films.ts";
+import { describe } from "node:test";
+import { DEFAULT_STAGES, type FilmLock } from "@framevise/spec";
 import { createPage } from "../../src/api/page.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
-import { writeRegistry } from "../../src/client/index.ts";
-import { fileDigest } from "../../src/film/fingerprint.ts";
 import { differences, lockOf, moved, pageLines } from "../../src/film/lock.ts";
-import { pictureOf } from "../../src/film/made.ts";
-import { readFilm } from "../../src/film/read.ts";
 import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
-import { openJournal } from "../../src/journal/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
-import { keepFrames } from "../helpers/frames.ts";
 
-const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-lock-")));
-after(() => rmSync(tmp, { recursive: true, force: true }));
+import {
+  type BeatJson,
+  beat,
+  type FilmJson,
+  film,
+  floors,
+  format,
+  type Json,
+  type Rig,
+  rig,
+  SIZES,
+} from "./two-scenes.ts";
 
-type Json = Record<string, unknown>;
-const SIZES = { "9x16": [64, 96], "16x9": [96, 64], "4x5": [64, 80] } as const;
-type Format = keyof typeof SIZES;
-
-function video(w: number, h: number): string {
-  const file = join(tmp, `${w}x${h}.mp4`);
-  execFileSync("ffmpeg", [
-    ...["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=gray:s=${w}x${h}:r=25`],
-    ...["-frames:v", "5", "-pix_fmt", "yuv420p", file],
-  ]);
-  return file;
-}
-
-const format = ([w, h]: readonly [number, number]) => {
-  const box = { x: 0, y: 0, w, h };
-  return { w, h, safe: { title: box, action: box, captions: box }, floors: floors(24) };
-};
-const floors = (px: number) => ({ textPx: px, labelCapPx: px });
-
-let films = 0;
-
-/** A film of scenes b1 and b2, at the step after `concept`, whose grey film is not yet sent. */
-async function rig(
-  definition: Json = stageGraph() as unknown as Json,
-  /** Changes the film before anything of it is submitted. */
-  prepare: (dir: string) => void = () => {},
-) {
-  const root = join(tmp, `rig-${++films}`);
-  const dir = join(root, "demo");
-  const home = join(root, "home");
-  const write = (path: string, text: string) => {
-    mkdirSync(dirname(join(dir, path)), { recursive: true });
-    writeFileSync(join(dir, path), text);
-  };
-  const read = (path: string) => JSON.parse(readFileSync(join(dir, path), "utf8"));
-  const change = (path: string, edit: (value: Json) => void) => {
-    const value = read(path) as Json;
-    edit(value);
-    write(path, JSON.stringify(value));
-  };
-  write(
-    "film.json",
-    JSON.stringify({
-      $schema: "film.v0.json",
-      specVersion: 0,
-      id: "demo",
-      title: "demo",
-      fps: 25,
-      runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
-      formats: { "9x16": format(SIZES["9x16"]), "16x9": format(SIZES["16x9"]) },
-      world: { seed: 0, tokens: { ink: "#101010" }, text: { hook: { en: "Hello" } } },
-      beats: ["b1", "b2"].map((id) => ({ id, dur: 0.4, dir: `beats/${id}` })),
-      sound: {
-        mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
-      },
-    }),
-  );
-  const roots = (beat: string) => ({
-    "9x16": `beats/${beat}/9x16.html`,
-    "16x9": `beats/${beat}/16x9.html`,
-  });
-  for (const beat of ["b1", "b2"]) {
-    const cues = beat === "b1" ? { land: { t: 0.2 } } : {};
-    const json = { id: beat, triggers: {}, cues, sfx: [], roots: roots(beat) };
-    write(`beats/${beat}/beat.json`, JSON.stringify(json));
-    for (const page of Object.values(roots(beat))) write(page, "<html></html>");
-    write(`beats/${beat}/move.js`, "// where each holder is\n");
-    write(`beats/${beat}/look/grey.css`, "body { color: grey }");
-  }
-  write("idea.md", "a film");
-  write("script.md", "One line.\n");
-  prepare(dir);
-  writeRegistry([{ dir, definition }], home);
-  const journal = openJournal(join(root, "journal.db"));
-  const stages = stageGraph().stages;
-  let seq = 0;
-  /** The owner's answer on a gate, journaled without a submission's hashes. */
-  const answered = (step: string, verdict: Verdict = "approve") => {
-    const gate = stages.find((s) => s.id === step)?.gate;
-    if (!gate) return;
-    const decision = { verdict, at: `2026-12-23T10:00:${String(++seq % 60).padStart(2, "0")}Z` };
-    const row = { gate_id: `demo.${gate}`, stage: step };
-    journal.appendGate("demo", { ...row, status: "decided", decision });
-    journal.appendDecision("demo", row.gate_id, decision);
-  };
-  /** Each step before `step` not yet done, submitted and approved. */
-  const through = (step: string) => {
-    const ids = stages.map((s) => s.id);
-    for (const stage of stages.slice(0, ids.indexOf(step))) {
-      if (journal.submissions("demo").some((s) => s.stage.id === stage.id)) continue;
-      journal.appendStage("demo", stage);
-      answered(stage.id);
-    }
-  };
-  const openedFilms = openFilms({
-    journal,
-    registry: join(home, "films.json"),
-    onProjectionError: (e) => assert.fail(String(e)),
-    log: (m) => assert.fail(m),
-  });
-  const film = openedFilms.byDir(dir);
-
-  let jobs = 0;
-  /** The videos of `place`, or of each beat, in every format the film has, made as it is now. */
-  const made = async (place: "film/animatic" | "film/renders" | "beats") => {
-    buildCueFile(dir);
-    const spec = readFilm(dir).film;
-    const formats = Object.keys(spec.formats) as Format[];
-    for (const beat of place === "beats" ? ["b1", "b2"] : [undefined]) {
-      for (const f of formats) {
-        const path = beat ? `beats/${beat}/renders/${beat}-${f}.mp4` : `${place}/demo-${f}.mp4`;
-        mkdirSync(dirname(join(dir, path)), { recursive: true });
-        copyFileSync(video(SIZES[f][0], SIZES[f][1]), join(dir, path));
-        const picture = await pictureOf(journal, film, spec, f, beat, new Map());
-        const sha256 = await fileDigest(join(dir, path));
-        const files = [{ path, sha256, from: { picture, sound: "silent" } }];
-        journal.appendJob("demo", {
-          id: `j${++jobs}`,
-          kind: "assemble",
-          status: "done",
-          made: files,
-        });
-      }
-    }
-  };
-  /** A done render of each scene in every format, of the files as they are now. */
-  const rendered = async () => {
-    for (const beat of ["b1", "b2"]) await keepFrames(journal, film, beat);
-  };
-  /** What a submit of `step` says against it; empty when it was taken. */
-  const submit = async (step: string): Promise<string> => {
-    const answer = await film.process.submit(step);
-    return answer.ok ? "" : answer.misses.map((m) => m.message).join("\n");
-  };
-  const decide = async (step: string, verdict: Verdict = "approve") => {
-    const gate = stages.find((s) => s.id === step)?.gate as string;
-    film.process.openGate(step);
-    await film.process.decide(`demo.${gate}`, verdict);
-  };
-  /** The grey film sent and approved: the lock. */
-  const greyFilm = async () => {
-    through("script");
-    await made("film/animatic");
-    assert.equal(await submit("script"), "");
-    await decide("script");
-  };
-  const kept = (step: string) =>
-    journal.submissions("demo").findLast((s) => s.stage.id === step)?.stage;
-  return {
-    dir,
-    journal,
-    film,
-    films: openedFilms,
-    write,
-    change,
-    through,
-    answered,
-    made,
-    rendered,
-    submit,
-    decide,
-    greyFilm,
-    kept,
-  };
-}
-
-type Rig = Awaited<ReturnType<typeof rig>>;
-
-/** The grey film approved and the film brought to the look, whose outputs are there. */
-async function atLook() {
+/** The grey film approved, the style frames next. */
+async function atStills() {
   const r = await rig();
   await r.greyFilm();
-  r.write("stylesheet.md", "warm paper, one accent");
   return r;
 }
 
-/** As much of the two files as the changes below touch. */
-interface FilmJson {
-  title: string;
-  formats: Record<string, ReturnType<typeof format>>;
-  world: { seed: number; tokens: Record<string, string>; text: { hook: { en: string } } };
-  beats: [{ id: string; dur: number }, { id: string; dur: number }];
-  sound: { mix: { maxDbtp: number } };
-  sources?: unknown[];
+/** The look picked too and the film brought to the look step, whose outputs are there. */
+async function atLook() {
+  const r = await atStills();
+  r.through("look");
+  r.write("stylesheet.md", "warm paper, one accent");
+  return r;
 }
-interface BeatJson {
-  cues: Record<string, { t: number }>;
-  sfx: unknown[];
-  roots: Record<string, string>;
-}
-const film = (r: Rig, edit: (value: FilmJson) => void) =>
-  r.change("film.json", (value) => edit(value as unknown as FilmJson));
-const beat = (r: Rig, id: string, edit: (value: BeatJson) => void) =>
-  r.change(`beats/${id}/beat.json`, (value) => edit(value as unknown as BeatJson));
 
 /** Each change that moves nothing. */
 const FREE: [name: string, change: (r: Rig) => void][] = [
@@ -331,63 +143,63 @@ const MOVES: [name: string, said: RegExp, change: (r: Rig) => void][] = [
   ],
 ];
 
-const REFUSED = /^moved since the grey film: /m;
+const REFUSED = /^moved since the animatic: /m;
 const WAY_OUT =
-  /Put it back, or run framevise submit script for a new grey film, which the owner approves again\. Files and times are compared, not the picture$/m;
+  /Put it back, or run framevise submit script for a new animatic, which the owner approves again\. Files and times are compared, not the picture$/m;
 
-describe("at look and stills, what moves nothing passes", () => {
+describe("at stills and look, what moves nothing passes", () => {
   for (const [name, change] of FREE) {
     test(name, async () => {
-      const r = await atLook();
+      const r = await atStills();
       change(r);
-      assert.equal(await r.submit("look"), "");
-      await r.decide("look");
       // The stills' own misses are not the lock's.
       assert.doesNotMatch(await r.submit("styleframes"), REFUSED);
+      r.through("look");
+      r.write("stylesheet.md", "warm paper, one accent");
+      assert.equal(await r.submit("look"), "");
     });
   }
 });
 
-describe("at look and stills, what moves is refused by name", () => {
+describe("at stills and look, what moves is refused by name", () => {
   for (const [name, said, change] of MOVES) {
     test(name, async () => {
-      const r = await atLook();
+      const r = await atStills();
       change(r);
-      const look = await r.submit("look");
-      assert.match(look, REFUSED);
-      assert.match(look, said);
-      assert.match(look, WAY_OUT);
-      assert.equal(r.kept("look"), undefined);
-      r.through("styleframes");
       const stills = await r.submit("styleframes");
+      assert.match(stills, REFUSED);
       assert.match(stills, said);
       assert.match(stills, WAY_OUT);
       // One instruction for one change: the stale times are not told beside it.
       assert.doesNotMatch(stills, /cues build/);
+      assert.equal(r.kept("styleframes"), undefined);
+      r.through("look");
+      const look = await r.submit("look");
+      assert.match(look, said);
+      assert.match(look, WAY_OUT);
     });
   }
 
-  test("the owner's notes at the look or the stills permit nothing", async () => {
-    const r = await atLook();
-    assert.equal(await r.submit("look"), "");
-    r.answered("look", "changes");
+  test("the owner's notes at the stills permit nothing", async () => {
+    const r = await atStills();
+    r.answered("styleframes", "changes");
     film(r, (f) => (f.beats[1].dur = 1.4));
-    assert.match(await r.submit("look"), /scene 2 is 1 s longer/);
+    assert.match(await r.submit("styleframes"), /scene 2 is 1 s longer/);
   });
 });
 
 describe("the way out: a new grey film", () => {
   test("a scene made one second longer is refused, then approved again as a grey film", async () => {
-    const r = await atLook();
+    const r = await atStills();
     film(r, (f) => (f.beats[1].dur = 1.4));
-    assert.match(await r.submit("look"), /scene 2 is 1 s longer/);
+    assert.match(await r.submit("styleframes"), /scene 2 is 1 s longer/);
     // Its times and videos are old: the step is open again, so they can be made.
     assert.match(await r.submit("script"), /run framevise cues build, then framevise render/);
     r.film.process.checkJob("assemble");
     await r.made("film/animatic");
     assert.equal(await r.submit("script"), "");
     await r.decide("script");
-    assert.equal(await r.submit("look"), "");
+    assert.doesNotMatch(await r.submit("styleframes"), REFUSED);
   });
 
   test("named with nothing moved, the grey step costs no approval", async () => {
@@ -581,6 +393,7 @@ describe("movement wherever a render is served it from", () => {
   async function approved(prepare: (dir: string) => void) {
     const r = await rig(stageGraph() as unknown as Json, prepare);
     await r.greyFilm();
+    r.through("look");
     r.write("stylesheet.md", "warm paper");
     return r;
   }
@@ -944,6 +757,7 @@ describe("a film written to all through a submit", () => {
   test("is told to run it again, with nothing to fix", async () => {
     const r = await rig();
     await r.greyFilm();
+    r.through("look");
     r.write("stylesheet.md", "warm paper");
     const clip = openSync(join(r.dir, "beats/b1/clip.mp4"), "w");
     ftruncateSync(clip, 256 * 2 ** 20);
@@ -967,6 +781,7 @@ describe("a large file in a scene's folder", () => {
   test("is hashed while the engine goes on", async () => {
     const r = await rig();
     await r.greyFilm();
+    r.through("look");
     r.write("stylesheet.md", "warm paper");
     const clip = openSync(join(r.dir, "beats/b1/look/clip.mp4"), "w");
     ftruncateSync(clip, 2 ** 20);

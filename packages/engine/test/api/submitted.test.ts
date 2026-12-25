@@ -58,6 +58,8 @@ import { RefusalError } from "../../src/process/index.ts";
 import { recordedInputs } from "../../src/process/inputs.ts";
 import { test } from "../helpers/deadline.ts";
 import { keepFrames } from "../helpers/frames.ts";
+import { polish } from "../helpers/rounds.ts";
+import { earlierGraph } from "../process/earlier.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-submitted-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -84,12 +86,15 @@ interface Options {
   at?: string;
   mode?: ProcessMode;
   onRead?: () => void;
+  /** The film was made in the order before today's, whose research has a gate. */
+  earlier?: boolean;
 }
 
 let films = 0;
 
 /** A registered film of beats b1 and b2 at step `at`, whose videos the test makes. */
-async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
+async function rig({ at = "film", mode = "film", onRead, earlier = false }: Options = {}) {
+  const graph = earlier ? earlierGraph() : stageGraph();
   const root = join(tmp, `rig-${++films}`);
   const dir = join(root, "demo");
   const home = join(root, "home");
@@ -123,9 +128,9 @@ async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
   }
   writeFileSync(join(dir, "idea.md"), "a film");
   writeFileSync(join(dir, "script.md"), "One line.\n");
-  writeRegistry([{ dir, definition: { ...stageGraph(), mode } }], home);
+  writeRegistry([{ dir, definition: { ...graph, mode } }], home);
   const journal = openJournal(join(root, "journal.db"));
-  for (const stage of stageGraph().stages) {
+  for (const stage of graph.stages) {
     if (stage.id === at) break;
     journal.appendStage("demo", stage);
     if (!stage.gate) continue;
@@ -156,7 +161,11 @@ async function rig({ at = "film", mode = "film", onRead }: Options = {}) {
   const deliverables = async (place = "film/renders") => {
     for (const format of Object.keys(FORMATS)) await make(`${place}/demo-${format}.mp4`);
   };
-  const submit = async (step = at): Promise<SubmitResponse> => film.process.submit(step);
+  /** Polished in rounds first, where the step asks for them. */
+  const submit = async (step = at): Promise<SubmitResponse> => {
+    if (mode === "film" && !earlier) polish(journal, film, step);
+    return film.process.submit(step);
+  };
   const misses = async (step = at): Promise<Miss[]> => {
     const answer = await submit(step);
     return answer.ok ? [] : answer.misses;
@@ -701,7 +710,7 @@ describe("an approval of a gate that shows videos", () => {
   });
 
   test("of a gate that shows no video records its inputs with the decision", async () => {
-    const r = await rig({ at: "research" });
+    const r = await rig({ at: "research", earlier: true });
     outputsOfResearch(r.dir);
     assert.deepEqual(await r.misses("research"), []);
     r.film.process.openGate("research");
@@ -807,7 +816,7 @@ describe("an approval whose inputs changed", () => {
       /submit script$/,
     );
     await approve(r, "script", "animatic");
-    assert.equal(r.film.process.next()?.step, "look");
+    assert.equal(r.film.process.next()?.step, "styleframes");
   });
 
   test("a submit of work already refused is not offered for approval by page or room", async () => {
@@ -831,7 +840,7 @@ describe("an approval whose inputs changed", () => {
   });
 
   test("an open window hears of the refusal, the new submit and the gate's opening", async () => {
-    const r = await rig({ at: "research" });
+    const r = await rig({ at: "research", earlier: true });
     const heard: string[] = [];
     const told = publishing(r.journal, (event) => {
       if (event.type === "gate") heard.push(`${event.gate.gate_id} ${event.gate.status}`);
@@ -864,9 +873,12 @@ describe("an approval whose inputs changed", () => {
     writeFileSync(join(r.dir, "tape.json"), "take two");
     // Replaced, then put back before anything looked: nothing to say.
     writeFileSync(join(r.dir, "tape.json"), "take one");
-    assert.match((await refused(() => r.submit("film"))).message ?? "", /the current step is look/);
+    assert.match(
+      (await refused(() => r.submit("film"))).message ?? "",
+      /the current step is styleframes/,
+    );
     writeFileSync(join(r.dir, "tape.json"), "take two");
-    const body = await refused(() => r.submit("look"));
+    const body = await refused(() => r.submit("styleframes"));
     assert.match(body.message ?? "", /tape\.json changed since animatic was approved/);
     assert.equal(r.film.process.next()?.step, "script");
   });
@@ -1534,7 +1546,7 @@ describe("the grey scene rule after more grey films", () => {
   /** b1 made longer, which only a new grey film can answer. */
   async function again(r: Rig, dur: number) {
     longer(r, dur);
-    assert.match(await r.said("beat"), /moved since the grey film/);
+    assert.match(await r.said("beat"), /moved since the animatic/);
     // Naming the grey step opens its approval again.
     await r.said("script");
     await grey(r);

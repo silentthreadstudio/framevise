@@ -28,13 +28,14 @@ import {
 } from "../film/lock.ts";
 import { madeRecord } from "../film/made.ts";
 import { type Digests, Moved } from "../film/picture.ts";
+import { keepPolish, polishedScenes, polishes, polishMisses, roundInputs } from "../film/polish.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { openGates, splitGateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { approvalInputs } from "../process/hashes.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
-import { approvalsOf, type Inputs, recordedInputs } from "../process/inputs.ts";
+import { approvalsOf, type Inputs, picksItsLook, recordedInputs } from "../process/inputs.ts";
 import { checkOutputs } from "../process/outputs.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
@@ -158,6 +159,9 @@ export function openFilms(options: FilmsOptions): Films {
     /** Kept while the engine runs, so a large source is hashed once until it is touched. */
     const digests: Digests = new Map();
     const grey = greyStep(parsed.stages);
+    /** Whether the film is polished in rounds; one made in an earlier order is not. */
+    const inRounds = parsed.mode !== "lab" && picksItsLook(parsed.stages);
+    const polished = (step: string) => inRounds && polishes(step);
     const process = openProcess({
       journal,
       film: slug,
@@ -171,11 +175,12 @@ export function openFilms(options: FilmsOptions): Films {
         if (locked.moved) return [...output, locked.moved];
         const misses = [...output, ...cueMisses(dir, stage)];
         if (misses.length === 0 && locked.unread) return [locked.unread];
+        const rounds = polished(stage.id) ? polishMisses(journal, film, stage.id) : [];
         // Every gap at once: the evidence missing says more than that `critique/` is not there.
         if (needsEvidence(stage) && found.length > 0) {
-          return [...misses.filter((m) => m.path !== "critique/"), ...found];
+          return [...misses.filter((m) => m.path !== "critique/"), ...found, ...rounds];
         }
-        return misses.length > 0 || !hashed(stage) ? misses : found;
+        return [...(misses.length > 0 || !hashed(stage) ? misses : found), ...rounds];
       },
       briefFor,
       inputsNow: (stage) => taken?.get(stage),
@@ -195,9 +200,14 @@ export function openFilms(options: FilmsOptions): Films {
         return { unread: unreadable(e, stage.id) };
       }
       if (approved) {
-        const lines = differences(approved.latest, now);
+        const polishing = stage.id === "beat" || stage.id === "film" ? stage.id : undefined;
+        const open = polishing && polishedScenes(dir, polishing);
+        const lines = differences(approved.latest, now, open);
         if (lines.length > 0 && !(stage.gate && approved.noted(stage.gate))) {
-          return { moved: movedMiss(lines, grey.id) };
+          const every = new Set(now.scenes.map((s) => s.id));
+          // What a round would let through, were its scene named in one.
+          const some = differences(approved.latest, now, every).length < lines.length;
+          return { moved: movedMiss(lines, grey.id, some ? polishing : undefined) };
         }
         const since = pageLines(approved.grey, now);
         if (since.length > 0) now = { ...now, since };
@@ -225,20 +235,37 @@ export function openFilms(options: FilmsOptions): Films {
       if (lines.length === 0) return;
       const gate_id = `${slug}.${GREY_GATE}`;
       const gates = openGates(journal, slug, dir, onProjectionError);
-      const reason = `the film moved since the grey film: ${listedMoves(lines)}`;
+      const reason = `the film moved since the animatic: ${listedMoves(lines)}`;
       journal.transaction(() => {
         journal.appendApproval(slug, { gate_id, what: "reopened", reason, resend: true });
         gates.append({ gate_id, stage: step, status: "pending" });
       });
       gates.changed([gate_id]);
     };
-    /** The inputs of the approvals of `stages`, hashed now. */
-    const inputsOf = async (stages: readonly Stage[]) => {
+    /** The inputs of the approvals of `stages`, hashed now, for a call that names `step`. */
+    const inputsOf = async (stages: readonly Stage[], step: string) => {
       const now = new Map<string, Inputs>();
       for (const { id } of stages) {
-        now.set(id, await approvalInputs(journal, film, parsed.stages, id, digests));
+        const inputs = await approvalInputs(journal, film, parsed.stages, id, digests);
+        if (polished(id)) Object.assign(inputs, roundInputs(dir, id));
+        if (polished(id) && id === "beat" && step !== id) keepMotionTest(inputs);
+        now.set(id, inputs);
       }
       return now;
+    };
+    /**
+     * Polishing the hardest scene in the finished film does not undo the motion test: of a scene
+     * that a round of the film names, its own videos and its areas count as they were approved
+     * there. The film's gate shows both as they are now.
+     */
+    const keepMotionTest = (inputs: Inputs) => {
+      const recorded = recordedInputs(journal, slug, `${slug}.beat`);
+      const scenes = polishedScenes(dir, "film");
+      if (!recorded || scenes.size === 0) return;
+      for (const [name, hash] of Object.entries(recorded)) {
+        const scene = /^scene (\S+)'s areas, |\/renders\/(\S+)-\d+x\d+\.mp4$/.exec(name);
+        if (scenes.has(scene?.[1] ?? scene?.[2] ?? "")) inputs[name] = hash;
+      }
     };
     /** `call`, with those inputs in the process's hands and nothing between it and the journal. */
     const withInputs = <T>(now: typeof taken, call: () => T): T => {
@@ -291,7 +318,7 @@ export function openFilms(options: FilmsOptions): Films {
       if (hashing.length === 0 && !locked) {
         return submitWith(undefined, none, began, step, options);
       }
-      return inputsOf(hashing).then(async (now) => {
+      return inputsOf(hashing, step).then(async (now) => {
         const files = locked ? await hashLock() : none;
         return submitWith(now, files, began, step, options);
       });
@@ -306,7 +333,9 @@ export function openFilms(options: FilmsOptions): Films {
         hashedNow = files;
         try {
           reopenGrey(step);
-          return withInputs(now, () => process.submit(step, options));
+          const answer = withInputs(now, () => process.submit(step, options));
+          if (answer.ok && inRounds) keepPolish(journal, film, step);
+          return answer;
         } finally {
           hashedNow = new Map();
         }
@@ -369,7 +398,7 @@ export function openFilms(options: FilmsOptions): Films {
         const message = `${id} cannot be approved yet: the film kept changing while it was read; press approve again once nothing writes to it`;
         throw new RefusalError({ error: "validation", message });
       };
-      return inputsOf([stage, ...recorded()]).then((now) => {
+      return inputsOf([stage, ...recorded()], stage.id).then((now) => {
         // Decided meanwhile: the journal refuses the second decision in its own words.
         if (journal.gates(slug).find((g) => g.gate_id === id)?.status !== "pending") {
           return record();
@@ -492,12 +521,23 @@ function listedMoves(lines: readonly string[]): string {
   return more > 0 ? `${named}; and ${more} more` : named;
 }
 
-/** The refusal of a submit whose film no longer moves as the one the owner approved. */
-const movedMiss = (lines: readonly string[], greyStep: string): Miss => ({
+/**
+ * The refusal of a submit whose film no longer moves as the one the owner approved. `polishing` is
+ * the step whose rounds would let some of it through.
+ */
+const movedMiss = (
+  lines: readonly string[],
+  greyStep: string,
+  polishing: "beat" | "film" | undefined,
+): Miss => ({
   message:
-    `moved since the grey film: ${listedMoves(lines)}. Put it back, or run framevise submit ` +
-    `${greyStep} for a new grey film, which the owner approves again. Files and times are ` +
-    "compared, not the picture",
+    `moved since the animatic: ${listedMoves(lines)}. Put it back, or run framevise submit ` +
+    `${greyStep} for a new animatic, which the owner approves again. ` +
+    (polishing
+      ? "Movement alone may change in a scene that a polish round names: if a viewer found it " +
+        `weak, name it in "weakest" of a round in critique/rounds/${polishing}/. `
+      : "") +
+    "Files and times are compared, not the picture",
 });
 
 /** Why the film could not be compared, as a miss; anything but its files' fault is thrown. */

@@ -67,6 +67,7 @@ const NOT_MOVEMENT_ELSEWHERE = ["look", "renders"];
 const WRITTEN_LATER = new Set([
   "look",
   "styleframes",
+  "looks",
   "film",
   "critique",
   "package",
@@ -478,7 +479,15 @@ const SCENE_FIELDS: Record<string, (scene: string) => string> = {
 
 const FIELD_SAID = { new: "is new", gone: "was taken out", changed: "changed" };
 
-function compare(was: FilmLock, is: FilmLock): Difference[] {
+/** The fields of a scene's entry that say how it moves and joins the scenes beside it. */
+const MOVING_FIELDS = new Set(["transitionIn", "carries", "edges", "techniques"]);
+
+/**
+ * Every difference. The movement of a scene in `open`, its files, cues and those fields, is left
+ * without its line for the agent, so nothing refuses it; the owner's line stays. A file that a
+ * scene outside `open` is served too keeps the line of that scene.
+ */
+function compare(was: FilmLock, is: FilmLock, open: ReadonlySet<string> = new Set()): Difference[] {
   const lines: Difference[] = [];
   const add = (difference: Difference, scene?: number) =>
     lines.push({ ...difference, ...(scene === undefined ? {} : { scene }) });
@@ -534,6 +543,7 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
       const by = Math.round(Math.abs(scene.dur - old.dur) * 1000) / 1000;
       say(`${name} is ${by} s ${scene.dur > old.dur ? "longer" : "shorter"}`, i);
     }
+    const opened = open.has(scene.id);
     const cued = cueDifferences(old.cues, scene.cues, name);
     const moments = cueWords(old.cues, scene.cues, { was: was.fps, is: is.fps }, name);
     const changed = changes(old.files, scene.files);
@@ -554,16 +564,18 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
     if (changed.some(untold)) add({ owner: `${name}'s page or movement changed`, moves: true }, i);
     for (const [field, how] of changes(old.entry, scene.entry)) {
       const owner = SCENE_FIELDS[field]?.(name) ?? `one of ${name}'s settings`;
-      say(`${name}'s ${field} in film.json ${FIELD_SAID[how]}`, i, `${owner} ${FIELD_SAID[how]}`);
+      if (opened && MOVING_FIELDS.has(field)) add({ owner: `${owner} ${FIELD_SAID[how]}` }, i);
+      else
+        say(`${name}'s ${field} in film.json ${FIELD_SAID[how]}`, i, `${owner} ${FIELD_SAID[how]}`);
     }
-    for (const said of cued) add({ said }, i);
+    for (const said of opened ? [] : cued) add({ said }, i);
     for (const owner of moments) add({ owner }, i);
     // Its own notes alone: a scene served another's file has none of its own in it.
     const own = is.apart?.beats[scene.id]?.file;
     if (own && changed.some(([path]) => path === own) && same(own, "notes") === false) {
       add({ owner: `${name}'s notes on what is seen and not read changed`, note: true }, i);
     }
-    for (const [path, how] of files) {
+    for (const [path, how] of opened ? [] : files) {
       const said = { new: "is new", gone: "is gone", changed: "changed" };
       const line = `${path} ${said[how]}`;
       if (named.has(line)) continue;
@@ -574,9 +586,12 @@ function compare(was: FilmLock, is: FilmLock): Difference[] {
   return lines;
 }
 
-/** What differs between two fingerprints, each in words that name the scene or the file. */
-export const differences = (was: FilmLock, is: FilmLock): string[] =>
-  compare(was, is).flatMap((d) => d.said ?? []);
+/**
+ * What differs between two fingerprints, each in words that name the scene or the file. The scenes
+ * in `open` may move: only what stays locked in them is told.
+ */
+export const differences = (was: FilmLock, is: FilmLock, open?: ReadonlySet<string>): string[] =>
+  compare(was, is, open).flatMap((d) => d.said ?? []);
 
 /** The most lines the page lists, and the most differences one line names. */
 const LINES_MAX = 20;

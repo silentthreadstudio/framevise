@@ -9,6 +9,9 @@ import type { Journal } from "../journal/index.ts";
 /** Where each idea keeps its moving sketch, `sketches/<idea>/`. */
 export const SKETCHES = "sketches/";
 
+/** Where each polish round is written, `critique/rounds/<animatic|beat|film>/<n>.json`. */
+export const ROUNDS = "critique/rounds/";
+
 /** The user's references: listed for the research, written only when they show one. */
 export const REFERENCES = "research/references.md";
 
@@ -84,14 +87,15 @@ export const UNTIL_APPROVED: Record<string, readonly string[]> = {
 };
 
 /**
- * What the approval of `step` records of what was submitted. A concept's sketches are held to its
- * submit and left out here, so that a later change to one opens nothing again.
+ * What the approval of `step` records of what was submitted. A concept's sketches and the polish
+ * rounds are held to its submit and left out here, so that a later change to one opens nothing again.
  */
 export const recordable = (step: string, submitted: Inputs): Inputs =>
   Object.fromEntries(
     Object.entries(submitted).filter(
       ([name]) =>
         !UNTIL_APPROVED[step]?.includes(name) &&
+        !name.startsWith(ROUNDS) &&
         !(step === "concept" && (name.startsWith(SKETCHES) || name === SKETCHES_TOLD)),
     ),
   );
