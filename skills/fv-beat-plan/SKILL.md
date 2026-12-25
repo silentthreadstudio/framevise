@@ -9,9 +9,9 @@ metadata:
 # The animatic
 
 The whole film, moving, before it has a look: the storyboard's flat shapes, the real times, the words, basic
-sound. The user says yes to **movement, timing and words**, and the engine then locks them. Later only a scene that a
-polish round names may move otherwise; scenes, order, lengths and words may not change at all. So nothing here is a
-stand-in: a shape has its real outline and size, and moves as it will move in the film.
+sound. The user says yes to **movement, timing and words**, and the engine then locks them. Later, movement opens
+only in a scene that a polish round or the user's own note names; scenes, order, lengths and words not at all. So
+nothing here is a stand-in: a shape has its real outline and size, and moves as it will move in the film.
 
 Read `concepts.md` (the story they said yes to), the picked option in `concept.json`, the storyboard's page, the
 research, any notes. The story is settled; this step gives it seconds (`fv-plot`, "The seconds"), joins
@@ -90,7 +90,7 @@ word shows, 0.3 s a word and 0.5 s more. `sfx`, `triggers`, and `roots` with a p
 
 **A long or a 3D film is still a whole animatic:** the engine refuses a scene that is added later, and
 one that stands still here stays still. Spend the work on its key moments, 5 to 10 s, first; draw the others with one simple true movement. A 3D
-thing is its flat outline.
+thing is its flat outline, and `move.js` holds its place, size and turn as numbers of `t`: the look will need them.
 
 ## 4. Sound
 

@@ -127,33 +127,36 @@ its whole form in the message.
   belongs to `critique`, and is not changed afterwards.
 - **`scores`:** `argument`, `transitions`, `shapes`, `reading`; at `beat` and `film` also `animation`, `look`, `sound`. Each with
   its second and its reason.
-- **`weakest`:** three moments, each with its scenes. A scene named here may change its movement at `beat` and `film`; no other may.
+- **`weakest`:** three moments, each with its scenes. At `beat` and `film` movement opens only in a scene named here.
 - **`redone`,** from round 1: each of the three of the round before, what changed, and `kept`, `new` or `old`. The scene must have
   been drawn anew.
 - **How many.** `script` and `beat`: round 0 and one real round 1, whatever the scores. Tell the user in one line what is still
-  weak, and take it into the next step. Only `film` goes on until its last round has a `stop`: `at the measure` (every part 8, or
+  weak: the next step's round 0 looks there too. Only `film` goes on until its last round has a `stop`: `at the measure` (every part 8, or
   the score of the film beside it) or `no gain` (two rounds raised no part above its best score so far; `cause` names the step to
   go back to: ask the user).
 - **The user speaks up meanwhile:** their exact words go into `cause.why` of that round. A change they ask for is one of its
   weakest moments. "Show me now" is `"stop": "asked"`; before round 1 it opens no gate, so send the file.
-- **They want a change after they approved:** one more round with `"stop": "asked"` and their words in `cause.why` is enough.
+- **They want a change after they approved:** the next round is only their wish: `scores` and `redone` `[]`, that one moment in
+  `weakest`, `"stop": "asked"`, their words in `cause.why`. Then change it, make it anew, submit, open the gate.
 - **"Changes" at a gate** needs no new round at that gate. Once an earlier step is submitted again, the steps after it need their
   rounds again.
 
 ## Going back a step
 
-There is no command for it: change what that step made, then submit it. Leave `--option` out of this first submit. It is refused
-(exit 4), and that opens the step again: now you can draw. Then submit with every `--option` and open the gate. (With the
-options the old pictures would go to the user at once, and nothing can be drawn while a gate waits.) If the failed step's gate
-still waits, the user first answers it with changes.
+**Refused at its own gate,** a step is open already: mend, draw, submit with every `--option`, open the gate.
+
+**To an earlier step** there is no command. Change what that step made, then submit it **without `--option`**. It is refused
+(exit 4), and that opens it: now draw. Then submit with every `--option` and open the gate. (With the options at once, the user
+would get the old pictures, and nothing can be drawn while a gate waits.) If the failed step's gate still waits, the user first
+answers it with changes.
 
 | Failed | Change first | Then |
 |---|---|---|
 | storyboard | another story, told and agreed in the chat; `concepts.md`, `concept.json` | draw, render, `submit concept --option …` |
-| animatic, its story | why, in `concepts.md`; **the new story in `concept.json`**, which is what the later steps rest on | `submit concept`, draw, submit again |
+| animatic, its story | why, in `concepts.md`; **the new story in `concept.json`**, which is what the later steps rest on | `submit concept`, draw, render, `submit concept --option …` |
 | style frames | `looks/`, `styleframes/plan.json` | `render styleframes`, `submit styleframes --option …` |
-| style frames, the moment itself | the scene in `beats/` | `submit script`, `render all`, `mix`, `assemble`, submit again |
-| motion test, its look | `looks/`, `styleframes/plan.json` | `submit styleframes`, render, submit again |
+| style frames, the moment itself | the scene in `beats/` | `submit script`, `render all`, `mix`, `assemble`, rounds, `submit script` |
+| motion test, its look | `looks/`, `styleframes/plan.json` | `submit styleframes`, `render styleframes`, `submit styleframes --option …` |
 | film | the row of the step where the cause lies | the same |
 
 What follows is asked again only where its files changed. After a new pick of the look, `look` and `build` are both asked again:

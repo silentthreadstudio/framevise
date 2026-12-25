@@ -24,9 +24,9 @@ hardest 3 to 10 s, finished,** and the user judges them in motion. On the `build
 |---|---|
 | `look/`, `intendedStill`, effects (`sfx`) | pages, `move.js`, cue times, lengths, words |
 
-Movement opens in a scene that a polish round names (`critique/rounds/beat/<n>.json`), or when the user's own
-note asks for it; then `cues build` again, and tell them what moved. Lengths and words stay locked in a round. The
-look cannot work on this movement? Stop and say why.
+Movement opens only in a scene that a polish round names (`critique/rounds/beat/<n>.json`), or when the user's
+note asks for it: write their wish as a round too. Then `cues build` again, and tell them what
+moved. Lengths and words stay locked. The look cannot work on this movement? Stop and say why.
 
 ## Paint
 
@@ -34,6 +34,7 @@ look cannot work on this movement? Stop and say why.
   `transform`: that is movement.
 - `look/look.js` adds light, shadow, material as a function of time, and reads where each part stands after
   `move.js` has drawn it. For a canvas it calls `move.js`'s `place(i, t)`; it never works out a place.
+- 3D (*try*): `look.js` draws the thing on a canvas of its own, at the place, size and turn that `move.js` gives.
 
 ```js
 {
@@ -65,7 +66,7 @@ Each command with `--json`; again while `pending`.
 4. `{{profile.cli.name}} check all`: mend what fails in your scene. A rest that it calls still gets its `intendedStill`.
    A `floors` miss on texture, not on words: report it and leave the picture.
 5. **One polish round,** with 2 done first: round 0 from a new viewer, its three weakest moments redone, the
-   better version kept, whatever the scores. What is still weak: say it to the user in one line (`fv-eye`; the files:
+   better version kept, whatever the scores. What is still weak: tell the user in one line (`fv-eye`; the files:
    [polish rounds](../fv-directing/references/commands.md#polish-rounds)).
 6. `{{profile.cli.name}} submit beat`, `{{profile.cli.name}} gate open beat`. Label TEST. Tell them the minutes for the
    whole film, and what moved since the animatic.

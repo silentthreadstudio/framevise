@@ -48,7 +48,7 @@ ask, go. How, command by command: [going back](references/commands.md#going-back
 
 | Refused | Go back to |
 |---|---|
-| storyboard | the idea: another story, in the chat |
+| storyboard | the idea: another story, in the chat. Only a picture is unclear? Redraw it |
 | animatic | the storyboard |
 | style frames | two or three new looks; the animatic if the moment itself is weak |
 | motion test | the style frames |
@@ -62,7 +62,7 @@ ask, go. How, command by command: [going back](references/commands.md#going-back
   You get eight simple pictures in about five minutes."
 - **A first picture about 5 minutes after the yes to the story:** the storyboard, or its first and last
   picture. Then **news every 5 minutes** of work: one line, what is done and what runs now.
-- **One thing at a time:** one film, one step, one question, as the last line. Never a list of things to
+- **One thing at a time:** one film, one step, one question. Never a list of things to
   judge, never a small exercise in place of their film.
 - **Short,** for a phone: under 100 words (told stories may be longer), their language, no file names, no
   step names of the engine, no praise of your own work.
