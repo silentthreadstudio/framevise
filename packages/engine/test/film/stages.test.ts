@@ -74,12 +74,12 @@ describe("stageGraph", () => {
     );
   });
 
-  test("the beat builder preloads no skill, and names the skill of each of its steps", () => {
+  test("the beat builder preloads the one skill of all its steps", () => {
     const agent = readFileSync(join(REPO, "agents", "fv-beat-builder.md"), "utf8");
-    assert.doesNotMatch(agent, /^skills:/m);
-    for (const { agent: name, skill } of stageGraph().stages) {
-      if (name === "fv-beat-builder") assert.ok(agent.includes(`\`${skill}\``), skill);
-    }
+    const steps = stageGraph().stages.filter((s) => s.agent === "fv-beat-builder");
+    assert.equal(steps.length, 2);
+    for (const { id, skill } of steps)
+      assert.equal(/^skills: (.*)$/m.exec(agent)?.[1], `[${skill}]`, id);
   });
 
   test("one author has the story and the whole grey film", () => {
@@ -90,12 +90,12 @@ describe("stageGraph", () => {
     );
   });
 
-  test("the art director preloads no skill, so each of its steps loads only its own", () => {
+  test("the art director preloads the one skill of all its steps", () => {
     const agent = readFileSync(join(REPO, "agents", "fv-art-director.md"), "utf8");
-    assert.doesNotMatch(agent, /^skills:/m);
-    for (const { agent: name, skill } of stageGraph().stages) {
-      if (name === "fv-art-director") assert.ok(agent.includes(`\`${skill}\``), skill);
-    }
+    const steps = stageGraph().stages.filter((s) => s.agent === "fv-art-director");
+    assert.equal(steps.length, 2);
+    for (const { id, skill } of steps)
+      assert.equal(/^skills: (.*)$/m.exec(agent)?.[1], `[${skill}]`, id);
   });
 
   test("has the look picked from stills, then written down, over the approved animatic", () => {

@@ -103,7 +103,7 @@ test("links fv when it is free, yet records and returns framevise, the name the 
       ".claude/skills/fv-directing/SKILL.md",
     ]) {
       const text = read(join(project, path));
-      assert.match(text, /\bframevise (?:next|submit|gate|status)\b/, path);
+      assert.match(text, /\bframevise (?:next|submit|gate|status|job)\b/, path);
       assert.doesNotMatch(text, /`fv (?:next|submit|gate|status)\b/, path);
     }
   }));
