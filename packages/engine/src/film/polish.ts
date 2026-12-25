@@ -684,6 +684,12 @@ export function keepPolish(journal: Journal, { slug, dir }: Of, step: string): v
   journal.appendApproval(slug, { gate_id: keyOf(slug, step), what: "submitted", inputs });
 }
 
+/** Why a round of `step` cannot be used, which lets nothing it names move. */
+export const roundFault = (dir: string, step: "beat" | "film"): Miss[] => {
+  const { miss } = readRounds(dir, step);
+  return miss ? [miss] : [];
+};
+
 /** The scenes a round of `step` names as weak, which may move there. */
 export function polishedScenes(dir: string, step: "beat" | "film"): ReadonlySet<string> {
   return new Set(readRounds(dir, step).rounds.flatMap((r) => r.weakest.flatMap((w) => w.scenes)));

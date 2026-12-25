@@ -531,6 +531,24 @@ describe("what a round lets move", () => {
     assert.match(await r.asked("beat"), /beats\/b1\/9x16\.html changed/);
   });
 
+  test("is told a round's own fault, when that is why its scene stays locked", async () => {
+    const r = await rig();
+    await r.greyFilm();
+    r.through("beat");
+    move(r, "b1");
+    const whole = round("beat", 0);
+    const [first, ...others] = whole.scores;
+    r.write(
+      roundPath("beat", 0),
+      JSON.stringify({ ...whole, scores: [{ ...first, part: "arguments" }, ...others] }),
+    );
+    const said = await r.asked("beat");
+    assert.match(said, /^critique\/rounds\/beat\/0\.json cannot be used: scores\[0\]\.part: /);
+    assert.match(said, /beats\/b1\/move\.js changed/);
+    write(r, "beat", whole);
+    assert.doesNotMatch(await r.asked("beat"), /cannot be used|moved since/);
+  });
+
   /** The motion test approved with its videos, and the film at its last step. */
   async function atFilm() {
     const r = await rig();

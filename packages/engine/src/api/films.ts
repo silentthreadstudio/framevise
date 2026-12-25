@@ -28,7 +28,14 @@ import {
 } from "../film/lock.ts";
 import { madeRecord } from "../film/made.ts";
 import { type Digests, Moved } from "../film/picture.ts";
-import { keepPolish, polishedScenes, polishes, polishMisses, roundInputs } from "../film/polish.ts";
+import {
+  keepPolish,
+  polishedScenes,
+  polishes,
+  polishMisses,
+  roundFault,
+  roundInputs,
+} from "../film/polish.ts";
 import { PassingRefusal, readFilmJson, whyNotFound, withoutPath } from "../film/read.ts";
 import { currentDefinition } from "../film/stages.ts";
 import { openGates, splitGateId } from "../gates/index.ts";
@@ -172,7 +179,7 @@ export function openFilms(options: FilmsOptions): Films {
         const output = checkOutputs(dir, stage);
         const locked = lockCheck(stage);
         // What moved is said alone of the two: putting it back settles the times and videos too.
-        if (locked.moved) return [...output, locked.moved];
+        if (locked.moved) return [...output, ...locked.moved];
         const misses = [...output, ...cueMisses(dir, stage)];
         if (misses.length === 0 && locked.unread) return [locked.unread];
         const rounds = polished(stage.id) ? polishMisses(journal, film, stage.id) : [];
@@ -189,7 +196,7 @@ export function openFilms(options: FilmsOptions): Films {
      * Holds the step being submitted to the film as the owner last approved it, and keeps on the
      * submission the fingerprint its approval will make the next one.
      */
-    const lockCheck = (stage: Submission): { moved?: Miss; unread?: Miss } => {
+    const lockCheck = (stage: Submission): { moved?: Miss[]; unread?: Miss } => {
       const isGrey = stage.id === grey?.id;
       const approved = isGrey ? undefined : approvedLocks(journal, slug);
       if (!grey || (!isGrey && !approved)) return {};
@@ -207,7 +214,10 @@ export function openFilms(options: FilmsOptions): Films {
           const every = new Set(now.scenes.map((s) => s.id));
           // What a round would let through, were its scene named in one.
           const some = differences(approved.latest, now, every).length < lines.length;
-          return { moved: movedMiss(lines, grey.id, some ? polishing : undefined) };
+          const named = some ? polishing : undefined;
+          // A round that names the scene and cannot be used is what to mend, so it is told first.
+          const faults = named ? roundFault(dir, named) : [];
+          return { moved: [...faults, movedMiss(lines, grey.id, named)] };
         }
         const since = pageLines(approved.grey, now);
         if (since.length > 0) now = { ...now, since };
