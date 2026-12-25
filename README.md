@@ -13,9 +13,10 @@ approval along the way. You bring the host (Claude Code or OpenCode) and the mod
   which was then the first.
 - **In place:** the `framevise` command and its engine, the approvals, the setup for Claude Code and OpenCode,
   rendering with HyperFrames, the checks and the sound mix.
-- **Not ready:** the steps after the scenes are built (putting the film together, the review and the final
-  cut) are not ready for a normal session yet. Nothing packages or publishes a film.
-- **Not connected:** voice, so a film has no voice unless you bring a recording.
+- **Voice:** a local voice, Kokoro, speaks the lines, or you bring a recording.
+- **Not proven:** the example film in `skills/fv-films` went through every step up to the finished film, but
+  its makers worked on framevise. No normal session has done that yet.
+- **Not ready:** nothing packages or publishes a film.
 - **Not published:** no package and no app download; the command and the app run from your checkout.
 - **Tested on:** a Mac with Apple silicon. Other machines are untested.
 
