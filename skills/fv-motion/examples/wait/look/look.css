@@ -1,0 +1,64 @@
+body {
+  margin: 0;
+}
+#root {
+  background: #141d45;
+}
+/* LOOK: flat paper sky, its light in rings round the sun; one warm flower. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.star {
+  fill: #dfe6ff;
+}
+.light-1 {
+  fill: #2b4a8c;
+}
+.light-2 {
+  fill: #4f7fba;
+}
+.light-3 {
+  fill: #8fbcd6;
+}
+.light-4 {
+  fill: #f2dcb0;
+}
+.light-5 {
+  fill: #ffcf83;
+}
+.sun {
+  fill: #fff6d8;
+}
+.hill {
+  fill: #24565a;
+}
+.ground {
+  fill: #143a40;
+}
+.near {
+  fill: #0f2e34;
+}
+.shade {
+  fill: #0c2529;
+}
+.stem {
+  stroke: #4f9a58;
+}
+.leaf {
+  fill: #3f8650;
+}
+.petal {
+  fill: #ffb31f;
+}
+.petal-back {
+  fill: #f08a12;
+}
+.seeds {
+  fill: #6b3218;
+}
+.seeds-in {
+  fill: #42200f;
+}
+.words {
+  fill: #fff6d8;
+  font-size: 54px;
+  font-weight: 600;
+}

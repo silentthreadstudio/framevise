@@ -1,0 +1,10 @@
+{
+  "id": "wait",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/wait/9x16.html"
+  }
+}
