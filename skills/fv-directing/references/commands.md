@@ -52,6 +52,7 @@ above this folder; `--help` lists the rarer flags. `render`, `mix`, `assemble` a
   time, a length or the voice, before a render.
 - `{{profile.cli.name}} render <scene|all|styleframes|sketches/<id>> [--format <id>] --json`. Frames go to
   `.fv/frames/<scene>/<format>.noindex/`; only what changed is drawn again. Touch no file of the scene meanwhile.
+  It is allowed on the concept, script, styleframes, beat, build, assemble and film steps.
   - `sketches/<id>`: at `concept` only, and nothing else there. The page is 4 to 8 s by its `data-duration`, in the format's
     size, silent. It makes `sketch.mp4` and `strip.png`, one picture for each second.
   - `styleframes`: a still for each row of `styleframes/plan.json`,
@@ -60,10 +61,11 @@ above this folder; `--help` lists the rarer flags. `render`, `mix`, `assemble` a
     paint. They land in `styleframes/<look>/<format>.png`.
   - Text under the format's floor fails, never under 40 px capitals at 1080 wide.
 - `{{profile.cli.name}} mix [--beat <scene>] [--format <id>] --json`: the sound. Its `note` says what could not reach its
-  loudness: tell the user.
+  loudness: tell the user. It is allowed on the script, beat, assemble and film steps.
 - `{{profile.cli.name}} assemble [--beat <scene>] [--format <id>] --json`: picture and sound into one video. At `script`
   `film/animatic/<film>-<format>.mp4`, later `film/renders/…`; one scene `beats/<scene>/renders/…`. It refuses frames older
-  than their files and a missing mix. Never edit or replace these videos: submit takes only framevise's own.
+  than their files and a missing mix. Never edit or replace these videos: submit takes only framevise's own. It is allowed
+  on the script, beat, assemble and film steps.
 - `{{profile.cli.name}} check [kind|all] --json`: measures the videos, minutes for a whole film. Leave the film alone while it
   runs. `not judged` is not a pass: tell the user which.
 
