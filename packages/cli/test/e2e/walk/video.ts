@@ -97,6 +97,13 @@ const pixels = (file: string, w: number, h: number) =>
     ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
   ]);
 
+/** The colour of one pixel of a picture, as `#rrggbb`. */
+export const pixelAt = (file: string, x: number, y: number) =>
+  `#${ffmpeg([
+    ...["-i", file, "-vf", `crop=1:1:${x}:${y}`],
+    ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+  ]).toString("hex")}`;
+
 const rgb = (colour: string) => [1, 3, 5].map((i) => Number.parseInt(colour.slice(i, i + 2), 16));
 
 /** Every frame shows its own scene's colour and no other scene's, in the film's order. */

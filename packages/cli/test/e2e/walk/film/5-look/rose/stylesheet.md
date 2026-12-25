@@ -1,0 +1,8 @@
+- **The pick:** rose, cut paper by daylight.
+- **Technique:** one large shape per scene.
+- **Palette:** pale pink ground, rose dot, mint pieces, dark wine words.
+- **Drawing:** flat shapes with no outline. The dot is not quite round, the pieces always square.
+- **Type:** the system's serif, one size.
+- **Composition:** words at the top, the shape as large as the room under them.
+- **Motion:** every shape moves for the whole scene.
+- **Not this:** gradients, shadows, a second line of words.

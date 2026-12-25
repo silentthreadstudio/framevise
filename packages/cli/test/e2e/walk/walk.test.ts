@@ -35,7 +35,7 @@ import {
   openSession,
   type Session,
 } from "./session.ts";
-import { checkVideo } from "./video.ts";
+import { checkVideo, pixelAt } from "./video.ts";
 
 const TOKENS = {
   ground: "#101a2b",
@@ -44,6 +44,7 @@ const TOKENS = {
   words: "#ffffff",
   font: "sans-serif",
 };
+const ROSE = { ...TOKENS, ground: "#f6e7e4", dot: "#d9486b", words: "#4a1f2b" };
 /** What the looks are offered to the owner as, by the folder of each in `looks/`. */
 const LOOKS = [
   "amber=An amber dot in a night blue room",
@@ -237,8 +238,22 @@ async function styleframes(film: Film): Promise<void> {
   paintLooks(film);
   await film.ok("cues", "build");
   assert.equal((await film.job("render", "styleframes")).status, "done");
+  looksDiffer(film, { amber: TOKENS.dot, rose: ROSE.dot });
   const gate = await film.gate("styleframes", ...LOOKS);
   await film.ok("gate", "decide", gate.id, "approve", "--pick", "rose");
+}
+
+/** Each look's still has that look's dot in the middle of the frame, in every format. */
+function looksDiffer(film: Film, dots: Record<string, string>): void {
+  for (const [look, colour] of Object.entries(dots)) {
+    for (const [format, y] of [
+      ["9x16", 900],
+      ["1x1", 590],
+    ] as const) {
+      const still = join(film.dir, `styleframes/${look}/${format}.png`);
+      assert.equal(pixelAt(still, 540, y), colour, `${look} in ${format}`);
+    }
+  }
 }
 
 /** Writes the look the owner picked down: the scene's paint, the stylesheet and the colours. */
@@ -250,7 +265,7 @@ function writeLook(film: Film, tokens: Record<string, string>): void {
   cpSync(join(film.dir, "looks", pick, "look"), join(film.dir, "beats/grow/look"), {
     recursive: true,
   });
-  film.write("5-look");
+  film.write(`5-look/${pick}`);
   // The stylesheet's palette and type, in the one field of film.json the look writes.
   film.edit<{ world: { tokens: Record<string, string> } }>("film.json", (f) => {
     f.world.tokens = tokens;
@@ -259,7 +274,13 @@ function writeLook(film: Film, tokens: Record<string, string>): void {
 
 async function look(film: Film): Promise<void> {
   await expectStep(film, "look");
-  writeLook(film, { ...TOKENS, ground: "#f6e7e4", dot: "#d9486b", words: "#4a1f2b" });
+  writeLook(film, ROSE);
+  // The stylesheet of another look than the one picked.
+  const picked = readFileSync(join(film.dir, "stylesheet.md"), "utf8");
+  film.write("5-look/amber");
+  const other = await film.refused(4, "submit", "look");
+  assert.match(JSON.stringify(other.misses), /does not name .*rose/);
+  writeFileSync(join(film.dir, "stylesheet.md"), picked);
 
   // After the animatic the look may move nothing.
   await movedCue(film, "look", "grow", 1);
@@ -284,7 +305,9 @@ async function hardest(film: Film): Promise<void> {
 async function motionTest(film: Film): Promise<{ id: string; url: string }> {
   film.write("6-beat");
   await film.ok("cues", "build");
-  assert.equal((await film.job("render", "grow")).status, "done");
+  const drawn = await film.job("render", "grow");
+  assert.equal(drawn.status, "done");
+  assert.match(String(drawn.note), /Drawing the whole film takes about \d+/);
   assert.equal((await film.job("mix", "--beat", "grow")).status, "done");
   assert.equal((await film.job("assemble", "--beat", "grow")).status, "done");
   return film.gate("beat");
@@ -296,10 +319,12 @@ async function backToStyleframes(film: Film): Promise<void> {
   film.edit<{ moments: { t: number }[] }>("styleframes/plan.json", ({ moments }) => {
     for (const moment of moments) moment.t = 1.5;
   });
-  // The stills are of the old looks, so it is refused, which leaves the step open to render in.
-  await film.refused(4, "submit", "styleframes");
+  // With no option it is refused, which leaves the step open to render in.
+  const opened = await film.refused(4, "submit", "styleframes");
+  assert.match(JSON.stringify(opened.misses), /--option/);
   await expectStep(film, "styleframes");
   assert.equal((await film.job("render", "styleframes")).status, "done");
+  looksDiffer(film, { amber: TOKENS.dot, rose: "#b8405c" });
   const gate = await film.gate("styleframes", ...LOOKS);
   await film.ok("gate", "decide", gate.id, "approve", "--pick", "amber");
 }

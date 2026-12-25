@@ -2,12 +2,14 @@
   "moments": [
     {
       "id": "amber",
+      "look": "amber",
       "beat": "grow",
       "t": 1,
       "why": "the dot is large and the words are up"
     },
     {
       "id": "rose",
+      "look": "rose",
       "beat": "grow",
       "t": 1,
       "why": "the dot is large and the words are up"

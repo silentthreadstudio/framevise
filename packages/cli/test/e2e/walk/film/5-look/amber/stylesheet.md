@@ -1,3 +1,4 @@
+- **The pick:** amber, a lamp in a dark room.
 - **Technique:** one large shape per scene.
 - **Palette:** night blue ground, amber dot, mint pieces, white words.
 - **Drawing:** flat shapes with no outline. The dot is always round, the pieces always square.

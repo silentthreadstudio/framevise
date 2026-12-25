@@ -10,7 +10,7 @@ Two scenes of 2 s in 9x16 and 1x1: an amber dot grows (`grow`), then two mint pi
 | `2-concept`     | concept         | the two options, and the storyboard of the first                 |
 | `3-grey`        | script          | the words, `film.json`, the animatic's scenes                    |
 | `4-styleframes` | styleframes     | the paint of two looks of one moment, and the plan of the stills |
-| `5-look`        | look            | the stylesheet of the look that was picked                       |
+| `5-look`        | look            | the stylesheet of each look; the picked one's is copied          |
 | `6-beat`        | beat            | the hardest scene's drawing                                      |
 | `7-build`       | build           | the other scene's paint and drawing                              |
 
