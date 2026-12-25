@@ -230,6 +230,10 @@ function gaps(
   return [...misses, ...strangers(place, round, scenes, drawn)];
 }
 
+/** Whether a round scores every part and names three weak moments: one of his words alone does not. */
+const whole = (place: PolishPlace, round: PolishRound) =>
+  gaps(place, round, undefined, new Set()).length === 0;
+
 /** The scenes a round names that the film never had. */
 function strangers(
   place: PolishPlace,
@@ -592,7 +596,8 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
   if (before?.approved && rounds.length > 1 && last.stop === "asked" && last.cause) {
     return strangers(place, last, scenes, drawn);
   }
-  const lacking = rounds.flatMap((r) => gaps(place, r, scenes, drawn));
+  // The round an accepted submit stood on is done with, and may hold his words alone.
+  const lacking = rounds.slice(before ? 1 : 0).flatMap((r) => gaps(place, r, scenes, drawn));
   if (lacking.length > 0 || first) return lacking;
   const { judged } =
     (step === "film" && from === 0 && stood(journal, slug, "critique").at(-1)) || {};
@@ -603,8 +608,10 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
       `and write what was found since in ${roundFile(place, 1)}. It was: ${judged}`;
     return [refused(path, message)];
   }
+  const wish = before !== undefined && !whole(place, start);
   if (rounds.length === 1) {
     const path = roundFile(place, from + 1);
+    if (wish) return [refused(path, afterWords(place, from + 1, before.approved === true))];
     const why = before === undefined ? "a first try" : "it again without a new round";
     const message =
       `${path} is missing: the weakest moments of round ${from} were not redone, and the owner is ` +
@@ -617,6 +624,8 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
     return [refused(path, message)];
   }
   const untold = rounds.slice(1).flatMap((round, i) => {
+    // What he asked for was done before his words were written.
+    if (wish && i === 0) return [];
     const claimed = new Set(round.redone?.map((r) => r.id));
     const left = (rounds[i] as PolishRound).weakest.filter((w) => !claimed.has(w.id));
     if (left.length === 0) return [];
@@ -629,14 +638,32 @@ export function polishMisses(journal: Journal, { slug, dir }: Of, step: string):
   });
   const undone = [...untold, ...undrawn(journal, slug, place, rounds, scenes)];
   // What to do after the last round is told once that round was really done.
-  return undone.length > 0 ? undone : ending(place, rounds);
+  return undone.length > 0 ? undone : ending(place, wish ? rounds.slice(1) : rounds);
 }
 
-/** What the last round of the place before `place` still named weak, for the next one to look at. */
+/** How a round `n` is judged whole. */
+const judge = (place: PolishPlace, n: number) =>
+  `with ${SAID[place]} assembled, let a new viewer score it and write round ${n}: for each part (` +
+  `${POLISH_PARTS[place].join(", ")}) a score from 1 to 10, the second and the reason, and the ` +
+  "three weakest moments";
+
+/** Why round `n` is wanted after one of the owner's words alone, which named nothing to redo. */
+function afterWords(place: PolishPlace, n: number, approved: boolean): string {
+  const why =
+    `${roundFile(place, n)} is missing: round ${n - 1} was sent on already, and what changed ` +
+    "since needs a round of its own. Next: ";
+  return approved
+    ? `${why}change what the owner asked for; run ${make(place, ["<scene>"])}; then write only his ` +
+        `words: ${askedLike(n)}. If he asked for nothing, then ${judge(place, n)}`
+    : `${why}${judge(place, n)}. One entry of each, filled in: ` +
+        JSON.stringify({ ...EXAMPLE, round: n });
+}
+
+/** What the last scored round of the place before `place` named weak, for the next one to look at. */
 function stillWeak(dir: string, place: PolishPlace): string {
   const before = PolishPlace.options[PolishPlace.options.indexOf(place) - 1];
   if (!before) return "";
-  const weak = readRounds(dir, before).rounds.at(-1)?.weakest ?? [];
+  const weak = readRounds(dir, before).rounds.findLast((r) => whole(before, r))?.weakest ?? [];
   if (weak.length === 0) return "";
   return `Still weak in the last round of ${SAID[before]}, so look there too: ${listed(weak.map(told))}. `;
 }
@@ -654,10 +681,8 @@ function noRound(dir: string, place: PolishPlace, n: number, first: boolean): Mi
     ? "The three are redone at the film step"
     : `Then redo those three and write ${roundFile(place, 1)}: the owner is never shown a first try`;
   const message =
-    `${path} is missing: nobody has judged ${SAID[place]} yet. Next: with ${SAID[place]} ` +
-    `assembled, let a new viewer score it and write round 0: for each part (` +
-    `${POLISH_PARTS[place].join(", ")}) a score from 1 to 10, the second and the reason, and the ` +
-    `three weakest moments. ${then}. ${stillWeak(dir, place)}One entry of each, filled in: ${SHAPE}`;
+    `${path} is missing: nobody has judged ${SAID[place]} yet. Next: ${judge(place, 0)}. ` +
+    `${then}. ${stillWeak(dir, place)}One entry of each, filled in: ${SHAPE}`;
   return refused(path, message);
 }
 

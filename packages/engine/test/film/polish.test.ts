@@ -343,6 +343,16 @@ describe("the end of the rounds", () => {
   });
 });
 
+/** A round that holds only the owner's words. */
+const WISH = {
+  by: "maker" as const,
+  scores: [],
+  weakest: [],
+  redone: [],
+  stop: "asked" as const,
+  cause: { why: "a deeper blue" },
+};
+
 describe("once for each approval", () => {
   /** The animatic polished, submitted and approved through the real steps. */
   async function approved() {
@@ -377,6 +387,75 @@ describe("once for each approval", () => {
     assert.equal(lacks(r, "script"), "");
     r.write(roundPath("animatic", 2), JSON.stringify({ ...shown, weakest: [], cause: null }));
     assert.notEqual(lacks(r, "script"), "");
+  });
+
+  /** Round 2 of the animatic only his words, taken and approved. */
+  async function wished() {
+    const r = await approved();
+    write(r, "animatic", round("animatic", 2, WISH));
+    assert.equal(lacks(r, "script"), "");
+    sentAgain(r, "script");
+    r.answered("script");
+    return r;
+  }
+
+  test("a round of his words, once approved, is asked for no scores at his next wish", async () => {
+    const r = await wished();
+    const said = lacks(r, "script");
+    assert.match(said, /^critique\/rounds\/animatic\/3\.json is missing/);
+    assert.doesNotMatch(said, /has no score|weak moments, and|redo ;|undefined/);
+    const shown = example(said, '{"round"');
+    assert.equal(shown.round, 3);
+    write(r, "animatic", { ...PolishRound.parse(shown), weakest: [] });
+    assert.equal(lacks(r, "script"), "");
+  });
+
+  test("a whole round after one of his words is taken too, and answers none of them", async () => {
+    const r = await approved();
+    const [moment] = round("animatic", 2).weakest;
+    assert.ok(moment);
+    write(r, "animatic", round("animatic", 2, { ...WISH, weakest: [moment] }));
+    sentAgain(r, "script");
+    r.answered("script");
+    write(r, "animatic", round("animatic", 3, { redone: [] }));
+    assert.equal(lacks(r, "script"), "");
+  });
+
+  test("a round of his words is asked for no scores after a step back either", async () => {
+    const r = await wished();
+    sentAgain(r, "concept");
+    const said = lacks(r, "script");
+    assert.match(said, /^critique\/rounds\/animatic\/3\.json is missing.* score from 1 to 10/);
+    assert.doesNotMatch(said, /has no score|redo ;|undefined/);
+    assert.equal(example(said, '{"round"').round, 3);
+    write(r, "animatic", round("animatic", 3, { redone: [] }));
+    assert.equal(lacks(r, "script"), "");
+  });
+
+  test("a round of his words is no score that the film's next rounds are measured by", async () => {
+    const r = await approved();
+    write(r, "film", round("film", 0), round("film", 1, { stop: "at the measure" }));
+    keepPolish(r.journal, r.film, "film");
+    r.answered("film");
+    write(r, "film", round("film", 2, WISH));
+    sentAgain(r, "film");
+    r.answered("film");
+    write(r, "film", round("film", 3, { score: 5 }), round("film", 4, { score: 5 }));
+    drew(r.journal, "demo", "b1", "for the fourth round");
+    const said = lacks(r, "film");
+    assert.match(said, /film\/4\.json has no "stop"/);
+    assert.doesNotMatch(said, /raised no part/);
+  });
+
+  test("the motion test looks at what the last scored animatic named weak, not at his wish", async () => {
+    const r = await approved();
+    const [moment] = round("animatic", 2).weakest;
+    assert.ok(moment);
+    const weakest = [{ ...moment, id: "darker-street" }];
+    write(r, "animatic", round("animatic", 2, { ...WISH, weakest }));
+    const said = lacks(r, "beat");
+    assert.match(said, /Still weak in the last round of the animatic.*"enter-1"/);
+    assert.doesNotMatch(said, /darker-street/);
   });
 
   test("the owner's changes ask for no round at the gate he answered, and at no other", async () => {
