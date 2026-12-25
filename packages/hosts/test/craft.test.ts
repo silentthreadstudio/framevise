@@ -146,4 +146,29 @@ describe("the craft skills", () => {
     }
     assert.ok(read > 0, "a film's pages are read");
   });
+
+  test("a whole film's shared drawing reads all that a scene hands to it", () => {
+    let read = 0;
+    for (const [path, code] of FILES) {
+      const dir = /^(.*\/examples\/[^/]+)\/beats\/[^/]+\/move\.js$/.exec(path)?.[1];
+      if (!dir) continue;
+      const readers = [...FILES]
+        .filter(([p]) => p === `${dir}/sound.mjs` || p.startsWith(`${dir}/shared/`))
+        .map(([, text]) => text)
+        .join("\n");
+      // What `sky.play((t) => { … return { … } })` gives back: one key a line.
+      for (const [, given = ""] of code.matchAll(/^ {2}return \{\n([\s\S]*?)^ {2}\};\n\}\);/gm)) {
+        for (const [, key] of given.matchAll(/^ {4}(\w+)(?=[,:])/gm)) {
+          read += 1;
+          // `s.key`, `change("key", t)`, or taken out of the state: `{ key } = s`, `({ key = …, ...s }) =>`.
+          const taken = `\\{[^{}]*\\b${key}\\b[^{}]*\\}(?: = s\\b|\\) =>)`;
+          assert.ok(
+            new RegExp(`\\.${key}\\b|"${key}"|${taken}`).test(readers),
+            `${path}: ${key} is not read`,
+          );
+        }
+      }
+    }
+    assert.ok(read > 0, "the scenes are read");
+  });
 });

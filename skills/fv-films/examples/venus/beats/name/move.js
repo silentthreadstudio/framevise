@@ -42,7 +42,7 @@ sky.play((t) => {
     middle: [x, y],
     size: big,
     sunlight: travel(t, cues.there - 0.7, cues.there),
-    lines: (1 - 0.5 * Math.sin(Math.PI * u) ** 2) * travel(t, cues.over, cues.over + 0.6), // until then they lie on the loops' own
+    lines: travel(t, cues.over, cues.over + 0.8), // until then they lie on the loops' own
     trace: travel(t, cues.there - 0.8, cues.there),
     path: [day - VENUS.year, day],
   };
@@ -51,7 +51,6 @@ sky.play((t) => {
 // From Earth: the loops stay as they are.
 sky.play((t) => {
   const [x, y, big] = loopsAt(t);
-  const same = travel(t, cues.there - 0.6, cues.there + 0.3);
   return {
     ...both(t),
     stand: 1,
@@ -61,11 +60,9 @@ sky.play((t) => {
     moved: travel(t, cues.over, cues.there),
     sunlight: 0,
     path: [LAP + 0.07 * MEET, name.day[0]],
-    beads: 0.3 * (1 - same),
-    // Lines beside lines: only so one sees that both are the same drawing.
-    lines: 0.8 + 1.1 * same,
+    lines: 0.4,
     loops: NEAR.map(() => 1),
-    trace: 0.65 - 0.35 * same,
+    trace: 0.65,
     also: (seen) => {
       for (const [i, letter] of letters.entries()) fly(t, letter, i, seen(VENUS, NEAR[i]));
     },

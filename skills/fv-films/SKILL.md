@@ -17,10 +17,12 @@ what was wanted, planned, built, and what was wrong with it.
 
 **Three things to notice**
 
-1. **One thing, five jobs.** The line is drawn, multiplies, opens into loops, flies back, and says the
-   end. No scene brings a new thing.
-2. **Each change has a cause in the picture.** Earth moves first, and pulls the lines after it.
-3. **It was not good at first.** Several redone moments lost against the old ones, and the old stayed.
+1. **One thing, five jobs.** The line is drawn, becomes many, opens into another flower, shows Venus
+   turning back, and runs in both figures at the end. No scene brings a new thing.
+2. **The answer never comes before the question.** Each loop is seen first when Venus draws it, and
+   only then counted.
+3. **It was not good at first.** Some redone moments lost against the old ones, chosen blind, and the
+   old stayed. Film rounds 0 to 2 are older than the animatic and motion test beside them.
 
 **Run it** in a folder that `{{profile.cli.name}} new` made:
 

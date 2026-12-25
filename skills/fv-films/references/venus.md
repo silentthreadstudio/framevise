@@ -32,7 +32,8 @@ Change one thing, render that scene, look, then the next.
    15 years. For what does not go round, write another `place` and `lineOf`.
 2. **`LAP`,** the day when the figure closes, a multiple of `EVERY`. Count it with
    `research/measurements/eight-years/count.mjs`: under 10 degrees short of a whole round.
-3. **Times** in `beat.json`, never in `move.js`. `near` in `loops` needs one for each close pass.
+3. **Times** in `beat.json`, never in `move.js`. `near` and `closed` in `loops` need one for each close
+   pass: when the planet is nearest, and when its loop is closed.
 4. **The last word** in `beats/name/move.js`, one `letter` time for each letter. `letters.js` holds only V,
    E, N, U, S. For another word take out `fly` and set it as a second title.
 5. **Every other word:** pages, `film.json`, `script.md`, `research/`, `idea.md`, `concepts.md`,
@@ -44,12 +45,12 @@ Change one thing, render that scene, look, then the next.
   changes there. One scene ends in it, the next begins in it.
 - **One thing first** (must). One line, close, for three seconds. 730 lines mean something only to
   somebody who understood one.
-- **What we stand on moves first** (must). In `turn`, `pull` gives each line its own start: near Earth
-  first, the far side last. So the eye has Earth to hold on to while all else opens.
+- **A whole figure in every picture** (must). In `turn`, `stand` goes from 0 (Sun) to 1 (Earth) for all
+  lines at once, so each picture between is a flower too. With a delay for each line it was a tangle.
 - **Words are true in their second** (must). When the counter stands, the planets stand. Venus only
   seems to turn back, so the title says "seems".
-- **Show, then say** (must). At the end the lines of the loops fly over and are the rose (`from`,
-  `flown`); then names, sentence, word. `sky.play` is called twice: one drawing, two views.
+- **Show, then say** (must). At the end `stand` runs back: the lines of the loops open into the rose.
+  Then names, sentence, word. `sky.play` is called twice: one drawing, two views.
 - **Close for what counts** (good). The first loop is small, so the camera comes near and rests.
 - **No sound without a cause** (must). A bell is a line that was born, its height the length of that
   line. A time moved: run `sound.mjs` again, add the files under new ids.

@@ -182,7 +182,7 @@ globalThis.sky = (() => {
       const lines = [];
       const beads = [];
       for (const { day, ends } of LINES) {
-        const grown = span(s.day, day, day + s.pen);
+        const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
         if (grown <= 0) continue;
         const [a, b] = ends.map((end) => see(end, day));
         if (s.beads) beads.push(b); // Venus is one dot on every line: they are the way that it takes
@@ -202,11 +202,11 @@ globalThis.sky = (() => {
       const centre = see([0, 0], s.day);
       const big = Math.exp(s.zoom / 2) * Math.sqrt(size / home.size); // discs grow less than distances
 
+      const fine = 3 / Math.max(1, Math.exp(s.zoom)); // seen close, a way needs more points
       put(ringEarth, {
-        d: path(EARTH, Math.max(tail, s.day - 366), s.day),
+        d: path(EARTH, Math.max(tail, s.day - 366), s.day, fine),
         opacity: s.trace,
       });
-      const fine = 3 / Math.max(1, Math.exp(s.zoom)); // seen close, a way needs more points
       const [begin, end] = s.path;
       const cut = clamp(s.since, begin, end);
       put(old, { d: path(VENUS, begin, cut, fine), opacity: cut > begin ? s.trace * s.old : 0 });

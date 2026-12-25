@@ -158,7 +158,7 @@ born.forEach((t, i) => {
   const { day } = sky.LINES[i];
   const crowd = born.filter((other) => Math.abs(other - t) < 0.06).length;
   const high = Math.round(21 - 11 * far(day));
-  bell(t, note(high), 0.17 / crowd ** 0.62, { ring: i < 11 ? 0.32 : 0.1, pan: side("EARTH", day) });
+  bell(t, note(high), 0.13 / crowd ** 0.62, { ring: i < 11 ? 0.32 : 0.1, pan: side("EARTH", day) });
 });
 
 // The rose is there, both times.
