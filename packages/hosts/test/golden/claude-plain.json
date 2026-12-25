@@ -109,7 +109,7 @@
     "path": ".claude/skills/fv-beat-plan/examples/mitten/beats/tenant/page.js",
     "asset": "fv-beat-plan",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -165,7 +165,7 @@
     "path": ".claude/skills/fv-beat-plan/examples/mitten/beats/winter/page.js",
     "asset": "fv-beat-plan",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -221,7 +221,7 @@
     "path": ".claude/skills/fv-beat/SKILL.md",
     "asset": "fv-beat",
     "version": "0.4.0",
-    "sha256": "4dc34d0e06aa4d9bd87af744b6e3ce6655d5a5e8daf2f323d28ea5c7c81bd4eb"
+    "sha256": "258c35a279c9d2ad0628cacd12c88a3171c5d57ec3d408dbbe7e1b6eda378adf"
   },
   {
     "kind": "file",
@@ -256,7 +256,7 @@
     "path": ".claude/skills/fv-connect/SKILL.md",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "f3aa57a9abc49cdeab2ade3f6faa29fb2c1a7d3479fb5cf9c3f2f287a1cab01a"
+    "sha256": "8f8ff9c489efcb085b8246f81f734c38b709e1668da49f6f13046f4c9b99632f"
   },
   {
     "kind": "file",
@@ -305,7 +305,7 @@
     "path": ".claude/skills/fv-connect/examples/gust/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -368,7 +368,7 @@
     "path": ".claude/skills/fv-connect/examples/leave/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -417,7 +417,7 @@
     "path": ".claude/skills/fv-connect/examples/open/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -473,7 +473,7 @@
     "path": ".claude/skills/fv-connect/examples/outline/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -522,7 +522,7 @@
     "path": ".claude/skills/fv-connect/examples/parts/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -578,7 +578,7 @@
     "path": ".claude/skills/fv-connect/examples/path/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -641,7 +641,7 @@
     "path": ".claude/skills/fv-connect/examples/split/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -690,7 +690,7 @@
     "path": ".claude/skills/fv-connect/examples/unroll/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -753,7 +753,7 @@
     "path": ".claude/skills/fv-connect/examples/window/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -844,7 +844,7 @@
     "path": ".claude/skills/fv-connect/scripts/page.js",
     "asset": "fv-connect",
     "version": "0.6.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -879,7 +879,7 @@
     "path": ".claude/skills/fv-directing/references/commands.md",
     "asset": "fv-directing",
     "version": "0.4.0",
-    "sha256": "3cda03a4903033a082183f2869c013ba3283bbdb991dca609c65be0e5a3cdd9e"
+    "sha256": "34226cc0f09cf51e3c6171c6a0c70d27a9b24bf50fa84a6e9b980c6f0b21ef78"
   },
   {
     "kind": "file",
@@ -1341,7 +1341,7 @@
     "path": ".claude/skills/fv-films/examples/venus/share.sh",
     "asset": "fv-films",
     "version": "0.1.0",
-    "sha256": "3aca0fab7c6e11bc0d089cbad716a34a126a05cca3aef2bbc9f7e31194a8ba4b"
+    "sha256": "b0de24de9b8fa30ee7f84c40c56a83ad5acd677053c311b7b2394f2e7190ef41"
   },
   {
     "kind": "file",
@@ -1369,7 +1369,7 @@
     "path": ".claude/skills/fv-films/examples/venus/shared/page.js",
     "asset": "fv-films",
     "version": "0.1.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1411,14 +1411,14 @@
     "path": ".claude/skills/fv-films/references/venus.md",
     "asset": "fv-films",
     "version": "0.1.0",
-    "sha256": "feab3d09fb5ce34f066cc7d475de4beaca19b67f90a9b9a09984e7870612b3d2"
+    "sha256": "eb2edd18a735cd2e0bb85c655eb39777ef0082dd01e00e3efb6c57e9527bf057"
   },
   {
     "kind": "file",
     "path": ".claude/skills/fv-finish/SKILL.md",
     "asset": "fv-finish",
     "version": "0.3.0",
-    "sha256": "b55846380b34a8522d72b8c2f5ad1fd2c8514fbf4d830bda2fdbedb4f057ba5c"
+    "sha256": "cab60849cf4b68d8cd6634ecb05dea76f6efae90b203dfdebfdad581215b03c9"
   },
   {
     "kind": "file",
@@ -1467,7 +1467,7 @@
     "path": ".claude/skills/fv-motion/SKILL.md",
     "asset": "fv-motion",
     "version": "0.3.0",
-    "sha256": "cdbe3f1f2007a8fef72c27b87f6e33f5df555c0cbfb77d5a6d7dbe7b9a0e1fd1"
+    "sha256": "b2b31a1d4e48112c06fa6bd133c052badda4ffeaaeb89406e408730f77075a19"
   },
   {
     "kind": "file",
@@ -1523,7 +1523,7 @@
     "path": ".claude/skills/fv-motion/examples/wait/page.js",
     "asset": "fv-motion",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1649,7 +1649,7 @@
     "path": ".claude/skills/fv-shapes/examples/draw/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1712,7 +1712,7 @@
     "path": ".claude/skills/fv-shapes/examples/field/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1768,7 +1768,7 @@
     "path": ".claude/skills/fv-shapes/examples/ink/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1817,7 +1817,7 @@
     "path": ".claude/skills/fv-shapes/examples/pencil/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1873,7 +1873,7 @@
     "path": ".claude/skills/fv-shapes/examples/repeat/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1929,7 +1929,7 @@
     "path": ".claude/skills/fv-shapes/examples/stem/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -1985,7 +1985,7 @@
     "path": ".claude/skills/fv-shapes/examples/string/page.js",
     "asset": "fv-shapes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -2195,7 +2195,7 @@
     "path": ".claude/skills/fv-styleframes/examples/deep/page.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "6c9846872d4b8239d7edc679cb25e5f53c1caa219d6b0269677facc301056d99"
+    "sha256": "b2c8035704f60ad2a9a196568eb378952636705e7c347f3724e846b0bb1c3de1"
   },
   {
     "kind": "file",
@@ -2209,7 +2209,7 @@
     "path": ".claude/skills/fv-styleframes/looks/engraving/look.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "046178fa527c8bfdd38cb5492ad82389625a61b1e6687fc5f0ca2cbb8a6f74fb"
+    "sha256": "6fe4b80e6b9cf995e090e2c6cda53e63cf56a3ab607fcf24b751963a42eb0655"
   },
   {
     "kind": "file",
@@ -2223,7 +2223,7 @@
     "path": ".claude/skills/fv-styleframes/looks/grain/look.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "c300839f6d1fab4dd76e5e76ed37fe7e981408e1bb721c69d2f6f28eadb528bc"
+    "sha256": "c1ea8eae32b6014452b075ec0e8845d01fcdc3a20e0fa33302ef0ee1c5d2f320"
   },
   {
     "kind": "file",
@@ -2237,7 +2237,7 @@
     "path": ".claude/skills/fv-styleframes/looks/night/look.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "5e65a627ffced44172c6848a463381c44c85440db529ac25fa0e3a2f50828add"
+    "sha256": "cc31dbd292ff91347675ac659bb06fa329b631fbae3a16ae37a2e4e1978acb8c"
   },
   {
     "kind": "file",
@@ -2251,7 +2251,7 @@
     "path": ".claude/skills/fv-styleframes/looks/paper/look.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "77deeb3dce8ec572c928ed35220498180ba8bd03499e40ac6ac92c33a9af28cb"
+    "sha256": "e0cd49b32a1ea60e635ffacaff97e5b014711eda4dbb2921453adc749fffd019"
   },
   {
     "kind": "file",
@@ -2265,7 +2265,7 @@
     "path": ".claude/skills/fv-styleframes/looks/plaster/look.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "622ac9bbacc4cf08c890c7091f069e15958c3bb45630913c7e459a05c12c4f9a"
+    "sha256": "0b956f09d9c65a222f50650387164bef9155362460a3ebe01029796d1a8fd100"
   },
   {
     "kind": "file",
@@ -2279,7 +2279,7 @@
     "path": ".claude/skills/fv-styleframes/looks/print/look.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "f519176f3f35b8a67d26bf439e952f26142b830a7530f2eb20d82fba50dcba7b"
+    "sha256": "d4e90ced61b1147bdd8dda0987a50a3123c2c6ac63f2850e37f977e18bbba75b"
   },
   {
     "kind": "file",
@@ -2300,7 +2300,7 @@
     "path": ".claude/skills/fv-styleframes/scripts/paint.js",
     "asset": "fv-styleframes",
     "version": "0.3.0",
-    "sha256": "d57efa2b32b6c98097b932289e6b42ef186b4d0247bfe758519c2a712d054653"
+    "sha256": "db07e49800c44d7c17535ae8e95ead0e0b180d6aa2b18637c9c2c60562d02aeb"
   },
   {
     "kind": "file",
