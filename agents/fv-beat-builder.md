@@ -34,7 +34,11 @@ that you rendered. If your host does not let you do either, return that at once.
    that is already approved, and you find the trouble last.
 4. **Inside the stretch, from large to small:** ground and light on all its frames, then things, shadows, surface,
    accents. One frame finished by itself is always painted too strong.
-5. **A join: both sides in one go,** with the frames of both in view.
+5. **A join: both sides in one go,** with the frames of both in view. If several painters share a film, each takes whole
+   places, and the joins go to one of them.
+6. **At least three turns** in the working loop of `fv-eye`, for each stretch, with the strip and the note of each turn
+   on disk. After the third, go on while you can still name what is wrong and how to mend it: what you would have to
+   excuse in your return is not finished. **In a polish round it is one redo.**
 
 ## What you decide
 
@@ -77,6 +81,7 @@ Lay the animatic's strip above the painted one. The only right difference is "wh
 Scenes: <each, with the full path of its video>
 Strips: <full paths: the animatic's above the painted one>
 Whole film draws in: <minutes, as render said it | not said>
+Added or left out: <what the approved still or animatic has and this has not, or the other way round | none>
 Rests: <each rest that the paint made stiller or longer | none>
 Checks: <what check all failed or did not judge | clean>
 Weakest: <second of the film>, <what is wrong there>

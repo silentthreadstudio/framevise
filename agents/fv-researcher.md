@@ -83,5 +83,6 @@ Files: <full paths>
 **Stop and return early** when the subject is another than the one asked for, when its main claim is false, or when all
 that could be shown belongs to somebody else. The loop in the project's rules is the main session's: never load
 `fv-directing` to run it, never submit, never open a gate. You cannot reach the user. Send nothing about the user or
-their files off this machine. Never download from YouTube. Nothing that costs money: name it with its price, and go on
+their files off this machine, and name what a picture would give away about them (files, names, places), so that nobody
+draws it by accident. Never download from YouTube. Nothing that costs money: name it with its price, and go on
 without it.
