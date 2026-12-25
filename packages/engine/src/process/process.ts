@@ -20,8 +20,8 @@
  * (D32), and in film mode its step is asked again. In film mode a submit that finds an earlier
  * approval's inputs changed opens that approval again and asks for its step again.
  *
- * Where the look is written from a pick, a newer pick asks for the look step again, which has no
- * gate of its own to bring it back.
+ * Where the look is written from a pick, a newer pick asks for the look step again, and for the
+ * build, whose scenes still wear the old look: neither has a gate of its own to bring it back.
  */
 import {
   type ApiError,
@@ -127,6 +127,14 @@ const reportProjectionError = (error: unknown) => {
 /** How often a wait looks whether the gate it holds can still be decided. */
 const LOOK_MS = 500;
 
+/** By step that a pick is worn in, what to do there after another one. */
+const PICKED: Record<string, string> = {
+  look: "write down the new pick, then run framevise submit look",
+  build:
+    "the scenes beside the motion test's still wear the old look; put the new one on each, " +
+    "render them, then run framevise submit build",
+};
+
 /** Loads the definition and the film's journal state; refuses a definition that cannot run. */
 export function openProcess({
   journal,
@@ -156,7 +164,7 @@ export function openProcess({
   const pickedAt = picksItsLook(def.stages)
     ? def.stages.find((s) => s.id === "styleframes")?.gate
     : undefined;
-  /** The `seq` of the pick the look step must follow: 0 where nothing is picked. */
+  /** The `seq` of the pick that `PICKED` steps must follow: 0 where nothing is picked. */
   const pickedLast = () => {
     if (lab || pickedAt === undefined) return 0;
     return approvalsOf(journal, film, gateId(film, pickedAt)).approvedAt;
@@ -177,7 +185,7 @@ export function openProcess({
       const submitSeq = lastSubmit.get(stage.id) ?? 0;
       const sentBackAt = (id && lastChanges.get(id)) || 0;
       const resendAt = id ? approvalsOf(journal, film, id).resendAt : 0;
-      const picked = stage.id === "look" ? pickedLast() : 0;
+      const picked = Object.hasOwn(PICKED, stage.id) ? pickedLast() : 0;
       const submitted = submitSeq > Math.max(sentBackAt, resendAt, picked);
       const view: View = { stage, index, submitted, done: false };
       if (stage.gate && id) {
@@ -298,18 +306,15 @@ export function openProcess({
     if (!v) throw new RefusalError({ error: "not_found", message: `no stage ${id} in ${film}` });
     return v;
   };
-  /** Why the look step, done before, is the current one again. */
-  const lookAgain = (v: View) => {
-    if (v.stage.id !== "look" || v.submitted || pickedLast() === 0) return undefined;
-    if (!journal.submissions(film).some((s) => s.stage.id === "look")) return undefined;
-    return (
-      "look is asked again, because the owner has picked at the style frames since it was " +
-      "written: write down the new pick, then run framevise submit look"
-    );
+  /** Why a step that a pick is worn in, done before, is the current one again. */
+  const pickedAgain = ({ stage, submitted }: View) => {
+    if (!Object.hasOwn(PICKED, stage.id) || submitted || pickedLast() === 0) return undefined;
+    if (!journal.submissions(film).some((s) => s.stage.id === stage.id)) return undefined;
+    return `${stage.id} is asked again, because the owner has picked another look at the style frames since: ${PICKED[stage.id]}`;
   };
   const brief = (v: View) => {
     const rules = lab ? [] : (briefFor?.(v.stage.id) ?? []);
-    const asked = again(v)?.message ?? lookAgain(v);
+    const asked = again(v)?.message ?? pickedAgain(v);
     const lines = asked === undefined ? rules : [asked, ...rules];
     return lines.length > 0 ? { brief: [...lines] } : {};
   };
@@ -444,7 +449,7 @@ export function openProcess({
     askAgainIfChanged,
     askedAgain: () => {
       const cur = current();
-      return again(cur)?.message ?? (cur && lookAgain(cur));
+      return again(cur)?.message ?? (cur && pickedAgain(cur));
     },
     decide: (id, verdict, note, pick) => {
       if (!lab) {

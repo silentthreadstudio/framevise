@@ -1,6 +1,6 @@
 /**
- * A second pick at the style frames: the look step, which has no gate, is asked again before the
- * motion test, or the look written down would be the one of the first pick.
+ * A second pick at the style frames: the look step and the build, which have no gate, are asked
+ * again, or the look written down and the other scenes would be the first pick's.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -97,3 +97,21 @@ test("the motion test made in the first look is not taken after another was pick
   await r.made("beats");
   assert.equal(await r.submit("beat"), "");
 });
+
+test("the build is asked again after another pick, and says what still wears the old look", () =>
+  withFilm((rig) => {
+    const p = through(rig, stageGraph(), "critique");
+    pickAgain(rig, p);
+    approve(p, "look");
+    assert.throws(() => p.submit("build"), /beat/);
+    p.decide(`${FILM}.beat`, "approve");
+    const next = p.next();
+    assert.equal(next?.step, "build");
+    assert.match(
+      next?.brief?.[0] ?? "",
+      /^build is asked again, because the owner has picked another look.*still wear the old look/,
+    );
+    assert.throws(() => p.submit("film"), /the current step is build/);
+    approve(p, "build");
+    assert.equal(p.next()?.step, "film");
+  }));
