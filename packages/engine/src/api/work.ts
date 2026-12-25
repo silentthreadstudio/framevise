@@ -61,6 +61,7 @@ import { fileFault } from "../client/registry.ts";
 import { toFrame } from "../cues/index.ts";
 import { filmPath, inside, openSource } from "../film/confine.ts";
 import { DRAWS } from "../film/fingerprint.ts";
+import { strayFiles } from "../film/look-copy.ts";
 import { drawTime, LOOK_TEST, type ScenePicture, timeSentence } from "../film/look-test.ts";
 import {
   ANY_STILL,
@@ -1036,7 +1037,8 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
 /**
  * The scene `part` as `look` paints it: the same pages in `looks/<look>/`, whose frames are kept
  * apart from the scene's. Its roots are the scene's own, never those in the copy's `beat.json`,
- * which still name the scene's folder.
+ * which still name the scene's folder. Refused when more than its `look/` is another, since the
+ * film is made from the scene: it would show other than the picked picture.
  */
 function lookPart(dir: string, part: Part, look: string): Part {
   if (part.dir === undefined) {
@@ -1061,8 +1063,20 @@ function lookPart(dir: string, part: Part, look: string): Part {
       );
     }
   }
+  const stray = strayFiles(dir, own, folder);
+  if (stray.length > 0) {
+    const more = stray.length > STRAYS_TOLD ? [`${stray.length - STRAYS_TOLD} more`] : [];
+    throw refuse(
+      `look ${look} changes more than the paint of ${part.id}: in ${folder}/, ` +
+        `${[...stray.slice(0, STRAYS_TOLD), ...more].join(", ")}. Copy the whole of ${own} to ` +
+        `${folder}/ again and keep only your ${folder}/look/`,
+    );
+  }
   return { ...part, id: `.looks/${look}`, dir: folder, roots };
 }
+
+/** So many files of a look that is no copy are named; the rest are counted. */
+const STRAYS_TOLD = 4;
 
 const PLAN = "styleframes/plan.json";
 

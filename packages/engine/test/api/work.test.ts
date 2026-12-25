@@ -51,7 +51,7 @@ const FORMATS = { "9x16": [270, 480], "16x9": [480, 270] } as const;
 type Id = keyof typeof FORMATS;
 
 /**
- * Draws frames from `<composition>.png`, logs each render, and waits while `hold` is there. While it
+ * Draws frames from `<composition>.png`, that in `look/` before the one beside the page, logs each render, and waits while `hold` is there. While it
  * works it keeps what the pinned CLI keeps: a transaction folder beside the output, the sound in
  * it, and locks and `.tmp` files in the project's `.hyperframes/`. Like the CLI on an `index.html`
  * film, it also leaves history files there, rewritten by every run.
@@ -108,12 +108,15 @@ const until = Date.now() + 120_000;
 while (existsSync(join(here, "hold")) && Date.now() < until) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
+const page = flag("--composition") + ".png";
+const painted = join(args[1], "look", page);
+const drawn = existsSync(painted) ? painted : join(args[1], page);
 const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Number(flag("--fps")));
 for (const file of scratch) rmSync(file);
 rmSync(transaction, { recursive: true });
 for (let k = 1; k <= count; k++) {
   const name = "frame_" + String(k).padStart(6, "0") + ".png";
-  copyFileSync(join(args[1], flag("--composition") + ".png"), join(flag("--output"), name));
+  copyFileSync(drawn, join(flag("--output"), name));
 }
 `;
 
@@ -964,8 +967,10 @@ describe("two or three looks of one moment", () => {
   }
   /** Gives a look a picture of its own, by the size of its letters. */
   function repaint(film: Film, look: string, cap: number): void {
+    const paint = join(film.dir, "looks", look, "look");
+    mkdirSync(paint, { recursive: true });
     for (const id of Object.keys(FORMATS)) {
-      writeFileSync(join(film.dir, "looks", look, `${id}.html.png`), readFileSync(caps(cap)));
+      writeFileSync(join(paint, `${id}.html.png`), readFileSync(caps(cap)));
     }
   }
   const caps = (cap: number) => join(tmp.dir, `caps-${cap}.png`);
@@ -1013,6 +1018,74 @@ describe("two or three looks of one moment", () => {
     assert.equal(renders().length, before);
   });
 
+  /** What a render and a submit say of a look that may not be shown; both must refuse. */
+  const refusal = async (film: Film) => {
+    const drawn = renders().length;
+    const asked = work().render(film, request(film, "styleframes"));
+    const why = await asked.then(
+      () => assert.fail("rendered"),
+      (e) => (e instanceof RefusalError ? e.message : assert.fail(String(e))),
+    );
+    assert.equal(renders().length, drawn);
+    const answer = await submit(film);
+    const said = answer.ok ? "" : (answer.misses[0]?.message ?? "");
+    assert.ok(said.startsWith(why), `${said} / ${why}`);
+    return why;
+  };
+
+  test("a look with a file of its own outside look/ is refused by name, with what to do", async () => {
+    const film = lookFilm();
+    await draw(film);
+    writeFileSync(join(film.dir, "looks/paper/9x16.html"), "<html>moved</html>");
+    writeFileSync(join(film.dir, "looks/paper/extra.css"), "body {}");
+    rmSync(join(film.dir, "looks/paper/beat.json"));
+    assert.equal(
+      await refusal(film),
+      "look paper changes more than the paint of b2: in looks/paper/, 9x16.html differs, " +
+        "beat.json is missing, extra.css is not in beats/b2/. Copy the whole of beats/b2/ to " +
+        "looks/paper/ again and keep only your looks/paper/look/",
+    );
+  });
+
+  test("looks of the scene as it was before a new animatic are refused until copied again", async () => {
+    const film = lookFilm();
+    const script = join(film.dir, "beats/b2/parts/move.js");
+    mkdirSync(dirname(script));
+    writeFileSync(script, "// one");
+    const copy = () => {
+      for (const look of LOOKS) {
+        cpSync(dirname(script), join(film.dir, "looks", look, "parts"), { recursive: true });
+      }
+    };
+    copy();
+    await draw(film);
+    writeFileSync(script, "// two");
+    assert.match(
+      await refusal(film),
+      /^look ink changes .*: in looks\/ink\/, parts\/move\.js differs\./,
+    );
+    copy();
+    await draw(film);
+    assert.equal((await submit(film)).ok, true);
+  });
+
+  test("what framevise and the Mac write, and the scene's own paint, refuse nothing", async () => {
+    const film = lookFilm();
+    for (const file of [
+      "beats/b2/renders/b2-9x16.mp4",
+      "beats/b2/.DS_Store",
+      "beats/b2/look/a.css",
+      // The times and the voice of the scene as it was copied: only the scene's are written anew.
+      "looks/ink/times.js",
+      "looks/ink/take.json",
+    ]) {
+      mkdirSync(dirname(join(film.dir, file)), { recursive: true });
+      writeFileSync(join(film.dir, file), "x");
+    }
+    await draw(film);
+    assert.deepEqual(await submit(film), { ok: true, gate: "styleframes" });
+  });
+
   test("a changed file in one makes only its picture old", async () => {
     const film = lookFilm();
     const doer = work();
@@ -1050,7 +1123,6 @@ describe("two or three looks of one moment", () => {
       pictureOf(journal, film, readFilm(film.dir).film, "9x16", undefined, new Map());
     const [drawn, was] = [renders().length, await picture()];
     repaint(film, "paper", 42);
-    writeFileSync(join(film.dir, "looks/paper/beat.json"), "{}");
     assert.equal((await doer.render(film, request(film, "all"))).status, "done");
     assert.equal(renders().length, drawn);
     assert.equal(await picture(), was);
