@@ -145,7 +145,8 @@ one file for each round, `critique/rounds/<animatic|beat|film>/<n>.json`, from 0
 | ask after they approved the motion test | paint: change it now, at `build`. Movement: at `film`, as one of the `weakest` of a round. Say when they will see it |
 
 **The wish round** is the next `<n>.json`: `"by": "maker"`, `scores` and `redone` `[]`, that one moment in `weakest`, `"stop":
-"asked"`, their words in `cause.why`. Once an earlier step is submitted again, the steps after it need full rounds again.
+"asked"`, their words in `cause.why`. It is enough at each place they approved before, also when
+the wish goes through an earlier step. After a new storyboard or a new pick, the places it changes need a full round again.
 
 ## Going back a step
 
