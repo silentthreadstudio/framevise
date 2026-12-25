@@ -89,6 +89,7 @@ each: light and shadow, material, focus, blur, grain. Stop when the next one say
 - **Blur over words that must be read.** Compare the same frame without it.
 - **Separate copies of a fast thing.** Look at the fastest frame at full size.
 - **A shadow that stays while its thing moves.** Look at a strip of 8 frames.
+- **A preview under 30 frames a second.** People see the stutter and not the film: never show one.
 - **Grain that sticks to the screen like dirt.** A film's grain is new in each frame, made from the frame's
   number. A material's grain belongs to the thing, and moves with it.
 
