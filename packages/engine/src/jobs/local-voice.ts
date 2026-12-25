@@ -2,7 +2,8 @@
  * The `voice-kokoro` job: the audio worker speaks the lines, then finds their words, in one place
  * in the queue. Both are made in a folder of their own and moved in whole once both read, so a job
  * that fails, is cancelled or dies leaves no take. `uv` runs with `--no-sync --offline`: a job installs
- * and downloads nothing. The lines reach the worker in a job file, never through a shell.
+ * and downloads nothing. The lines reach the worker in a job file, never through a shell. A worker
+ * that shows no sign of work (`attended`) is stopped with its children and tried once more.
  *
  * The take's manifest row is left in `.fv/voice/<take>.json` before the take is moved in. The row
  * is written into the manifest only from there, and only when the journal's done job holds the
@@ -36,6 +37,7 @@ import { parseWords } from "../cues/index.ts";
 import { filmPath } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
 import { readFilmJson } from "../film/read.ts";
+import { QUIET_MS } from "../media/exec.ts";
 import { probe } from "../media/measure.ts";
 import { AUDIO_WORKER } from "./mix.ts";
 import { declared, PEAKS } from "./peaks.ts";
@@ -58,7 +60,15 @@ export interface LocalVoiceOptions {
   command?: (argv: readonly string[]) => readonly string[];
   /** Where `uv` is looked for; the engine's PATH when absent. */
   searchPath?: string;
+  /** How long the worker may show no sign of work before it is stopped; `QUIET_MS` when absent. */
+  quietMs?: number;
 }
+
+/** What each worker task makes in its out folder, and what a person calls its work. */
+const TASKS = {
+  speak: { file: "take.wav", doing: "speaking the lines" },
+  align: { file: "words.json", doing: "finding the words" },
+} as const;
 
 export interface LocalVoiceInput extends VoiceLines {
   /** The film folder. */
@@ -112,16 +122,37 @@ export function cannotSpeak(options: LocalVoiceOptions = {}): string | undefined
 }
 
 export function localVoiceRunner(options: LocalVoiceOptions = {}): Runner {
-  const { worker = AUDIO_WORKER, command } = options;
+  const { worker = AUDIO_WORKER, command, quietMs = QUIET_MS } = options;
 
   /** One worker task through its job file; its output, or what it said went wrong. */
-  const task = async (name: "speak" | "align", input: object, dir: string, ctx: RunContext) => {
+  const task = async (
+    name: keyof typeof TASKS,
+    input: { outDir: string; [field: string]: unknown },
+    dir: string,
+    ctx: RunContext,
+  ) => {
     const job = join(dir, `${name}.json`);
     const result = join(dir, `${name}.result.json`);
     writeFileSync(job, JSON.stringify({ id: ctx.job, task: name, input }));
     const argv = ["uv", "run", "--no-sync", "--offline", "--project", worker, name];
     argv.push("--in", job, "--out", result);
-    const exit = await ctx.exec(command ? command(argv) : argv, {});
+    const { file, doing } = TASKS[name];
+    // The stopped try's result and output, half written too: the worker writes over no output.
+    const onRetry = () => {
+      rmSync(result, { force: true });
+      for (const entry of readdirSync(input.outDir)) {
+        if (entry === file || entry.startsWith(`.${file}.`)) {
+          rmSync(join(input.outDir, entry), { force: true });
+        }
+      }
+    };
+    const exit = await ctx.exec(command ? command(argv) : argv, { quietMs, onRetry });
+    if (exit.hung) {
+      throw new Error(
+        `the voice stopped working twice while ${doing}, and was stopped, so no take was made: ` +
+          "try again; if it happens again, restart framevise",
+      );
+    }
     const how = exit.error ?? (exit.signal ? `signal ${exit.signal}` : `exit ${exit.code}`);
     const died = (what: string) =>
       new Error(`the voice worker ${what} (${how}): ${exit.stderr.trim() || "no output"}`);
