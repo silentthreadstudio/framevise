@@ -55,6 +55,7 @@ describe("the sheets of a film", () => {
     assert.deepEqual(readdirSync(out).sort(), [
       "full-0.5.png",
       "measured.md",
+      "scorecard.md",
       "strip-1.8-2.2-1.png",
       "whole-1.png",
     ]);
@@ -64,6 +65,41 @@ describe("the sheets of a film", () => {
     // 1.8, 1.9, 2.0, 2.1 s: the change stands at its own second.
     const strip = [0, 1, 2, 3].map((c) => colour(join(out, "strip-1.8-2.2-1.png"), 4, c, 0));
     assert.deepEqual(strip, ["red", "red", "blue", "blue"]);
+  });
+
+  test("name every file by its path, for a viewer that cannot list a folder", { skip }, () => {
+    const out = join(dir, "named");
+    const run = sheets(film("turns.mp4"), "--out", out, "--strip", "0-3");
+    const told = readFileSync(join(out, "measured.md"), "utf8");
+    for (const file of readdirSync(out)) {
+      assert.ok(run.stdout.includes(join(out, file)), `${file} is printed`);
+      assert.ok(told.includes(join(out, file)), `${file} stands in measured.md`);
+    }
+  });
+
+  test("lay a longer film beside a shorter one up to the end of the longer", { skip }, () => {
+    const out = join(dir, "uneven");
+    ffmpeg("-i", film("turns.mp4"), "-t", "1", film("short.mp4"));
+    const run = sheets(film("short.mp4"), film("turns.mp4"), "--out", out, "--strip", "2-3");
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(readdirSync(out).includes("strip-2-3-1.png"));
+  });
+
+  test("show at full size the frame of the asked second, up to the last one", { skip }, () => {
+    const out = join(dir, "full");
+    // Frame n is n * 2 bright: 0.17 s is frame 5, and 2.97 s is the last, 89.
+    const ramp = "nullsrc=s=64x36:r=30:d=3,format=gray,geq=lum='N*2'";
+    ffmpeg("-f", "lavfi", "-i", ramp, "-c:v", "ffv1", film("ramp.mkv"));
+    ffmpeg("-i", film("ramp.mkv"), "-c:v", "libx264", "-qp", "0", film("ramp.mp4"));
+    const run = sheets(film("ramp.mp4"), "--out", out, "--full", "0.17,2.97");
+    assert.equal(run.status, 0, run.stderr);
+    const bright = (file: string) => {
+      const args = ["-v", "error", "-i", join(out, file), "-vf", "format=gray"];
+      return spawnSync("ffmpeg", [...args, "-f", "rawvideo", "-"]).stdout[0] ?? -1;
+    };
+    const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1, `${a}, not ${b}`);
+    near(bright("full-0.17.png") / 2, 5);
+    near(bright("full-2.97.png") / 2, 89);
   });
 
   test("tell where nothing changes and where it is silent", { skip }, () => {

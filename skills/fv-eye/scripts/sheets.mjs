@@ -10,14 +10,17 @@
  *   strip-5-7-1.png …    8 to 12 pictures a second (--rate) of each range you name
  *   full-1.2.png …       one picture at full size, for each second you name
  *   measured.md          for each second how much of the picture changes and how loud it is; where
- *                        nothing moves; where it is silent; where a sound begins
+ *                        nothing moves; where it is silent; where a sound begins. First the full
+ *                        path of every file, because a viewer cannot list a folder
+ *   scorecard.md         a copy, when it is one film
  *
  * Read a sheet from left to right, then down. The second stands under each picture. With two films
  * the rows go in pairs: A, and under it B at the same seconds. --blind decides by chance which film
- * is A, and writes that into the key file: open it only after somebody has chosen.
+ * is A, and writes that into the key file: open it only after somebody has chosen. A film that has
+ * already ended shows its last picture.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const WIDE = 1560; // a sheet's width: more is made smaller again before a model sees it
@@ -30,7 +33,7 @@ const stop = (why) => {
 };
 
 const run = (tool, args, input) => {
-  const done = spawnSync(tool, args, { input, maxBuffer: 2 ** 32 });
+  const done = spawnSync(tool, args, { input, maxBuffer: 2 ** 32, timeout: 300_000 });
   if (done.error) stop(`${tool} did not start: ${done.error.message}`);
   if (done.status !== 0) stop(`${tool} failed: ${done.stderr.toString().trim()}`);
   return done.stdout;
@@ -80,7 +83,7 @@ function numbers({ fps, frames }, rate, from = 0, to = Infinity) {
   const step = Math.max(1, Math.round(fps / rate));
   const end = Math.min(frames - 1, Math.round(to * fps));
   const all = [];
-  for (let n = Math.round(from * fps); n <= end; n += step) all.push(n);
+  for (let n = Math.min(Math.round(from * fps), end); n <= end; n += step) all.push(n);
   if (to === Infinity && all.at(-1) !== frames - 1) all.push(frames - 1);
   return all;
 }
@@ -109,6 +112,11 @@ function pictures({ path }, wanted, w, h) {
     [...args, "-fps_mode", "passthrough", "-f", "rawvideo", "-"].map(String),
   );
   const size = w * h * 3;
+  if (raw.length !== wanted.length * size) {
+    stop(
+      `${path} gave ${Math.floor(raw.length / size)} of ${wanted.length} pictures from frame ${wanted[0]} on`,
+    );
+  }
   return wanted.map((n, i) => ({ n, rgb: raw.subarray(i * size, (i + 1) * size) }));
 }
 
@@ -145,6 +153,12 @@ function write(sheet, text, x, y) {
   });
 }
 
+function save(rgb, w, h, file) {
+  const as = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${w}x${h}`, "-i", "-"];
+  run("ffmpeg", ["-v", "error", "-y", ...as, "-frames:v", "1", file], rgb);
+  if (!existsSync(file)) stop(`${file} was not written`);
+}
+
 /** Lays the chosen frames on as many sheets as they need, and returns the names of the files. */
 function sheets(films, chosen, name, columns, rows, folder) {
   const w = Math.floor((WIDE - GAP * (columns - 1)) / columns);
@@ -172,8 +186,7 @@ function sheets(films, chosen, name, columns, rows, folder) {
       });
     });
     const file = `${name}-${files.length + 1}.png`;
-    const as = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", `${WIDE}x${high}`, "-i", "-"];
-    run("ffmpeg", ["-v", "error", "-y", ...as, "-frames:v", "1", join(folder, file)], sheet);
+    save(sheet, WIDE, high, join(folder, file));
     files.push(file);
   }
   return files;
@@ -297,13 +310,21 @@ for (const [from, to] of strips) {
 }
 for (const film of films) {
   for (const at of full) {
+    const n = Math.min(Math.round(at * film.fps), film.frames - 1);
+    const [{ rgb }] = pictures(film, [n], film.wide, film.high);
     const file = `full-${film.name}${at}.png`;
-    const args = ["-v", "error", "-y", "-ss", `${at}`, "-i", film.path, "-frames:v", "1"];
-    run("ffmpeg", [...args, join(folder, file)]);
+    save(rgb, film.wide, film.high, join(folder, file));
     made.push(file);
   }
 }
-writeFileSync(join(folder, "measured.md"), films.map(measure).join("\n"));
+const files = [...made, "measured.md"].map((file) => join(folder, file));
+if (films.length === 1) {
+  const card = join(folder, "scorecard.md");
+  copyFileSync(join(import.meta.dirname, "../references/scorecard.md"), card);
+  files.push(`${card}   (for the second job)`);
+}
+const list = `Give the viewer the path of every file:\n\n${files.join("\n")}\n`;
+writeFileSync(join(folder, "measured.md"), [list, ...films.map(measure)].join("\n"));
 if (key) writeFileSync(key, `A is ${films[0].path}\nB is ${films[1].path}\n`);
-console.log([...made, "measured.md"].map((file) => join(folder, file)).join("\n"));
+console.log(list);
 if (key) console.log(`Which film is A stands in ${key}: open it only after the choice.`);
