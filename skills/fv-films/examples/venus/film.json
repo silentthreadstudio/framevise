@@ -1,0 +1,193 @@
+{
+  "$schema": "film.v0.json",
+  "specVersion": 0,
+  "id": "venus",
+  "title": "Where you stand",
+  "fps": 30,
+  "runners": {
+    "hyperframes": "0.10.52"
+  },
+  "formats": {
+    "16x9": {
+      "w": 1920,
+      "h": 1080,
+      "safe": {
+        "title": {
+          "x": 134.4,
+          "y": 75.6,
+          "w": 1651.2,
+          "h": 928.8
+        },
+        "action": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "captions": {
+          "x": 134.4,
+          "y": 864,
+          "w": 1651.2,
+          "h": 140.4
+        }
+      },
+      "floors": {
+        "textPx": 40,
+        "labelCapPx": 40
+      },
+      "camera": {
+        "minScale": 0.55
+      }
+    },
+    "9x16": {
+      "w": 1080,
+      "h": 1920,
+      "safe": {
+        "title": {
+          "x": 75.6,
+          "y": 134.4,
+          "w": 928.8,
+          "h": 1651.2
+        },
+        "action": {
+          "x": 0,
+          "y": 0,
+          "w": 1080,
+          "h": 1920
+        },
+        "captions": {
+          "x": 75.6,
+          "y": 1536,
+          "w": 928.8,
+          "h": 249.6
+        },
+        "decorationBelowY": 1330
+      },
+      "floors": {
+        "textPx": 54,
+        "labelCapPx": 54
+      },
+      "camera": {
+        "minScale": 0.62
+      }
+    }
+  },
+  "world": {
+    "seed": 0,
+    "tokens": {},
+    "text": {
+      "one": {
+        "en": "One line, from Earth to Venus."
+      },
+      "more": {
+        "en": "Every four days, one more."
+      },
+      "days": {
+        "en": "2,920 days"
+      },
+      "rose": {
+        "en": "Eight years draw a rose."
+      },
+      "stand": {
+        "en": "Now stand on Earth."
+      },
+      "back": {
+        "en": "Venus nears, then turns back."
+      },
+      "loops": {
+        "en": "5 loops"
+      },
+      "five": {
+        "en": "Five times in eight years."
+      },
+      "depends": {
+        "en": "It depends where you stand."
+      },
+      "word": {
+        "en": "VENUS"
+      }
+    }
+  },
+  "beats": [
+    {
+      "id": "line",
+      "dur": 5,
+      "dir": "beats/line",
+      "carries": [
+        {
+          "element": "lines",
+          "how": "the camera moves back from them and more lines come"
+        },
+        {
+          "element": "sky",
+          "how": "both scenes read the same join in sky.js: place, size and speed"
+        }
+      ]
+    },
+    {
+      "id": "rose",
+      "dur": 7,
+      "dir": "beats/rose",
+      "carries": [
+        {
+          "element": "lines",
+          "how": "the same 730 lines, with the same clock"
+        },
+        {
+          "element": "sky",
+          "how": "both scenes read the same join in sky.js: place, size and speed"
+        }
+      ]
+    },
+    {
+      "id": "turn",
+      "dur": 3.8,
+      "dir": "beats/turn",
+      "carries": [
+        {
+          "element": "lines",
+          "how": "their ends stay as points: the path that Venus then runs along"
+        },
+        {
+          "element": "sky",
+          "how": "both scenes read the same join in sky.js: place, size and speed"
+        }
+      ]
+    },
+    {
+      "id": "loops",
+      "dur": 6.8,
+      "dir": "beats/loops",
+      "carries": [
+        {
+          "element": "lines",
+          "how": "its five near places go back to the Sun and become a star"
+        },
+        {
+          "element": "sky",
+          "how": "both scenes read the same join in sky.js: place, size and speed"
+        }
+      ]
+    },
+    {
+      "id": "name",
+      "dur": 7.4,
+      "dir": "beats/name"
+    }
+  ],
+  "sound": {
+    "mix": {
+      "targetLufs": {
+        "film": -16,
+        "share": -16,
+        "short": -14
+      },
+      "maxDbtp": -2,
+      "bed": false
+    }
+  },
+  "capabilities": {
+    "voice": "none",
+    "music": "none"
+  }
+}

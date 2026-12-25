@@ -1,0 +1,68 @@
+{
+  "id": "loops",
+  "triggers": {},
+  "cues": {
+    "near": [
+      {
+        "t": 2.3
+      },
+      {
+        "t": 3.7
+      },
+      {
+        "t": 4.5
+      },
+      {
+        "t": 5.2
+      },
+      {
+        "t": 6.2
+      }
+    ]
+  },
+  "sfx": [
+    {
+      "id": "movement",
+      "at": {
+        "t": 0
+      },
+      "asset": "movement-loops",
+      "gainDb": 0,
+      "kind": "action",
+      "what": "one bell each time that Venus is near, one step higher"
+    }
+  ],
+  "text": [
+    {
+      "id": "back",
+      "on": {
+        "t": 0.15
+      },
+      "off": {
+        "t": 3.1
+      }
+    },
+    {
+      "id": "loops",
+      "on": {
+        "t": 2.3
+      },
+      "off": {
+        "t": 6.75
+      }
+    },
+    {
+      "id": "five",
+      "on": {
+        "t": 3.3
+      },
+      "off": {
+        "t": 6.6
+      }
+    }
+  ],
+  "roots": {
+    "16x9": "beats/loops/16x9.html",
+    "9x16": "beats/loops/9x16.html"
+  }
+}

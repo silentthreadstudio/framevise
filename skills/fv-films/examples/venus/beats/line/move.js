@@ -1,0 +1,36 @@
+// One line, seen close, so that everybody knows what a line is before there are many.
+// The planets step four days, stop, and a line joins them. The steps get shorter until they run.
+const { clamp, mix, arrive, travel } = fvMotion;
+const { cues, dur } = sky.times();
+const { rose } = sky.JOINS;
+const { EVERY } = sky;
+const { tail } = sky.layout();
+
+/** The planets glide in, then take one step to each line and stand still for it. */
+function dayAt(t) {
+  if (t < cues.line[0]) return tail * (1 - arrive(t, -0.5, cues.line[0] - 0.15));
+  const next = cues.line.findIndex((at) => at > t);
+  const i = next < 0 ? cues.line.length : next;
+  const [from, to] = [cues.line[i - 1], cues.line[i] ?? dur];
+  const step = Math.min(to - from, 0.34);
+  // Short steps are even: they have become one movement.
+  const u = clamp((t - (to - step)) / step);
+  return EVERY * (i - 1 + mix(travel(u, 0, 1), u, clamp((0.45 - (to - from)) / 0.25)));
+}
+
+sky.play((t) => {
+  const day = dayAt(t);
+  const go = (key, from) => sky.between(t, cues.leave, dur, from, rose[key]);
+  const name = arrive(t, 0.2, 0.6) * (1 - travel(t, cues.leave, cues.leave + 0.4));
+  return {
+    day,
+    grown: (i) => arrive(t, cues.line[i] ?? dur + 1, (cues.line[i] ?? dur + 1) + 0.3),
+    path: [tail, day],
+    zoom: go("zoom", [1.02, 0]),
+    x: go("x", [-0.83, 0]),
+    // The camera goes down with the planets, so that the newest line is always in the middle.
+    y: sky.between(t, cues.line[1], dur, [0.06, 0], rose.y),
+    names: [name, name, 0],
+    blur: day - dayAt(t - 1 / 60),
+  };
+});

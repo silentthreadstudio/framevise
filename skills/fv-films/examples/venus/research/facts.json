@@ -1,0 +1,45 @@
+[
+  {
+    "claim": "2,920 days",
+    "where": "world.text.days",
+    "measurement": "eight-years"
+  },
+  {
+    "claim": "5 loops",
+    "where": "world.text.loops",
+    "measurement": "eight-years"
+  },
+  {
+    "claim": "Eight years",
+    "where": "script.md",
+    "measurement": "eight-years"
+  },
+  {
+    "claim": "Five times in eight years",
+    "where": "script.md",
+    "measurement": "eight-years"
+  },
+  {
+    "claim": "Every four days",
+    "where": "script.md",
+    "notAClaim": {
+      "reason": "the film's own choice: how often it draws a line"
+    }
+  },
+  {
+    "claim": "at 4.6 s",
+    "where": "script.md",
+    "notAClaim": {
+      "reason": "a time in the film"
+    }
+  },
+  {
+    "claim": "Venus nears, then turns back",
+    "where": "script.md",
+    "source": {
+      "url": "https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html",
+      "title": "Venus Fact Sheet, NASA Space Science Data Coordinated Archive",
+      "retrieved": "2026-12-25"
+    }
+  }
+]

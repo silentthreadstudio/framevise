@@ -1,0 +1,81 @@
+/* LOOK "night": thin light on a night sky. Blue belongs to Earth, gold to Venus, white to the Sun.
+   Each thing that sky.js or move.js draws has the name of its part as its class. */
+body {
+  margin: 0;
+}
+#root {
+  background: #070a14;
+  color: #f4efe4;
+  font-family: Geist, sans-serif;
+}
+.title {
+  font-size: 96px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+.wide .title {
+  font-size: 86px;
+}
+.count {
+  font-size: 76px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #f7c25c;
+}
+.ring-earth {
+  stroke: #6fb7ff;
+  stroke-opacity: 0.55;
+}
+.ring-venus {
+  stroke: #f7c25c;
+}
+.live {
+  stroke: #ffffff;
+}
+.sun {
+  fill: #fff6e2;
+}
+.earth {
+  stroke: #6fb7ff;
+}
+.streak {
+  stroke: #f7c25c;
+}
+.venus {
+  fill: #f7c25c;
+}
+.venus-dark {
+  fill: #18213a;
+  stroke: #f7c25c;
+  stroke-width: 2;
+  stroke-opacity: 0.7;
+}
+.pass,
+.letter {
+  fill: #f7c25c;
+}
+.call {
+  stroke: #6fb7ff;
+}
+.star,
+.thread {
+  stroke: #f7c25c;
+}
+.name-earth,
+.name-venus,
+.name-sun {
+  font-size: 58px;
+  font-weight: 600;
+}
+.name-earth {
+  fill: #6fb7ff;
+  text-anchor: end;
+}
+.name-venus {
+  fill: #f7c25c;
+}
+.name-sun {
+  fill: #fff6e2;
+}

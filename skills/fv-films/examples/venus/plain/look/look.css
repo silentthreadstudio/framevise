@@ -1,0 +1,58 @@
+/* The animatic's paint: flat colour on paper, no light, no depth. It says what things are and where
+   they go, and no more. Copy this folder over a scene's look/ for the animatic. */
+body {
+  margin: 0;
+}
+#root {
+  background: #f3f1ec;
+  color: #1d2433;
+  font-family: Helvetica, Arial, sans-serif;
+}
+.title {
+  font-size: 84px;
+  font-weight: 700;
+  line-height: 1.08;
+}
+.count {
+  font-size: 72px;
+  color: #c4781c;
+}
+.ring-earth,
+.earth,
+.call {
+  stroke: #2f6fc0;
+}
+.ring-venus,
+.streak,
+.star,
+.thread {
+  stroke: #d98a24;
+}
+.live {
+  stroke: #1d2433;
+}
+.sun {
+  fill: #1d2433;
+}
+.venus,
+.pass,
+.letter,
+.name-venus {
+  fill: #d98a24;
+}
+.venus-dark {
+  fill: #1d2433;
+}
+.name-earth,
+.name-venus,
+.name-sun {
+  font-size: 58px;
+  font-weight: 700;
+}
+.name-earth {
+  fill: #2f6fc0;
+  text-anchor: end;
+}
+.name-sun {
+  fill: #1d2433;
+}

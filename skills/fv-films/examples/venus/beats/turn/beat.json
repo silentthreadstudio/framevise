@@ -1,0 +1,42 @@
+{
+  "id": "turn",
+  "triggers": {},
+  "cues": {
+    "call": {
+      "t": 0.2
+    },
+    "go": {
+      "t": 0.75
+    },
+    "there": {
+      "t": 3.15
+    }
+  },
+  "sfx": [
+    {
+      "id": "movement",
+      "at": {
+        "t": 0
+      },
+      "asset": "movement-turn",
+      "gainDb": 0,
+      "kind": "action",
+      "what": "quiet, a bell from Earth, then air that is as loud as the view turns fast"
+    }
+  ],
+  "text": [
+    {
+      "id": "stand",
+      "on": {
+        "t": 0.15
+      },
+      "off": {
+        "t": 3.7
+      }
+    }
+  ],
+  "roots": {
+    "16x9": "beats/turn/16x9.html",
+    "9x16": "beats/turn/9x16.html"
+  }
+}

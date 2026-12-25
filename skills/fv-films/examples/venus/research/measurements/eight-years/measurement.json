@@ -1,0 +1,7 @@
+{
+  "command": "node count.mjs > count.txt",
+  "script": "count.mjs",
+  "output": "count.txt",
+  "date": "2026-12-25",
+  "machine": "any machine with Node 24: it is arithmetic and reads no clock"
+}

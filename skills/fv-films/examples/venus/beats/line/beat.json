@@ -1,0 +1,80 @@
+{
+  "id": "line",
+  "triggers": {},
+  "cues": {
+    "line": [
+      {
+        "t": 1.2
+      },
+      {
+        "t": 2.5
+      },
+      {
+        "t": 2.96
+      },
+      {
+        "t": 3.38
+      },
+      {
+        "t": 3.75
+      },
+      {
+        "t": 4.06
+      },
+      {
+        "t": 4.32
+      },
+      {
+        "t": 4.53
+      },
+      {
+        "t": 4.7
+      },
+      {
+        "t": 4.84
+      },
+      {
+        "t": 4.97
+      }
+    ],
+    "leave": {
+      "t": 3.75
+    }
+  },
+  "sfx": [
+    {
+      "id": "movement",
+      "at": {
+        "t": 0
+      },
+      "asset": "movement-line",
+      "gainDb": 0,
+      "kind": "action",
+      "what": "one bell for each line, high because the line is short"
+    }
+  ],
+  "text": [
+    {
+      "id": "one",
+      "on": {
+        "t": 0.25
+      },
+      "off": {
+        "t": 2.4
+      }
+    },
+    {
+      "id": "more",
+      "on": {
+        "t": 2.5
+      },
+      "off": {
+        "t": 4.8
+      }
+    }
+  ],
+  "roots": {
+    "16x9": "beats/line/16x9.html",
+    "9x16": "beats/line/9x16.html"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "rose",
+  "triggers": {},
+  "cues": {
+    "back": {
+      "t": 3.0
+    },
+    "full": {
+      "t": 4.6
+    }
+  },
+  "sfx": [
+    {
+      "id": "movement",
+      "at": {
+        "t": 0
+      },
+      "asset": "movement-rose",
+      "gainDb": 0,
+      "kind": "action",
+      "what": "a bell for each of 719 lines, lower as they get longer, and a chord when the rose is whole"
+    }
+  ],
+  "text": [
+    {
+      "id": "days",
+      "on": {
+        "t": 0.6
+      },
+      "off": {
+        "t": 6.95
+      }
+    },
+    {
+      "id": "rose",
+      "on": {
+        "t": 4.5
+      },
+      "off": {
+        "t": 6.95
+      }
+    }
+  ],
+  "roots": {
+    "16x9": "beats/rose/16x9.html",
+    "9x16": "beats/rose/9x16.html"
+  }
+}

@@ -7,6 +7,7 @@ import { readSource } from "../src/index.ts";
 
 const FILES = new Map(readSource().files.map((f) => [f.path, f.content]));
 const MAX_LINES = 150;
+const uncommented = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
 
 describe("the craft skills", () => {
   test("an example carries its scripts byte for byte", () => {
@@ -59,8 +60,14 @@ describe("the craft skills", () => {
 
   // The painter may change only look/: the pages and move.js are locked with the grey film.
   describe("an example can be given the film's look", () => {
-    const pages = [...FILES].filter(([path]) => /^skills\/[^/]+\/examples\/.*\.html$/.test(path));
-    const beside = (page: string, file: string) => FILES.get(posix.join(posix.dirname(page), file));
+    // A storyboard's page is not one of them: it is held shapes, and no look comes after it.
+    const pages = [...FILES].filter(([path]) =>
+      /^skills\/[^/]+\/examples\/(?!.*\/sketches\/).*\.html$/.test(path),
+    );
+    // A whole film holds what its scenes share once, in shared/, and its share.sh copies it.
+    const beside = (page: string, file: string) =>
+      FILES.get(posix.join(posix.dirname(page), file)) ??
+      FILES.get(posix.join(posix.dirname(page), "../../shared", file));
 
     test("every page loads look.css, and look.js after move.js", () => {
       assert.ok(pages.length > 0, "the pages are read");
@@ -78,26 +85,65 @@ describe("the craft skills", () => {
         /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(|fvPage\(\s*\{|\b(?:fill|stroke|stop-color|color)["']?\s*:(?!\s*["']none["'])/i;
       let read = 0;
       for (const [path, text] of FILES) {
-        if (!/^skills\/[^/]+\/examples\/[^/]+\/(?!look\/).*\.(js|html)$/.test(path)) continue;
+        if (!/^skills\/[^/]+\/examples\/(?!.*\/(?:look|sketches)\/).*\.(js|html)$/.test(path))
+          continue;
         read += 1;
-        const code = text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+        const code = uncommented(text);
         assert.doesNotMatch(code, colour, path);
       }
       assert.ok(read > pages.length, "the scripts are read");
     });
 
+    const parts = (text = "") => {
+      const code = uncommented(text);
+      return [
+        ...code.matchAll(/\bclass: "([\w-]+)"/g),
+        ...code.matchAll(/\b(?:stroke\([\w.]+, |dot\()"([\w-]+)"/g),
+      ].map(([, name]) => name);
+    };
+    const paints = (css: string | undefined, names: (string | undefined)[], where: string) => {
+      assert.ok(names.length > 0, `${where}: no part has a name`);
+      for (const name of names)
+        assert.match(css ?? "", new RegExp(`\\.${name}[\\s,]`), `${where}: ${name}`);
+    };
+
     test("every part that move.js names is painted by look.css", () => {
       for (const [path] of pages) {
-        const move = beside(path, "move.js") ?? "";
-        const css = beside(path, "look/look.css") ?? "";
-        const named = [
-          ...move.matchAll(/\bclass: "([\w-]+)"/g),
-          ...move.matchAll(/\b(?:stroke\([\w.]+, |dot\()"([\w-]+)"/g),
-        ];
-        assert.ok(named.length > 0, `${path}: no part has a name`);
-        for (const [, name] of named)
-          assert.match(css, new RegExp(`\\.${name}[\\s,]`), `${path}: ${name}`);
+        const drawn = [...parts(beside(path, "move.js")), ...parts(beside(path, "sky.js"))];
+        paints(beside(path, "look/look.css"), drawn, path);
       }
     });
+
+    test("a whole film's plain paint and other looks paint what its scenes share", () => {
+      const films = [...FILES.keys()].filter((path) => /\/examples\/[^/]+\/film\.json$/.test(path));
+      assert.ok(films.length > 0, "a film is read");
+      for (const film of films) {
+        const dir = posix.dirname(film);
+        const looks = [...FILES].filter(
+          ([path]) =>
+            path.startsWith(`${dir}/`) && /\/(?:plain|looks\/[^/]+)\/look\/look\.css$/.test(path),
+        );
+        assert.ok(looks.length > 1, `${dir}: the plain paint and another look`);
+        const shared = [...FILES]
+          .filter(([path]) => posix.dirname(path) === `${dir}/shared`)
+          .flatMap(([, code]) => parts(code));
+        for (const [path, css] of looks) paints(css, shared, path);
+      }
+    });
+  });
+
+  test("a whole film's page loads only what its folder or shared/ holds", () => {
+    let read = 0;
+    for (const [path, html] of FILES) {
+      if (!/\/examples\/[^/]+\/beats\/.*\.html$/.test(path)) continue;
+      for (const [, file = ""] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+        if (file === "times.js") continue; // `framevise cues build` writes it
+        read += 1;
+        const here = posix.dirname(path);
+        const found = [here, posix.join(here, "../../shared")].map((at) => posix.join(at, file));
+        assert.equal(found.filter((at) => FILES.has(at)).length, 1, `${path}: ${file}`);
+      }
+    }
+    assert.ok(read > 0, "a film's pages are read");
   });
 });

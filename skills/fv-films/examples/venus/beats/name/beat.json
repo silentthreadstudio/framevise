@@ -1,0 +1,56 @@
+{
+  "id": "name",
+  "triggers": {},
+  "cues": {
+    "go": {
+      "t": 0.15
+    },
+    "there": {
+      "t": 1.95
+    },
+    "letter": [
+      {
+        "t": 1.95
+      },
+      {
+        "t": 2.19
+      },
+      {
+        "t": 2.43
+      },
+      {
+        "t": 2.67
+      },
+      {
+        "t": 2.91
+      }
+    ]
+  },
+  "sfx": [
+    {
+      "id": "movement",
+      "at": {
+        "t": 0
+      },
+      "asset": "movement-name",
+      "gainDb": 0,
+      "kind": "action",
+      "what": "one bell for each letter that lands, then the last chord"
+    }
+  ],
+  "text": [
+    {
+      "id": "depends",
+      "on": {
+        "t": 0.35
+      },
+      "off": {
+        "t": 7.4
+      }
+    }
+  ],
+  "roots": {
+    "16x9": "beats/name/16x9.html",
+    "9x16": "beats/name/9x16.html"
+  }
+}

@@ -1,0 +1,234 @@
+/**
+ * sky: the numbers of the film and the one drawing that every scene shows.
+ *
+ * A scene's move.js says what the sky is doing at time t, and nothing else:
+ *   sky.play((t) => ({ day, zoom, x, y, stand, … }));
+ * This file works out where everything is then. look/ paints it. sound.mjs reads the same numbers.
+ *
+ * To tell another story with it: 1 NUMBERS (which two things, how far, how fast) and `lineOf`
+ * (what one line means). The rest draws whatever these say.
+ */
+globalThis.sky = (() => {
+  const { clamp, mix, span, travel, arrive } = fvMotion;
+
+  // 1 NUMBERS. NASA's Venus fact sheet; every number has its row in research/facts.json.
+  const EARTH = { year: 365.256, away: 1 };
+  const VENUS = { year: 224.701, away: 0.723 };
+  const EVERY = 4; // days from one line to the next
+  const LAP = 2920; // eight years: 730 lines
+  const MEET = 1 / Math.abs(1 / VENUS.year - 1 / EARTH.year); // from one close pass to the next: 583.92 days
+
+  /** Days that a planet has gone since day 0, when both stand in one line with the Sun. */
+  function gone(planet, day) {
+    // After eight years both are 2 degrees short of their first place. While the view turns, the
+    // sky makes that good, so that the second round runs exactly over the first.
+    const short = Math.round(LAP / planet.year) * planet.year - LAP;
+    return day + short * span(day, LAP, LAP + 290);
+  }
+  /** Where a planet stands, seen from above: the Sun is [0, 0], Earth is 1 away from it. */
+  function place(planet, day) {
+    const angle = Math.PI + (2 * Math.PI * gone(planet, day)) / planet.year;
+    return [planet.away * Math.cos(angle), planet.away * Math.sin(angle)];
+  }
+  /** What one line means: from Earth to Venus, on one day. */
+  const lineOf = (day) => [place(EARTH, day), place(VENUS, day)];
+  const LINES = Array.from({ length: LAP / EVERY }, (_, i) => ({
+    day: i * EVERY,
+    ends: lineOf(i * EVERY),
+  }));
+  /** How far Venus is from Earth: 0.28 at its nearest, 1.72 at its farthest. */
+  const apart = (day) => {
+    const [e, v] = lineOf(day);
+    return Math.hypot(v[0] - e[0], v[1] - e[1]);
+  };
+
+  // 2 JOINS. The state in which a scene begins, and in which the one before it ends: [value, change
+  // in a second]. Both scenes read it here, so the picture cannot jump between them. `zoom` is kept
+  // as a logarithm: then a long way in feels as even as a short one.
+  const JOINS = {
+    rose: { day: [40, 30], zoom: [0.85, -0.5], x: [-0.72, 0.14], y: [-0.27, 0.02] },
+    turn: { day: [LAP + 65, 26], zoom: [0.08, 0] },
+    loops: { day: [LAP + 292, 200], zoom: [0.08, 0] },
+    name: { day: [2 * LAP, 26], zoom: [0.08, 0] },
+  };
+  /** One value from one join to another, or to any [value, change in a second]. */
+  const between = (t, from, to, a, b) => fvMotion.glide(t, [from, ...a], [to, ...b]);
+
+  // 3 LAYOUT. Each format has its own: where the middle is, and how many pixels Earth is from the
+  // Sun when zoom is 1.
+  // `tail` is the day from which the orbits are drawn: in 9x16 they start below the words.
+  // `word` is where the last word stands: left, foot, height of a capital.
+  const LAYOUT = {
+    "16x9": { middle: [1345, 540], size: 432, tail: -34, word: [132, 930, 158] },
+    "9x16": { middle: [540, 1230], size: 460, tail: -21, word: [78, 658, 190] },
+  };
+  /** Seen from Earth the figure is 1.72 times as wide. It is made smaller by just so much. */
+  const room = (stand) => (1 + (VENUS.away + stand) ** 12) ** (-1 / 12);
+  // sound.mjs has no page: it reads the times of the first format.
+  const format = () => globalThis.document?.getElementById("root").dataset.format ?? "16x9";
+  const layout = () => LAYOUT[format()];
+  const times = () => globalThis.TIMES[format()];
+
+  /** What a scene does not say. */
+  const REST = {
+    fresh: 1,
+    x: 0,
+    y: 0,
+    stand: 0,
+    tilt: 0,
+    lines: 1,
+    beads: 0,
+    live: 0,
+    names: [0, 0, 0],
+    pen: 4,
+    path: [0, 0],
+  };
+
+  function play(at) {
+    const { middle, size, tail } = layout();
+    const { make, put, stroke, dot, dotAt, play: run } = fvPage();
+
+    const ringEarth = stroke(2.5, "ring-earth");
+    const ringVenus = stroke(3, "ring-venus");
+    const live = stroke(5, "live");
+    const sun = dot("sun");
+    const passes = Array.from({ length: Math.round(LAP / MEET) }, () => dot("pass"));
+    const call = make("ellipse", { class: "call", fill: "none" });
+    const earth = stroke(20, "earth");
+    const streak = stroke(20, "streak");
+    const dark = dot("venus-dark");
+    const venus = make("path", { class: "venus" });
+    const names = ["Earth", "Venus", "Sun"].map((name) => {
+      const node = make("text", { class: `name-${name.toLowerCase()}` });
+      node.textContent = name;
+      return node;
+    });
+    const count = document.getElementById("count");
+    const shown = [...document.querySelectorAll("[data-text]")];
+
+    run((t) => {
+      const s = { ...REST, ...at(t) };
+      const long = size * Math.exp(s.zoom) * room(s.stand);
+      const [c, d] = [Math.cos(s.tilt), Math.sin(s.tilt)];
+      /** From a place in space, on one day, to the picture. `stand` 0: the Sun stays. 1: Earth. */
+      const see = ([x, y], [ex, ey]) => {
+        const [px, py] = [x - s.stand * ex - s.x, y - s.stand * ey - s.y];
+        return [middle[0] + long * (px * c - py * d), middle[1] - long * (px * d + py * c)];
+      };
+      const seen = (planet, day) => see(place(planet, day), place(EARTH, day));
+      const path = (planet, from, to, step = 3) => {
+        const n = Math.max(1, Math.ceil((to - from) / step));
+        const points = Array.from({ length: n + 1 }, (_, i) =>
+          seen(planet, from + ((to - from) * i) / n)
+            .map((v) => v.toFixed(1))
+            .join(" "),
+        );
+        return `M${points.join("L")}`;
+      };
+
+      // Every line that has been drawn by this day, for the canvas of look/look.js.
+      const lines = [];
+      for (const { day, ends } of LINES) {
+        const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
+        if (grown <= 0) continue;
+        const a = see(ends[0], ends[0]);
+        const b = see(ends[1], ends[0]);
+        lines.push({
+          from: a,
+          to: [mix(a[0], b[0], grown), mix(a[1], b[1], grown)],
+          fresh: s.fresh * (1 - span(s.day - day, 12, 110)),
+          day,
+        });
+      }
+
+      const now = seen(EARTH, s.day);
+      const then = seen(VENUS, s.day);
+      const centre = see([0, 0], place(EARTH, s.day));
+      const big = Math.exp(s.zoom / 2); // discs grow less than distances do
+
+      put(ringEarth, { d: path(EARTH, Math.max(tail, s.day - 366), s.day) });
+      put(ringVenus, { d: path(VENUS, ...s.path) });
+      put(live, { d: `M${now.join(" ")}L${then.join(" ")}`, opacity: s.live });
+      dotAt(sun, ...centre, 15 * big);
+
+      // At speed a planet is a streak: the way it goes in one frame.
+      const blur = Math.min(11, s.blur ?? 0);
+      put(earth, { d: path(EARTH, s.day - blur, s.day + 0.01, 2), "stroke-width": 26 * big });
+      put(streak, {
+        d: path(VENUS, s.day - blur, s.day + 0.01, 2),
+        "stroke-width": 24 * big,
+        opacity: 1 - s.stand,
+      });
+      phase(s, now, then, centre, big);
+
+      const ring = s.call ?? 0; // a ring that goes out from Earth
+      dotAt(call, ...now, 14 + 150 * ring);
+      put(call, { opacity: ring > 0 ? 1 - ring : 0, "stroke-width": 6 * (1 - ring) });
+      passes.forEach((node, i) => {
+        dotAt(node, ...seen(VENUS, LAP + (i + 1) * MEET), 13 * (s.passes?.[i] ?? 0));
+      });
+
+      [now, then, centre].forEach(([x, y], i) => {
+        put(names[i], { x: x + (i === 0 ? -34 : 34), y: y + 19, opacity: s.names[i] });
+      });
+      if (count && s.count) count.textContent = s.count;
+      titles(t);
+      Object.assign(api, {
+        now: {
+          t,
+          state: s,
+          lines,
+          beads: s.beads ? LINES.map(({ ends }) => see(ends[1], ends[0])) : [],
+          big,
+          sun: centre,
+          venus: then,
+        },
+      });
+      s.also?.(seen);
+    });
+
+    /** Venus as Earth sees it: its true part in sunlight, larger when it is near. */
+    function phase(s, from, at_, light, big) {
+      const near = 11.5 / apart(s.day);
+      const r = mix(12 * big, near, s.stand);
+      const toLight = Math.atan2(light[1] - at_[1], light[0] - at_[0]);
+      const toEarth = Math.atan2(from[1] - at_[1], from[0] - at_[0]);
+      const lit = mix(1, Math.cos(toLight - toEarth), s.stand);
+      dotAt(dark, ...at_, r);
+      put(venus, {
+        transform: `translate(${at_[0].toFixed(2)} ${at_[1].toFixed(2)}) rotate(${((toLight * 180) / Math.PI).toFixed(2)})`,
+        d: `M0 ${-r}A${r} ${r} 0 0 1 0 ${r}A${Math.abs(lit) * r} ${r} 0 0 ${lit > 0 ? 1 : 0} 0 ${-r}Z`,
+      });
+    }
+
+    /** Words are drawn as the lines are: uncovered from the left, and taken the same way. */
+    function titles(t) {
+      for (const node of shown) {
+        const [when] = times().text[node.dataset.text];
+        const come = arrive(t, when.on, when.on + 0.5);
+        const go = travel(t, when.off - 0.25, when.off);
+        node.style.clipPath = `inset(-20% ${100 * (1 - come)}% -20% ${100 * go}%)`;
+        node.style.visibility = come > 0 && go < 1 ? "visible" : "hidden";
+      }
+    }
+  }
+
+  const api = {
+    EARTH,
+    VENUS,
+    EVERY,
+    LAP,
+    MEET,
+    LINES,
+    JOINS,
+    layout,
+    place,
+    lineOf,
+    apart,
+    between,
+    times,
+    play,
+    clamp,
+  };
+  return api;
+})();
