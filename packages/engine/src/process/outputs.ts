@@ -627,8 +627,9 @@ function wearsPick(dir: string, stage: Submission): boolean {
 }
 
 /**
- * What says that the look written down is another than the user picked: a stylesheet that does not
- * hold the pick's name as a word. Nothing where no pick is recorded.
+ * What says that the look written down is another than the user picked: a stylesheet whose first
+ * line "The pick: <look>" names another, or that has none. The pick's name elsewhere in the text
+ * says nothing: the look not taken is often told there. Nothing where no pick is recorded.
  */
 function pickMisses(dir: string, step: string): Miss[] {
   const read = readJson(dir, "decisions/styleframes.json");
@@ -637,10 +638,12 @@ function pickMisses(dir: string, step: string): Miss[] {
   if (pick === undefined) return [];
   const path = "stylesheet.md";
   const text = absence(dir, path) ? "" : readFilmFile(dir, path).toString("utf8");
-  if (new RegExp(`(?<![\\w-])${pick}(?![\\w-])`, "i").test(text)) return [];
+  // As a line of a list and in bold too: `- **The pick:** ink, a wet line.`
+  const named = /^[^\w\n]*the pick:[^\w\n]*(.*)/im.exec(text)?.[1];
+  if (named !== undefined && new RegExp(`^${pick}(?![\\w-])`, "i").test(named)) return [];
   const message =
-    `${path} does not name "${pick}", the look the user picked: write that look down in it, ` +
-    `beginning with "The pick: ${pick}", and copy ${LOOKS}${pick}/look/ into the scene's look/, ` +
+    `${path} does not name "${pick}", the look the user picked, in a line of its own: write that ` +
+    `look down in it, with the first line "The pick: ${pick}", and copy ${LOOKS}${pick}/look/ into the scene's look/, ` +
     `then ${step === "beat" ? "render that scene again and " : ""}run framevise submit ${step}`;
   return [{ path, message }];
 }

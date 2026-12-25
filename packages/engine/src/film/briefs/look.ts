@@ -1,7 +1,7 @@
 export const BRIEF: readonly string[] = [
   "Write down the user's look: the pick in decisions/styleframes.json. Change only what they wished with the pick.",
   "Copy looks/<pick>/look/ into that scene's look/. The other scenes are painted at the build step.",
-  "stylesheet.md first names the look, its technique and why that carries the subject (D78).",
+  'stylesheet.md first names the look ("The pick: <look>"), its technique and why that carries the subject (D78).',
   "Give each colour a role and each typeface its sizes and places.",
   "Give each main thing's parts and what it must never look like, the hardest above all; how we know a place.",
   "A web family a page's <style> names needs no file: framevise fetches it and keeps it with the film.",

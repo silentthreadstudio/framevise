@@ -12,6 +12,7 @@
 4. The steps as `next` gives them. After the pick, copy `looks/<pick>/look/` over `shared/look/`, then
    `sh share.sh`: the same pages have the finished paint. Not into the scene, as `fv-styleframes` says for other films:
    `share.sh` would write over it. The looks are `thinlight` and `thread`.
+   `stylesheet.md` tells of `thinlight`: after another pick rewrite it, its first line `The pick: <look>` first.
 
 | File | Holds |
 |---|---|

@@ -723,7 +723,7 @@ describe("the looks a submit offers", () => {
     assert.match(said, /shows no look to pick from: give it a row for each of 2 or 3 looks/);
   });
 
-  test("holds the written look to the pick, by its name as a word", () =>
+  test("holds the written look to the pick, by the line that names it", () =>
     withFilm("film", ({ dir, put }) => {
       const look = stageGraph().stages.find((s) => s.id === "look") as Stage;
       const said = (stylesheet: string, stage = look) => {
@@ -739,9 +739,26 @@ describe("the looks a submit offers", () => {
       ];
       const gate = { gate_id: "demo.styleframes", stage: "styleframes", status: "decided" };
       put("decisions/styleframes.json", JSON.stringify({ ...gate, decisions }));
-      assert.deepEqual(said("The pick: Ink, a wet line."), []);
-      for (const other of ["The pick: paper.", "Pink, and thinking.", "The pick: ink-wash."]) {
-        assert.match(said(other).join(), /does not name "ink", the look the user picked/, other);
+      for (const right of [
+        "The pick: Ink, a wet line.",
+        "The pick: ink (of this example). Not paper.",
+        "# Style\n\n- **The pick:** ink, a wet line.\n",
+      ]) {
+        assert.deepEqual(said(right), [], right);
+      }
+      for (const other of [
+        "The pick: paper.",
+        "Pink, and thinking.",
+        "The pick: ink-wash.",
+        "The pick: paper (of this example). Paper, not ink.",
+        "The pick: paper.\nThe pick: ink.",
+        "The pick:\nink",
+        "Ink, a wet line.",
+      ]) {
+        const [told = "", ...more] = said(other);
+        assert.deepEqual(more, []);
+        assert.match(told, /does not name "ink", the look the user picked/, other);
+        assert.match(told, /first line "The pick: ink"/);
       }
       const earlier = earlierGraph().stages.find((s) => s.id === "look") as Stage;
       assert.deepEqual(said("Night blue.", earlier), []);
