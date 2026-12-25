@@ -1,7 +1,7 @@
 /** The `cues/build` route: what it writes into the film folder, and what it refuses. */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -13,22 +13,21 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { describe } from "node:test";
 import { type Beat, type BeatFilm, FilmSource } from "@framevise/spec";
 import { buildCueFile, cueMisses } from "../../src/api/cues.ts";
 import { checkContinuity } from "../../src/checks/continuity.ts";
 import { checkReadingTime } from "../../src/checks/reading.ts";
-import { checkFreeze, checkMotion } from "../../src/checks/renders.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
 import { buildCues, parseWords } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
+import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
-import { MEDIA_TIMEOUT, test } from "../helpers/deadline.ts";
-import { within } from "../helpers/limits.ts";
+import { test } from "../helpers/deadline.ts";
 import { type Home, reach, withHome } from "./helpers.ts";
 
 const ROOTS = { "16x9": "a.html", "9x16": "b.html", "1x1": "c.html" };
@@ -220,7 +219,7 @@ describe("the cues build route", () => {
 
   const WORDS_SHAPE = '[{"id", "text", "start", "end"}] in take seconds, or []';
 
-  test("types the voice's entry as the spec takes it, in the skill, the commands and the refusal", () =>
+  test("types the voice's entry as the spec takes it, in the skill and the refusal", () =>
     withHome(async (h) => {
       const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
         formats: ["16x9"],
@@ -232,7 +231,6 @@ describe("the cues build route", () => {
       const page = (path: string) => readFileSync(join(root, path), "utf8");
       for (const [where, text] of [
         ["the skill", page("skills/fv-beat-plan/references/sound-files.md")],
-        ["the commands", page("skills/fv-directing/references/commands.md")],
         ["the refusal", refusal?.message ?? ""],
       ] as const) {
         const flat = text.replace(/\s+/g, " ");
@@ -244,6 +242,10 @@ describe("the cues build route", () => {
         if (where !== "the refusal") assert.equal(parseWords(JSON.parse(example ?? "")).length, 1);
         else assert.ok(flat.includes(WORDS_SHAPE), "the refusal types no words file");
       }
+      // The commands send a session there, to the part that types it.
+      const link = "](../../fv-beat-plan/references/sound-files.md#the-voice)";
+      assert.ok(page("skills/fv-directing/references/commands.md").includes(link));
+      assert.match(page("skills/fv-beat-plan/references/sound-files.md"), /^## The voice$/m);
     }));
 
   test("names the file and field of a cue that does not resolve, and keeps the old table", () =>
@@ -659,131 +661,21 @@ describe("a submit's times.js", () => {
     }));
 });
 
-/** A box of an example page: its class and the style the page and `move.js` give it. */
-type Box = { kind: string; style: Record<string, string> };
-
-const STAND_IN = { w: 270, h: 480, scale: 4 };
-/** The grey levels of the example's look.css: the ground, a box, its border and the gas. */
-const GREY = { ground: 23, box: 62, line: 145, gas: 170 };
-
-/** One scene's frames as its `move.js` places the boxes, each drawn flat at a quarter size. */
-function sceneFrames(dir: string, beatDir: string, frames: number, fps: number): Buffer[] {
-  const read = (file: string) => readFileSync(join(dir, beatDir, file), "utf8");
-  const boxes = new Map<string, Box>();
-  const page = read("9x16.html");
-  const tags = page.matchAll(/<div id="(\w+)" [^>]*?class="(\w+)"\s+style="([^"]*)"/g);
-  for (const [, id = "", kind = "", css = ""] of tags) {
-    const style = Object.fromEntries(css.split(";").map((d) => d.split(":").map((v) => v.trim())));
-    boxes.set(id, { kind, style });
-  }
-  let seek: (e: { detail: { time: number } }) => void = () => {};
-  const window = {
-    addEventListener: (_: string, listener: typeof seek) => {
-      seek = listener;
-    },
-  };
-  const document = {
-    getElementById: (id: string) =>
-      id === "root"
-        ? { dataset: { format: "9x16" } }
-        : (boxes.get(id) ?? (page.includes(`id="${id}"`) ? { style: {} } : null)),
-  };
-  new Function("window", read("times.js"))(window);
-  new Function("window", "document", read("move.js"))(window, document);
-  return Array.from({ length: frames }, (_, n) => {
-    seek({ detail: { time: n / fps } });
-    return draw([...boxes.values()]);
-  });
-}
-
-/** The boxes on the ground. Words are left out, which only makes the picture stiller. */
-function draw(boxes: readonly Box[]): Buffer {
-  const picture = Buffer.alloc(STAND_IN.w * STAND_IN.h, GREY.ground);
-  /** Paints where `cover` says how much of a pixel is in the shape, which lies in the bounds. */
-  const paint = (
-    level: number,
-    [l, t, r, b]: readonly [number, number, number, number],
-    cover: (x: number, y: number) => number,
-  ) => {
-    // Only the pixels the shape reaches: a film's frames of whole pictures cost seconds.
-    for (let y = Math.max(0, Math.floor(t)); y < Math.min(STAND_IN.h, Math.ceil(b)); y += 1) {
-      for (let x = Math.max(0, Math.floor(l)); x < Math.min(STAND_IN.w, Math.ceil(r)); x += 1) {
-        const part = Math.min(1, Math.max(0, cover(x, y)));
-        const at = y * STAND_IN.w + x;
-        if (part > 0) picture[at] = Math.round((picture[at] ?? 0) * (1 - part) + level * part);
-      }
-    }
-  };
-  const overlap = (from: number, to: number, at: number) =>
-    Math.max(0, Math.min(to, at + 1) - Math.max(from, at));
-  const rect = (level: number, l: number, t: number, w: number, h: number) =>
-    paint(level, [l, t, l + w, t + h], (x, y) => overlap(l, l + w, x) * overlap(t, t + h, y));
-  for (const { kind, style } of boxes) {
-    if (kind === "words" || String(style.opacity) === "0") continue;
-    const px = (name: string) => Number.parseFloat(style[name] ?? "0") / STAND_IN.scale;
-    const moved = /^(?:translateY\((-?[\d.e-]+)px\))? ?(?:scale\(([\d.]+)\))?$/.exec(
-      style.transform ?? "",
-    );
-    assert.ok(moved, `the stand-in cannot draw "${style.transform}"`);
-    const [w, h] = [px("width"), px("height")].map((v) => v * Number(moved[2] ?? 1));
-    assert.ok(w !== undefined && h !== undefined);
-    const l = px("left") + (px("width") - w) / 2;
-    const top = px("top") + (px("height") - h) / 2 + Number(moved[1] ?? 0) / STAND_IN.scale;
-    const line = 6 / STAND_IN.scale;
-    if (kind === "gas") {
-      const [cx, cy, r] = [l + w / 2, top + h / 2, w / 2];
-      // The soft edge reaches under a pixel past the circle.
-      const round = [cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1] as const;
-      paint(GREY.gas, round, (x, y) => r + 0.5 - Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
-    } else if (kind === "box") {
-      rect(GREY.line, l, top, w, h);
-      rect(GREY.box, l + line, top + line, w - 2 * line, h - 2 * line);
-    } else {
-      rect(GREY.line, l, top, line, h);
-      rect(GREY.line, l + w - line, top, line, h);
-      rect(GREY.line, l, top + h - line, w, line);
-    }
-  }
-  return picture;
-}
-
-/** The film's stand-in video, from each scene's page, `move.js` and `times.js`. */
-function standIn(dir: string): string {
-  const { film } = readFilm(dir) as { film: BeatFilm };
-  const frames = film.beats.flatMap((b) => sceneFrames(dir, b.dir, b.dur * film.fps, film.fps));
-  const out = join(dir, "stand-in.mp4");
-  const size = `${STAND_IN.w}x${STAND_IN.h}`;
-  const input = ["-f", "rawvideo", "-pix_fmt", "gray", "-s", size, "-r", String(film.fps)];
-  // Lossless all the same, on one thread at the least work: a busy Mac has no core to spare.
-  const fast = ["-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-qp", "0"];
-  const made = spawnSync(
-    "ffmpeg",
-    ["-v", "error", ...input, "-i", "-", ...fast, "-pix_fmt", "yuv420p", out],
-    // All the test has left: a shorter limit of its own is what a loaded Mac met.
-    { input: Buffer.concat(frames), timeout: within(MEDIA_TIMEOUT), killSignal: "SIGKILL" },
-  );
-  assert.equal(made.status, 0, `ffmpeg: ${made.error?.message ?? ""} ${made.stderr}`);
-  return out;
-}
-
-/** The files of the script skill's example, by path: each `## \`path\`` heading and its block. */
-function example(): [string, string][] {
-  const at = join(import.meta.dirname, "../../../../skills/fv-beat-plan/references/example.md");
-  const blocks = readFileSync(at, "utf8").matchAll(/^## (`.+`)\n\n```\w+\n([\s\S]*?)^```$/gm);
-  return [...blocks].flatMap(([, paths = "", text = ""]) =>
-    [...paths.matchAll(/`([^`]+)`/g)].map(([, path = ""]): [string, string] => [path, text]),
-  );
-}
+const SKILL = join(import.meta.dirname, "../../../../skills/fv-beat-plan");
 
 describe("the script skill's canvas scene", () => {
   test("moves with its cue, and draws no grain before it leaves", () => {
-    const skill = join(import.meta.dirname, "../../../../skills/fv-beat-plan");
-    const at = join(skill, "references/many-parts.md");
-    const [, move = ""] = /^```js\n([\s\S]*?)^```$/m.exec(readFileSync(at, "utf8")) ?? [];
+    const text = readFileSync(join(SKILL, "references/many-parts.md"), "utf8");
+    const [, move = ""] = /^```js\n([\s\S]*?)^```$/m.exec(text) ?? [];
+    const motion = readFileSync(join(SKILL, "examples/mitten/beats/winter/motion.js"), "utf8");
     type Grain = { x: number; y: number } | null;
-    const at5000 = `return (t) => Array.from({ length: GRAINS }, (_, i) => place(i, t));`;
+    const grains = `return (t) => Array.from({ length: GRAINS }, (_, i) => place(i, t));`;
+    /** The block as it is written, after the film's motion.js, in a 9x16 page. */
     const scene = (fall: number): ((t: number) => Grain[]) =>
-      new Function("T", `${move}\n${at5000}`)({ cues: { fall } });
+      new Function("window", "document", `${motion}\n${move}\n${grains}`)(
+        { TIMES: { "9x16": { cues: { fall } } } },
+        { getElementById: () => ({ dataset: { format: "9x16" } }) },
+      );
     assert.ok(scene(1)(0.9).every((g) => g === null));
     assert.deepEqual(scene(1)(2.5), scene(0)(1.5));
     // Below the words, and on the table.
@@ -796,49 +688,71 @@ describe("the script skill's canvas scene", () => {
 });
 
 describe("the script skill's example", () => {
-  test("paints a box's stand-in name from its look, never as a word of the film", () => {
-    const files = new Map(example());
-    const film = JSON.parse(files.get("film.json") ?? "") as BeatFilm;
-    const words = Object.values(film.world.text).map((w) => w.en);
-    assert.ok(!words.includes("dough"));
-    for (const id of ["hook", "answer"]) {
-      const body = /<body>([\s\S]*)<\/body>/.exec(files.get(`beats/${id}/9x16.html`) ?? "")?.[1];
-      const shown = (body ?? "").replace(/<[^>]*>/g, "\n").split("\n");
-      for (const line of shown.map((l) => l.trim()).filter(Boolean)) {
-        assert.ok(words.includes(line), `${id}: ${line}`);
+  const MITTEN = join(SKILL, "examples/mitten");
+  const read = (path: string) => readFileSync(join(MITTEN, path), "utf8");
+  const FIELDS = JSON.parse(read("film-fields.json")) as Pick<BeatFilm, "world" | "beats">;
+
+  test("shows the words of world.text and no other, each by its key", () => {
+    const shown = FIELDS.beats.flatMap(({ id, dir }) => {
+      const page = read(`${dir}/9x16.html`);
+      const [, body = ""] = /<body>([\s\S]*)<\/body>/.exec(page) ?? [];
+      const text = body.replace(/<[^>]*>/g, "\n").split("\n");
+      const words = [...body.matchAll(/<div id="(\w+)" class="words"[^>]*>([^<]*)<\/div>/g)];
+      assert.deepEqual(
+        text.map((line) => line.trim()).filter(Boolean),
+        words.map(([, , line]) => line),
+        `${id}: words outside a named line`,
+      );
+      // beat.json says when each is seen; nothing else may write or paint one.
+      const beat = JSON.parse(read(`${dir}/beat.json`)) as Beat;
+      assert.deepEqual(
+        beat.text?.map((t) => t.id),
+        words.map(([, key]) => key),
+        id,
+      );
+      assert.doesNotMatch(read(`${dir}/look/look.css`), /\bcontent\s*:/, id);
+      for (const file of ["move.js", "page.js", "world.js", "look/look.js"]) {
+        const writes = /textContent|innerText|innerHTML|fillText|\bmake\("t(?:ext|span)"/;
+        assert.doesNotMatch(read(`${dir}/${file}`), writes, `${id}: ${file}`);
       }
-      assert.match(files.get(`beats/${id}/look/look.css`) ?? "", /#dough::after/);
-    }
+      return words.map(([, key, line]) => [key, line]);
+    });
+    const text = Object.entries(FIELDS.world.text).map(([key, { en }]) => [key, en]);
+    assert.deepEqual(shown, text);
   });
 
-  test("is a film the spec, the step's submit and the checks take whole", () =>
+  // The motion and freeze checks are not asked here: its pages draw paths, which only the real
+  // renderer can. Rendered once with HyperFrames in a new film, by the skill's own commands, its
+  // animatic passed both; render it again as SKILL.md says after a change of its movement.
+  test("makes a new film that the spec, the step's submit and the checks take whole", () =>
     withHome(async (h) => {
-      const files = example();
-      assert.equal(files.length, 12);
-      for (const [path, text] of files) {
-        mkdirSync(dirname(join(h.film, path)), { recursive: true });
-        writeFileSync(join(h.film, path), text);
-      }
-      writeFileSync(join(h.film, "idea.md"), "why bread rises");
+      const engine = await reach({ home: h.home });
+      const root = join(h.root, "new");
+      const { dir } = await engine.newFilm({ slug: "mitten", root, idea: "a lost mitten" });
+      // As SKILL.md, "Copy first", has a session do it.
+      cpSync(join(MITTEN, "beats"), join(dir, "beats"), { recursive: true });
+      cpSync(join(MITTEN, "script.md"), join(dir, "script.md"));
+      const made = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
+      const { composition, ...kept } = made;
+      assert.ok(composition, "a new film has a composition to take out");
+      writeFileSync(join(dir, "film.json"), JSON.stringify({ ...kept, ...FIELDS }));
+      for (const synth of ["knock", "tick"] as const) await engine.assetAdd({ film: dir, synth });
       const script = stageGraph().stages.find((s) => s.id === "script");
       assert.ok(script);
       assert.deepEqual(
-        cueMisses(h.film, script).map((m) => m.path),
-        ["beats/hook/times.js", "beats/answer/times.js"],
+        cueMisses(dir, script).map((m) => m.path),
+        ["beats/winter/times.js", "beats/tenant/times.js"],
       );
-      const engine = await reach({ home: h.home });
-      await engine.cuesBuild({ film: h.film });
-      assert.deepEqual(cueMisses(h.film, script), []);
-      assert.deepEqual(checkOutputs(h.film, script), []);
-      const folder = readFilm(h.film);
-      // What `check all` asks of the pictures from the beat step on, on stand-in pictures.
-      const files9x16 = { files: { "9x16": standIn(h.film) }, film: folder.film };
-      for (const report of [
-        checkContinuity(folder),
-        checkReadingTime(folder),
-        await checkMotion(files9x16),
-        await checkFreeze(files9x16),
-      ]) {
+      await engine.cuesBuild({ film: dir });
+      assert.deepEqual(cueMisses(dir, script), []);
+      assert.deepEqual(checkOutputs(dir, script), []);
+      const folder = readFilm(dir);
+      const added = readManifest(dir).map((row) => row.id);
+      for (const { sfx } of Object.values(folder.beats)) {
+        for (const { asset } of sfx) assert.ok(added.includes(asset), asset);
+      }
+      for (const report of [checkContinuity(folder), checkReadingTime(folder)]) {
+        assert.ok(report.findings.length > 0, report.kind);
         assert.deepEqual(
           report.findings.filter((f) => f.ok !== true),
           [],
