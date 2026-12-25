@@ -109,7 +109,7 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
   the film a spoken take and its timed words with the free local voice (Kokoro); nothing leaves the Mac. First write
   what it says in `voice/lines.json`: `{"lines": ["A cache is a bet."], "spoken": {"$5": "five dollars"}}`, each
   line word for word as `script.md` has it, `spoken` for how odd names and every amount are said. `--voice` is a
-  Kokoro English voice (`af_heart` without it) and `--speed` 0.8 to 2. It makes `voice/<take>/take.wav` and
+  Kokoro English voice: leave it out, which gives `af_heart`, unless the user named another. `--speed` is 0.8 to 2. It makes `voice/<take>/take.wav` and
   `words.json` and one row of `manifest.jsonl`; a take is never written over, and the same lines and settings again
   answer with the take they have. It is allowed on the script, beat,
   assemble and film steps. It needs `uv` and the local voice installed; when it is not, the refusal says what to run

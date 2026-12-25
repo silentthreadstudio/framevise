@@ -57,12 +57,6 @@ function problems(library: Library): string[] {
   const skill = library[SKILL] ?? "";
   const found: string[] = [];
 
-  const basics = part(skill, "The three basics").split(/^### /m).slice(1);
-  if (basics.length !== 3) found.push(`${SKILL}: ${basics.length} basics`);
-  for (const basic of basics) {
-    found.push(...entryProblems(basic.split("\n")[0] ?? "", `### ${basic}`));
-  }
-
   const indexed = new Map<string, string>();
   let job = "";
   for (const line of part(skill, "Index").split("\n")) {
@@ -105,7 +99,7 @@ const LIBRARY: Library = Object.fromEntries(
     .map((f) => [f.path.slice(ROOT.length), f.content]),
 );
 
-const ENTRY = "references/match-cut.md";
+const ENTRY = "references/fair-comparison.md";
 
 /** The shipped library with one file replaced, or removed when `text` is undefined. */
 function changed(path: string, edit: (text: string) => string | undefined): string[] {
@@ -123,7 +117,7 @@ describe("the technique library", () => {
   });
 
   test("an entry left out of the index fails", () => {
-    const found = changed(SKILL, (t) => t.replace(/^- .*match-cut\.md.*\n/m, ""));
+    const found = changed(SKILL, (t) => t.replace(/^- .*fair-comparison\.md.*\n/m, ""));
     assert.deepEqual(found, [`${ENTRY}: not in the index`]);
   });
 
@@ -132,14 +126,10 @@ describe("the technique library", () => {
     assert.ok(found.includes(`${SKILL}: the index names a missing file, ${ENTRY}`), `${found}`);
   });
 
-  test("a missing section fails, in an entry and in a basic", () => {
+  test("a missing section fails", () => {
     assert.deepEqual(
       changed(ENTRY, (t) => t.replace(/^Sound:.*\n/m, "")),
       [`${ENTRY}: section "Sound:" is missing`],
-    );
-    assert.deepEqual(
-      changed(SKILL, (t) => t.replace(/^Check:.*\n/m, "")),
-      ['Timing by role: section "Check:" is missing'],
     );
   });
 
@@ -168,14 +158,9 @@ describe("the technique library", () => {
     assert.doesNotMatch(traps, /opts? into the GPU/);
   });
 
-  test("says which way the dimming number counts", () => {
-    assert.match(LIBRARY["references/point-at-one-thing.md"] ?? "", /percent opacity/);
-  });
-
   test("writes every untested number as a starting value", () => {
-    const basics = part(LIBRARY[SKILL] ?? "", "The three basics");
     const entries = Object.entries(LIBRARY).filter(([path]) => path !== SKILL && path !== TRAPS);
-    const bare = [[SKILL, basics], ...entries].flatMap(([path, text = ""]) =>
+    const bare = entries.flatMap(([path, text]) =>
       text
         .split("\n")
         .filter((line) => /\d/.test(line) && !/start near/i.test(line))

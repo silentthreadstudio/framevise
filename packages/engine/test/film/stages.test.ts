@@ -73,12 +73,20 @@ describe("stageGraph", () => {
     );
   });
 
-  test("the beat builder preloads the techniques, and names the skill of each of its steps", () => {
+  test("the beat builder preloads no skill, and names the skill of each of its steps", () => {
     const agent = readFileSync(join(REPO, "agents", "fv-beat-builder.md"), "utf8");
-    assert.match(agent, /^skills: \[fv-techniques\]$/m);
+    assert.doesNotMatch(agent, /^skills:/m);
     for (const { agent: name, skill } of stageGraph().stages) {
       if (name === "fv-beat-builder") assert.ok(agent.includes(`\`${skill}\``), skill);
     }
+  });
+
+  test("one author has the story and the whole grey film", () => {
+    const by = stageGraph().stages.filter((s) => s.agent === "fv-storyteller");
+    assert.deepEqual(
+      by.map((s) => s.id),
+      ["concept", "script"],
+    );
   });
 
   test("the art director preloads no skill, so each of its steps loads only its own", () => {

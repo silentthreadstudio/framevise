@@ -10,6 +10,7 @@ import {
   generate,
   type Profile,
   plan,
+  sha256,
 } from "../src/index.ts";
 import { agentMd, agentSource, fileAt, HOSTS, merges, profiles, source } from "./helpers.ts";
 
@@ -19,15 +20,20 @@ const GOLDEN = join(import.meta.dirname, "golden");
 const frontOf = (content: string) => parse(/^---\n([\s\S]*?)\n---\n/.exec(content)?.[1] ?? "");
 
 /**
- * Golden files hold the whole plan per host and profile. Run with UPDATE_GOLDEN=1 to rewrite them
- * after a deliberate change, then review the diff.
+ * Golden files hold the whole plan per host and profile, except that a skill's file is kept as its
+ * path, version and hash: its text is the file under `skills/`, reviewed there. Run with
+ * UPDATE_GOLDEN=1 to rewrite them after a deliberate change, then review the diff.
  */
 function assertGolden(name: string, actual: FileWrite[]): void {
   const file = join(GOLDEN, `${name}.json`);
-  if (process.env.UPDATE_GOLDEN === "1")
-    writeFileSync(file, `${JSON.stringify(actual, null, 2)}\n`);
+  const kept = actual.map((w) => {
+    if (w.kind !== "file" || !w.path.includes("/skills/")) return w;
+    const { content, ...rest } = w;
+    return { ...rest, sha256: sha256(content) };
+  });
+  if (process.env.UPDATE_GOLDEN === "1") writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`);
   assert.ok(existsSync(file), `${file} is missing: run with UPDATE_GOLDEN=1`);
-  assert.deepEqual(actual, JSON.parse(readFileSync(file, "utf8")));
+  assert.deepEqual(kept, JSON.parse(readFileSync(file, "utf8")));
 }
 
 describe("golden plans from the repo source", () => {

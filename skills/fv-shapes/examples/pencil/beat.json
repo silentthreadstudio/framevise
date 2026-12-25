@@ -1,0 +1,10 @@
+{
+  "id": "pencil",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/pencil/9x16.html"
+  }
+}

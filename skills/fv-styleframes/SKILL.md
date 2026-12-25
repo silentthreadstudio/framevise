@@ -1,9 +1,9 @@
 ---
 name: fv-styleframes
-description: Makes a framevise film's styleframes, one still per key moment in each format, rendered from the film's own compositions, looked at and fixed before the owner sees them. Use on the styleframes step, or when the owner sends notes on the stills. Not for the look, the script or animation.
+description: Makes a framevise film's styleframes, one finished still per key moment in each format, painted over the approved grey film's own frames, timed, looked at and fixed before the owner sees them. Use on the styleframes step, or when the owner sends notes on the stills. Not for the look, the script or animation.
 license: Apache-2.0
 metadata:
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # Styleframes
@@ -11,9 +11,9 @@ metadata:
 A still is one frame of the film as it will look. The owner judges the whole film from these, so a
 placeholder or a mock-up is a failed step.
 
-On this step you write `styleframes/plan.json`, the compositions, and in `film.json` the window
-lengths, composition roots and any format you add. Do not change the approved sentence, bar, medium,
-limits or look. If one must change, say which and why, and stop.
+On this step you write `styleframes/plan.json` and the paint: each scene's `look/`. The grey film is
+approved: its pages, `move.js`, boxes, times and words are locked. The approved sentence, bar,
+medium, limits and look are too. If one must change, say which and why, and stop.
 
 Read `stylesheet.md`, the picked option in `concept.json` (its `carrier`, `bar`, `medium`, `limits`
 and `drivenBy`), the research, and `film.json`. If `styleframes/plan.json` is already there, you are
@@ -28,57 +28,37 @@ Pick 3 to 5 moments that carry the film:
 - the turn or payoff the viewer came for;
 - one more only if it looks clearly different.
 
-## 2. Pick the formats
+## 2. The formats
 
-Use the formats in `film.json`. Add one only when the idea, the concept or the owner asks for it: a
-`formats.<id>` entry (`16x9`, `9x16`, `1x1` or `4x5`) with its own `w`, `h`, `safe` boxes and `floors`, and
-its own file in `composition.roots`.
-
-Move, resize and re-stage the subject for each format's shape. Never crop or scale one into another.
-For `4x5` (1080x1350, a feed post) compose for its own frame: it is wider than a short and taller than
-a square, so it is not a 9:16 with the ends cut off or a 1:1 with more margin.
+Use the formats in `film.json`. Another one needs grey pages of its own first: if the owner asks for
+it, return that as a question. Paint each format for its own shape. Never crop or scale one into
+another.
 
 ## 3. Write the plan
 
 `styleframes/plan.json`:
 
 ```json
-{ "moments": [{ "id": "hook", "beat": "film", "t": 0.5, "why": "the first frame" }] }
+{ "moments": [{ "id": "hook", "beat": "hook", "t": 0.5, "why": "the first frame" }] }
 ```
 
 - `id`: lowercase words joined by `-`, each once. It names the folder of the still.
-- `beat`: a window id in `film.json` `composition.windows` (or a beat id when the film has `beats`).
-- `t`: seconds from the start of that window, less than its length.
+- `beat`: a scene's id in `film.json` `beats`.
+- `t`: seconds from the start of that scene, less than its length.
 - `why`: one line.
 
-A new film has one window, `film`, 1 second long. Raise its `to` so every moment fits, and give
-each moment its own second (`t` 0.5, 1.5, 2.5).
+## 4. Paint the look
 
-## 4. Write the compositions
-
-One HTML file per format, at its `composition.roots` path. Elements show by time, with no script:
-
-```html
-<!doctype html>
-<html lang="en">
-  <body style="margin: 0">
-    <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="2"
-         data-width="1080" data-height="1920" style="position: relative; width: 1080px;
-         height: 1920px; overflow: hidden; background: #101418">
-      <section class="clip" data-start="0" data-duration="1" data-track-index="0"
-               style="position: absolute; inset: 0"><!-- one per moment --></section>
-    </div>
-  </body>
-</html>
-```
-
-`data-width` and `data-height` are the format's `w` and `h`; the root's `data-duration` is the
-window's length. If a script writes the compositions, keep it in the film folder.
+Paint on the grey film's own frame, in each scene's `look/look.css` and `look/look.js`, as
+`fv-beat`, "Put the look on", says: `look.css` never places or sizes a box, `look.js` draws inside
+the boxes for the time `t`, and a page reads only its own folder, so copy each font and picture into
+`look/`. In what order to add light, shadow, material and accent: `fv-light`. An older film with one
+`composition` has a page for each format instead, and its window must be long enough for every
+moment.
 
 - Draw the real subject: the real data, code, screen or place the research and `drivenBy` name.
-  Never invent a number, a quote or an interface.
-- Use the stylesheet's colours and the fonts in `fonts/`. Keep every file inside the film folder, by
-  relative path. Nothing from the network, no randomness, no clock.
+  Never invent a number or a quote. A drawn screen: `fv-frame`, interfaces.
+- Use the stylesheet's colours and fonts. Nothing from the network, no randomness, no clock.
 - In each format, give the subject the view and share the look gives it. Data too fine to read on a
   phone is shown in part and larger (fewer rows, a crop off the frame), never shrunk into texture.
 - Only captions go in `safe.captions`; all other text stays inside `safe.title`, outside that box.
@@ -86,6 +66,12 @@ window's length. If a script writes the compositions, keep it in the film folder
   `floors`: a font size of about 1.5 times the floor. SVG text does not wrap; check each line fits.
 
 ## 5. Render
+
+**Time it first,** if the look was not measured (`fv-look`, "Time it"): paint the heaviest moment,
+put three neighbouring times of it in the plan, and time the render from the first call to `done`.
+Seconds for one still, times all the film's frames, is on the high side: a still also starts the
+renderer. Over 20 minutes for 30 to 45 s, measure one whole second at the beat step or make the look
+lighter, and tell the owner before they fall in love with it.
 
 `{{profile.cli.name}} render styleframes --json` renders every moment in every format.
 
@@ -110,7 +96,8 @@ The box is in each format's own pixels, one per format; `from` and `to` (cue tim
 
 - **Never put text a viewer must read in one**: not a caption, a label, a number or a name the words
   speak of, or anything the picture's point rests on. Draw that larger.
-- Not a way past a miss. Make it as small as the screen it covers, and say in `glance` what is there.
+- Not a way past a miss. Make it as small as the screen it covers, and say in `glance` what is
+  there.
 - The owner is shown each area and your reason before he approves the stills, the hardest scene and
   the film, and is warned when they leave much out.
 
@@ -119,7 +106,7 @@ The box is in each format's own pixels, one per format; `from` and `to` (cue tim
 Open each `styleframes/<moment>/<format>.png` itself, one at a time. A render that says `done` only
 means the text is big enough. Ask of each one:
 
-- Is the subject the biggest thing, obvious in one second at phone size?
+- Is the subject the first thing seen, in one second, at phone size?
 - Cover the words. Is it still a picture of this subject, or a plain shape under a headline?
 - Does it show what the words say? Can the viewer see a number it names, or see it is a detail?
 - Is each thing built from the look's parts, or a stand-in icon?
@@ -133,14 +120,14 @@ folder.
 
 **A still that fails a question above, breaks "Not this" or looks weak is not finished.** Fix the
 weakest first, by changing the picture, not its spacing. If two tries do not save it, re-stage it or
-pick another moment. Report a weakness only when fixing it needs an approved thing to
-change, and name that thing.
+pick another moment. Report a weakness only when fixing it needs an approved thing to change, and
+name that thing.
 
 ## 7. Submit
 
-Submit refuses a still that failed, was never made or no longer matches the film. **Any** edit in
-the film folder after a render makes every still out of date, in every format. So finish all edits,
-run `render styleframes` once more without `--format`, open each still, and touch nothing else.
+Submit refuses a still that failed, was never made or no longer matches the film. An edit in a
+scene's folder, or in `film.json`, after a render makes stills out of date. So finish all edits, run
+`render styleframes` once more without `--format`, open each still, and touch nothing else.
 
 If you removed or renamed a moment or a format, delete its old still; the miss names the file.
 

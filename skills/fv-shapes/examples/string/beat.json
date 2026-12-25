@@ -1,0 +1,10 @@
+{
+  "id": "string",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/string/9x16.html"
+  }
+}

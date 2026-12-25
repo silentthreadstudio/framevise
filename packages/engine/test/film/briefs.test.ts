@@ -54,8 +54,11 @@ describe("stage briefs", () => {
     });
   }
 
-  test("critique says no critic ships, so the maker judges and says so", () => {
-    assert.match(briefFor("critique").join("\n"), /judge your own film\. Tell the owner/);
+  test("critique has a stranger look, and the maker judges and says so", () => {
+    assert.match(
+      briefFor("critique").join("\n"),
+      /fv-viewer.*judge your own film\. Tell the owner/,
+    );
   });
 
   test("film locks movement and says how a note is handed back", () => {
@@ -85,6 +88,14 @@ describe("stage briefs", () => {
 
   test("styleframes fixes what fails instead of reporting it", () => {
     assert.match(briefFor("styleframes").join("\n"), /fix what fails, don't just report it/);
+  });
+
+  test("concept has the story told in the chat before any file", () => {
+    assert.match(briefFor("concept").join("\n"), /told beat by beat until the owner says yes/);
+  });
+
+  test("look times its frames before it is proposed", () => {
+    assert.match(briefFor("look").join("\n"), /Time a few full-size frames.*under 20 minutes/);
   });
 
   test("concept says what counts as material", () => {

@@ -158,7 +158,7 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
 const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   research: { agent: "fv-researcher", skill: "fv-research" },
   // Its one job draws an idea's sketch (`render sketches/<idea>`).
-  concept: { agent: "fv-director", skill: "fv-concept", allowedJobs: [HYPERFRAMES_KIND] },
+  concept: { agent: "fv-storyteller", skill: "fv-concept", allowedJobs: [HYPERFRAMES_KIND] },
   look: { agent: "fv-art-director", skill: "fv-look" },
   styleframes: {
     agent: "fv-art-director",
@@ -175,7 +175,7 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   publish: { agent: NONE, skill: NONE },
   // The script step ends with the grey film: every beat as boxes, watched before its look.
   script: {
-    agent: "fv-director",
+    agent: "fv-storyteller",
     skill: "fv-beat-plan",
     gate: "animatic",
     allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND, VOICE_KIND],

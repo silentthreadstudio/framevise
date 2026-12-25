@@ -1,0 +1,10 @@
+{
+  "id": "outline",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/outline/9x16.html"
+  }
+}

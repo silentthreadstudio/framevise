@@ -1,0 +1,10 @@
+{
+  "id": "gust",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/gust/9x16.html"
+  }
+}

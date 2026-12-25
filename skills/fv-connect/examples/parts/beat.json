@@ -1,0 +1,10 @@
+{
+  "id": "parts",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/parts/9x16.html"
+  }
+}

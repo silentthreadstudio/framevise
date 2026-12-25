@@ -231,7 +231,7 @@ describe("the cues build route", () => {
       const root = join(import.meta.dirname, "../../../..");
       const page = (path: string) => readFileSync(join(root, path), "utf8");
       for (const [where, text] of [
-        ["the skill", page("skills/fv-beat-plan/SKILL.md")],
+        ["the skill", page("skills/fv-beat-plan/references/sound-files.md")],
         ["the commands", page("skills/fv-directing/references/commands.md")],
         ["the refusal", refusal?.message ?? ""],
       ] as const) {
