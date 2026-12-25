@@ -280,7 +280,7 @@ describe("submit on a new film", () => {
 
   test("asks the research step to title the film", () => {
     const line = briefFor("research")?.find((l) => l.includes('"title"'));
-    assert.match(line ?? "", /film\.json.*Keep one the owner gave\./);
+    assert.match(line ?? "", /film\.json.*Keep one the user gave\./);
     assert.ok(!briefFor("script")?.some((l) => l.includes('"title"')));
   });
 

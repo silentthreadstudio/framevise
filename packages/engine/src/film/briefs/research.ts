@@ -12,7 +12,7 @@ export const BRIEF: readonly string[] = [
   "When the subject can be run or measured on this machine, measure it instead of trusting a claim.",
   `Each measurement: research/measurements/<id>/measurement.json with ${fields}.`,
   "script and output are two files in that folder; date is YYYY-MM-DD. Never edit the output.",
-  'Set "title" in film.json: the film\'s name, a few words from idea.md. Keep one the owner gave.',
+  'Set "title" in film.json: the film\'s name, a few words from idea.md. Keep one the user gave.',
   "When submit names no gate, go on to the ideas, and tell what you found with them, in the chat.",
   "If the evidence goes against the user's idea, say so there, plainly, before any story.",
 ];
