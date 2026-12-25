@@ -1,4 +1,4 @@
-// LOOK "night": light adds up. Each line is blue at Earth and gold at Venus, and where many cross
+// LOOK "thinlight": light adds up. Each line is blue at Earth and gold at Venus, and where many cross
 // it gets bright, so the rose is drawn by the crossings. It runs after move.js at every time.
 {
   const EARTH = "111, 183, 255";

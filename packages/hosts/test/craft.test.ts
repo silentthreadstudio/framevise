@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
-import { posix } from "node:path";
-import { describe, test } from "node:test";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
 import { readSource } from "../src/index.ts";
 
 /** The craft skills: every page to copy is whole, every link leads somewhere, nothing is too long. */
@@ -170,5 +181,85 @@ describe("the craft skills", () => {
       }
     }
     assert.ok(read > 0, "the scenes are read");
+  });
+});
+
+describe("the example film's share.sh", () => {
+  const VENUS = join(import.meta.dirname, "../../../skills/fv-films/examples/venus");
+  let dir = "";
+  const at = (...path: string[]) => join(dir, ...path);
+  const text = (...path: string[]) => readFileSync(at(...path), "utf8");
+  const share = (cwd: string, script: string, ...args: string[]) =>
+    spawnSync("sh", [script, ...args], { cwd, encoding: "utf8" });
+  const into = (cwd: string, to: string) => share(cwd, join(VENUS, "share.sh"), "into", to);
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "fv-share-"));
+    // What `new` makes.
+    mkdirSync(at("film"));
+    writeFileSync(at("film/film.json"), "{}");
+    writeFileSync(at("film/idea.md"), "");
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("copies the film into a new one, without its critique and its idea", () => {
+    for (const [cwd, to] of [
+      [dir, "film"],
+      [dir, "./film"],
+      [at("film"), "."],
+      [dir, at("film")],
+    ] as const) {
+      const run = into(cwd, to);
+      assert.equal(run.status, 0, `into ${to}: ${run.stderr}${run.stdout}`);
+      assert.ok(existsSync(at("film/beats/rose/move.js")), `into ${to}`);
+      assert.ok(!existsSync(at("film/critique")), `into ${to}`);
+      assert.equal(text("film/idea.md"), "", `into ${to}`);
+      rmSync(at("film/beats"), { recursive: true });
+    }
+  });
+
+  test("refuses a film that has begun, and changes nothing in it", () => {
+    writeFileSync(at("film/idea.md"), "My own words.");
+    const idea = into(dir, "film");
+    assert.notEqual(idea.status, 0);
+    assert.match(idea.stderr, /idea\.md/);
+
+    writeFileSync(at("film/idea.md"), "");
+    mkdirSync(at("film/beats"));
+    writeFileSync(at("film/script.md"), "My script.");
+    const beats = into(dir, "film");
+    assert.notEqual(beats.status, 0);
+    assert.match(beats.stderr, /beats/);
+    assert.equal(text("film/script.md"), "My script.");
+    assert.ok(!existsSync(at("film/shared")));
+  });
+
+  test("refuses a folder that is no film", () => {
+    for (const to of ["", "nowhere", "."]) assert.notEqual(into(dir, to).status, 0, `"${to}"`);
+  });
+
+  test("keeps the picked look, and never overwrites a look that is there", () => {
+    cpSync(VENUS, at("venus"), { recursive: true });
+    const again = () => assert.equal(share(at("venus"), "share.sh").status, 0);
+    again();
+    const first = text("venus/looks/thinlight/look/look.css");
+    assert.equal(first, text("venus/shared/look/look.css"));
+
+    cpSync(at("venus/looks/thread/look"), at("venus/shared/look"), { recursive: true });
+    again();
+    assert.equal(text("venus/beats/rose/look/look.css"), text("venus/looks/thread/look/look.css"));
+    assert.equal(text("venus/looks/thinlight/look/look.css"), first);
+  });
+
+  test("goes on when the scene of the looks has another name or is gone", () => {
+    cpSync(VENUS, at("venus"), { recursive: true });
+    rmSync(at("venus/beats/rose"), { recursive: true });
+    const gone = share(at("venus"), "share.sh");
+    assert.equal(gone.status, 0, gone.stderr);
+
+    const plan = at("venus/styleframes/plan.json");
+    writeFileSync(plan, readFileSync(plan, "utf8").replaceAll('"rose"', '"turn"'));
+    assert.equal(share(at("venus"), "share.sh").status, 0);
+    assert.equal(text("venus/looks/thread/move.js"), text("venus/beats/turn/move.js"));
   });
 });

@@ -1,4 +1,4 @@
-The pick: night. Thin light on a night sky, not thread on a board.
+The pick: thinlight (of this example). Thin light on a night sky, not thread on a board.
 
 - **Technique:** thin straight lines of light that add up. Where many cross, a curve shines that nobody drew.
 - **Palette:** night `#070a14`, Earth `#6fb7ff`, Venus `#f7c25c`, Sun `#fff6e2`, words `#f4efe4`. A colour always belongs to one thing, and the name of a planet in a title has it too.

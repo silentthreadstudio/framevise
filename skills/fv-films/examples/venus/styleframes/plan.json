@@ -1,10 +1,10 @@
 {
   "moments": [
     {
-      "id": "night",
+      "id": "thinlight",
       "beat": "rose",
       "t": 5.9,
-      "look": "night",
+      "look": "thinlight",
       "why": "light on the night sky: the lines add up until the rose shines"
     },
     {

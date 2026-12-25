@@ -1,4 +1,4 @@
-/* LOOK "night": thin light on a night sky. Blue belongs to Earth, gold to Venus, white to the Sun.
+/* LOOK "thinlight": thin light on a night sky. Blue belongs to Earth, gold to Venus, white to the Sun.
    Each thing that sky.js or move.js draws has the name of its part as its class. */
 body {
   margin: 0;
