@@ -20,11 +20,11 @@ globalThis.sky = (() => {
 
   /** Days that a planet has gone since day 0, when both stand in one line with the Sun. */
   function gone(planet, day) {
-    // After eight years both are 2 degrees short of their first place. The sky makes that good at
-    // the start of each new round, so that it runs exactly over the first.
+    // After eight years both are 2 degrees short of their first place. The sky makes that good in
+    // the first 40 days of each new round, so that it runs exactly over the first.
     const short = Math.round(LAP / planet.year) * planet.year - LAP;
-    const made = (round, days) => span(day, round * LAP, round * LAP + days);
-    return day + short * (made(1, 290) + made(2, 40));
+    const made = (round) => span(day, round * LAP, round * LAP + 40);
+    return day + short * (made(1) + made(2));
   }
   /** Where a planet stands, seen from above: the Sun is [0, 0], Earth is 1 away from it. */
   function place(planet, day) {
@@ -66,7 +66,7 @@ globalThis.sky = (() => {
   // Sun when zoom is 1.
   // `tail` is the day from which the orbits are drawn: in 9x16 they start below the words.
   // `close` is how much nearer the camera comes at the first loop: the figure must not reach the words.
-  // At the end `aside` is where the loops go, `rose` where their lines build the rose: x, y, size.
+  // At the end `aside` is where the loops go, `rose` where the rose is drawn again: x, y, size.
   // `word` is where the last word stands: left, foot, height of a capital.
   const LAYOUT = {
     "16x9": {
@@ -74,18 +74,18 @@ globalThis.sky = (() => {
       size: 432,
       tail: -34,
       close: 1.8,
-      aside: [368, 577, 215],
-      rose: [1400, 500, 330],
-      word: [132, 975, 134],
+      aside: [440, 622, 258],
+      rose: [1360, 622, 247],
+      word: [132, 292, 150],
     },
     "9x16": {
       middle: [540, 1230],
       size: 460,
       tail: -21,
       close: 1.45,
-      aside: [303, 843, 205],
-      rose: [680, 1365, 300],
-      word: [78, 575, 145],
+      aside: [540, 712, 247],
+      rose: [540, 1376, 236],
+      word: [78, 380, 170],
     },
   };
   /** Seen from Earth the figure is 1.72 times as wide. It is made smaller by just so much. */
@@ -102,16 +102,19 @@ globalThis.sky = (() => {
     planets: 1,
     trace: 1,
     orbit: 1, // Earth's own way
-    under: 0, // the Sun's name stands under it, for a Sun near the edge
+    ground: 0, // we stand on Earth: its name is to the right of it, and the Sun's is under it
     x: 0,
     y: 0,
     stand: 0,
     lines: 1,
     beads: 0,
     live: 0,
+    still: [0, 0], // a line from Earth that stays where Venus stood: the day, and how much of it is there
     names: [0, 0, 0],
     pen: 4,
     path: [0, 0], // the days of Venus's own way that are drawn
+    since: 0, // the way before this day is old, and `old` says how much of it is seen
+    old: 1,
     // `stand` for each line alone, by how far round the orbit it is from Earth when the rose is
     // whole: 0 is where Earth is then, 1 the other side.
     pull: undefined,
@@ -127,10 +130,13 @@ globalThis.sky = (() => {
     const { make, put, stroke, dot, dotAt, play: run } = fvPage();
 
     const ringEarth = stroke(2.5, "ring-earth");
+    const old = stroke(3, "ring-venus");
     const ringVenus = stroke(3, "ring-venus");
+    const swing = make("path", { class: "swing" });
+    const still = stroke(4, "still");
     const live = stroke(5, "live");
     const sun = dot("sun");
-    const passes = NEAR.map(() => dot("pass"));
+    const loops = NEAR.map(() => stroke(6, "loop"));
     const call = make("ellipse", { class: "call", fill: "none" });
     const earth = stroke(20, "earth");
     const streak = stroke(20, "streak");
@@ -141,7 +147,7 @@ globalThis.sky = (() => {
       ["name-venus", "Venus", VENUS.away > 1],
       ["name-sun", "Sun", false],
     ].map(([part, word, left]) => {
-      const node = make("text", { class: part, "text-anchor": left ? "end" : "start" });
+      const node = make("text", { class: part });
       node.textContent = word;
       return { node, away: left ? -34 : 34 };
     });
@@ -170,7 +176,6 @@ globalThis.sky = (() => {
       const s = { ...REST, ...at(t) };
       const { size = home.size } = s;
       const { see, standOf } = lens(s);
-      const before = s.from && lens({ ...REST, ...s.from }).see;
       const seen = (planet, day) => see(place(planet, day), day);
       const path = (planet, from, to, step = 3) => {
         const n = Math.max(1, Math.ceil((to - from) / step));
@@ -188,24 +193,16 @@ globalThis.sky = (() => {
       for (const { day, ends } of LINES) {
         const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
         if (grown <= 0) continue;
-        // `flown`: this line comes flying from another view, `from`. It does not turn on the way.
-        const flown = s.flown ? s.flown(day / LAP) : 1;
-        if (flown <= 0) continue;
         const stand = standOf(day);
-        const [a, b] = ends.map((end) => {
-          const here = see(end, day, stand);
-          if (flown === 1) return here;
-          const there = before(end, day);
-          return [mix(there[0], here[0], flown), mix(there[1], here[1], flown)];
-        });
+        const [a, b] = ends.map((end) => see(end, day, stand));
         if (s.beads) beads.push(b); // Venus is one dot on every line: they are the way that it takes
         // `sweep`: a day that runs through the finished lines again, and lights them.
         const age = s.sweep === undefined ? s.day - day : (s.sweep - day + LAP) % LAP;
         lines.push({
           from: a,
           to: [mix(a[0], b[0], grown), mix(a[1], b[1], grown)],
-          fresh: Math.max(s.fresh * (1 - span(age, 12, 110)), 0.15 * (1 - flown)),
-          held: Math.max(stand, 1 - flown),
+          fresh: s.fresh * (1 - span(age, 12, 110)),
+          held: stand,
           day,
         });
       }
@@ -219,8 +216,20 @@ globalThis.sky = (() => {
         d: path(EARTH, Math.max(tail, s.day - 366), s.day),
         opacity: s.trace * s.orbit,
       });
-      put(ringVenus, { d: path(VENUS, ...s.path), opacity: s.trace });
+      const fine = 3 / Math.max(1, Math.exp(s.zoom)); // seen close, a way needs more points
+      const [begin, end] = s.path;
+      const cut = clamp(s.since, begin, end);
+      put(old, { d: path(VENUS, begin, cut, fine), opacity: cut > begin ? s.trace * s.old : 0 });
+      put(ringVenus, { d: path(VENUS, cut, end, fine), opacity: s.trace });
       put(live, { d: `M${now.join(" ")}L${then.join(" ")}`, opacity: s.live });
+      const stood = seen(VENUS, s.still[0]);
+      const reach = now.map((v, i) => mix(v, stood[i], 1.5 * s.still[1]));
+      put(still, { d: `M${now.join(" ")}L${reach.join(" ")}`, opacity: s.still[1] > 0 ? 1 : 0 });
+      // How far Venus has gone back from there: the space between the two lines.
+      put(swing, {
+        d: `M${now.join(" ")}L${stood.join(" ")}L${then.join(" ")}Z`,
+        opacity: s.still[1],
+      });
       dotAt(sun, ...centre, 15 * big);
       put(sun, { opacity: Math.sqrt(s.sunlight) });
 
@@ -242,13 +251,19 @@ globalThis.sky = (() => {
       const ring = s.call ?? 0; // a ring that goes out from Earth
       dotAt(call, ...now, 14 + 150 * ring);
       put(call, { opacity: ring > 0 ? 1 - ring : 0, "stroke-width": 6 * (1 - ring) });
-      passes.forEach((node, i) => {
-        dotAt(node, ...seen(VENUS, NEAR[i]), 12 * big * (s.passes?.[i] ?? 0));
+      // The loops that count: each is drawn once more, thick, when it has closed.
+      loops.forEach((node, i) => {
+        const there = s.loops?.[i] ?? 0;
+        if (there) put(node, { d: path(VENUS, NEAR[i] - 34, NEAR[i] + 34, 2) });
+        put(node, { opacity: there });
       });
 
       [now, then, centre].forEach(([x, y], i) => {
-        const side = i === 2 && s.under ? [-62, 78] : [names[i].away, 0];
-        put(names[i].node, { x: x + side[0], y: y + side[1], opacity: s.names[i] });
+        const right = names[i].away > 0 || s.ground;
+        const [dx, dy] =
+          i === 2 && s.ground ? [-62, 78] : [s.ground ? 24 + 16 * big : names[i].away, 0];
+        const anchor = right ? "start" : "end";
+        put(names[i].node, { x: x + dx, y: y + dy, "text-anchor": anchor, opacity: s.names[i] });
       });
       if (count && s.count) count.textContent = s.count;
       titles(t);
@@ -290,6 +305,7 @@ globalThis.sky = (() => {
     JOINS,
     layout,
     place,
+    room,
     lineOf,
     apart,
     between,

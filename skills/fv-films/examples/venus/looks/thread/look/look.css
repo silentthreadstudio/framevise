@@ -32,6 +32,18 @@ body {
 .call {
   stroke: none;
 }
+.swing {
+  fill: #26406e;
+  fill-opacity: 0.18;
+}
+.still {
+  stroke: #26406e;
+  stroke-opacity: 0.6;
+  stroke-dasharray: 10 14;
+}
+.loop {
+  stroke: #a4392a;
+}
 .live {
   stroke: #a4392a;
 }
@@ -44,8 +56,7 @@ body {
 .sun {
   fill: #33261a;
 }
-.venus,
-.pass {
+.venus {
   fill: #a4392a;
 }
 .name-earth,

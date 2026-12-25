@@ -1,9 +1,9 @@
-// One clock, two views. The loops step aside, and their own lines fly over and are the rose. Then
-// Earth, Venus and the line between them go on in both: the same line, seen from two places.
-const { mix, travel, arrive } = fvMotion;
-const { cues, dur } = sky.times();
+// One clock, two views. The loops step aside, and their line from Earth to Venus goes over to the
+// other side. There it turns once, and leaves the rose behind it. Then both lines turn on together.
+const { arrive, mix, span, travel } = fvMotion;
+const { cues } = sky.times();
 const { name } = sky.JOINS;
-const { LAP, MEET, NEAR, VENUS } = sky;
+const { EARTH, EVERY, LAP, MEET, NEAR, VENUS } = sky;
 const { word, aside, rose, middle, size } = sky.layout();
 
 const { make, put, stroke } = fvPage();
@@ -17,57 +17,73 @@ const letters = [...WORD].map((letter) => {
 });
 
 const zoom = name.zoom[0];
-const both = (t) => {
-  const day = sky.between(t, 0, dur, name.day, [name.day[0] + 62 * dur, 70]);
+/** The same day in both: a slow start, one year while the rose is drawn, then slowly on. */
+const begin = [name.day[0] + 20, 60];
+const drawn = [begin[0] + EARTH.year, 90];
+function dayAt(t) {
+  if (t < cues.draw) return sky.between(t, 0, cues.draw, name.day, begin);
+  if (t < cues.there) return sky.between(t, cues.draw, cues.there, begin, drawn);
+  return drawn[0] + drawn[1] * (t - cues.there);
+}
+const both = (t) => ({
+  day: dayAt(t),
+  zoom,
+  live: 1,
   // The light in the lines is the trail of the live one.
-  return { day, zoom, sweep: day - 2 * LAP, fresh: travel(t, cues.there, cues.there + 0.6) };
-};
+  sweep: dayAt(t) - 2 * LAP,
+  fresh: travel(t, cues.there, cues.there + 0.6),
+});
 
 /** Where the loops are, on their way to the side. */
 function loopsAt(t) {
   const u = travel(t, cues.go, cues.aside);
-  const at = [mix(middle[0], aside[0], u), mix(middle[1], aside[1], u)];
-  return { stand: 1, zoom, middle: at, size: mix(size, aside[2], u) };
+  return [mix(middle[0], aside[0], u), mix(middle[1], aside[1], u), mix(size, aside[2], u)];
 }
 
-// From the Sun: the lines leave the loops, all but together, and open into the rose on the way.
-const LONG = 1.5; // seconds that one line flies
+// From the Sun. The line comes out of the loops as it is, so at first its Earth lies on theirs.
 sky.play((t) => {
-  const done = travel(t, cues.build + LONG, cues.there);
-  const { day, ...same } = both(t);
+  const u = travel(t, cues.over, cues.draw);
+  const [x, y, big] = loopsAt(t);
+  const day = dayAt(t);
+  const long = mix(big * sky.room(1), rose[2], u);
+  const [ex, ey] = sky.place(EARTH, day);
+  const from = [x - long * Math.exp(zoom) * ex, y + long * Math.exp(zoom) * ey];
+  const done = travel(t, cues.there - 0.4, cues.there);
+  // One turn of the line uncovers all eight years: each line comes when Earth is where it began.
+  const round = (dayAt(t) - begin[0]) / EARTH.year;
   return {
-    ...same,
-    day,
-    middle: rose.slice(0, 2),
-    size: rose[2],
-    from: loopsAt(t),
-    flown: (i) => {
-      const start = mix(cues.build, cues.there - LONG, i);
-      return travel(t, start, start + LONG);
+    ...both(t),
+    middle: [mix(from[0], rose[0], u), mix(from[1], rose[1], u)],
+    size: long,
+    planets: t < cues.over ? 0 : 1,
+    live: t < cues.over ? 0 : 1,
+    grown: (i) => {
+      const years = (i * EVERY - begin[0]) / EARTH.year;
+      return span(round, years - Math.floor(years), years - Math.floor(years) + 0.04);
     },
-    planets: done,
-    live: done,
     trace: done,
-    sunlight: done,
+    sunlight: u,
     path: [day - VENUS.year, day],
   };
 });
 
 // From Earth: the loops stay as they are.
 sky.play((t) => {
+  const [x, y, big] = loopsAt(t);
   const u = travel(t, cues.go, cues.aside);
   return {
     ...both(t),
-    ...loopsAt(t),
-    live: 1,
-    // sound.mjs hears the lines fly.
-    moved: travel(t, cues.build, cues.there),
+    stand: 1,
+    middle: [x, y],
+    size: big,
+    // sound.mjs hears the line go over.
+    moved: travel(t, cues.over, cues.draw),
     sunlight: 0,
     path: [LAP + 0.07 * MEET, name.day[0]],
     beads: 1 - 0.5 * u,
     lines: 0.8,
-    passes: NEAR.map(() => 0.6),
-    trace: 1 - 0.3 * u,
+    loops: NEAR.map(() => 1),
+    trace: 0.65,
     also: (seen) => {
       for (const [i, letter] of letters.entries()) fly(t, letter, i, seen(VENUS, NEAR[i]));
     },

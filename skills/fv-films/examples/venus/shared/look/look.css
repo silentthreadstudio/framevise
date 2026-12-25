@@ -47,6 +47,18 @@ body {
 .ring-venus {
   stroke: #f7c25c;
 }
+.swing {
+  fill: #6fb7ff;
+  fill-opacity: 0.18;
+}
+.still {
+  stroke: #6fb7ff;
+  stroke-opacity: 0.75;
+  stroke-dasharray: 10 14;
+}
+.loop {
+  stroke: #f7c25c;
+}
 .live {
   stroke: #ffffff;
 }
@@ -62,7 +74,6 @@ body {
 .venus {
   fill: #f7c25c;
 }
-.pass,
 .letter {
   fill: #f7c25c;
 }

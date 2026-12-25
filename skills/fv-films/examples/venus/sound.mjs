@@ -178,11 +178,16 @@ for (const [at, ring] of [
     [10, 0.06],
   ]);
 
-// Earth pulls the lines to the middle, and at the end they fly to the Sun again: air, as loud as
-// they are fast.
+// Earth pulls the lines to the middle, and at the end one goes over to the Sun: air, as loud as they
+// are fast.
 const call = by.turn.start + by.turn.cues.call;
 bell(call, note(15), 0.1, { ring: 0.7, pan: -0.2 });
 air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * (change("stand", t) + change("moved", t)), 0]);
+
+// Seen from Earth, Venus stops here and goes back: a low bell, and after it the way back.
+let stops = by.loops.start;
+while (skyAt(stops).day < sky.NEAR[0] - 21) stops += 0.01;
+bell(stops, note(5), 0.13, { ring: 0.9, pan: -0.2 });
 
 // Five loops closed, one step higher each time; the same five notes then make the word.
 by.loops.cues.closed.forEach((t, i) => {

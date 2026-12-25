@@ -1,0 +1,96 @@
+{
+  "round": 1,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 7,
+      "at": 5.4,
+      "why": "I could tell it back, but the count comes late, and what I felt was only \"nice\"."
+    },
+    {
+      "part": "animation",
+      "score": 6,
+      "at": 4.6,
+      "why": "Venus races too fast to follow, then crawls from 7.3 without landing."
+    },
+    {
+      "part": "transitions",
+      "score": 8,
+      "at": 4.4,
+      "why": "The big loop shrinks into its place in the flower. Nothing is lost."
+    },
+    {
+      "part": "shapes",
+      "score": 8,
+      "at": 8,
+      "why": "One line makes a loop, then a petal, then the flower."
+    },
+    {
+      "part": "look",
+      "score": 7,
+      "at": 6.8,
+      "why": "One world with a clear yellow and blue, but Venus has the colour of all that it draws."
+    },
+    {
+      "part": "sound",
+      "score": 6,
+      "at": 5.6,
+      "why": "Measured, not heard: a sound begins with the first loop, and no separate one at loops 2 to 5."
+    },
+    {
+      "part": "reading",
+      "score": 7,
+      "at": 4.7,
+      "why": "Large, never crossed and long enough, but the second sentence comes during the fastest movement."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "late-count",
+      "scenes": ["loops"],
+      "from": 5.3,
+      "to": 7,
+      "part": "argument",
+      "why": "The number changes when Venus has already left the loop."
+    },
+    {
+      "id": "weak-swing",
+      "scenes": ["loops"],
+      "from": 2.1,
+      "to": 4.1,
+      "part": "argument",
+      "why": "The words say \"turn back\", but the line swings back only a little, and nobody says what the dashed line is."
+    },
+    {
+      "id": "too-fast-out",
+      "scenes": ["loops"],
+      "from": 4.5,
+      "to": 5,
+      "part": "animation",
+      "why": "More than one turn in half a second, while the camera goes back and a new sentence comes."
+    }
+  ],
+  "redone": [
+    {
+      "id": "four-too-quick",
+      "change": "Each loop is drawn once more, thick, when it closes, and the way between the loops is thin and dim. Venus is slower in them.",
+      "kept": "new",
+      "why": "Chosen blind: at the end the five loops stand out, so I can find what was counted."
+    },
+    {
+      "id": "no-watcher",
+      "change": "Earth says its name, and a dashed line stays where Venus turned.",
+      "kept": "new",
+      "why": "Chosen blind: the name tells me from where it seems so, and the line gives me something to measure against."
+    },
+    {
+      "id": "second-dot",
+      "change": "No marks any more. The old way fades out and in as a whole, and only Venus draws.",
+      "kept": "new",
+      "why": "Chosen blind: \"1 loop\" stands beside exactly one loop, and I can follow it into the big figure."
+    }
+  ],
+  "stop": null
+}

@@ -40,6 +40,18 @@ body {
 .thread {
   stroke: #d98a24;
 }
+.swing {
+  fill: #2f6fc0;
+  fill-opacity: 0.18;
+}
+.still {
+  stroke: #2f6fc0;
+  stroke-opacity: 0.5;
+  stroke-dasharray: 10 14;
+}
+.loop {
+  stroke: #d98a24;
+}
 .live {
   stroke: #1d2433;
 }
@@ -47,7 +59,6 @@ body {
   fill: #1d2433;
 }
 .venus,
-.pass,
 .letter,
 .name-venus {
   fill: #d98a24;
