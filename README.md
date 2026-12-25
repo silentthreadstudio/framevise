@@ -2,15 +2,15 @@
 
 framevise is being built to take an idea to a crafted, published film, without slop.
 
-It is not an AI video generator. It ships the process: research, a concept with a feeling, the film as moving
-grey shapes, its look, stills, the hardest scene and then the whole film, in 9:16, 16:9, 1:1 or 4:5, with the
-director's approval along the way. You bring the host (Claude Code or OpenCode) and the model.
+It is not an AI video generator. It ships the process: research, a concept with a feeling as a storyboard, an
+animatic, style frames, a motion test and then the whole film, in 9:16, 16:9, 1:1 or 4:5, with the director's
+approval along the way. You bring the host (Claude Code or OpenCode) and the model.
 
 > **Status: pre-alpha.** It runs from a source checkout and changes often. No new film has yet gone from an
 > idea to a finished film.
 
-- **How far it has been taken:** in a test, a new film from a clean install has passed its first approval,
-  research.
+- **How far it has been taken:** in a test, a new film from a clean install has passed the research approval,
+  which was then the first.
 - **In place:** the `framevise` command and its engine, the approvals, the setup for Claude Code and OpenCode,
   rendering with HyperFrames, the checks and the sound mix.
 - **Not ready:** the steps after the scenes are built (putting the film together, the review and the final
@@ -64,9 +64,10 @@ For OpenCode, the last two lines are `framevise install --host opencode` and `op
   trust the folder; until you do, it asks before each `framevise` call.
 
 Then tell the host your idea, in your own words. It makes a folder for the film with `framevise new`, does the
-research and opens the first approval. It gives you a link: open it in a browser, read the research, and
-approve it or ask for changes. Nothing moves on until you do. The approvals come in this order: research,
-concept, grey film, look, stills, hardest scene, film.
+research, talks the idea over with you and draws it as a storyboard, the first approval. It gives you a link:
+open it in a browser, watch the storyboard, and approve it or ask for changes. Nothing moves on until you do.
+The approvals come in this order: storyboard, animatic, style frames, motion test, film. A film started before
+this order keeps its own.
 
 `framevise status --film <film folder>` shows where a film stands, `framevise --help` lists the commands and
 `framevise --version` says which version you have. Most answers are JSON, which your agent reads.
