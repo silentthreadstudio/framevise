@@ -195,9 +195,8 @@ export interface Render {
   notes: Set<string>;
   /** Asked for on the motion test's step, which may be over once it is done. */
   motionTest: boolean;
-  /** The picture each whole scene was drawn as, and how long each look's one picture took. */
+  /** The picture each whole scene was drawn as. */
   scenes: (ScenePicture & { format: FormatId })[];
-  looks: string[];
   settled: boolean;
   finished: Promise<void>;
 }
@@ -411,10 +410,6 @@ export function createWork({
       render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
       return;
     }
-    const ms = moment.look && picture ? drawnIn(journal, film.slug, format, picture) : undefined;
-    if (ms !== undefined) {
-      render.looks.push(`${moment.look} in ${format} ${Math.max(1, Math.round(ms / 1000))} s`);
-    }
     const seen = areasUp(film.dir, unit);
     const still = await saveStill({
       dir: film.dir,
@@ -475,7 +470,6 @@ export function createWork({
       notes: new Set(),
       motionTest,
       scenes: [],
-      looks: [],
       settled: false,
       finished: Promise.resolve(),
     };
@@ -670,24 +664,12 @@ const nameOfUnit = ({ part, moment, sketch }: Unit) => {
   return moment ? `moment ${moment.id}` : `beat ${part.id}`;
 };
 
-/** How long the latest job that drew this picture took, ms: a kept one was drawn by an earlier job. */
-const drawnIn = (journal: Journal, film: string, format: FormatId, picture: string) =>
-  journal
-    .jobs(film)
-    .findLast(({ drew }) => drew?.of?.picture === picture && drew.of.format === format)?.drew?.ms;
-
 /**
- * What a done render says of time: how long each look's picture took and, at the motion test, how
- * long the whole film would. That is told by its heaviest scene, where more than one was drawn.
+ * What a done render of the motion test says of time: how long the whole film would take, by its
+ * heaviest scene where more than one was drawn. The style frames say nothing of it: most of one
+ * picture's time is the renderer's start and what else the machine does, so it compares no looks.
  */
 function timeNotes(journal: Journal, film: string, spec: FilmSpec, render: Render): string[] {
-  if (render.looks.length > 0) {
-    const each = [...new Set(render.looks)].join(", ");
-    return [
-      `one picture took: ${each}. Much of that is the renderer's start, so it is a first hint ` +
-        "only: the motion test says how long the whole film takes",
-    ];
-  }
   if (!render.motionTest || render.scenes.length === 0 || !("beats" in spec)) return [];
   const rows = journal.jobs(film);
   const [heaviest] = render.scenes

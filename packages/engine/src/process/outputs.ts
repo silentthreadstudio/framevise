@@ -611,7 +611,7 @@ function lookMisses(dir: string, stage: Submission): Miss[] {
   }
   const wrong = offerFaults(looks, stage.options ?? []);
   if (wrong.length === 0) return [];
-  const flags = looks.map((look) => `--option '${look}=<what it is, and its time>'`).join(" ");
+  const flags = looks.map((look) => `--option '${look}=<what it is>'`).join(" ");
   const message = `--option: offer every look of ${path} once, by its name (${wrong.join("; ")}). Offer: ${flags}`;
   return [{ path, message }];
 }

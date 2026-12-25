@@ -1007,15 +1007,8 @@ describe("two or three looks of one moment", () => {
     assert.deepEqual(await submit(film), { ok: true, gate: "styleframes" });
   });
 
-  test("the answer tells how long each picture took, again where they are kept", async () => {
-    const film = lookFilm();
-    const doer = work();
-    const time =
-      /^one picture took: ink in 9x16 \d+ s, paper in 9x16 \d+ s, .*wire in 16x9 \d+ s\. Much/;
-    assert.match((await draw(film, doer))?.note ?? "", time);
-    const before = renders().length;
-    assert.match((await draw(film, doer))?.note ?? "", time);
-    assert.equal(renders().length, before);
+  test("the answer tells no time, which would compare the machine's load and not the looks", async () => {
+    assert.equal((await draw(lookFilm()))?.note, undefined);
   });
 
   /** What a render and a submit say of a look that may not be shown; both must refuse. */
