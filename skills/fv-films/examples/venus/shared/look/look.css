@@ -89,4 +89,5 @@ body {
 .tall .name-venus,
 .tall .name-sun {
   font-size: 78px;
+  stroke-width: 34px;
 }
