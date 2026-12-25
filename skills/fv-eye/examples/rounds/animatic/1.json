@@ -1,0 +1,73 @@
+{
+  "round": 1,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 7,
+      "at": 6,
+      "why": "I tell it back, but not whose washing it is"
+    },
+    {
+      "part": "transitions",
+      "score": 8,
+      "at": 12.9,
+      "why": "both changes: the rope stays, the pull causes it"
+    },
+    { "part": "shapes", "score": 7, "at": 6, "why": "the rope leads, the bucket could be a cup" },
+    {
+      "part": "reading",
+      "score": 8,
+      "at": 3,
+      "why": "five words stand 2.4 s, and nothing crosses them"
+    }
+  ],
+  "weakest": [
+    {
+      "id": "whose-washing",
+      "scenes": ["yard"],
+      "from": 14,
+      "to": 17,
+      "part": "argument",
+      "why": "shirts hang there, and nobody has been seen who wears them"
+    },
+    {
+      "id": "cup-or-bucket",
+      "scenes": ["rope"],
+      "from": 5,
+      "to": 7,
+      "part": "shapes",
+      "why": "no handle and no size beside it: I took it for a cup"
+    },
+    {
+      "id": "late-word",
+      "scenes": ["rope", "yard"],
+      "from": 12,
+      "to": 13,
+      "part": "reading",
+      "why": "the word comes while the camera moves, and I look at the rope"
+    }
+  ],
+  "redone": [
+    {
+      "id": "door-to-yard",
+      "change": "no cut any more: the rope that is pulled in the well runs on as the washing line",
+      "kept": "new",
+      "why": "chosen without knowing which was new: one thing lives through the change"
+    },
+    {
+      "id": "crossed-title",
+      "change": "the rope hangs 200 px further to the right, so it no longer crosses the title",
+      "kept": "new",
+      "why": "chosen without knowing which was new: every letter can be read"
+    },
+    {
+      "id": "slow-start",
+      "change": "the film began with the falling bucket and without the empty yard",
+      "kept": "old",
+      "why": "without the yard nobody understood where the well stands"
+    }
+  ],
+  "stop": null
+}

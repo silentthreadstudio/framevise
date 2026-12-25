@@ -1,0 +1,81 @@
+{
+  "round": 1,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 8,
+      "at": 2,
+      "why": "the bucket is heavy and the hands are tired: I see it"
+    },
+    {
+      "part": "animation",
+      "score": 7,
+      "at": 2.6,
+      "why": "it falls and lands, but the rope does not feel it"
+    },
+    {
+      "part": "transitions",
+      "score": 8,
+      "at": 4.1,
+      "why": "the rope is in every picture of the change"
+    },
+    { "part": "shapes", "score": 8, "at": 1, "why": "rope, bucket and hands are named at once" },
+    { "part": "look", "score": 7, "at": 3, "why": "the wall is brighter than the hands" },
+    {
+      "part": "sound",
+      "score": 7,
+      "at": 2.6,
+      "why": "measured, not heard: the landing is as loud as the drip"
+    },
+    { "part": "reading", "score": 9, "at": 1.5, "why": "three words, where my eye already is" }
+  ],
+  "weakest": [
+    {
+      "id": "stiff-rope",
+      "scenes": ["rope"],
+      "from": 2.6,
+      "to": 3.2,
+      "part": "animation",
+      "why": "the bucket lands and the rope stays straight"
+    },
+    {
+      "id": "bright-wall",
+      "scenes": ["rope"],
+      "from": 3,
+      "to": 4,
+      "part": "look",
+      "why": "my eye goes to the wall, and the hands are what matters"
+    },
+    {
+      "id": "equal-sounds",
+      "scenes": ["rope"],
+      "from": 2.4,
+      "to": 2.8,
+      "part": "sound",
+      "why": "the landing is no louder than the drip before it"
+    }
+  ],
+  "redone": [
+    {
+      "id": "equal-steps",
+      "change": "the bucket falls faster and faster and lands with one small bounce",
+      "kept": "new",
+      "why": "chosen without knowing which was new: it has weight now"
+    },
+    {
+      "id": "flat-hands",
+      "change": "the lamp stands left of the hands, and they throw a shadow on the wall",
+      "kept": "new",
+      "why": "chosen without knowing which was new: the hands stand before the wall"
+    },
+    {
+      "id": "silent-landing",
+      "change": "a knock on the picture of the landing",
+      "kept": "new",
+      "why": "measured, not heard: a sound begins at 2.6 s, where none was"
+    }
+  ],
+  "stop": null
+}

@@ -1,0 +1,67 @@
+{
+  "round": 0,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 7,
+      "at": 21,
+      "why": "I tell it back, but the kite at the end has no word"
+    },
+    {
+      "part": "animation",
+      "score": 6,
+      "at": 9.4,
+      "why": "the bucket falls in equal steps, so it has no weight"
+    },
+    {
+      "part": "transitions",
+      "score": 5,
+      "at": 13.2,
+      "why": "for half a second nobody is on stage"
+    },
+    { "part": "shapes", "score": 7, "at": 6, "why": "the rope leads, the cloud could be anything" },
+    { "part": "look", "score": 8, "at": 15, "why": "one lamp, and it lies on the hands" },
+    {
+      "part": "sound",
+      "score": 7,
+      "at": 9.8,
+      "why": "measured, not heard: the landing has no sound of its own"
+    },
+    {
+      "part": "reading",
+      "score": 8,
+      "at": 3,
+      "why": "five words stand 2.4 s, and nothing crosses them"
+    }
+  ],
+  "weakest": [
+    {
+      "id": "empty-well",
+      "scenes": ["rope", "yard"],
+      "from": 12.9,
+      "to": 13.5,
+      "part": "transitions",
+      "why": "the camera leaves the bucket before the yard is there: six pictures of dark wall"
+    },
+    {
+      "id": "light-bucket",
+      "scenes": ["rope"],
+      "from": 9,
+      "to": 9.8,
+      "part": "animation",
+      "why": "equal steps down, and it stops without landing"
+    },
+    {
+      "id": "kite",
+      "scenes": ["yard"],
+      "from": 20,
+      "to": 23,
+      "part": "argument",
+      "why": "a kite that no word and no earlier picture explains"
+    }
+  ],
+  "redone": [],
+  "stop": null
+}
