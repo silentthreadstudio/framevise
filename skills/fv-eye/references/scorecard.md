@@ -14,7 +14,9 @@ reason**. No second, no score.
 - **The worst second counts, not the average.** One fault that anybody would see: 7 at most. One that
   hides the idea: 5 at most.
 - A first version is mostly 5 to 7. An 8 everywhere means: look once more at the strips.
-- Score what is there, not the work in it or what it tries to do.
+- **Clear and correct is fine, not loved.** What you felt was only relief, some trust, "nice" or being sold to, or you
+  would send it to nobody: argument 7 at most, and the repair is in the story: somebody wants something, it costs
+  something, it turns. A film that is loved leaves another word: a lift, wonder, a laugh, a small dread.
 
 ## First find, then choose
 
@@ -24,7 +26,7 @@ ten are usual.** Only then choose.
 1. **Does something grow, swell or pass in front of** what I should follow or read? A helper counts too: a
    shadow, a mask, a disc, a glow.
 2. **Is somebody on stage in every picture?** While the camera moves, count the pictures without the thing
-   that I follow. Five at ten a second is half a second of nobody.
+   that I follow.
 3. **What does no word and no earlier picture explain?** Most often a sign or a shape that comes near the end.
    What would a stranger call it?
 4. **Does each number keep pace with what it counts?** A count that stands while the things go on, or runs while
@@ -48,7 +50,7 @@ Each: how it looks at 5, 8 and 10; how to look; the usual faults, each with its 
 - **5:** the words say it, the pictures stand beside them. **8:** a stranger tells it back in two sentences, and
   names the second that changed how they see it. **10:** covered words lose nothing, and the last picture answers
   the first.
-- **Look:** cover the words. Then take every sentence and number on screen: does the picture of that second show it?
+- **Look:** cover the words. Then your list of claims.
 - *A claim that the picture does not show:* show it, or cut the claim. *A shape that no word explains:* four words
   where it appears, or cut it. *The turn stands only in a sentence:* the thing itself must change. *We learn after
   5 s what it is about:* show the thing in the first 3 s. *The same thing told twice:* cut the second.
@@ -67,13 +69,13 @@ Each: how it looks at 5, 8 and 10; how to look; the usual faults, each with its 
 
 - **5:** a fade, a wipe, one picture in place of another. **8:** one thing is in every picture of the strip, and we
   saw what made it change. **10:** I cannot say in which picture the new scene began.
-- **Look: list every change of scene,** and for each write what stays and what caused it. "Nothing" twice is a cut in
-  which one picture replaces another. **A film whose scenes only replace each other has 4 or less,** however clean the
-  cuts are, and one such cut 6 at most. The same words or the same colour do not count as staying.
+- **Look: list every change of scene,** what stays and what caused it. "Nothing" twice is one picture in place of
+  another: one such change 6 at most, **a film whose scenes only replace each other 4 or less.** The same words or
+  colour do not count as staying. A cut that works at once as a jump in time, a contrast or a punch line costs nothing.
 - Then put a finger on the thing in the last picture before and the first after: it must not jump.
 - *Nothing survives:* take what is already in the picture and make it the next thing. *No cause:* a press, a pull, a
   fall, seen before the change. *Nobody on stage while the camera travels:* slow what we follow or start the camera
-  later, so that it never leaves the frame. *A blob halfway:* slide, turn and cut the parts, do not bend the
+  later. *A blob halfway:* slide, turn and cut the parts, do not bend the
   outline. *It lands beside its place:* ask the next scene for place and size (`fv-connect`).
 
 ### Shapes (`shapes`): simple, right, and one of them carries the film
@@ -82,8 +84,8 @@ Each: how it looks at 5, 8 and 10; how to look; the usual faults, each with its 
   beginning to end. **10:** that one has several jobs, and we understand it only at the last.
 - **Look:** one picture a second. Name each thing in it aloud.
 - *A helper is seen as a thing* (a mask like a black ball): make it as dark and flat as the ground, or do
-  without it and fade what it was to hide. *A thing swells and hides:* limit its size to the gap round it. *Twenty equal things:* one
-  leads by size, tone or time. *A symbol:* the thing itself.
+  without it. *A thing swells and hides:* limit its size to the gap round it. *Twenty equal things:* one leads by
+  size, tone or time. *A symbol:* the thing itself.
 
 ### Look (`look`): one world, and the light leads the eye
 
@@ -95,9 +97,9 @@ Each: how it looks at 5, 8 and 10; how to look; the usual faults, each with its 
 
 ### Sound and silence (`sound`): measured, not heard
 
-- **5:** it runs along under the film. **8:** each contact has its sound, at most three pictures late, and it is quiet before what
-  matters. **10:** `measured.md` alone tells where the turn is.
-- **Look:** lay the seconds of the contacts beside `measured.md` and the cues. Always write "measured, not heard".
+- **5:** it runs along under the film. **8:** each contact has its sound, at most three pictures late, and it is
+  quiet before what matters. **10:** `measured.md` alone tells where the turn is.
+- **Look:** lay the seconds of the contacts beside `measured.md` and the cues.
 - *Nothing begins at a contact:* a sound there. *Never quiet:* about 1 s before a hit, almost 3 s before the line that
   must be felt. *Every sound equally loud:* one is the loudest.
 
@@ -105,8 +107,7 @@ Each: how it looks at 5, 8 and 10; how to look; the usual faults, each with its 
 
 - **5:** I can read it if I look at nothing else. **8:** each text stands 0.3 s a word and 0.5 s more, alone, and nothing
   crosses it. **10:** it comes where my eye already is.
-- **Look:** at full size, the first, middle and last picture of each text: is there a line through it, text on text,
-  a cut letter? Too small on the phone sheet?
+- **Look:** the `full` pictures. Too small on the `whole` sheet?
 - *Something crosses it:* move the text, or stop the thing at its edge. *It fights with a movement:* first the
   words, then the movement. *Too short:* fewer words before more time.
 
