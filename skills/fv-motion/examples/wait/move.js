@@ -5,19 +5,21 @@ const { curve, poses, follow, seconds } = fvKeys;
 const { make, put, stroke, dot, dotAt, play, DUR } = fvPage();
 
 // 3 TIMES: the plan. A step with words lasts as long as its words need; a step without, `run`.
+// It begins and ends at the same hour of the night, so the film can go round.
 const PLAN = [
-  { hour: 7.6, say: "A young sunflower follows the sun." },
-  { hour: 18.3, run: 1.6 },
-  { hour: 27.2, say: "At night it turns back" },
+  { hour: 7.8, run: 1.25 },
+  { hour: 9, say: "A young sunflower follows the sun." },
+  { hour: 19.8, run: 1.5 },
+  { hour: 20.5, say: "At night it turns back" }, // said first, while all is slow; then it does it
+  { hour: 27.6, run: 1.45 },
   { hour: 28.4, say: "and waits.", more: 0.5 }, // the line to feel gets a longer rest
-  { hour: 31, run: 1.35 },
 ];
 const REST = 0.3; // everything has slowed down this long before the words come
-const keys = [[0, 7]],
+const keys = [[0, 4.4]],
   lines = [];
 let now = 0;
 for (const { hour, run, say, more = 0 } of PLAN) {
-  if (say) lines.push({ say, on: now + (now ? REST : 0.1), off: now + REST + seconds(say) + more });
+  if (say) lines.push({ say, on: now + REST, off: now + REST + seconds(say) + more });
   now += say ? REST + seconds(say) + more + 0.15 : run;
   keys.push([now, hour]);
 }
@@ -29,18 +31,12 @@ const clock = curve(keys);
 const FOOT = { x: 540, y: 1156 },
   TALL = 520;
 const night = make("g"),
-  stars = Array.from({ length: 130 }, (_, i) =>
-    make(
-      "circle",
-      {
-        cx: -700 + 2500 * chance(i),
-        cy: -400 + 1700 * chance(i, 1),
-        r: 3 + 5 * chance(i, 2),
-        class: "star",
-      },
-      night,
-    ),
-  );
+  stars = Array.from({ length: 200 }, (_, i) => {
+    const a = 6.283 * chance(i),
+      far = 1300 * Math.sqrt(chance(i, 1));
+    const [cx, cy] = [540 + far * Math.cos(a), 1110 + far * Math.sin(a)];
+    return make("circle", { cx, cy, r: 3 + 5 * chance(i, 2), class: "star" }, night);
+  });
 const light = [1900, 1330, 930, 600, 330].map((r, i) => ({ r, node: dot(`light-${i + 1}`) }));
 const sun = dot("sun");
 make("path", {
@@ -86,23 +82,24 @@ const day = curve([
   [6, -1],
   [12, 0],
   [18.4, 1],
-  [19.6, 1],
-  [26.6, -1],
-  [30, -1],
+  [20.5, 1],
+  [27.2, -1],
 ]);
-const turned = (t) => day(clock(t) < 30 ? clock(t) : clock(t) - 24);
+const turned = (t) => day(clock(t));
 // Small acting, by hand: it sinks when the light goes, and lifts when the light comes.
 const dusk = lines[1].on,
-  dawn = now - 0.62;
+  dawn = 0.62;
 const act = poses([
-  [0, { sink: 0, open: 1 }],
-  [dusk - 0.5, { sink: 0, open: 1 }],
-  [dusk + 0.5, { sink: 1, open: 0.8 }],
+  [0, { sink: 1, open: 0.8 }],
   [dawn - 0.3, { sink: 1, open: 0.8 }],
   [dawn - 0.1, { sink: 1.25 }], // down a little first
   [dawn + 0.3, { sink: -0.25, open: 1.06 }],
   [dawn + 0.6, { sink: 0, open: 1 }],
+  [dusk - 0.5, { sink: 0, open: 1 }],
+  [dusk + 0.5, { sink: 1, open: 0.8 }],
 ]);
+/** A slow wave that comes home with the film: `n` whole turns in all of it. */
+const wave = (t, n, i = 0) => Math.sin((6.2832 * n * t) / DUR + i);
 const hang = follow(turned, 10, 0.4); // the leaves have weight: late, past it, and home
 
 play((t) => {
@@ -112,14 +109,14 @@ play((t) => {
   const strong = clamp(0.46 + 0.7 * s.up, 0.1, 1);
   for (const { r, node } of light) dotAt(node, s.x, s.y, r * strong);
   dotAt(sun, s.x, s.y, 104);
-  put(night, { transform: `rotate(${(hour - 24) * 5} 540 1110)` });
+  put(night, { transform: `rotate(${hour * 15} 540 1110)` });
   const dark = clamp(0.3 - 4 * s.up, 0, 1);
   stars.forEach((n, i) => {
-    put(n, { opacity: dark * (0.7 + 0.3 * Math.sin(3 * t + i)) });
+    put(n, { opacity: dark * (0.7 + 0.3 * wave(t, 5, i)) });
   });
 
   // The stem leads. The head reads the same keys 0.09 s later, each petal later still.
-  const breath = 0.012 * Math.sin(1.9 * t) + 0.007 * Math.sin(3.1 * t);
+  const breath = 0.012 * wave(t, 3) + 0.007 * wave(t, 7);
   const bend = turned(t) + breath,
     look = turned(t - 0.09) + breath;
   const low = act(t, "sink"),
@@ -151,8 +148,7 @@ play((t) => {
   petals.forEach((p, i) => {
     const a = (i / petals.length) * 360,
       late = 0.12 + 0.05 * chance(i);
-    const long =
-      (i % 2 ? 196 : 214) * act(t - late, "open") * (1 + 0.05 * Math.sin(1.7 * t + 2 * i));
+    const long = (i % 2 ? 196 : 214) * act(t - late, "open") * (1 + 0.05 * wave(t, 3, 2 * i));
     const lean = 9 * (turned(t - late) - turned(t - 0.09));
     put(p, {
       d: `M-26 -70C-44 ${-long * 0.72} -20 ${-long * 0.94} 0 ${-long}C20 ${-long * 0.94} 44 ${-long * 0.72} 26 -70Z`,
