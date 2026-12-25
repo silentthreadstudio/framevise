@@ -41,5 +41,3 @@ place once made stays where it is and only gets thicker. What hangs on it asks `
 frame.
 
 **Look for:** cover the ball: does it still look alive? No leaf before the stem has passed it. The ball has one size throughout.
-
-**Mark:** PROPOSED.

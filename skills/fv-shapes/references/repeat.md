@@ -33,5 +33,3 @@
 **The usual mistake.** The copies turn in place, all at once: a loading wheel. The whole flower is scaled up: nothing grew. The part itself is poor.
 
 **Look for:** a frame with one part, one with a third of them, the finished one; no gap or double where the last meets the first.
-
-**Mark:** PROPOSED.

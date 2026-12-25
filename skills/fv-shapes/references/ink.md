@@ -31,5 +31,3 @@
 **The usual mistake.** Too many points: a trembling hand. Thick and thin too near each other: a marker. The outline of a font as points: that is the edge of a letter, not its line.
 
 **Look for:** the unfinished word already looks written. At full size, no corner at the top of a loop.
-
-**Mark:** PROPOSED.

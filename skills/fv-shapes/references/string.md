@@ -32,5 +32,3 @@
 **The usual mistake.** The ball waits in the air until the rope is ready. We did that too: it hung for 0.7 s, and looked held by nobody. Now it is in flight from the first frame, and the rope must hurry. Or the sink has its own easing, and the rope is glue.
 
 **Look for:** the ball is never at rest in the air: take three frames in a row anywhere. The rope is a point only while it is touched.
-
-**Mark:** real physics CONFIRMED (`fv-motion` 1); the numbers PROPOSED.

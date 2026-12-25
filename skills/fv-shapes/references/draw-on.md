@@ -32,5 +32,3 @@
 **The usual mistake.** The path of an icon file: it jumps, and draws the inside before the outside. An even speed: a plotter. Three lines at once: the eye has one place.
 
 **Look for:** at a third of it you do not know yet, at two thirds you do. The ball sits on the end of the line.
-
-**Mark:** PROPOSED.

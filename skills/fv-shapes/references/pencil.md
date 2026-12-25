@@ -33,5 +33,3 @@
 **The usual mistake.** The plan is drawn anew: it flickers. The seed changes, or the number of strokes does. `size` too large: a child's drawing.
 
 **Look for:** each sketched line lies on the exact line that follows it. Corners cross in the sketch and meet in the plan.
-
-**Mark:** PROPOSED.

@@ -35,5 +35,3 @@ picture 1080 px wide. Look at the moving film 270 px wide before you show it; a 
 **The usual mistake.** The lines are pushed by a fixed amount near the body: they cross, or bunch into a black rim. Here each keeps its share of the space.
 
 **Look for:** lines lie flat again behind the body. The one in its way slips over it within a frame, so the body is drawn last.
-
-**Mark:** PROPOSED.
