@@ -32,6 +32,7 @@ import { readManifest } from "../../src/manifest/write.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
 import { test } from "../helpers/deadline.ts";
+import { polish } from "../helpers/rounds.ts";
 import { settled, until } from "../helpers/spawning.ts";
 import type { StandIn } from "../helpers/voice-worker.ts";
 import { ffmpeg } from "../media/fixtures.ts";
@@ -258,6 +259,7 @@ describe("job run voice", () => {
     assert.match(await submit(), /spoken line.*"5 percent\."/);
     writeFileSync(join(f.dir, "script.md"), script);
     json(join(f.dir, "voice/lines.json"), { lines: LINES });
+    polish(f.journal, f.film, "script");
     assert.equal(await submit(), "");
   });
 

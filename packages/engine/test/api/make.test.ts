@@ -28,6 +28,7 @@ import {
   type BeatFilm,
   DEFAULT_HYPERFRAMES_VERSION,
   type MixResponse,
+  type PolishPlace,
 } from "@framevise/spec";
 import { createChecks } from "../../src/api/checks.ts";
 import { openFilms } from "../../src/api/films.ts";
@@ -47,6 +48,7 @@ import { soundFolder } from "../../src/media/sound.ts";
 import { synthesize, wav } from "../../src/media/synth.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
+import { round, roundPath, writeRound } from "../helpers/rounds.ts";
 import { settled, until } from "../helpers/spawning.ts";
 import { ffmpeg, speech, tone } from "../media/fixtures.ts";
 
@@ -627,6 +629,21 @@ interface Told {
   out: Record<string, unknown>;
 }
 
+/**
+ * One polish round of `place`: b1 is drawn another way by `render`, and what it was stays. The
+ * film's own round 0 went with the critique.
+ */
+async function redo(dir: string, place: PolishPlace, render: () => Promise<unknown>) {
+  if (place !== "film") writeRound(dir, place, round(place, 0, { score: 5 }));
+  const page = join(dir, "beats/b1/9x16.html");
+  const kept = readFileSync(page, "utf8");
+  writeFileSync(page, "<html>another way</html>");
+  await render();
+  writeFileSync(page, kept);
+  await render();
+  writeRound(dir, place, round(place, 1, { stop: "at the measure" }));
+}
+
 /** The commands a refusal or a finding tells its reader to run. */
 const TOLD =
   /framevise (next|cues build|render [a-z0-9-]+|mix(?: --beat [a-z0-9-]+)?|assemble(?: --beat [a-z0-9-]+)?|submit [a-z]+|gate (?:open|wait) [a-z0-9.-]+)/g;
@@ -684,10 +701,22 @@ async function walk(id: string, at: string, fn: (w: Walker) => Promise<void>) {
     writeFileSync(join(dir, "critique/judgement.md"), text);
   };
 
+  /** A step's own work, which `submit` asks for: the critique's judgement, and each polish round. */
+  const work = async (args: string) => {
+    if (args === "submit critique") {
+      await judgement();
+      writeRound(dir, "film", round("film", 0, { score: 5 }));
+    }
+    const place = args === "submit beat" ? "beat" : args === "submit film" ? "film" : undefined;
+    if (!place || existsSync(join(dir, roundPath(place, 1)))) return;
+    // Refused out of turn, a submit is asked again once its step has come.
+    if ((await fv("next")).out.step !== place) return;
+    await redo(dir, place, async () => assert.equal((await fv("render b1")).code, 0));
+  };
+
   /** Runs a command; refused, does what the refusal names, then runs it again. */
   const obey = async (args: string, depth = 0): Promise<void> => {
-    // A step's own work, which `submit` asks for: the critique's judgement of a check of the film.
-    if (args === "submit critique") await judgement();
+    await work(args);
     const first = await fv(args);
     // The report goes with the step, so that what `current` reads is its own check.
     const done = () => {
@@ -698,6 +727,7 @@ async function walk(id: string, at: string, fn: (w: Walker) => Promise<void>) {
     const what = `${args}: ${JSON.stringify(first.out)}`;
     assert.ok(named.length > 0 && depth < 6, `no way out of ${what}`);
     for (const command of named) await obey(command, depth + 1);
+    if (args !== "submit critique") await work(args);
     const again = await fv(args);
     assert.equal(again.code, 0, `${args}, after ${named.join("; ")}: ${JSON.stringify(again.out)}`);
     done();
@@ -1477,6 +1507,8 @@ describe("a film framevise new made", () => {
       await ok("assemble");
       assert.ok(existsSync(join(dir, rough)));
       assert.equal(existsSync(join(dir, "film/renders")), false);
+      assert.match(await missed("script"), /nobody has judged the animatic yet/);
+      await redo(dir, "animatic", () => ok("render", "b1"));
       await ok("submit", "script");
       await approve("script", "animatic");
 
@@ -1502,6 +1534,8 @@ describe("a film framevise new made", () => {
       put("beats/b1/look/paint.css", "body{color:red}");
       await ok("render", "b1");
       await ok("assemble", "--beat", "b1");
+      assert.match(await missed("beat"), /nobody has judged the motion test yet/);
+      await redo(dir, "beat", () => ok("render", "b1"));
       await ok("submit", "beat");
       await approve("beat");
       await ok("render", "all");
@@ -1552,6 +1586,12 @@ function judgedAll(f: Made, report: Awaited<ReturnType<typeof checked>>): void {
   writeFileSync(join(f.dir, "critique/judgement.md"), text);
 }
 
+/** Writes the film's round 0 where a refusal of the critique asks for it. */
+function scored(f: Made, said: string): void {
+  if (!said.includes("critique/rounds/film/0.json is missing")) return;
+  writeRound(f.dir, "film", round("film", 0, { score: 5 }));
+}
+
 /**
  * Does what the critique's refusals say, three rounds at most: moves away a video it names as one
  * it cannot take, checks, writes the judgement and submits. What the last round was told.
@@ -1562,6 +1602,7 @@ async function obeyed(f: Made): Promise<string> {
     for (const [, video] of said.matchAll(/(film\/renders\/\S+\.mp4) [^;]*move it elsewhere/g)) {
       renameSync(join(f.dir, video as string), join(tmp, `${f.id}-moved-${round}`));
     }
+    scored(f, said);
     if (said.includes("framevise check all")) judgedAll(f, await checked(f));
     said = await against(f, "critique");
   }
@@ -1782,6 +1823,7 @@ async function followed(f: Made): Promise<number | string> {
         rmSync(join(f.dir, path as string));
       }
     }
+    scored(f, said);
     const report = said.includes("run framevise check all") ? await checked(f) : undefined;
     // What `check all` answers lists every finding.
     for (const { kind, findings } of report?.reports ?? []) {

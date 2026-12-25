@@ -31,6 +31,7 @@ import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { LINKS_CUT, linkNotes, TITLE_NOTE } from "../../src/process/links.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
+import { polish } from "../helpers/rounds.ts";
 import { earlierGraph } from "./earlier.ts";
 
 const option = {
@@ -74,6 +75,8 @@ interface Rig {
   pass(step: string, verdict?: Verdict): Promise<void>;
   /** Passes a gated `step` without its checks: its outputs are renders these tests do not make. */
   journalled(step: string): void;
+  /** Leaves the polish rounds that `step` asks for, of an animatic assembled before them. */
+  polished(step: string): void;
 }
 
 async function withFilm(
@@ -99,7 +102,8 @@ async function withFilm(
       onProjectionError: (error) => assert.fail(String(error)),
       log: (message) => assert.fail(message),
     });
-    const { process } = films.byDir(dir);
+    const film = films.byDir(dir);
+    const { process } = film;
     /** The concept's offer, as its file has it, unless the test says what is offered. */
     const asWritten = (): GateOption[] | undefined => {
       let held: { options?: { id?: unknown; sentence?: unknown }[] };
@@ -136,6 +140,11 @@ async function withFilm(
       pass: async (step, verdict) => {
         assert.deepEqual(await misses(step), [], step);
         if (graph.stages.find((s) => s.id === step)?.gate) await decide(step, verdict);
+      },
+      polished: (step) => {
+        const made = [{ path: "film/animatic/demo-9x16.mp4", sha256: "a".repeat(64) }];
+        journal.appendJob("demo", { id: "animatic", kind: "assemble", status: "done", made });
+        polish(journal, film, step);
       },
       journalled: (step) => {
         const stage = stageGraph().stages.find((s) => s.id === step) as Stage;
@@ -640,6 +649,7 @@ describe("submit on a new film", () => {
       await rig.pass("concept");
       writeBeats(rig.put);
       rig.put("script.md", "It is 41% faster.");
+      rig.polished("script");
       assert.deepEqual(await rig.misses("script"), [
         { path: "script.md", message: 'script.md:1: "41" has no source or valid measurement' },
       ]);
