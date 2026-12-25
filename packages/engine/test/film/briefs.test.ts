@@ -152,8 +152,12 @@ describe("stage briefs", () => {
   test("look writes down the pick, and says what to do in a film with none", () => {
     const look = briefFor("look").join("\n");
     assert.match(look, /the pick in decisions\/styleframes\.json/);
-    assert.match(look, /^No looks\/ in inputs: an older film/);
-    assert.match(briefFor("styleframes").join("\n"), /^No looks\/ in expects: an older film/);
+    // Last, or a session reads it as true of its own film.
+    assert.match(look, /\nOnly if inputs does not list looks\/ \(an older film\): [^\n]*$/);
+    assert.match(
+      briefFor("styleframes").join("\n"),
+      /\nOnly if expects does not list looks\/ \(an older film\): [^\n]*$/,
+    );
     assert.match(briefFor("beat").join("\n"), /No looks\/ in inputs: an older film.*submit look/);
   });
 

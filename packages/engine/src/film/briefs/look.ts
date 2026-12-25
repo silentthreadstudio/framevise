@@ -1,5 +1,4 @@
 export const BRIEF: readonly string[] = [
-  "No looks/ in inputs: an older film, nothing is picked yet. Make a new look; skip the next two lines.",
   "Write down the user's look: the pick in decisions/styleframes.json. Change only what they wished with the pick.",
   "Copy looks/<pick>/look/ into that scene's look/. The other scenes are painted at the build step.",
   "stylesheet.md first names the look, its technique and why that carries the subject (D78).",
@@ -11,4 +10,5 @@ export const BRIEF: readonly string[] = [
   "The animatic's movement, rests and times stay. What paint does has a cause. No zoom-and-fade montage.",
   "In film.json change only world.tokens and each format's floors. Text must read on a phone.",
   "Render nothing: this step runs no job. When submit names no gate, go on to the motion test.",
+  "Only if inputs does not list looks/ (an older film): nothing is picked yet. Make a new look; skip the first two lines.",
 ];
