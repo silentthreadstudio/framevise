@@ -39,7 +39,8 @@ you measured and ask them to listen once.
 7. **Good: effects in the music's key**, so that a run of steps becomes a melody.
 
 A silence goes in `film.json`, in film seconds. It cuts voice and music; effects ring on, so put none
-inside it:
+inside it. Use it
+even when the song stops by itself: the take may not stop where you asked.
 
 ```json
 "sound": { "holds": [{ "from": 24.0, "to": 26.8 }] }

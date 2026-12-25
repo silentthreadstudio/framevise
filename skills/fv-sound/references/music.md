@@ -6,8 +6,8 @@ Example: a 30 s film in which a seed breaks through a pavement. Song A:
 
 ```text
 Small warm instrumental for a short drawn film. Solo marimba, pizzicato cello and one soft floor tom.
-Exactly 92 BPM, 4/4, steady. 0-6 s: marimba alone, two notes, much space. 6-14 s: the cello joins and
-the pattern climbs, one note higher each bar. 14-17 s: everything stops. 17 s: one deep tom hit with the
+Exactly 92 BPM, 4/4, steady. 0-6 s: marimba alone, two notes, much space. 6-16 s: the cello joins and
+the pattern climbs, one note higher each bar. 16-17 s: everything stops. 17 s: one deep tom hit with the
 full chord. 17-26 s: open and light, the same melody, fuller. 26-30 s: marimba alone again, one last
 note that rings. Close and dry, with room for a speaking voice: no melody in the middle range while it
 climbs. No vocals, no synth pads, no drum kit, no risers, no cinematic booms, no room noise, no crackle.
@@ -76,7 +76,8 @@ ffmpeg -nostdin -hide_banner -nostats -i song-a.wav -af ebur128=peak=true -f nul
 
 ## Move the film to the hits
 
-Change the film, not the hope. Three ways, in this order:
+Do this before the animatic is approved: after that the lengths are locked, so only the song can move
+(ways 2 and 3). Three ways, in this order:
 
 1. **Move a scene's end.** The drop is at 16.90 s and the scene before the peak ends at 16.2: make its
    `dur` 0.7 longer. A cue inside a scene is in scene seconds: hit time minus the scene's start.
