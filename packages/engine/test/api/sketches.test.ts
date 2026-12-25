@@ -49,7 +49,11 @@ const count = Math.round((Number(flag("--end")) - Number(flag("--start"))) * Num
 mkdirSync(flag("--output"), { recursive: true });
 for (let k = 1; k <= count; k++) {
   const name = "frame_" + String(k).padStart(6, "0") + ".png";
-  copyFileSync(join(args[1], flag("--composition") + ".png"), join(flag("--output"), name));
+  // The picture that a page holds for one second, where a file is named after that second.
+  const second = Math.floor(Number(flag("--start")) + (k - 0.5) / Number(flag("--fps")));
+  const held = join(args[1], flag("--composition") + "." + second + ".png");
+  const still = join(args[1], flag("--composition") + ".png");
+  copyFileSync(existsSync(held) ? held : still, join(flag("--output"), name));
 }
 `;
 
@@ -226,11 +230,56 @@ describe("render sketches/<idea>", () => {
     assert.equal(record("thread").seconds, said.seconds);
   });
 
-  test("refuses a length outside 5 to 8 s, saying both, and records the failure", async () => {
+  /** The grey of each picture side by side on the strip, 0 to 255, read from its middle. */
+  const greys = async (pictures: number) => {
+    const raw = join(root, "strip.raw");
+    await ffmpeg([
+      ...["-i", join(film.dir, "sketches/thread/strip.png")],
+      ...["-vf", `scale=${pictures * 9}:9:flags=neighbor`, "-frames:v", "1"],
+      ...["-pix_fmt", "gray", "-f", "rawvideo", raw],
+    ]);
+    const row = readFileSync(raw).subarray(4 * pictures * 9);
+    return Array.from({ length: pictures }, (_, i) => row[i * 9 + 4] as number);
+  };
+
+  test("a storyboard that holds a picture for each second shows each one on the strip", async () => {
+    page("thread", 6);
+    const held = [20, 60, 100, 140, 180, 220];
+    for (const [second, level] of held.entries()) {
+      const grey = `color=c=0x${level.toString(16).padStart(2, "0").repeat(3)}:s=270x480`;
+      const file = join(film.dir, `sketches/thread/9x16.html.${second}.png`);
+      await ffmpeg(["-f", "lavfi", "-i", grey, "-frames:v", "1", file]);
+    }
+    const response = await render("sketches/thread");
+    assert.equal(response.status, "done", JSON.stringify(response));
+    const seen = await greys(6);
+    for (const [i, level] of held.entries()) {
+      assert.ok(Math.abs((seen[i] as number) - level) < 8, `${i}: ${seen} against ${held}`);
+    }
+  });
+
+  test("renders the shortest and the longest storyboard, a picture for each second", async () => {
+    for (const seconds of [4, 8]) {
+      await made("thread", seconds);
+      const strip = await probe(join(film.dir, "sketches/thread/strip.png"));
+      // Each picture is 270 x 480, with 8 px between two.
+      assert.deepEqual([strip.video?.w, strip.video?.h], [seconds * 278 - 8, 480]);
+    }
+  });
+
+  test("shows the last part of a second too", async () => {
+    await made("thread", 4.5);
+    const strip = await probe(join(film.dir, "sketches/thread/strip.png"));
+    assert.equal(strip.video?.w, 5 * 278 - 8);
+  });
+
+  test("refuses a length outside 4 to 8 s, saying both, and records the failure", async () => {
     for (const [seconds, found] of [
-      [4.9, /is 4\.9 s long, and a sketch is 5 to 8 s/],
+      [3, /is 3 s long, and a sketch is 4 to 8 s/],
+      [9, /is 9 s long, and a sketch is 4 to 8 s/],
+      [3.9, /is 3\.9 s long/],
       [8.1, /is 8\.1 s long/],
-      [undefined, /declares no length, and a sketch is 5 to 8 s/],
+      [undefined, /declares no length, and a sketch is 4 to 8 s/],
     ] as const) {
       page("thread", seconds);
       const why = misses(await render("sketches/thread"));

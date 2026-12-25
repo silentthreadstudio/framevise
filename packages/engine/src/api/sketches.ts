@@ -1,9 +1,10 @@
 /**
  * An idea's sketch, `sketches/<idea>/`: the one thing rendered on the concept step. Its page in the
  * film's first format is drawn as a beat is (`work.ts`), under `.fv/frames/.sketches/<idea>/`, then
- * encoded by the `assemble` job to a silent `sketch.mp4`, with `strip.png` of eight frames for the
- * agent and `sketch.json` saying how it went and how long it took. A sketch that failed leaves its
- * record and no video. Each round's page and outputs are copied to `.fv/sketches/r<n>/<idea>/`.
+ * encoded by the `assemble` job to a silent `sketch.mp4`, with `strip.png`, a frame of each second,
+ * for the agent and `sketch.json` saying how it went and how long it took. A sketch that failed
+ * leaves its record and no video. Each round's page and outputs are copied to
+ * `.fv/sketches/r<n>/<idea>/`.
  */
 import { renameSync, rmSync } from "node:fs";
 import type { BeatFilm, Film as FilmSpec, FormatId, RenderRequest } from "@framevise/spec";
@@ -37,8 +38,8 @@ const refuse = (message: string) => new RefusalError({ error: "validation", mess
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The shortest and longest a sketch may be, seconds. */
-const SKETCH_SECONDS = [5, 8] as const;
+/** The shortest and longest a sketch may be, seconds: a storyboard holds a picture for each. */
+const SKETCH_SECONDS = [4, 8] as const;
 
 /** The files a render of a sketch writes into its folder: none is part of its picture. */
 export const sketchOutputs = (id: string) =>
@@ -224,7 +225,10 @@ export async function drawnSketch(
   });
 }
 
-/** The sketch's frames as `sketch.mp4`, silent, and as a strip of eight of them. */
+/**
+ * The sketch's frames as `sketch.mp4`, silent, and as a strip of one for each second, from its
+ * middle: a picture held for a second is seen at rest, and none is missed or shown twice.
+ */
 async function encodeSketch(
   scheduler: Scheduler,
   film: Film,
@@ -263,14 +267,17 @@ async function encodeSketch(
     throw new Error(`sketch ${id}: the encoding ${job.status}: ${job.reason ?? "no reason"}`);
   }
   renameSync(filmPath(film.dir, encoded), filmPath(film.dir, path));
-  const last = unit.to - 1;
-  const picked = Array.from({ length: 8 }, (_, i) => `eq(n\\,${Math.round((last * i) / 7)})`);
+  const pictures = Math.ceil(seconds);
+  const picked = Array.from({ length: pictures }, (_, i) => {
+    const middle = Math.min(toFrame(i + 0.5, spec.fps), unit.to - 1);
+    return `eq(n\\,${middle})`;
+  });
   // As the record is written: beside, under a name nothing stands at, then renamed over.
   const temp = sketchFile(id, STRIP_TEMP);
   rmSync(filmPath(film.dir, temp, { linkItself: true }), { force: true });
   await runProgram(localExec, [
     ...["ffmpeg", "-v", "error", "-n", "-i", filmPath(film.dir, path)],
-    ...["-vf", `select=${picked.join("+")},scale=-2:480,tile=8x1:padding=8:color=white`],
+    ...["-vf", `select=${picked.join("+")},scale=-2:480,tile=${pictures}x1:padding=8:color=white`],
     ...["-frames:v", "1", filmPath(film.dir, temp)],
   ]);
   renameSync(filmPath(film.dir, temp), filmPath(film.dir, sketchFile(id, SKETCH.strip)));
