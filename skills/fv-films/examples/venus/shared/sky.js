@@ -42,11 +42,19 @@ globalThis.sky = (() => {
     return Math.hypot(v[0] - e[0], v[1] - e[1]);
   };
 
+  /** The days of the close passes in the second round, and the turn that brings one place on top. */
+  const NEAR = Array.from({ length: Math.round(LAP / MEET) }, (_, i) => LAP + (i + 1) * MEET);
+  const UPRIGHT = NEAR.map((day) => {
+    const [x, y] = place(VENUS, day);
+    return Math.PI / 2 - Math.atan2(y, x);
+  }).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+
   // 2 JOINS. The state in which a scene begins, and in which the one before it ends: [value, change
   // in a second]. Both scenes read it here, so the picture cannot jump between them. `zoom` is kept
   // as a logarithm: then a long way in feels as even as a short one.
+  const MID = (1 + VENUS.away) / 2; // between the two paths: there the first line stands
   const JOINS = {
-    rose: { day: [40, 30], zoom: [0.85, -0.5], x: [-0.72, 0.14], y: [-0.27, 0.02] },
+    rose: { day: [40, 30], zoom: [0.85, -0.5], x: [0.14 - MID, 0.14], y: [-0.27, 0.02] },
     turn: { day: [LAP + 65, 26], zoom: [0.08, 0] },
     loops: { day: [LAP + 292, 200], zoom: [0.08, 0] },
     name: { day: [2 * LAP, 26], zoom: [0.08, 0] },
@@ -92,16 +100,21 @@ globalThis.sky = (() => {
     const ringVenus = stroke(3, "ring-venus");
     const live = stroke(5, "live");
     const sun = dot("sun");
-    const passes = Array.from({ length: Math.round(LAP / MEET) }, () => dot("pass"));
+    const passes = NEAR.map(() => dot("pass"));
     const call = make("ellipse", { class: "call", fill: "none" });
     const earth = stroke(20, "earth");
     const streak = stroke(20, "streak");
     const dark = dot("venus-dark");
     const venus = make("path", { class: "venus" });
-    const names = ["Earth", "Venus", "Sun"].map((name) => {
-      const node = make("text", { class: `name-${name.toLowerCase()}` });
-      node.textContent = name;
-      return node;
+    // Only the words on screen change with the subject: the classes stay, look/ paints by them.
+    const names = [
+      ["name-earth", "Earth", VENUS.away < 1],
+      ["name-venus", "Venus", VENUS.away > 1],
+      ["name-sun", "Sun", false],
+    ].map(([part, word, left]) => {
+      const node = make("text", { class: part, "text-anchor": left ? "end" : "start" });
+      node.textContent = word;
+      return { node, away: left ? -34 : 34 };
     });
     const count = document.getElementById("count");
     const shown = [...document.querySelectorAll("[data-text]")];
@@ -165,11 +178,11 @@ globalThis.sky = (() => {
       dotAt(call, ...now, 14 + 150 * ring);
       put(call, { opacity: ring > 0 ? 1 - ring : 0, "stroke-width": 6 * (1 - ring) });
       passes.forEach((node, i) => {
-        dotAt(node, ...seen(VENUS, LAP + (i + 1) * MEET), 13 * (s.passes?.[i] ?? 0));
+        dotAt(node, ...seen(VENUS, NEAR[i]), 13 * (s.passes?.[i] ?? 0));
       });
 
       [now, then, centre].forEach(([x, y], i) => {
-        put(names[i], { x: x + (i === 0 ? -34 : 34), y, opacity: s.names[i] });
+        put(names[i].node, { x: x + names[i].away, y, opacity: s.names[i] });
       });
       if (count && s.count) count.textContent = s.count;
       titles(t);
@@ -219,6 +232,9 @@ globalThis.sky = (() => {
     EVERY,
     LAP,
     MEET,
+    MID,
+    NEAR,
+    UPRIGHT,
     LINES,
     JOINS,
     layout,

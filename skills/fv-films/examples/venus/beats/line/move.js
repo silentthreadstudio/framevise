@@ -3,7 +3,7 @@
 const { clamp, mix, arrive, travel } = fvMotion;
 const { cues, dur } = sky.times();
 const { rose } = sky.JOINS;
-const { EVERY } = sky;
+const { EVERY, MID } = sky;
 const { tail } = sky.layout();
 
 /** The planets glide in, then take one step to each line and stand still for it. */
@@ -28,7 +28,7 @@ sky.play((t) => {
     path: [tail, day],
     // While the planets wait, the camera still comes nearer: no picture stands still.
     zoom: t < cues.leave ? 1.02 + 0.035 * (t - cues.leave) : go("zoom", [1.02, 0.035]),
-    x: go("x", [-0.83, 0]),
+    x: go("x", [0.03 - MID, 0]),
     // The camera goes down with the planets, so that the newest line is always in the middle.
     y: sky.between(t, cues.line[1], dur, [0.06, 0], rose.y),
     names: [name, name, 0],

@@ -2,13 +2,16 @@
 const { spring } = fvMotion;
 const { cues, dur } = sky.times();
 const { loops, name } = sky.JOINS;
-const { LAP, MEET } = sky;
+const { LAP, NEAR } = sky;
 
 // Slow at the first loop, so that it is understood; then quick; and slow again at the last.
-const SPEED = [34, 330, 420, 330, 30];
+const last = NEAR.length - 1;
+const speed = (i) => (i === 0 ? 34 : i === last ? 30 : i === Math.floor(last / 2) ? 420 : 330);
+if (cues.near.length !== NEAR.length)
+  throw new Error(`beat.json: "near" needs ${NEAR.length} times, one for each close pass`);
 const KEYS = [
   [0, ...loops.day],
-  ...cues.near.map((at, i) => [at, LAP + (i + 1) * MEET, SPEED[i]]),
+  ...cues.near.map((at, i) => [at, NEAR[i], speed(i)]),
   [dur, ...name.day],
 ];
 function dayAt(t) {

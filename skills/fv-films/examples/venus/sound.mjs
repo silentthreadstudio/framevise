@@ -181,7 +181,7 @@ by.name.cues.letter.forEach((t, i) => {
   bell(by.name.start + t, note(15 + i), 0.05, { ring: 0.2, pan: 0.4 });
   bell(by.name.start + t + 0.86, note(10 + i), 0.17, { ring: 0.9, pan: -0.5 + 0.15 * i });
 });
-const last = by.name.start + by.name.cues.letter[4] + 0.86;
+const last = by.name.start + by.name.cues.letter.at(-1) + 0.86;
 chord(last, 1.6, [
   [0, 0.2],
   [3, 0.14],

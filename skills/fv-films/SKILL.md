@@ -41,18 +41,24 @@ loops. Five scenes, one camera, one clock, no cut that shows.
 
 Change one thing, render that scene, look, then change the next.
 
-1. **Numbers in `sky.js`.** Two things that go round, how long one round takes and how far out it is.
-   Tried with Mars: `year: 686.98, away: 1.524`, `EVERY = 8`, `LAP = 5480`. Those three lines give a
-   rose with seven petals and seven loops in 15 years, through all five scenes. For something that
-   does not go round, write another `place` and `lineOf`.
-2. **`LAP`:** the day when the figure closes. Count it with
-   `research/measurements/eight-years/count.mjs`, do not guess it: "short of a whole round" should be
-   a few degrees at most, and `LAP` a multiple of `EVERY`.
-3. **The times** in each `beat.json`, then `framevise cues build`. Never a time in `move.js`.
-4. **The words,** in the pages, in `film.json` and in `script.md`; the names in `sky.js`, and the side
-   on which each stands. The last word has one letter for each near place: with seven places, take a
-   word of seven letters or leave `fly` out.
-5. **The look,** last.
+1. **Numbers in `sky.js`.** `VENUS` means "the other planet": keep that name and the classes in the
+   code, and change its numbers and the word on screen in `names`. Tried with Mars: `year: 686.98,
+   away: 1.524`, `EVERY = 8`, `LAP = 5480` give a rose with seven petals in 15 years, and the framing
+   and the sides of the names follow. For something that does not go round, write another `place` and
+   `lineOf`.
+2. **`LAP`:** the day when the figure closes, a multiple of `EVERY`. Count it with
+   `research/measurements/eight-years/count.mjs`, do not guess it. "Short of a whole round" must be
+   under 10 degrees: the turn hides that much.
+3. **The times** in each `beat.json`, then `framevise cues build`. Never a time in `move.js`. `near`
+   in the scene `loops` needs one time for each close pass: five here, seven for Mars.
+4. **The last word** in `beats/name/move.js`, with one time in `letter` for each letter. It may be
+   shorter than the number of near places. `letters.js` holds only V, E, N, U and S, and says which
+   letters cannot be made this way. For a word with one of those, such as MARS, take out the letters
+   and `fly`, and put the word in the page as a second title with its own time.
+5. **Every other word:** the pages of both formats, `film.json`, `script.md`, `research/`, `idea.md`,
+   `concepts.md`, `concept.json`, the storyboard, and `what` in each `beat.json`. A new number needs
+   its own source: open the page, never carry a date over.
+6. **The look,** last.
 
 ## Why it holds together
 
