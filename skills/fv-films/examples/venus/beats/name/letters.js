@@ -5,7 +5,8 @@
  *   const become = fvLetters.from(13, d);                   // once: from a dot of radius 13
  *   put(node, { d: become(u) });                            // u 0: the dot, 1: the letter, round [0, 0]
  *
- * The outlines are those of Geist SemiBold (SIL Open Font License 1.1), 1000 units to the em. For
+ * The outlines are those of Geist SemiBold, 1000 units to the em: Copyright 2024 The Geist Project
+ * Authors (https://github.com/vercel/geist-font.git), SIL Open Font License 1.1, https://openfontlicense.org. For
  * another word, take its letters from a font that may be used this way. Only letters of one closed
  * line work here: not A, B, D, O, P, Q, R.
  */
