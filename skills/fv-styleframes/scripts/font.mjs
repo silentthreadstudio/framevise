@@ -10,7 +10,7 @@
  * free licence. Then write in look.css, as its first line: @import "fonts/<family>.css";
  * With no network it changes nothing and says so.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const [family, weights, look] = process.argv.slice(2);
@@ -35,7 +35,18 @@ const get = async (url) => {
   }
 };
 
-const cuts = weights.split(",").map((w) => [w.endsWith("i") ? 1 : 0, Number.parseInt(w, 10)]);
+// A second call keeps the weights of the first.
+const plain = family.toLowerCase().replace(/[^a-z0-9]/g, "");
+const list = join(look, "fonts", `${plain}.css`);
+const had = [
+  ...(existsSync(list) ? readFileSync(list, "utf8") : "").matchAll(
+    /font-style: (\w+);\s*font-weight: (\d+)/g,
+  ),
+].map(([, style, weight]) => weight + (style === "italic" ? "i" : ""));
+const cuts = [...new Set([...had, ...weights.split(",")])].map((w) => [
+  w.endsWith("i") ? 1 : 0,
+  Number.parseInt(w, 10),
+]);
 cuts.sort(([a, b], [c, d]) => a - c || b - d);
 const query = cuts.some(([italic]) => italic)
   ? `ital,wght@${cuts.map((c) => c.join(",")).join(";")}`
@@ -51,7 +62,6 @@ if (!sheet.ok) {
   );
 }
 
-const plain = family.toLowerCase().replace(/[^a-z0-9]/g, "");
 const kinds = [
   ["ofl", "OFL.txt"],
   ["apache", "LICENSE.txt"],
@@ -89,7 +99,7 @@ for (const [, , face] of faces) {
   }
   css += `${face.replace(url, `"${files.get(url)}"`)}\n`;
 }
-writeFileSync(join(fonts, `${plain}.css`), css);
+writeFileSync(list, css);
 writeFileSync(join(fonts, `${plain}-licence.txt`), licence);
 console.log(
   `${files.size} files, ${Math.ceil(bytes / 1024)} KB, with the licence. First line of look.css:`,
