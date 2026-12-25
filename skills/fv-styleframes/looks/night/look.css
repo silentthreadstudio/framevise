@@ -1,0 +1,23 @@
+/* NIGHT: nearly black, and only what a lamp reaches can be seen.
+   Its typeface first: node <this skill>/scripts/font.mjs "Newsreader" 500 looks/night/look */
+@import "fonts/newsreader.css";
+body {
+  margin: 0;
+}
+#root {
+  background: #02060f;
+}
+/* look.js paints the shapes; only the words are drawn by the page. */
+#s {
+  visibility: hidden;
+}
+#s clipPath *,
+#s .words {
+  visibility: visible;
+}
+#s .words {
+  fill: #dfe9ea;
+  font:
+    500 96px "Newsreader",
+    serif;
+}

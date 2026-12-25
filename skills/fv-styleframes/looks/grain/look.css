@@ -1,0 +1,24 @@
+/* GRAIN: flat colour, and shade made of grains on the side away from the light.
+   Its typeface first: node <this skill>/scripts/font.mjs "Bricolage Grotesque" 800 looks/grain/look */
+@import "fonts/bricolagegrotesque.css";
+body {
+  margin: 0;
+}
+#root {
+  background: #2f8f97;
+}
+/* look.js paints the shapes; only the words are drawn by the page. */
+#s {
+  visibility: hidden;
+}
+#s clipPath *,
+#s .words {
+  visibility: visible;
+}
+#s .words {
+  fill: #ffe7a6;
+  font:
+    800 92px "Bricolage Grotesque",
+    sans-serif;
+  letter-spacing: -0.02em;
+}

@@ -1,0 +1,11 @@
+{
+  "id": "deep",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "16x9": "beats/deep/16x9.html",
+    "9x16": "beats/deep/9x16.html"
+  }
+}
