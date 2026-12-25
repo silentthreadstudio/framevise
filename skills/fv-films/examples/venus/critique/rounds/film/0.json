@@ -6,70 +6,70 @@
     {
       "part": "argument",
       "score": 6,
-      "at": 24.7,
-      "why": "It turns well at 12.3; then a star that nobody explains takes the place of the proof, and the sentence says it without saying what."
+      "at": 26.7,
+      "why": "The closing sentence is not proved by two similar flowers, and the turn at 17 needs its caption."
     },
     {
       "part": "animation",
-      "score": 6,
-      "at": 18.7,
-      "why": "Venus, line and bright Sun whirl with no rest until 21.9. The slow approach before has weight."
+      "score": 7,
+      "at": 8,
+      "why": "The build has a clear start, rush and stop, but the planets jump, and the crumbs of the letters look like debris."
     },
     {
       "part": "transitions",
       "score": 7,
-      "at": 23.9,
-      "why": "The loops fold into the rose in the same place, at nearly the same size. The view change at 5.3 is weaker."
+      "at": 25,
+      "why": "Something survives every change, but this one goes through a shapeless blob with no cause."
     },
     {
       "part": "shapes",
-      "score": 7,
-      "at": 26.4,
-      "why": "The rose carries the film and ends large and simple, but the star is a second emblem over it."
+      "score": 6,
+      "at": 24.8,
+      "why": "The line and the rose carry the film. The foam and the dashed line have no name."
     },
     {
       "part": "look",
       "score": 7,
-      "at": 17.4,
-      "why": "The bright Sun lights a crescent Venus and leads the eye; the flat dark disc after it is dull."
+      "at": 30,
+      "why": "One dark world, with blue and gold used clearly. The last picture is crammed."
     },
     {
       "part": "sound",
       "score": 6,
-      "at": 18.1,
-      "why": "Measured, not heard: a sound meets the first loop, but the near approach before it is not quiet."
+      "at": 17.1,
+      "why": "Measured, not heard: sounds begin at the rose and at the loop, but none at the two turns."
     },
     {
       "part": "reading",
       "score": 7,
-      "at": 23.2,
-      "why": "Each line has time, but this one arrives as the picture begins to change, and the last one is wiped off at 29.8."
+      "at": 10,
+      "why": "Large and clear, no line crosses the main text. The last picture has four texts."
     }
   ],
   "weakest": [
     {
-      "id": "pull-back",
-      "scenes": ["line", "rose"],
-      "from": 5.2,
-      "to": 6.2,
-      "part": "animation",
-      "why": "Both planets and the newest lines are outside the frame and the Sun's name is cut, just when the drawing speeds up."
-    },
-    {
-      "id": "dark-disc",
-      "scenes": ["loops"],
-      "from": 17.4,
-      "to": 21.7,
-      "part": "animation",
-      "why": "Venus swells into a dark disc that hides the loop when it should be read, and loops 2 to 4 blur into one another."
-    },
-    {
-      "id": "star",
-      "scenes": ["name"],
-      "from": 24.6,
-      "to": 26.4,
+      "id": "curl-not-turn",
+      "scenes": ["loops", "turn"],
+      "from": 17,
+      "to": 18.9,
       "part": "argument",
-      "why": "A star is drawn that nobody explains, letters fly across it, and the view from Earth that the sentence needs is gone."
+      "why": "The heart of the Earth part looks like a dot that draws a curl beside an unexplained dashed line."
+    },
+    {
+      "id": "crammed-end",
+      "scenes": ["name"],
+      "from": 26.4,
+      "to": 31.2,
+      "part": "argument",
+      "why": "Two flowers of unequal size, and a last word that crams the left side and names what was named in the first second."
+    },
+    {
+      "id": "grey-foam",
+      "scenes": ["name"],
+      "from": 24.5,
+      "to": 25.6,
+      "part": "transitions",
+      "why": "Grey foam comes out of the gold disc for a second, and nothing explains it."
     }
   ],
   "redone": [],

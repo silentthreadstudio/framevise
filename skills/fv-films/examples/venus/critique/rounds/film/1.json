@@ -5,91 +5,91 @@
   "scores": [
     {
       "part": "argument",
-      "score": 7,
-      "at": 25.5,
-      "why": "Both views are shown and named, so the claim is proved, but late and crowded."
+      "score": 6,
+      "at": 13,
+      "why": "I can tell it back, but the turn is a tangle at the moment it happens, and the end gives a name instead of the thought."
     },
     {
       "part": "animation",
       "score": 6,
-      "at": 24.1,
-      "why": "Two webs slide apart through each other. The rest after the first loop is good."
+      "at": 20,
+      "why": "Venus leaps round and cannot be followed."
     },
     {
       "part": "transitions",
-      "score": 5,
-      "at": 23.7,
-      "why": "The figure doubles, shrinks and moves with no cause that one can see."
+      "score": 7,
+      "at": 24.5,
+      "why": "Something survives in every change, but the second Sun and planets come out of the figure without a cause."
     },
     {
       "part": "shapes",
-      "score": 6,
-      "at": 29.0,
-      "why": "The rose carries the film; then two equal small discs share the end."
+      "score": 7,
+      "at": 9.8,
+      "why": "The rose carries the film. The shape at 13 has no name."
     },
     {
       "part": "look",
-      "score": 6,
-      "at": 28.0,
-      "why": "One world, but at the end headline, name, two labels and two moving lights compete."
+      "score": 7,
+      "at": 30.8,
+      "why": "One world and clear colours, but the brightest thing is the white fan, not the rose."
     },
     {
       "part": "sound",
       "score": 6,
-      "at": 23.2,
-      "why": "Measured, not heard: sounds fit the first line, the loops and the letters, but the quiet lies under the end and not before the turning back."
+      "at": 21,
+      "why": "Measured, not heard: the rose and the loop have a sound that begins with them. None is measured at the counts 2 to 5."
     },
     {
       "part": "reading",
-      "score": 5,
-      "at": 1.7,
-      "why": "Six opening words leave after about 1.5 s, and the end has four texts to sort."
+      "score": 6,
+      "at": 27,
+      "why": "The most important sentence has a little too little time and is not alone."
     }
   ],
   "weakest": [
     {
-      "id": "no-cause",
-      "scenes": ["loops", "name"],
-      "from": 23.6,
-      "to": 24.6,
-      "part": "transitions",
-      "why": "Two gold webs overlap, nothing causes the split, and the eye has no home."
+      "id": "tangle",
+      "scenes": ["turn"],
+      "from": 12.4,
+      "to": 13.5,
+      "part": "argument",
+      "why": "The rose becomes a tangle that means nothing, and I do not see that Earth has moved to the middle."
     },
     {
-      "id": "crowded-end",
-      "scenes": ["name"],
-      "from": 25.1,
-      "to": 30,
-      "part": "reading",
-      "why": "Headline, name, two labels and two moving discs compete; in 9:16 the rose is cut and its label stands under the other figure."
-    },
-    {
-      "id": "tiny-loop",
+      "id": "loops-there-before",
       "scenes": ["loops"],
-      "from": 16.7,
-      "to": 17.5,
-      "part": "shapes",
-      "why": "The turning back is the heart of the scene, and it is a small dot on a tiny loop."
+      "from": 19.4,
+      "to": 22.4,
+      "part": "argument",
+      "why": "The counter counts loops that are all there already."
+    },
+    {
+      "id": "name-for-thought",
+      "scenes": ["name"],
+      "from": 28.9,
+      "to": 31.2,
+      "part": "argument",
+      "why": "The thought is wiped away early, and a white fan covers the rose in the last picture."
     }
   ],
   "redone": [
     {
-      "id": "pull-back",
-      "change": "The camera moves back from 2.0 s, before the lines speed up; the Sun is named only when its name is whole.",
+      "id": "curl-not-turn",
+      "change": "The space between the dashed line and the line to Venus is filled: it opens while Venus goes back. The count comes when the loop closes, and the Sun leaves with its name.",
       "kept": "new",
-      "why": "Planets, lines and Sun stay in view, so one sees the drawing grow. The viewer preferred it."
+      "why": "Chosen blind, narrowly: it shows how far Venus has gone back, and the words do less of the work."
     },
     {
-      "id": "dark-disc",
-      "change": "Venus stays a gold dot, the Sun is dim, a rest follows the first loop, and the words say that Venus seems to turn back.",
+      "id": "crammed-end",
+      "change": "Two figures of one size, each name under its own, and the last word takes the place of the sentence.",
       "kept": "new",
-      "why": "Calmer, and the words are true. But the viewer narrowly preferred the old one, where Venus is large enough to see: so it is weak again, as tiny-loop."
+      "why": "Chosen blind, narrowly: equal sizes are a fair comparison, and the last picture reads in one go."
     },
     {
-      "id": "star",
-      "change": "No star. The figure divides into the view from Earth and the view from the Sun, and both are named.",
-      "kept": "new",
-      "why": "It proves the sentence, which the star did not. But the viewer narrowly preferred the old picture, one large rose: so it is weak again, as no-cause and crowded-end."
+      "id": "grey-foam",
+      "change": "The line from Earth to Venus went over alone and drew the rose again in one turn.",
+      "kept": "old",
+      "why": "Chosen blind: every picture could be read, but a second system simply appeared. In the old one the second shape comes out of the first."
     }
   ],
   "stop": null

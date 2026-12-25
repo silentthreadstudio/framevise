@@ -1,0 +1,96 @@
+{
+  "round": 2,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 6,
+      "at": 2.1,
+      "why": "The turn is the idea, and it starts before I know which way is forwards."
+    },
+    {
+      "part": "animation",
+      "score": 5,
+      "at": 5.6,
+      "why": "The line jumps from side to side. Only the first and the last loop get time."
+    },
+    {
+      "part": "transitions",
+      "score": 7,
+      "at": 0.8,
+      "why": "One unbroken shot, but the path vanishes and comes back with no cause."
+    },
+    {
+      "part": "shapes",
+      "score": 7,
+      "at": 3,
+      "why": "Dot, line, loop and rose are clear. The wedge is not."
+    },
+    {
+      "part": "look",
+      "score": 7,
+      "at": 5,
+      "why": "One world, and the bright loops lead. They are very small."
+    },
+    {
+      "part": "sound",
+      "score": 5,
+      "at": 6,
+      "why": "Measured, not heard: no start is found at the turn or at loops 2 to 5."
+    },
+    {
+      "part": "reading",
+      "score": 6,
+      "at": 4.8,
+      "why": "Large and easy, but the sentence comes while Venus races."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "number-behind",
+      "scenes": ["loops"],
+      "from": 5.4,
+      "to": 6.9,
+      "part": "argument",
+      "why": "The number is wrong while I look: it says 2 where three loops are drawn."
+    },
+    {
+      "id": "cut-wedge",
+      "scenes": ["loops"],
+      "from": 2.3,
+      "to": 3.9,
+      "part": "shapes",
+      "why": "The outer end of the wedge is a slanted cut across the path, like a loose shard."
+    },
+    {
+      "id": "race-between",
+      "scenes": ["loops"],
+      "from": 4.4,
+      "to": 7,
+      "part": "animation",
+      "why": "Between the loops Venus races, and I lose it."
+    }
+  ],
+  "redone": [
+    {
+      "id": "late-count",
+      "change": "\"5 loops\" waits until the fifth is closed, and no loop is there before Venus draws it.",
+      "kept": "new",
+      "why": "Chosen blind: count and picture agree. In the other \"1 loop\" stands beside five. The numbers 2 to 4 are still late."
+    },
+    {
+      "id": "weak-swing",
+      "change": "The space between where Venus stood and where it is now is filled, so one sees the line of sight swing back.",
+      "kept": "new",
+      "why": "Chosen blind: in the other I only see a curve bend, and must take the turning back from the words."
+    },
+    {
+      "id": "too-fast-out",
+      "change": "The line to Venus stays visible while it runs.",
+      "kept": "new",
+      "why": "Chosen blind: I can find Venus. In the other the line almost disappears."
+    }
+  ],
+  "stop": null
+}

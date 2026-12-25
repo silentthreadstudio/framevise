@@ -1,0 +1,99 @@
+{
+  "round": 5,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 6,
+      "at": 26.4,
+      "why": "I can tell it back, but the last comparison changes two things at once. I felt only \"nice\"."
+    },
+    {
+      "part": "animation",
+      "score": 6,
+      "at": 8.3,
+      "why": "The line that draws the rose jumps instead of travelling. The slow loop at 17 to 19 is much better."
+    },
+    {
+      "part": "transitions",
+      "score": 7,
+      "at": 24.8,
+      "why": "The line from Earth to Venus lives through every change, but the second figure comes with no cause."
+    },
+    {
+      "part": "shapes",
+      "score": 6,
+      "at": 13,
+      "why": "The line and the rose carry the film. I cannot name the knot or the wedge."
+    },
+    {
+      "part": "look",
+      "score": 7,
+      "at": 27,
+      "why": "One world, and blue and yellow keep their meaning. The right figure outshines the left."
+    },
+    {
+      "part": "sound",
+      "score": 6,
+      "at": 21,
+      "why": "Measured, not heard: the rose, the ring and the first loop have their sound. No start is found at loops 2 to 5 or at the name, and nothing is the loudest."
+    },
+    {
+      "part": "reading",
+      "score": 7,
+      "at": 26.6,
+      "why": "Large and clear, but the longest sentence is a little short, above two moving figures."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "path-against-lines",
+      "scenes": ["turn", "name"],
+      "from": 12.4,
+      "to": 29,
+      "part": "argument",
+      "why": "The film teaches that the lines make the shape. Then they go dark, Venus's path takes over, and the end compares a path with lines."
+    },
+    {
+      "id": "jumping-hand",
+      "scenes": ["rose", "loops"],
+      "from": 7.9,
+      "to": 8.9,
+      "part": "animation",
+      "why": "Up to 120 days pass in a tenth of a second, so the line that draws cannot be followed."
+    },
+    {
+      "id": "second-from-first",
+      "scenes": ["name"],
+      "from": 24.6,
+      "to": 25.5,
+      "part": "transitions",
+      "why": "A second line and a bright knot come out of the first figure with no cause."
+    }
+  ],
+  "redone": [
+    {
+      "id": "one-line-two-figures",
+      "change": "The newest lines shine as bright on the left as on the right, behind the moving line.",
+      "kept": "old",
+      "why": "Chosen blind, narrowly: the words ask me to compare two shapes, and in the old one both stay whole. The fan lies over the petals."
+    },
+    {
+      "id": "venus-gone",
+      "change": "No dots at all before Venus draws. The camera goes in later, so that Venus never leaves the picture.",
+      "kept": "new",
+      "why": "Chosen blind: in the old one Venus, the thing I follow, is outside the picture, and the five loops are shown before they are the surprise."
+    },
+    {
+      "id": "line-missing",
+      "change": "The bright line joins the two planets all the time while the rose is made.",
+      "kept": "new",
+      "why": "Chosen blind: I see what makes the pattern, the same one line as at the start."
+    }
+  ],
+  "stop": "asked",
+  "cause": {
+    "why": "\"At most two tries each. If a try loses against the old one, keep the old one.\""
+  }
+}

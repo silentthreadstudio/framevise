@@ -5,91 +5,91 @@
   "scores": [
     {
       "part": "argument",
-      "score": 7,
-      "at": 26.3,
-      "why": "The two views are clearly named and compared, but the way from one to the other stays a trick."
+      "score": 6,
+      "at": 27,
+      "why": "I can tell it back, but the last comparison is not like with like, and I felt only \"nice\"."
     },
     {
       "part": "animation",
-      "score": 7,
-      "at": 17.3,
-      "why": "The camera comes close, slows, rests and goes back out, so the turning back is really seen."
+      "score": 6,
+      "at": 20,
+      "why": "Venus races, the line is gone and the last count comes early. The build-up of the rose is good."
     },
     {
       "part": "transitions",
-      "score": 6,
-      "at": 24.4,
-      "why": "The figure seen from Earth survives whole and throws the rose, but it loses most of its size and half of the frame stands empty."
+      "score": 7,
+      "at": 25,
+      "why": "Something always survives, but nothing causes this change."
     },
     {
       "part": "shapes",
-      "score": 7,
-      "at": 26.3,
-      "why": "The big rose carries the end; the curls at 24.9 are a foreign shape."
+      "score": 6,
+      "at": 13,
+      "why": "The rose and the loops are named at once. The knot, seen twice, is not."
     },
     {
       "part": "look",
       "score": 7,
-      "at": 26.9,
-      "why": "Large against small gives an order; the white burn at 24.6 leads the eye to nothing."
+      "at": 3.5,
+      "why": "One world and clear colours. The edges of the glows bother me."
     },
     {
       "part": "sound",
-      "score": 7,
-      "at": 17.3,
-      "why": "Measured, not heard: it falls to -34 dB just before the turning back, then a clear hit; no hit marks the moment when the rose is whole."
+      "score": 6,
+      "at": 12.5,
+      "why": "Measured, not heard: no sound begins at the turn to Earth, and there is no silence anywhere."
     },
     {
       "part": "reading",
       "score": 7,
-      "at": 1.8,
-      "why": "Everything is read once; the last sentence shares its time with the letters."
+      "at": 19.7,
+      "why": "Everything is large and stands long enough. \"Five times\" gives away the count."
     }
   ],
   "weakest": [
     {
-      "id": "curls",
+      "id": "not-like-with-like",
       "scenes": ["name"],
-      "from": 24.2,
-      "to": 25.5,
-      "part": "transitions",
-      "why": "A chain of curls, a white glare and a frame that is mostly empty: pretty, but it explains nothing."
+      "from": 25.5,
+      "to": 29,
+      "part": "argument",
+      "why": "One disc shows the path of Venus, the other the woven lines: two kinds of drawing, not two places to stand."
     },
     {
-      "id": "blue-knot",
+      "id": "bright-knot",
       "scenes": ["turn"],
       "from": 12.4,
-      "to": 14,
-      "part": "argument",
-      "why": "The change from the Sun's view to Earth's passes as a blue knot, so the main turn is taken on trust."
+      "to": 13.4,
+      "part": "shapes",
+      "why": "At the turn of the film the rose shrinks to a bright knot, with a gold arc and the Sun's name over it."
     },
     {
-      "id": "early-letters",
-      "scenes": ["name"],
-      "from": 26.9,
-      "to": 28.3,
-      "part": "reading",
-      "why": "The letters leave while the sentence and two names are still new, and the word lands close to the small figure."
+      "id": "last-count-early",
+      "scenes": ["loops"],
+      "from": 19.3,
+      "to": 22.6,
+      "part": "animation",
+      "why": "The line fades while Venus races, and \"5 loops\" stands while the fifth is still open."
     }
   ],
   "redone": [
     {
-      "id": "no-cause",
-      "change": "The figure no longer divides. The loops step aside, and line after line leaves them and builds the rose.",
+      "id": "tangle",
+      "change": "All lines go the same part of the way at the same time, instead of the near ones first. So each picture between is a whole flower.",
       "kept": "new",
-      "why": "The viewer put this ending first of three. One figure stays whole, and the other is seen to come from it."
+      "why": "Chosen blind: I can follow one shape all the way. The other had lost its petals half a second in."
     },
     {
-      "id": "crowded-end",
-      "change": "One large rose and one small figure, each name beside its own; the letters start later and pass no name.",
+      "id": "loops-there-before",
+      "change": "The loops still to come are dim, and each lights up when Venus closes it.",
       "kept": "new",
-      "why": "Large against small gives an order, and the words are read once: reading rose from 5 to 7."
+      "why": "Chosen blind: the picture now does the counting."
     },
     {
-      "id": "tiny-loop",
-      "change": "The camera comes close before the first loop and leaves after the rest; the hum sinks away before it.",
+      "id": "name-for-thought",
+      "change": "A copy of the loops slides out of the first and opens into the rose. The sentence stands longer, and no fan of light lies over the rose at the end.",
       "kept": "new",
-      "why": "The turning back is really seen, and the first bell comes after quiet. The viewer put it first of three."
+      "why": "Chosen blind: a real \"ah, it is the same thing\", the strongest moment of either version."
     }
   ],
   "stop": null

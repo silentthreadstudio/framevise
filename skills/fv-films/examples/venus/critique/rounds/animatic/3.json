@@ -1,0 +1,78 @@
+{
+  "round": 3,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 7,
+      "at": 26.4,
+      "why": "I can tell it back, and the rose and the first loop land. That both figures come from one line is not quite seen."
+    },
+    {
+      "part": "transitions",
+      "score": 6,
+      "at": 13.1,
+      "why": "A knot hides what I follow, and the second figure comes without a cause."
+    },
+    {
+      "part": "shapes",
+      "score": 7,
+      "at": 17.9,
+      "why": "The line and the rose carry the film. The wedge is a helper that looks like a thing."
+    },
+    {
+      "part": "reading",
+      "score": 6,
+      "at": 26.4,
+      "why": "Large, and nothing crosses the words. But the main sentence is short, with two new names beside it."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "rose-to-knot",
+      "scenes": ["turn"],
+      "from": 12.3,
+      "to": 13.4,
+      "part": "transitions",
+      "why": "The rose shrinks to a dark knot on top of Earth and Venus, just when I should find Earth."
+    },
+    {
+      "id": "three-texts",
+      "scenes": ["name"],
+      "from": 24.6,
+      "to": 28.9,
+      "part": "reading",
+      "why": "The second figure slides out for no reason, and then two names and the sentence come within half a second."
+    },
+    {
+      "id": "wedge-too-large",
+      "scenes": ["loops"],
+      "from": 17.1,
+      "to": 18.9,
+      "part": "shapes",
+      "why": "The wedge is larger than the turn that it explains, and no word says what it is."
+    }
+  ],
+  "redone": [
+    {
+      "id": "knot",
+      "change": "The rose stays a whole flower while it shrinks. The dots of all five loops go again before Venus draws the first.",
+      "kept": "new",
+      "why": "Chosen blind: I can follow one flower getting small. In the other the same moment is a tangle."
+    },
+    {
+      "id": "back-from-what",
+      "change": "A dashed line stays where Venus stood, a wedge shows how far it has gone back, and Earth has its name.",
+      "kept": "new",
+      "why": "Chosen blind: it shows the line of sight swinging back, which in the other only the words tell me."
+    },
+    {
+      "id": "word-as-caption",
+      "change": "Two figures of one size. The last word takes the place of the sentence, and is not under one figure.",
+      "kept": "new",
+      "why": "Chosen blind: two like things side by side, which is what the sentence says."
+    }
+  ],
+  "stop": null
+}

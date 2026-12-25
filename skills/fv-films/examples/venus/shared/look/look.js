@@ -27,7 +27,7 @@
     ink.globalCompositeOperation = "lighter";
     ink.lineCap = "round";
     for (const { from, to, fresh, held } of lines) {
-      const light = 0.27 * state.lines + 0.68 * fresh; // the newest shine, however dim the rest is
+      const light = (0.27 + 0.68 * fresh) * state.lines;
       const colour = ink.createLinearGradient(...from, ...to);
       // Seen from Earth all lines meet there: each one starts dark, or the middle would burn out.
       colour.addColorStop(0, `rgba(${EARTH}, ${light * (1 - (0.95 - 0.5 * fresh) * held)})`);
