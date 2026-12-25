@@ -62,7 +62,10 @@ const longPress = (t, at, hold = 0.5) => ({ press: Math.min(1, Math.max(0, (t - 
 
 - Stop at any frame and read it as the owner of that phone: time, last row, battery. Could it be?
 - Both devices beside each other at one second: the same evening?
-- An invented name is said to be invented. Small text that nobody has to read is declared (`glanceAreas`, in
-  `fv-styleframes`).
+- An invented name is said to be invented.
+- **Small text that nobody has to read** is named in the scene's `beat.json`, before the animatic is approved, or the
+  render refuses it: `"glanceAreas": [{ "box": { "9x16": { "x": 120, "y": 900, "w": 840, "h": 620 } }, "glance":
+  "code in an editor" }]`, one box for each format, in its pixels; `from` and `to` (cue times) limit when. As small as
+  the screen it covers. Never a caption, a number or a name that matters: the user is shown each one.
 - Ask a stranger: "What can you do on this screen?" They name an app: change the design. They cannot say: a control is
   missing.
