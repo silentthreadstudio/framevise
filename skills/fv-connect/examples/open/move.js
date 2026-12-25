@@ -1,29 +1,28 @@
 // A switch is pushed over. The same dark shape opens and is the night; its knob is the moon.
-// LOOK: flat night picture in a card, no outlines.
-const INK = "#14213d",
-  HOT = "#f2542d",
-  PALE = "#bccbd4",
-  WHITE = "#ffffff";
 const { mix, span, leave, travel, glide, spring, chance } = fvMotion;
-const { make, put, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, dot, dotAt, play, DUR } = fvPage();
 
-const shell = make("rect", { fill: INK });
+const shell = make("rect", { class: "card" });
 const cut = make("clipPath", { id: "cut" });
 const hole = make("rect", {}, cut);
 const inside = make("g", { "clip-path": "url(#cut)" });
 const stars = Array.from({ length: 34 }, (_, i) =>
-  make("circle", { fill: WHITE, cx: 120 + 840 * chance(i), cy: 420 + 640 * chance(i, 1) }, inside),
+  make(
+    "circle",
+    { class: "star", cx: 120 + 840 * chance(i), cy: 420 + 640 * chance(i, 1) },
+    inside,
+  ),
 );
 // 1 SHAPE: what is inside. Everything in the group `inside` is cut by the frame.
-const far = make("path", { fill: "#3b5173" }, inside),
-  near = make("path", { fill: PALE }, inside);
+const far = make("path", { class: "hill-far" }, inside),
+  near = make("path", { class: "hill-near" }, inside);
 const home = make(
   "path",
-  { fill: INK, d: "M640 1292L640 1210L700 1160L760 1210L760 1292Z" },
+  { class: "house", d: "M640 1292L640 1210L700 1160L760 1210L760 1292Z" },
   inside,
 );
-const lamp = make("rect", { x: 686, y: 1226, width: 28, height: 34, fill: WHITE }, inside);
-const ball = dot();
+const lamp = make("rect", { x: 686, y: 1226, width: 28, height: 34, class: "lamp" }, inside);
+const ball = dot("ball");
 // 3 TIMES: pushed, open, shut.
 const PUSH = 0.62,
   OPEN = 0.86,

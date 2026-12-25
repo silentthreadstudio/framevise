@@ -1,10 +1,6 @@
 // One gust. The tent's cloths are the boat's sails and the gull's wings; the ball stays on top.
-// LOOK: cloth with a dark edge, three blues, one bright ball.
-const INK = "#14213d",
-  HOT = "#f2542d",
-  WHITE = "#ffffff";
 const { mix, arrive, leave, travel, fall, glide, spring, ring } = fvMotion;
-const { make, put, stroke, dot, dotAt, play } = fvPage({ ink: INK, hot: HOT });
+const { make, put, stroke, dot, dotAt, play } = fvPage();
 
 const { shape, between } = fvParts;
 // 3 TIMES: see the table in references/hand-over.md. A cause always comes before its change.
@@ -14,7 +10,6 @@ const LAND = 0.55,
   WAVE = 4.35,
   LIFT = 4.95,
   WINGS = 5.05;
-const SOFT = "#93a9b8";
 
 /** A cloth: corners joined by edges that belly out by `b` px, eight places on each edge. */
 const cloth = (corners, belly) =>
@@ -162,35 +157,31 @@ const ROPES = [
   ],
 ];
 
-const wind = [0, 1, 2, 3, 4].map(() => stroke(9, WHITE));
-const clouds = [0, 1, 2, 3].map(() => make("path", { fill: WHITE }));
+const wind = [0, 1, 2, 3, 4].map(() => stroke(9, "wind"));
+const clouds = [0, 1, 2, 3].map(() => make("path", { class: "cloud" }));
 const thing = make("g");
-const pole = make(
-  "path",
-  { fill: INK, stroke: INK, "stroke-width": 8, "stroke-linejoin": "round" },
-  thing,
-);
+const pole = make("path", { class: "pole", "stroke-width": 8, "stroke-linejoin": "round" }, thing);
 const left = make(
   "path",
-  { fill: SOFT, stroke: INK, "stroke-width": 11, "stroke-linejoin": "round" },
+  { class: "cloth-left", "stroke-width": 11, "stroke-linejoin": "round" },
   thing,
 );
 const right = make(
   "path",
-  { fill: WHITE, stroke: INK, "stroke-width": 11, "stroke-linejoin": "round" },
+  { class: "cloth-right", "stroke-width": 11, "stroke-linejoin": "round" },
   thing,
 );
 const floorPart = make(
   "path",
-  { fill: INK, stroke: INK, "stroke-width": 12, "stroke-linejoin": "round" },
+  { class: "floor", "stroke-width": 12, "stroke-linejoin": "round" },
   thing,
 );
-const ropes = [0, 1].map(() => stroke(7, INK, thing));
-const beak = make("path", { fill: INK }, thing);
-const pegs = [0, 1].map(() => stroke(15));
-const sea = make("path", { fill: "#3b5173" });
-const line = stroke(15);
-const ball = dot();
+const ropes = [0, 1].map(() => stroke(7, "rope", thing));
+const beak = make("path", { class: "beak" }, thing);
+const pegs = [0, 1].map(() => stroke(15, "peg"));
+const sea = make("path", { class: "sea" });
+const line = stroke(15, "water-line");
+const ball = dot("ball");
 
 const START = { x: 682, y: 511, vx: -306, vy: 46 }; // place and speed from the page before
 play((t) => {

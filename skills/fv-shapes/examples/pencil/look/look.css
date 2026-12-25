@@ -4,3 +4,27 @@ body {
 #root {
   background: #1b4a80;
 }
+/* LOOK: a blueprint: white line on blue, one yellow knob. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.case {
+  fill: #2a5f9b;
+}
+.speaker,
+.window,
+.dial {
+  fill: #3f78b5;
+}
+.cone {
+  fill: #1b4a80;
+}
+.sketch,
+.needle,
+.wave {
+  stroke: #f2f7fb;
+}
+.ball {
+  fill: #ffcf33;
+}
+.mark {
+  stroke: #1b4a80;
+}

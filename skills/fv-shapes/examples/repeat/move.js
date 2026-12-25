@@ -1,12 +1,7 @@
 // The dot is the seed. One blade is plucked, and the others follow it round.
 // 1 SHAPE: one good part, lying to the right, its foot at 0, 0. 2 PATH: the numbers in fan().
-// LOOK: fire colours on dark plum, thin gaps instead of outlines.
-const INK = "#e8743b",
-  HOT = "#fff1d6",
-  SECOND = "#f7b267",
-  PAPER = "#2b1636";
 const { mix, leave, travel, spring } = fvMotion;
-const { make, put, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, dot, dotAt, play, DUR } = fvPage();
 
 const N = 24;
 const group = make("g");
@@ -17,14 +12,13 @@ for (let i = N - 1; i >= 0; i -= 1)
     "path",
     {
       d: blade,
-      fill: i % 2 ? INK : SECOND,
-      stroke: PAPER,
+      class: i % 2 ? "blade-odd" : "blade-even",
       "stroke-width": 7,
       "vector-effect": "non-scaling-stroke",
     },
     group,
   );
-const ball = dot();
+const ball = dot("ball");
 // 3 TIMES: the first alone, then the rest, then shut.
 const GO = 0.75,
   SHUT = 3.0;

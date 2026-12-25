@@ -48,6 +48,6 @@ asked for was added to it.
 | "scripted" | every line and turn is equal and complete |
 | "I feel nothing" | nobody in it wants anything |
 | "good, but I don't know" | no wish: offer swaps, or stop |
-| "I can't say which" | the versions differ in too much. Show one join, two ways |
+| "none of them stands out" | the versions differ in too much. Show one join, two ways |
 
 They name the moment and the feeling, seldom the cause. The small thing they name is nearly always real. Mend it first.

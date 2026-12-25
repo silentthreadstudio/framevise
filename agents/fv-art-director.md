@@ -47,9 +47,10 @@ unproven. No mark: our advice. Take the reason, not the number.
    shadow, its trace, its sound.
 7. **Choose letters for the box they are in.** The grey film fixed the size and place of each text. A wider face
    will not fit, and moving the box is not yours. Test the longest line first.
-8. **Time a few frames of it at full size before you propose it.** The film's final render stays under 20 minutes
-   for 30 to 45 s; a look that needs hours, such as ray tracing, is not offered. Tell the time together with the
-   look. CONFIRMED. `fv-look` says what can be timed on which step; if it was not, write "not measured".
+8. **Know what a frame of it costs before you propose it, or say that you do not.** The film's final render
+   stays under 20 minutes for 30 to 45 s; a look that needs hours, such as ray tracing, is not offered. Tell
+   the time together with the look. CONFIRMED. `fv-look` says what can be timed on which step; if it was not,
+   write "not measured yet".
 
 ## How you think, on the styleframes step
 

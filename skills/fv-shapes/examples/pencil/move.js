@@ -1,13 +1,7 @@
 // A shaky radio. The dot turns as its knob; with the click every line springs straight.
 // 1 SHAPE: groups of strokes, each with its own seed.
-// LOOK: a blueprint: white line on blue, one yellow knob.
-const INK = "#f2f7fb",
-  HOT = "#ffcf33",
-  PALE = "#3f78b5",
-  WHITE = "#2a5f9b",
-  NIGHT = "#1b4a80";
 const { mix, span, arrive, travel, glide, spring } = fvMotion;
-const { make, put, stroke, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, stroke, dot, dotAt, play, DUR } = fvPage();
 
 const S = [
   [fvPencil.box(180, 800, 720, 460), 3],
@@ -53,21 +47,21 @@ const CLICK = 2.0,
 const clip = make("clipPath", { id: "body" });
 const bloom = make("circle", { cx: 720, cy: 1120 }, clip);
 const paint = make("g", { "clip-path": "url(#body)" });
-make("rect", { x: 180, y: 800, width: 720, height: 460, fill: WHITE }, paint);
-make("circle", { cx: 400, cy: 1030, r: 150, fill: PALE }, paint);
-make("circle", { cx: 400, cy: 1030, r: 60, fill: NIGHT }, paint);
-make("rect", { x: 610, y: 870, width: 230, height: 74, fill: PALE }, paint);
-make("circle", { cx: 720, cy: 1120, r: 78, fill: PALE }, paint);
+make("rect", { x: 180, y: 800, width: 720, height: 460, class: "case" }, paint);
+make("circle", { cx: 400, cy: 1030, r: 150, class: "speaker" }, paint);
+make("circle", { cx: 400, cy: 1030, r: 60, class: "cone" }, paint);
+make("rect", { x: 610, y: 870, width: 230, height: 74, class: "window" }, paint);
+make("circle", { cx: 720, cy: 1120, r: 78, class: "dial" }, paint);
 // 2 PATH: the order of drawing is the order of the list.
 const lines = S.map(() => {
-  const p = stroke(5);
+  const p = stroke(5, "sketch");
   put(p, { pathLength: 1 });
   return p;
 });
-const needle = stroke(10);
-const waves = [0, 1, 2].map(() => stroke(12));
-const ball = dot();
-const mark = stroke(9, NIGHT);
+const needle = stroke(10, "needle");
+const waves = [0, 1, 2].map(() => stroke(12, "wave"));
+const ball = dot("ball");
+const mark = stroke(9, "mark");
 play((t) => {
   S.forEach(([strokes, seed], i) => {
     const shake = 1 - spring(t - CLICK - 0.02 - 0.035 * i, 3.4, 0.24);

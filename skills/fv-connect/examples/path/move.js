@@ -1,12 +1,7 @@
 // The dot is a marble. Its speed comes from how far it has fallen, and it leaves the ramp as a throw.
 // 1 SHAPE and 2 PATH: the way of the marble's middle. The rail is worked out from it.
-// LOOK: cool paper, one rail, thin legs far behind.
-const INK = "#14213d",
-  HOT = "#f2542d",
-  PALE = "#bccbd4",
-  PAPER = "#e9eef0";
 const { arrive, leave, travel } = fvMotion;
-const { make, put, stroke, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, stroke, dot, dotAt, play, DUR } = fvPage();
 
 const WAY = fvPath.measure(
   "M110 500C330 560 130 1390 520 1420L600 1420A200 200 0 1 0 599.9 1420L720 1420C900 1420 1010 1300 960 1090",
@@ -24,14 +19,14 @@ const side = Array.from({ length: 501 }, (_, i) => {
   return [p.x + Math.cos(a) * (R + 8), p.y + Math.sin(a) * (R + 8)];
 });
 const rail = fvPath.measure(side);
-const line = stroke(16);
+const line = stroke(16, "rail");
 const legs = [
   [330, 1],
   [600, 0],
   [800, 1],
-].map(() => stroke(10, PALE));
-const ball = dot();
-const hole = make("circle", { r: 9, fill: PAPER });
+].map(() => stroke(10, "leg"));
+const ball = dot("ball");
+const hole = make("circle", { r: 9, class: "hole" });
 const end = WAY.at(1),
   tilt = (end.turn * Math.PI) / 180,
   V = run.speed(run.seconds);

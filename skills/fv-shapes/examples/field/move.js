@@ -1,14 +1,11 @@
 // The dot grows into a body and swims. The lines give way before it and close behind it.
 // 1 SHAPE: how many lines and how thick. Few and thick: many thin ones flicker (see the reference).
-// LOOK: deep sea green, thick gold lines, a pale body.
-const INK = "#f3c969",
-  HOT = "#f2f0e6";
 const { travel, glide, spring } = fvMotion;
-const { put, stroke, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { put, stroke, dot, dotAt, play, DUR } = fvPage();
 
 const LINES = 27;
-const lines = Array.from({ length: LINES }, () => stroke(17));
-const ball = dot();
+const lines = Array.from({ length: LINES }, () => stroke(17, "line"));
+const ball = dot("ball");
 // 3 TIMES: `glide` below holds when; here is when it ends.
 const OUT = 3.4;
 // 2 PATH: where the body swims.

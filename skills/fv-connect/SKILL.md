@@ -25,8 +25,9 @@ and was rejected as faked. Reading is not using. So:
 4. **Look at the frames before you change anything** and compare them with "The strip, in words".
    That is your measure: what you make must not look worse.
 5. **Change the marked places in `move.js`, one at a time,** and look after each: `1 SHAPE`, then
-   `2 PATH`, then `3 TIMES`. `LOOK` is one example's colours. Take your film's own: each example
-   looks different so that no film has to look like it.
+   `2 PATH`, then `3 TIMES`. `look/look.css` holds one example's
+   colours, by each part's name. Take your film's own there, and draw light and shadow in
+   `look/look.js`: both may still change after the grey film, `move.js` may not.
 
 For another name change the folder, `beat.json` (twice) and `film.json`. For another length change
 `dur` and `data-duration` together. To watch the page alone, open `9x16.html#play` in a browser.

@@ -1,10 +1,7 @@
 // One drop becomes two, then four, and all of it comes back. The red area stays the same.
 // 1 SHAPE: size of the drop. 2 PATH: how far apart.
-// LOOK: one blue on pale yellow, nothing else.
-const INK = "#2338a8",
-  HOT = "#2338a8";
 const { mix, travel, fall, spring, ring } = fvMotion;
-const { make, put, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, play, DUR } = fvPage();
 
 const R = 215,
   FAR = 440;
@@ -12,11 +9,11 @@ const groups = [0, 1].map(() => {
   const g = make("g");
   return {
     g,
-    neck: make("path", { fill: HOT }, g),
-    halves: [0, 1].map(() => make("ellipse", { fill: HOT }, g)),
+    neck: make("path", { class: "neck" }, g),
+    halves: [0, 1].map(() => make("ellipse", { class: "drop" }, g)),
   };
 });
-const across = make("path", { fill: HOT });
+const across = make("path", { class: "neck" });
 // 3 TIMES: one, two, back, back, hit.
 const ONE = 0.95,
   TWO = 1.75,

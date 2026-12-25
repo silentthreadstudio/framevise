@@ -1,9 +1,6 @@
 // A hand writes "ink" under the dot, which was the dot of the i all along.
-// LOOK: warm paper, brown-black ink, a drop of sealing-wax red.
-const INK = "#231a14",
-  HOT = "#c4311c";
 const { travel, glide, ring } = fvMotion;
-const { make, put, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, dot, dotAt, play, DUR } = fvPage();
 
 const go = (list) => list.map(([x, y]) => [x + 20, y + 40]);
 // 1 SHAPE: the word, one point for each bend of the hand. 3 TIMES: from, to.
@@ -63,9 +60,9 @@ const swash = fvInk.write(
   ]),
   { from: 2.45, to: 2.95, thin: 7, thick: 30, taper: 160 },
 );
-const word1 = make("path", { fill: INK });
-const under = make("path", { fill: INK });
-const ball = dot();
+const word1 = make("path", { class: "word" });
+const under = make("path", { class: "swash" });
+const ball = dot("ball");
 const OUT = 3.4;
 const wipe = make("clipPath", { id: "wipe" });
 const edge = make("rect", { x: 0, y: 0, width: 1080, height: 1920 }, wipe);

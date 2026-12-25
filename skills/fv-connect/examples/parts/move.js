@@ -1,13 +1,6 @@
 // Seven books on a shelf are knocked, one after another, into seven houses in a street.
-// LOOK: dusk, warm walls, plum shadows, lit floors, a pale moon.
-const INK = "#4a2142",
-  HOT = "#fff3d2",
-  PALE = "#e27d60",
-  MID = "#97405f",
-  WHITE = "#fbd9b5",
-  PAPER = "#f7c59f";
 const { mix, arrive, leave, travel, fall, glide, ring } = fvMotion;
-const { make, put, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, dot, dotAt, play, DUR } = fvPage();
 
 const { box, between } = fvParts;
 // 1 SHAPE: width and height as books, then as houses. The same number of each.
@@ -30,7 +23,6 @@ const HOUSES = [
   [122, 720],
   [152, 500],
 ];
-const COLORS = [INK, MID, PALE, INK, WHITE, MID, INK];
 const row = (sizes, left, gap) =>
   sizes.map(([w, h], i) => {
     const x = left + sizes.slice(0, i).reduce((sum, s) => sum + s[0] + gap, 0) + w / 2;
@@ -38,22 +30,19 @@ const row = (sizes, left, gap) =>
   });
 const from = row(BOOKS, 330, 4),
   to = row(HOUSES, 58, 7);
-const ball = dot();
+const ball = dot("ball");
 const nodes = from.map((_, i) => ({
   body: make("path", {
-    fill: COLORS[i],
-    stroke: COLORS[i],
+    class: `house-${i + 1}`,
     "stroke-width": 8,
     "stroke-linejoin": "round",
   }),
-  bands: [0, 1, 2].map(() =>
-    make("path", { fill: COLORS[i] === INK ? PAPER : COLORS[i] === MID ? WHITE : INK }),
-  ),
+  bands: [0, 1, 2].map(() => make("path", { class: `windows-${i + 1}` })),
 }));
-const front = dot();
-const ribbon = make("path", { fill: INK });
-const shelf = make("path", { fill: INK });
-const hooks = [0, 1].map(() => make("path", { fill: INK }));
+const front = dot("ball");
+const ribbon = make("path", { class: "ribbon" });
+const shelf = make("path", { class: "shelf" });
+const hooks = [0, 1].map(() => make("path", { class: "hook" }));
 // 3 TIMES: the knock, the end.
 const HIT = 1.2,
   OUT = 3.35;

@@ -4,3 +4,16 @@ body {
 #root {
   background: #fcd2a0;
 }
+/* LOOK: evening, wine red lines on apricot. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.sun,
+.ball {
+  fill: #e8472b;
+}
+.ripple,
+.line {
+  stroke: #7a2740;
+}
+.glint {
+  stroke: #e8472b;
+}

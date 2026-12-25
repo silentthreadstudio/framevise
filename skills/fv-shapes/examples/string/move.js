@@ -1,9 +1,6 @@
 // A slack rope is pulled tight just in time. A ball comes flying, sinks in, is thrown, and again.
-// LOOK: mustard, brown rope, a white ball; big and simple.
-const INK = "#3a1f14",
-  HOT = "#fffaf0";
 const { mix, travel, spring, leave } = fvMotion;
-const { make, put, stroke, dot, dotAt, play } = fvPage({ ink: INK, hot: HOT });
+const { make, put, stroke, dot, dotAt, play } = fvPage();
 
 // 1 SHAPE: the ball, and the rope's two ends when tight; ROPE is its length, a little over 940.
 const R = 58,
@@ -35,9 +32,9 @@ const SLACK = touches[1].off + 0.28; // the ends give way when it has gone
 const xAt = (t) => IN.x + IN.across * t;
 const share = (x) => (x - ENDS[0]) / (ENDS[1] - ENDS[0]);
 
-const rope = stroke(WIRE);
-const pins = [0, 1].map(() => make("circle", { fill: INK }));
-const ball = dot();
+const rope = stroke(WIRE, "rope");
+const pins = [0, 1].map(() => make("circle", { class: "pin" }));
+const ball = dot("ball");
 
 play((t) => {
   const wide = travel(t, 0.02, TIGHT),

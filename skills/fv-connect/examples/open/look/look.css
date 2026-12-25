@@ -4,3 +4,22 @@ body {
 #root {
   background: #e9eef0;
 }
+/* LOOK: flat night picture in a card, no outlines. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.card,
+.house {
+  fill: #14213d;
+}
+.star,
+.lamp {
+  fill: #ffffff;
+}
+.hill-far {
+  fill: #3b5173;
+}
+.hill-near {
+  fill: #bccbd4;
+}
+.ball {
+  fill: #f2542d;
+}

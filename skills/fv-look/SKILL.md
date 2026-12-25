@@ -26,7 +26,8 @@ say which and why, write nothing and stop.
   gripping comb, never a dot" does.
 - **Type:** faces, sizes, uses. Copy each font and its licence text into `fonts/`. Use only fonts
   from the owner or this machine whose licence (beside the file or in its name table) allows the
-  copy; installed is not enough. Download nothing; if none will do, ask.
+  copy; installed is not enough. Download no file yourself (a web family that a page's `<style>`
+  names is fetched by framevise); if none will do, ask.
 - **Composition:** for each format, the side or view of the subject we see, its share of the frame's
   width and height (enough to read its parts), and where titles and captions sit.
 - **Motion:** what the paint itself does (light, shadow, blur), each with its cause. The movement,

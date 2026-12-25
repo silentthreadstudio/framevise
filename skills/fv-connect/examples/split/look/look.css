@@ -4,3 +4,9 @@ body {
 #root {
   background: #fbeeb8;
 }
+/* LOOK: one blue on pale yellow, nothing else. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.drop,
+.neck {
+  fill: #2338a8;
+}

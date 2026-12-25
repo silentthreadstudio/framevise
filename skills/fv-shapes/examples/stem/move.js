@@ -1,11 +1,6 @@
 // A ball falls into the earth. It was a seed: a stem lifts it out, and unfolds a leaf at each stop.
-// LOOK: warm evening, everything filled, no outlines.
-const EARTH = "#5d3427",
-  STEM = "#1d5c46",
-  LEAF = "#2f8a61",
-  SEED = "#e4502a";
 const { clamp, mix, travel, spring, ring, fall } = fvMotion;
-const { make, put, dot, dotAt, play } = fvPage({ hot: SEED });
+const { make, put, dot, dotAt, play } = fvPage();
 
 // 1 SHAPE: leaves, from the lowest: [px up the stem, side, long, wide]. Unequal on purpose.
 const LEAVES = [
@@ -39,15 +34,20 @@ const born = LEAVES.map(([px]) => {
   return t;
 });
 
-const stemNode = make("path", { fill: STEM });
+const stemNode = make("path", { class: "stalk" });
 const leaves = LEAVES.map(() => ({
-  far: make("path", { fill: STEM }),
-  near: make("path", { fill: LEAF }),
-  rib: make("path", { fill: "none", stroke: STEM, "stroke-width": 9, "stroke-linecap": "round" }),
+  far: make("path", { class: "leaf-far" }),
+  near: make("path", { class: "leaf-near" }),
+  rib: make("path", {
+    class: "leaf-rib",
+    fill: "none",
+    "stroke-width": 9,
+    "stroke-linecap": "round",
+  }),
 }));
-const crumbs = Array.from({ length: 5 }, () => dot(EARTH));
-const seed = dot();
-const earth = make("path", { fill: EARTH });
+const crumbs = Array.from({ length: 5 }, () => dot("crumb"));
+const seed = dot("seed");
+const earth = make("path", { class: "earth" });
 
 play((t) => {
   // It is lifted by what is under it: each push makes the whole stem rock a little.

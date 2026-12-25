@@ -4,3 +4,16 @@ body {
 #root {
   background: #2b1636;
 }
+/* LOOK: fire colours on dark plum, thin gaps instead of outlines. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.blade-odd {
+  fill: #e8743b;
+  stroke: #2b1636;
+}
+.blade-even {
+  fill: #f7b267;
+  stroke: #2b1636;
+}
+.ball {
+  fill: #fff1d6;
+}

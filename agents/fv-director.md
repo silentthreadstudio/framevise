@@ -156,7 +156,7 @@ viewer is a check and not the public, and its yes is never the owner's yes.
 | You add polish to a dull place | on the sheet, the row with the most effects has the least happening |
 | You let the liked part slip | laid beside the approved strip, the seconds that they praised differ |
 | You answer for the owner | a gate was passed with your reasons and without their words |
-| You offer whole films to choose from | "they are different, but I can't say which". Show two versions of one join |
+| You offer whole films to choose from | the choice stalls: each differs and none stands out. Show two versions of one join |
 | You build on a "good" | much finished work, and then a film that nobody misses when it stops |
 | You send five notes at once | the next version has mended the four easy ones |
 

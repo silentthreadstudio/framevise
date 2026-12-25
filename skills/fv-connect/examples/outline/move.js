@@ -1,13 +1,7 @@
 // The ball is caught by a twig and swells into a pear. A pull, a click: the same outline is a bulb.
 // 1 SHAPE: outlines that begin at the top of the neck and go clockwise.
-// LOOK: deep green room, everything else in cream; when lit, it is the lamp.
-const INK = "#f5ecd7",
-  HOT = "#f6c037",
-  WHITE = "#fff6d8",
-  PAPER = "#1f4b43",
-  LEAF = "#7fb38a";
 const { mix, arrive, leave, travel, spring, ring } = fvMotion;
-const { make, put, stroke, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, stroke, play, DUR } = fvPage();
 
 const BALL = "M502 834A46 46 0 0 1 502 926A46 46 0 0 1 502 834Z";
 const PEAR =
@@ -24,19 +18,19 @@ const GROW = 0.05,
   CLICK = 1.95,
   OUT = 3.25;
 const back = make("g");
-const rays = Array.from({ length: 9 }, () => stroke(13));
+const rays = Array.from({ length: 9 }, () => stroke(13, "ray"));
 const hung = make("g");
-const twig = stroke(22, INK, back);
-const stem = stroke(15, INK, hung);
-const leaf = make("path", { d: "M0 0C36 -74 130 -86 176 -40C120 10 50 24 0 0Z", fill: LEAF }, back);
-const body = make("path", { fill: HOT }, hung);
-const shine = stroke(17, WHITE, hung);
-const cap = make(
+const twig = stroke(22, "twig", back);
+const stem = stroke(15, "stem", hung);
+const leaf = make(
   "path",
-  { fill: INK, stroke: INK, "stroke-width": 10, "stroke-linejoin": "round" },
-  hung,
+  { d: "M0 0C36 -74 130 -86 176 -40C120 10 50 24 0 0Z", class: "leaf" },
+  back,
 );
-const threads = [0, 1].map(() => stroke(7, PAPER, hung));
+const body = make("path", { class: "shape" }, hung);
+const shine = stroke(17, "shine", hung);
+const cap = make("path", { class: "cap", "stroke-width": 10, "stroke-linejoin": "round" }, hung);
+const threads = [0, 1].map(() => stroke(7, "thread", hung));
 play((t) => {
   const u = travel(t, GROW, 0.75);
   const c = travel(t, CLICK, CLICK + 0.5);

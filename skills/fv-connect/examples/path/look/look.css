@@ -4,3 +4,17 @@ body {
 #root {
   background: #e9eef0;
 }
+/* LOOK: cool paper, one rail, thin legs far behind. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.rail {
+  stroke: #14213d;
+}
+.leg {
+  stroke: #bccbd4;
+}
+.ball {
+  fill: #f2542d;
+}
+.hole {
+  fill: #e9eef0;
+}

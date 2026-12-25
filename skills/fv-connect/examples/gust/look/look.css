@@ -4,3 +4,38 @@ body {
 #root {
   background: #e9eef0;
 }
+/* LOOK: cloth with a dark edge, three blues, one bright ball. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.wind {
+  stroke: #ffffff;
+}
+.cloud {
+  fill: #ffffff;
+}
+.pole,
+.floor {
+  fill: #14213d;
+  stroke: #14213d;
+}
+.cloth-left {
+  fill: #93a9b8;
+  stroke: #14213d;
+}
+.cloth-right {
+  fill: #ffffff;
+  stroke: #14213d;
+}
+.rope,
+.peg,
+.water-line {
+  stroke: #14213d;
+}
+.beak {
+  fill: #14213d;
+}
+.sea {
+  fill: #3b5173;
+}
+.ball {
+  fill: #f2542d;
+}

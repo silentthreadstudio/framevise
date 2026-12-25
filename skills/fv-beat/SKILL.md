@@ -34,6 +34,9 @@ say what and why. If the owner's own notes ask for it, make it, run
   `left`, `top`, `width`, `height` or `transform` on a box.
 - `look.js` draws **inside** the boxes, as a function of time; the box stays where `move.js` puts
   it.
+- A page copied from `fv-connect` or `fv-shapes` has no boxes, only drawn parts, each with its
+  name as its class. `look.css` paints them by name; `look.js` adds light and shadow to
+  `<svg id="s">`, reading where each part stands after `move.js` has drawn it.
 - A name painted by `::after` in the grey `look.css` is a stand-in: take it out.
 - For a canvas of many parts, call `move.js`'s `place(i, t)`; never work out a place here.
 

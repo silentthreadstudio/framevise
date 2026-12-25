@@ -4,3 +4,26 @@ body {
 #root {
   background: #1f4b43;
 }
+/* LOOK: deep green room, everything else in cream; when lit, it is the lamp. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.ray,
+.twig,
+.stem {
+  stroke: #f5ecd7;
+}
+.leaf {
+  fill: #7fb38a;
+}
+.shape {
+  fill: #f6c037;
+}
+.shine {
+  stroke: #fff6d8;
+}
+.cap {
+  fill: #f5ecd7;
+  stroke: #f5ecd7;
+}
+.thread {
+  stroke: #1f4b43;
+}

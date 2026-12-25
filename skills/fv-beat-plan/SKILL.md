@@ -23,8 +23,9 @@ the number. The story's table, with its seconds, stays in `concepts.md`, where t
 ## 2. The plan
 
 A scene is a file, not a beat of the story: one continuous shot is **one scene**, however long, and
-may hold all the beats (`fv-connect`, "One film, one clock"). End `script.md` with this, one line
-per scene:
+may hold all the beats (`fv-connect`, "One film, one clock"). Of such a film the beat step renders
+all: paint the moment that `Riskiest` names first, look at it, then the rest. End `script.md` with
+this, one line per scene:
 
 ```
 ## Plan
@@ -100,10 +101,10 @@ A scene's folder:
 | `move.js` | where each box is at time `t`. All movement is here |
 | `times.js` | written by `{{profile.cli.name}} cues build`. Never write it |
 | `look/look.css` | paint: colours, type, borders. Nothing in it places, sizes or moves a box |
-| `look/look.js` | draws inside the boxes; empty when there is no canvas |
+| `look/look.js` | draws inside the boxes; in grey it draws nothing |
 
 - Write each file yourself, with no generating script.
-- The grey set, and no other, in a copied example too: background `#16181d`; greys `#3a3f47`,
+- The grey set, and no other, in `look/look.css` (of a copied example too): background `#16181d`; greys `#3a3f47`,
   `#8b929c`, `#eceef1` (text); one accent `#e8a33d`; `Helvetica, Arial, sans-serif`.
 - Text, stand-in names too: a font size at least 1.5 times the format's `floors.textPx`.
 - The page's `data-duration` is the scene's `dur`: change both. The background goes on `#root`; one

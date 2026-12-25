@@ -1,21 +1,18 @@
 // The dot drops inside a ring and strikes its floor. The ring opens, at its own length, into the sea.
 // 1 SHAPE: the length of the line, never changed. 2 PATH: the height at which it lies.
-// LOOK: evening, wine red lines on apricot.
-const INK = "#7a2740",
-  HOT = "#e8472b";
 const { mix, span, arrive, leave, travel, fall, spring, ring, chance } = fvMotion;
-const { make, put, stroke, dot, dotAt, play, DUR } = fvPage({ ink: INK, hot: HOT });
+const { make, put, stroke, dot, dotAt, play, DUR } = fvPage();
 
 const LONG = 1140,
   SEA = 1230;
 const sky = make("clipPath", { id: "sky" });
 make("rect", { x: 0, y: 0, width: 1080, height: SEA }, sky);
 const behind = make("g", { "clip-path": "url(#sky)" });
-const sun = make("ellipse", { fill: HOT }, behind);
-const front = dot();
-const ripples = Array.from({ length: 26 }, () => stroke(9));
-const glints = Array.from({ length: 7 }, () => stroke(13, HOT));
-const line = stroke(18);
+const sun = make("ellipse", { class: "sun" }, behind);
+const front = dot("ball");
+const ripples = Array.from({ length: 26 }, () => stroke(9, "ripple"));
+const glints = Array.from({ length: 7 }, () => stroke(13, "glint"));
+const line = stroke(18, "line");
 // 3 TIMES: struck, gone.
 const HIT = 1.15,
   OUT = 3.2;

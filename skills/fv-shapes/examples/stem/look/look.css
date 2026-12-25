@@ -4,3 +4,22 @@ body {
 #root {
   background: #f8dcb4;
 }
+/* LOOK: warm evening, everything filled, no outlines. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.stalk,
+.leaf-far {
+  fill: #1d5c46;
+}
+.leaf-near {
+  fill: #2f8a61;
+}
+.leaf-rib {
+  stroke: #1d5c46;
+}
+.crumb,
+.earth {
+  fill: #5d3427;
+}
+.seed {
+  fill: #e4502a;
+}

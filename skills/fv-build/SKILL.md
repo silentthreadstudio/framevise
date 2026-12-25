@@ -16,6 +16,7 @@ is left, the step is ready to submit.
 1. Read its page, `move.js` and `beat.json`, the approved scene's `look/`, `stylesheet.md`, and what
    its `techniques` name in `film.json`, opened before you write.
 2. Copy the approved scene's `look/` into this one, then change only what this scene's boxes need.
+   Keep a rule in `look.css` for every class that this scene's `move.js` names.
    Outside `look/`, change only `intendedStill` in `film.json`, for a rest the look leaves still.
 3. In `look.css`, paint only. In `look.js`, draw inside the boxes as a function of time; for a
    canvas, call `move.js`'s `place(i, t)`, never work out a place here:
