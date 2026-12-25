@@ -1,37 +1,42 @@
-// From Earth, Venus comes near, stops, turns back and goes on: five times in eight years.
-const { spring } = fvMotion;
+// From Earth, Venus comes near, seems to stop and turn back, and goes on: five times in eight years.
+const { clamp, mix, spring, travel } = fvMotion;
 const { cues, dur } = sky.times();
 const { loops, name } = sky.JOINS;
-const { LAP, NEAR } = sky;
+const { LAP, MEET, NEAR } = sky;
 
-// Slow at the first loop, so that it is understood; then quick; and slow again at the last.
-const last = NEAR.length - 1;
-const speed = (i) => (i === 0 ? 34 : i === last ? 30 : i === Math.floor(last / 2) ? 420 : 330);
 if (cues.near.length !== NEAR.length)
   throw new Error(`beat.json: "near" needs ${NEAR.length} times, one for each close pass`);
+
+// Slow through the first loop, then a rest, so that it is read. The others are quick between the
+// loops and slow in them: the loop is what counts, not the way there.
+const [first, ...others] = cues.near.map((at, i) => [at, NEAR[i], i ? 110 : 45]);
+const [rest, on] = cues.rest;
 const KEYS = [
   [0, ...loops.day],
-  ...cues.near.map((at, i) => [at, NEAR[i], speed(i)]),
+  first,
+  [rest, NEAR[0] + 0.07 * MEET, 6],
+  [on, NEAR[0] + 0.075 * MEET, 6],
+  ...others,
   [dur, ...name.day],
 ];
 function dayAt(t) {
-  const i = Math.max(
-    1,
-    KEYS.findIndex(([at]) => at > t),
-  );
-  const key = t >= dur ? KEYS.length - 1 : i;
-  return fvMotion.glide(t, KEYS[key - 1], KEYS[key]);
+  const next = KEYS.findIndex(([at]) => at > t);
+  const i = next < 0 ? KEYS.length - 1 : Math.max(1, next);
+  return fvMotion.glide(t, KEYS[i - 1], KEYS[i]);
 }
 
 sky.play((t) => {
   const day = dayAt(t);
+  const speed = (dayAt(t + 0.01) - dayAt(t - 0.01)) / 0.02;
   const done = cues.near.filter((at) => at <= t).length;
   return {
     day,
     stand: 1,
     path: [LAP - 150, day],
     zoom: loops.zoom[0],
-    live: 1,
+    // Only Venus is to be followed: the Sun is dim, and the line fades while it whirls.
+    sunlight: mix(1, name.sunlight, travel(t, 0, 0.8)),
+    live: mix(1, 0.12, clamp((speed - 200) / 250)),
     beads: 1,
     lines: 0.8,
     passes: cues.near.map((at) => spring(t - at, 2.6, 0.5)),

@@ -168,7 +168,7 @@ chord(full, 1.3, [
   [10, 0.06],
 ]);
 
-// The view turns, and turns back. The air is as loud as the turn is fast.
+// The view turns, and at the end one half of it turns back. The air is as loud as the turn is fast.
 const call = by.turn.start + by.turn.cues.call;
 bell(call, note(15), 0.1, { ring: 0.7, pan: -0.2 });
 air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * change("stand", t), 0]);

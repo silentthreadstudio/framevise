@@ -13,8 +13,18 @@ body {
   line-height: 0.98;
   letter-spacing: -0.02em;
 }
+.label {
+  font-size: 84px;
+  white-space: nowrap;
+}
 .count {
   font-size: 84px;
+  color: #a4392a;
+}
+.word-earth {
+  color: #26406e;
+}
+.word-venus {
   color: #a4392a;
 }
 .ring-earth,
@@ -35,7 +45,6 @@ body {
   fill: #33261a;
 }
 .venus,
-.venus-dark,
 .pass {
   fill: #a4392a;
 }

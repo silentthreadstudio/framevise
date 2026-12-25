@@ -33,8 +33,10 @@
   };
 
   const paint = () => {
-    const { lines, state } = sky.now;
     ink.clearRect(0, 0, canvas.width, canvas.height);
+    sky.views.forEach(paintView);
+  };
+  const paintView = ({ lines, state }) => {
     shadow(lines, 5, 8, 5, 0.1);
     shadow(lines, 3, 5, 3, 0.16);
     for (const { from, to, day } of lines) {

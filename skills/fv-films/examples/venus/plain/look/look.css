@@ -13,8 +13,21 @@ body {
   font-weight: 700;
   line-height: 1.08;
 }
+.label {
+  font-size: 60px;
+  white-space: nowrap;
+}
+.tall .label {
+  font-size: 78px;
+}
 .count {
   font-size: 72px;
+  color: #c4781c;
+}
+.word-earth {
+  color: #2f6fc0;
+}
+.word-venus {
   color: #c4781c;
 }
 .ring-earth,
@@ -24,7 +37,6 @@ body {
 }
 .ring-venus,
 .streak,
-.star,
 .thread {
   stroke: #d98a24;
 }
@@ -39,9 +51,6 @@ body {
 .letter,
 .name-venus {
   fill: #d98a24;
-}
-.venus-dark {
-  fill: #1d2433;
 }
 .name-earth,
 .name-venus,

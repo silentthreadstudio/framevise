@@ -86,13 +86,13 @@
         "en": "2,920 days"
       },
       "rose": {
-        "en": "Eight years draw a rose."
+        "en": "In about eight years, a rose."
       },
       "stand": {
         "en": "Now stand on Earth."
       },
       "back": {
-        "en": "Venus nears, then turns back."
+        "en": "Venus seems to turn back."
       },
       "loops": {
         "en": "5 loops"
@@ -101,7 +101,13 @@
         "en": "Five times in eight years."
       },
       "depends": {
-        "en": "It depends where you stand."
+        "en": "The shape depends on where you stand."
+      },
+      "earth": {
+        "en": "from Earth"
+      },
+      "sun": {
+        "en": "from the Sun"
       },
       "word": {
         "en": "VENUS"
@@ -126,7 +132,7 @@
     },
     {
       "id": "rose",
-      "dur": 7,
+      "dur": 6.6,
       "dir": "beats/rose",
       "carries": [
         {
@@ -156,12 +162,12 @@
     },
     {
       "id": "loops",
-      "dur": 6.8,
+      "dur": 7.8,
       "dir": "beats/loops",
       "carries": [
         {
           "element": "lines",
-          "how": "its five near places go back to the Sun and become a star"
+          "how": "the figure divides: one stays with Earth, one goes back to the Sun"
         },
         {
           "element": "sky",
@@ -171,7 +177,7 @@
     },
     {
       "id": "name",
-      "dur": 7.4,
+      "dur": 6.8,
       "dir": "beats/name"
     }
   ],

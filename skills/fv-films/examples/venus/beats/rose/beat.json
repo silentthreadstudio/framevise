@@ -2,11 +2,14 @@
   "id": "rose",
   "triggers": {},
   "cues": {
+    "sun": {
+      "t": 0.95
+    },
     "back": {
-      "t": 3.0
+      "t": 1.4
     },
     "full": {
-      "t": 4.6
+      "t": 4.3
     }
   },
   "sfx": [
@@ -25,19 +28,19 @@
     {
       "id": "days",
       "on": {
-        "t": 0.6
+        "t": 0.2
       },
       "off": {
-        "t": 6.95
+        "t": 6.55
       }
     },
     {
       "id": "rose",
       "on": {
-        "t": 4.5
+        "t": 4.2
       },
       "off": {
-        "t": 6.95
+        "t": 6.55
       }
     }
   ],
@@ -62,7 +65,7 @@
         }
       },
       "from": {
-        "t": 2.4
+        "t": 1.0
       },
       "glance": "the drawn figure: hundreds of thin lines and points, and no words in it"
     }

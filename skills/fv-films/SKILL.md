@@ -9,13 +9,14 @@ metadata:
 # A whole film to copy
 
 `examples/venus/` is 30 seconds, 16:9 and 9:16. One line is drawn from Earth to Venus, then one
-more each four days. After eight years there is a rose. Seen from Earth, the same lines are five
-loops. Five scenes, one camera, one clock, no cut that shows.
+more each four days. In about eight years there is a rose. Seen from Earth, the same lines are five
+loops. At the end both stand side by side, and one light runs through the same lines in both. Five
+scenes, one camera, one clock, no cut that shows.
 
 ## Run it
 
 1. Copy what is inside `<this skill>/examples/venus/` into your film's folder, which `framevise new`
-   made.
+   made, but not `critique/`: those are the rounds of this film, not of yours.
 2. `sh share.sh plain` puts the shared scripts and the animatic's paint into every scene. A page may
    load only what lies beside it, so without this no page works.
 3. `framevise cues build`, then `node sound.mjs`, then add each file of `made/` once:
@@ -35,6 +36,7 @@ loops. Five scenes, one camera, one clock, no cut that shows.
 | `looks/thread/look/` | the second look: thread and pins, where the first is light | a look to offer |
 | `sound.mjs` | plays every `move.js` without a picture and makes a sound from its numbers | other instruments |
 | `sketches/venus/` | the storyboard: six held pictures in plain shapes | another story |
+| `critique/rounds/film/` | what a viewer found weak, what was redone, and what was better | nothing: read it before your own rounds |
 | `research/` | each number with its source, and the script that counts the rest | your own sources |
 
 ## Make it another subject
@@ -66,8 +68,16 @@ Change one thing, render that scene, look, then change the next.
   it changes there. The scene before ends in it and the scene after begins in it.
 - **One thing first** (must). One line, seen close, with three seconds of its own. 730 lines mean
   something only to somebody who has understood one.
-- **Something always moves** (good). At rest the planets go on slowly; where they wait for a line, the
-  camera comes nearer. No picture is frozen.
+- **What the words say must be true in that second** (must). When the counter stands, the planets
+  stand. Venus only seems to turn back, so the title says "seems".
+- **One thing moves at a time** (must). While Venus is to be followed, the Sun is dim and the line
+  fades. After the first loop there is a rest, so that it is read before the others come.
+- **Nobody leaves the stage** (must). While the camera moves back, both planets stay in the frame in
+  each format. Count it from `place` for each frame; do not judge it from one picture.
+- **The end shows, then says** (must). Two shapes side by side, each with its name; then the sentence;
+  then the word. `sky.play` is called twice in `beats/name/move.js`: one drawing, two views.
+- **Something always moves** (good). At rest the camera still comes a little nearer. At the end the
+  light in the lines goes on.
 - **A quiet second before the turn** (good). Picture and sound both rest; so the turn is felt.
 - **No sound without a cause** (must). A bell is a line that was born, and its height is the length of
   that line. When a time in the picture moves, run `node sound.mjs` again, and add the files under

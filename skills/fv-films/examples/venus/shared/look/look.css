@@ -17,11 +17,27 @@ body {
 .wide .title {
   font-size: 86px;
 }
+.label {
+  font-size: 60px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.tall .label {
+  font-size: 78px;
+}
 .count {
   font-size: 76px;
   font-weight: 500;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  color: #f7c25c;
+}
+/* A name in a title has the colour of its planet. */
+.word-earth {
+  color: #6fb7ff;
+}
+.word-venus {
   color: #f7c25c;
 }
 .ring-earth {
@@ -46,12 +62,6 @@ body {
 .venus {
   fill: #f7c25c;
 }
-.venus-dark {
-  fill: #18213a;
-  stroke: #f7c25c;
-  stroke-width: 2;
-  stroke-opacity: 0.7;
-}
 .pass,
 .letter {
   fill: #f7c25c;
@@ -59,7 +69,6 @@ body {
 .call {
   stroke: #6fb7ff;
 }
-.star,
 .thread {
   stroke: #f7c25c;
 }

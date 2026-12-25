@@ -10,7 +10,7 @@
     "measurement": "eight-years"
   },
   {
-    "claim": "Eight years",
+    "claim": "In about eight years",
     "where": "script.md",
     "measurement": "eight-years"
   },
@@ -27,14 +27,14 @@
     }
   },
   {
-    "claim": "at 4.6 s",
+    "claim": "at 4.3 s",
     "where": "script.md",
     "notAClaim": {
       "reason": "a time in the film"
     }
   },
   {
-    "claim": "Venus nears, then turns back",
+    "claim": "Venus seems to turn back",
     "where": "script.md",
     "source": {
       "url": "https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html",

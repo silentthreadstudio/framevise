@@ -22,5 +22,11 @@ Source: https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html
   how far they are from a circle (0 is a circle), and the path of Venus is tilted by 3.4 degrees.
 - After 2,920 days both planets are about 2 degrees short of their first place. The film takes this
   away while the view turns, so that the second eight years run exactly over the first.
-- Discs are far too large for their distances. The part of Venus in sunlight is true, and so is how
-  its size changes seen from Earth.
+- Discs are far too large for their distances, and their sizes mean nothing.
+
+## What the words must not say
+
+- Venus never turns back. It only seems to, in our sky, while it overtakes us on the inside. So the
+  film says "seems to turn back".
+- The rose does not close to the day: eight of our years are 2,922 days, thirteen of Venus are 2,921,
+  and the film stops at 2,920. So it says "in about eight years".

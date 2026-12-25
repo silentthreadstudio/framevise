@@ -6,25 +6,28 @@
       "t": 0.15
     },
     "there": {
-      "t": 1.95
+      "t": 2.0
     },
     "letter": [
       {
-        "t": 1.95
+        "t": 3.0
       },
       {
-        "t": 2.19
+        "t": 3.2
       },
       {
-        "t": 2.43
+        "t": 3.4
       },
       {
-        "t": 2.67
+        "t": 3.6
       },
       {
-        "t": 2.91
+        "t": 3.8
       }
-    ]
+    ],
+    "round": {
+      "t": 15
+    }
   },
   "sfx": [
     {
@@ -35,17 +38,35 @@
       "asset": "movement-name",
       "gainDb": 0,
       "kind": "action",
-      "what": "one bell for each letter that lands, then the last chord"
+      "what": "air while the figure divides, one bell for each letter that lands, then the last chord"
     }
   ],
   "text": [
     {
-      "id": "depends",
+      "id": "earth",
       "on": {
-        "t": 0.35
+        "t": 1.4
       },
       "off": {
-        "t": 7.4
+        "t": 6.8
+      }
+    },
+    {
+      "id": "sun",
+      "on": {
+        "t": 1.8
+      },
+      "off": {
+        "t": 6.8
+      }
+    },
+    {
+      "id": "depends",
+      "on": {
+        "t": 2.2
+      },
+      "off": {
+        "t": 6.8
       }
     }
   ],
@@ -69,7 +90,50 @@
           "h": 1060
         }
       },
+      "to": {
+        "t": 1.4
+      },
       "glance": "the drawn figure: hundreds of thin lines and points, and no words in it"
+    },
+    {
+      "box": {
+        "16x9": {
+          "x": 140,
+          "y": 366,
+          "w": 648,
+          "h": 648
+        },
+        "9x16": {
+          "x": 51,
+          "y": 641,
+          "w": 588,
+          "h": 588
+        }
+      },
+      "from": {
+        "t": 1.4
+      },
+      "glance": "the drawn figure: hundreds of thin lines and points, and no words in it: the loops"
+    },
+    {
+      "box": {
+        "16x9": {
+          "x": 1132,
+          "y": 366,
+          "w": 648,
+          "h": 648
+        },
+        "9x16": {
+          "x": 476,
+          "y": 1206,
+          "w": 588,
+          "h": 588
+        }
+      },
+      "from": {
+        "t": 1.4
+      },
+      "glance": "the drawn figure: hundreds of thin lines and points, and no words in it: the rose"
     }
   ]
 }
