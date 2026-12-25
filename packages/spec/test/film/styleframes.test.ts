@@ -26,6 +26,35 @@ describe("StyleframePlan", () => {
   });
 });
 
+describe("StyleframePlan of the looks of one moment", () => {
+  const row = (look: string, more: object = {}) => ({ ...moment, id: look, look, ...more });
+  const said = (...moments: unknown[]) => {
+    const { error } = StyleframePlan.safeParse({ moments });
+    return (error?.issues ?? []).map(({ path, message }) => `${path.join("/")}: ${message}`);
+  };
+
+  test("takes 2 or 3 looks of one scene at one second", () => {
+    assert.deepEqual(said(row("ink"), row("paper")), []);
+    assert.deepEqual(said(row("ink"), row("paper"), row("wire")), []);
+  });
+
+  test("refuses one look, and four", () => {
+    const planned = "moments: the moment is shown in 2 or 3 looks, and";
+    assert.deepEqual(said(row("ink")), [`${planned} 1 is planned`]);
+    const four = ["ink", "paper", "wire", "clay"].map((look) => row(look));
+    assert.deepEqual(said(...four), [`${planned} 4 are planned`]);
+  });
+
+  test("refuses another second, another scene and an id that is not the look's name", () => {
+    const same = "every look shows the one moment, b1-open at 0 s";
+    assert.deepEqual(said(row("ink"), row("paper", { t: 0.5 })), [`moments/1/t: ${same}`]);
+    assert.deepEqual(said(row("ink"), row("paper", { beat: "b2" })), [`moments/1/beat: ${same}`]);
+    assert.deepEqual(said(row("ink"), row("paper", { id: "second" })), [
+      "moments/1/id: the row of a look has the look's name as its id: paper",
+    ]);
+  });
+});
+
 describe("StyleframePlan of as many moments as a file of 1 MiB holds", () => {
   test("is checked in one pass, and names the repeated one", () => {
     const moments = Array.from({ length: 26_000 }, (_, i) => ({ ...moment, id: i.toString(36) }));
