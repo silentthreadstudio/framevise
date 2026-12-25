@@ -675,6 +675,63 @@ describe("what comes back to the owner", () => {
     });
   });
 
+  for (const opened of [true, false]) {
+    test(`an animatic sent before a new storyboard is asked again, its gate ${opened ? "waiting" : "not opened"}`, async () => {
+      await withFixture(async (f) => {
+        const call = machine(f);
+        await approveUpTo(call, "script");
+        await call((p) => p.submit("script"));
+        if (opened) await call((p) => p.openGate("script"));
+        append(f, "concepts.md");
+        assert.ok((await call((p) => p.submit("concept"))).ok);
+        await call((p) => p.decide("demo.concept", "approve"));
+
+        await assert.rejects(
+          call((p) => p.decide("demo.animatic", "approve")),
+          RefusalError,
+        );
+        assert.equal((await call((p) => p.next()))?.step, "script");
+        assert.ok((await call((p) => p.submit("script"))).ok);
+        await call((p) => p.openGate("script"));
+        await call((p) => p.decide("demo.animatic", "approve"));
+        assert.equal((await call((p) => p.next()))?.step, "styleframes");
+      });
+    });
+  }
+
+  test("a storyboard opened again by its notes alone says that concept.json must follow", async () => {
+    for (const [changed, told] of [
+      [["concepts.md"], true],
+      [["concepts.md", "concept.json"], false],
+    ] as const) {
+      await withFixture(async (f) => {
+        const call = machine(f);
+        await approveUpTo(call, "styleframes");
+        for (const path of changed) append(f, path);
+        await assert.rejects(
+          call((p) => p.submit("styleframes")),
+          RefusalError,
+        );
+        const said = (await call((p) => p.next()))?.brief?.join("\n") ?? "";
+        assert.match(said, /concept is asked again, because its inputs changed: /);
+        assert.equal(/but not concept\.json, which must tell a new story too/.test(said), told);
+      });
+    }
+  });
+
+  test("an earlier film's grey film that waits stands through a new concept's approval", async () => {
+    await withFixture(async (f) => {
+      const call = machine(f, earlierGraph());
+      await approveUpTo(call, "script");
+      await call((p) => p.submit("script"));
+      await call((p) => p.openGate("script"));
+      append(f, "concepts.md");
+      await call((p) => p.submit("concept"));
+      await call((p) => p.decide("demo.concept", "approve"));
+      assert.equal((await call((p) => p.decide("demo.animatic", "approve"))).status, "decided");
+    });
+  });
+
   for (const [name, order] of Object.entries(EARLIER_ORDERS)) {
     const graph = earlierGraph(order);
     const inOrder = (gates: string[]) =>

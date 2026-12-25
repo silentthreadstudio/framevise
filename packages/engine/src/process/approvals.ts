@@ -5,7 +5,14 @@
 import type { Gate, Stage, Verdict } from "@framevise/spec";
 import type { openGates } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
-import { approvalsOf, changedInputs, type Inputs, recordable, restsOn } from "./inputs.ts";
+import {
+  approvalsOf,
+  changedInputs,
+  type Inputs,
+  picksItsLook,
+  recordable,
+  restsOn,
+} from "./inputs.ts";
 import { RefusalError } from "./refusal.ts";
 
 export type GateState = "unopened" | "pending" | "approve" | "changes" | "skipped";
@@ -96,8 +103,10 @@ export function openApprovals({
   };
   /**
    * Journaled with the approval of `id`, after it: its inputs, and, when it answers a redo or a
-   * reopening, each later approval kept or opened again. Returns the gate rows that go with them,
-   * the current stage's skipped gate among them unless a reopened gate comes first.
+   * reopening, each later approval kept or opened again. A later step sent before it and not yet
+   * decided is asked again too, in a film that picks its look from stills; an earlier film's stands.
+   * Returns the gate rows that go with them, the current stage's skipped gate among them unless a
+   * reopened gate comes first.
    */
   const afterApproval = (id: string) => (): Gate[] => {
     const all = views();
@@ -118,6 +127,18 @@ export function openApprovals({
     let first = all.length;
     for (const v of verdicts.length > 1 ? all.slice(at + 1) : []) {
       const gate = v.gate;
+      const waits = v.submitted && gate?.state !== "approve" && gate?.state !== "skipped";
+      if (gate && waits && !lab && inputsNow && picksItsLook(stages)) {
+        const reason = `it was made before the ${approved?.stage.id} was approved again`;
+        journal.appendApproval(film, { gate_id: gate.id, what: "reopened", reason, resend: true });
+        // One never opened stays so: the owner is not told of what he was never shown.
+        if (gate.state === "pending") {
+          review.push({ gate_id: gate.id, stage: v.stage.id, status: "pending" });
+        }
+        asked.add(v.stage.id);
+        first = Math.min(first, v.index);
+        continue;
+      }
       if (gate?.state !== "approve") continue;
       const changed = changedSince({ ...v, gate });
       const from = restsOn(stages, v.stage.id).find((stage) => asked.has(stage));
@@ -176,7 +197,11 @@ export function openApprovals({
     for (const v of earlier) {
       const changed = changedSince(v);
       if (!changed || changed.length === 0) continue;
-      reopen(v, `its inputs changed: ${listed(changed)}`);
+      // What follows the storyboard rests on `concept.json` alone, so a story told only in the notes
+      // would leave the old animatic standing.
+      const untold = changed.includes("concepts.md") && !changed.includes("concept.json");
+      const why = untold ? ", but not concept.json, which must tell a new story too" : "";
+      reopen(v, `its inputs changed: ${listed(changed)}${why}`);
       return { stage: v.stage.id, gate: v.gate.slug, changed };
     }
     const own = named === "film" ? earlier.find((v) => v.stage.id === named) : undefined;
