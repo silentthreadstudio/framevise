@@ -48,7 +48,9 @@ as many as it needs (step 8). `<place>` is `animatic`, `beat` or `film`.
    that it calls wrong you check yourself, at the source, before you change it.
 4. **Keep the old one:** `mkdir -p turns/polish-1`, then copy there the folder of each scene you will touch,
    `film.json`, and the video as `old.mp4`.
-5. **Redo only those moments,** section 3. Then `cues build`, `render`, `mix`, `assemble`.
+5. **Redo only those moments,** section 3. You run the round: viewers, round files, `submit`. Give a join or movement to
+   `fv-animator`, paint and light to `fv-beat-builder`, words and sound of the animatic to `fv-storyteller`; without
+   agents, or for something small, do it yourself. Then `cues build`, `render`, `mix`, `assemble`.
 6. **Old beside new, blind.** Another new viewer gets both under each other, one `--strip` for each moment, again with
    every path, and is told the ranges only, not what to look for there:
    ```sh
