@@ -68,12 +68,10 @@ for (let i = 0; i < 10; i++) {
   );
 }
 
+// The words come out from under the slot's lower edge, all lines of it.
+const HIGH = 130 * say.lines.length;
 const slot = make("clipPath", { id: "slot" });
-make(
-  "rect",
-  { x: 0, y: say.y - 104, width: W, height: 130 * say.lines.length, class: "cut" },
-  slot,
-);
+make("rect", { x: 0, y: say.y - 104, width: W, height: HIGH, class: "cut" }, slot);
 const words = make("g", { "clip-path": "url(#slot)" });
 const said = say.lines.map((line) => {
   const node = make("text", { x: say.x, class: "words" }, words);
@@ -145,7 +143,7 @@ play((t) => {
       say.x - 60 - cx,
       cx - say.x - 860,
       say.y - 130 - cy,
-      cy - say.y - 130 * say.lines.length + 80,
+      cy - say.y - HIGH + 80,
     );
     put(n, { cx, cy, r: (1.6 + 3.4 * near * near) * span(off, 0, 40) });
   });
@@ -229,6 +227,6 @@ play((t) => {
   });
 
   said.forEach((n, i) => {
-    put(n, { y: say.y + 120 * i + 130 * (1 - arrive(t, 2.9 + 0.12 * i, 3.4 + 0.12 * i)) });
+    put(n, { y: say.y + 120 * i + (HIGH + 10) * (1 - arrive(t, 2.9 + 0.12 * i, 3.4 + 0.12 * i)) });
   });
 });
