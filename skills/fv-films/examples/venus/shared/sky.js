@@ -46,6 +46,19 @@ globalThis.sky = (() => {
   /** The days of the close passes in the second round. */
   const NEAR = Array.from({ length: Math.round(LAP / MEET) }, (_, i) => LAP + (i + 1) * MEET);
 
+  /** Seen from Earth, Venus goes back past the line on which it was nearest. When it is on this line
+      again, its way has crossed itself: the loop is closed, 43 days after the close pass. */
+  const CLOSES = (() => {
+    const [toX, toY] = lineOf(NEAR[0]).reduce(([ex, ey], [vx, vy]) => [vx - ex, vy - ey]);
+    const side = (after) => {
+      const [[ex, ey], [vx, vy]] = lineOf(NEAR[0] + after);
+      return Math.sign(toX * (vy - ey) - toY * (vx - ex));
+    };
+    let days = 1;
+    while (side(days) === side(1)) days += 0.1;
+    return days;
+  })();
+
   /** How fast the light runs through the finished lines: days in a second. */
   const LIGHT = 195;
 
@@ -57,7 +70,7 @@ globalThis.sky = (() => {
     rose: { day: [40, 30], zoom: [0.14, -0.15], x: [0.6 - MID, 0.25], y: [-0.1, 0.08] },
     turn: { day: [LAP, 0], zoom: [0.08, 0.012] },
     loops: { day: [LAP + 292, 200], zoom: [0.08, 0] },
-    name: { day: [2 * LAP + 0.07 * MEET, 5], zoom: [0.08, 0] },
+    name: { day: [2 * LAP + CLOSES + 8, 5], zoom: [0.08, 0] },
   };
   /** One value from one join to another, or to any [value, change in a second]. */
   const between = (t, from, to, a, b) => fvMotion.glide(t, [from, ...a], [to, ...b]);
@@ -215,9 +228,9 @@ globalThis.sky = (() => {
       const stood = seen(VENUS, s.still[0]);
       const reach = now.map((v, i) => mix(v, stood[i], 1.5 * s.still[1]));
       put(still, { d: `M${now.join(" ")}L${reach.join(" ")}`, opacity: s.still[1] > 0 ? 1 : 0 });
-      // How far Venus has gone back from there: the space between the two lines.
+      // How far Venus has gone back from there: all that the line has passed over.
       put(swing, {
-        d: `M${now.join(" ")}L${stood.join(" ")}L${then.join(" ")}Z`,
+        d: `M${now.join(" ")}${path(VENUS, s.still[0], s.day, 2).replace("M", "L")}Z`,
         opacity: s.still[1],
       });
       dotAt(sun, ...centre, 15 * big);
@@ -244,7 +257,7 @@ globalThis.sky = (() => {
       // The loops that count: each is drawn once more, thick, when it has closed.
       loops.forEach((node, i) => {
         const there = s.loops?.[i] ?? 0;
-        if (there) put(node, { d: path(VENUS, NEAR[i] - 34, NEAR[i] + 34, 2) });
+        if (there) put(node, { d: path(VENUS, NEAR[i] - CLOSES, NEAR[i] + CLOSES, 2) });
         put(node, { opacity: there });
       });
 
@@ -289,6 +302,7 @@ globalThis.sky = (() => {
     MEET,
     MID,
     NEAR,
+    CLOSES,
     LINES,
     LIGHT,
     views,
