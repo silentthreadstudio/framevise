@@ -40,17 +40,38 @@ export type Input =
 
 /**
  * By step, what its approval rests on. `script` is the grey film: no cue, beat length or page of
- * it counts (D128). A step not listed rests on its own outputs.
+ * it counts (D128). A step not listed rests on its own outputs. `research` and `look` have an
+ * approval in an earlier film only, whose `styleframes` rests on `STILLS_OF_ONE_LOOK`.
  */
 export const APPROVAL_INPUTS: Record<string, readonly Input[]> = {
   research: ["idea.md", "research outputs"],
   concept: ["research outputs", "concept outputs"],
   script: ["the concept", "source list", "source files", "music"],
   look: ["the concept", "look outputs"],
-  styleframes: ["look outputs", "styleframes outputs"],
+  // Never the look: it is written from the pick, and must not open that pick again.
+  styleframes: ["the concept", "styleframes outputs"],
   beat: ["look outputs", "styleframes outputs", "beat videos"],
   film: ["look outputs", "film videos"],
 };
+
+/** What the stills rest on in a film whose look was written before them. */
+const STILLS_OF_ONE_LOOK: readonly Input[] = ["look outputs", "styleframes outputs"];
+
+/**
+ * Whether a film with these steps has its look picked from style frames and written down after:
+ * today's order. In the earlier ones, and an imported film's, the look is written first.
+ */
+export function picksItsLook(stages: readonly { id: string }[]): boolean {
+  const at = (id: string) => stages.findIndex((s) => s.id === id);
+  return at("styleframes") >= 0 && at("styleframes") < at("look");
+}
+
+/** What the approval of `step` rests on in a film with these steps; undefined for its own outputs. */
+export const approvalRests = (
+  stages: readonly { id: string }[],
+  step: string,
+): readonly Input[] | undefined =>
+  step === "styleframes" && !picksItsLook(stages) ? STILLS_OF_ONE_LOOK : APPROVAL_INPUTS[step];
 
 /**
  * By step, the files compared between its submit and its approval alone: the script the owner reads
@@ -84,9 +105,9 @@ const MADE_BY: Partial<Record<Input, string>> = {
   "styleframes outputs": "styleframes",
 };
 
-/** The other steps whose work the approval of `step` rests on. */
-export const restsOn = (step: string): string[] =>
-  (APPROVAL_INPUTS[step] ?? []).flatMap((input) => {
+/** The other steps whose work the approval of `step` rests on, in a film with these steps. */
+export const restsOn = (stages: readonly { id: string }[], step: string): string[] =>
+  (approvalRests(stages, step) ?? []).flatMap((input) => {
     const made = MADE_BY[input];
     return made === undefined || made === step ? [] : [made];
   });

@@ -22,7 +22,7 @@ import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { soundOf } from "../media/sound.ts";
 import {
-  APPROVAL_INPUTS,
+  approvalRests,
   approvalsOf,
   type Input,
   type Inputs,
@@ -365,7 +365,7 @@ async function collect(
     "beat videos": () => videos("beats"),
     "film videos": () => videos("film"),
   };
-  const row = APPROVAL_INPUTS[stage];
+  const row = approvalRests(stages, stage);
   if (row) for (const input of row) await read[input]();
   else {
     for (const at of outputs(stage)) {

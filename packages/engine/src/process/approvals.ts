@@ -112,6 +112,7 @@ export function openApprovals({
     }
     const { resendAt, earlierAt } = approvalsOf(journal, film, id);
     const redo = verdicts.at(-2) === "changes" || resendAt > earlierAt;
+    const stages = all.map((v) => v.stage);
     const review: Gate[] = [];
     const asked = new Set<string>();
     let first = all.length;
@@ -119,7 +120,7 @@ export function openApprovals({
       const gate = v.gate;
       if (gate?.state !== "approve") continue;
       const changed = changedSince({ ...v, gate });
-      const from = restsOn(v.stage.id).find((stage) => asked.has(stage));
+      const from = restsOn(stages, v.stage.id).find((stage) => asked.has(stage));
       let why: string | undefined;
       if (changed === undefined) {
         // Nothing to compare: only a redo asks for it again.

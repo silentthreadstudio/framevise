@@ -150,7 +150,7 @@ function decide(w: Walk, mode: Mode, slug: string, verdict: Verdict): Outcome {
     const now = stateOf(w.rig, later);
     if (before.get(later) === "approve" && now !== "approve") {
       if (w.files && changedOf(later)?.length === 0) {
-        const from = restsOn(idOf(later)).some((id) => asked.has(id));
+        const from = restsOn(w.stages, idOf(later)).some((id) => asked.has(id));
         assert.ok(from, why(w, `B3 ${later} asked again though nothing it rests on changed`));
       }
       asked.add(idOf(later));

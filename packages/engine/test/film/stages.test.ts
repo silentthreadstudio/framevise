@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
 import { briefFor } from "../../src/film/briefs/index.ts";
-import { importedDefinition, NONE, stageGraph } from "../../src/film/stages.ts";
+import { currentDefinition, importedDefinition, NONE, stageGraph } from "../../src/film/stages.ts";
 import { ASSEMBLE_KIND } from "../../src/jobs/assemble.ts";
 import { HYPERFRAMES_KIND } from "../../src/jobs/hyperframes.ts";
 import { VOICE_KIND } from "../../src/jobs/local-voice.ts";
 import { MIX_KIND } from "../../src/jobs/mix.ts";
+import { EARLIER_ORDERS, earlierGraph } from "../process/earlier.ts";
 
 const gates = (definition: ProcessDefinition) =>
   definition.stages.flatMap((s) => (s.gate ? [s.gate] : []));
@@ -97,11 +98,11 @@ describe("stageGraph", () => {
     }
   });
 
-  test("runs the grey film before the look, in film mode", () => {
+  test("has the look picked from stills, then written down, over the approved animatic", () => {
     const graph = ProcessDefinition.parse(stageGraph());
     assert.equal(graph.mode, "film");
     const order =
-      "research concept script look styleframes beat build assemble critique film package publish";
+      "research concept script styleframes look beat build assemble critique film package publish";
     assert.deepEqual(
       graph.stages.map((s) => s.id),
       order.split(" "),
@@ -133,16 +134,8 @@ describe("stageGraph", () => {
     assert.deepEqual(film?.expects, ["film/renders/"]);
   });
 
-  test("opens exactly the gates of D81 and D93", () => {
-    assert.deepEqual(gates(stageGraph()), [
-      "research",
-      "concept",
-      "animatic",
-      "look",
-      "styleframes",
-      "beat",
-      "film",
-    ]);
+  test("opens exactly five gates", () => {
+    assert.deepEqual(gates(stageGraph()), ["concept", "animatic", "styleframes", "beat", "film"]);
   });
 
   test("expects the film folder's paths, and no source's files", () => {
@@ -150,7 +143,7 @@ describe("stageGraph", () => {
     assert.deepEqual(paths.concept, ["concepts.md", "concept.json", "sketches/"]);
     assert.ok(!paths.research?.includes("checks/"));
     assert.deepEqual(paths.look, ["stylesheet.md", "film.json"]);
-    assert.deepEqual(paths.styleframes, ["styleframes/"]);
+    assert.deepEqual(paths.styleframes, ["styleframes/", "looks/"]);
   });
 
   test("allows assemble at the script, beat, assemble and film steps", () => {
@@ -168,5 +161,31 @@ describe("stageGraph", () => {
     assert.deepEqual(expects(lab).concept, ["research/concepts.md"]);
     assert.deepEqual(expects(lab).script, ["research/script.md", "timeline/words.json"]);
     assert.equal(gates(lab).length, 9);
+  });
+});
+
+describe("the graph of a film made in an earlier order", () => {
+  const SEVEN = ["animatic", "beat", "concept", "film", "look", "research", "styleframes"];
+
+  for (const [name, order] of Object.entries(EARLIER_ORDERS)) {
+    test(`${name}: keeps its order and its seven gates, with skills that ship`, () => {
+      const graph = earlierGraph(order);
+      assert.deepEqual(
+        graph.stages.map((s) => s.id),
+        order,
+      );
+      assert.deepEqual(gates(graph).sort(), SEVEN);
+      for (const { id, skill } of graph.stages) {
+        assert.ok(skill === NONE || skillShips(skill), `${id}: no skills/${skill}`);
+      }
+      const skills = Object.fromEntries(graph.stages.map((s) => [s.id, s.skill]));
+      assert.equal(skills.look, "fv-styleframes");
+      assert.equal(skills.build, "fv-beat");
+      assert.deepEqual(expects(graph).styleframes, ["styleframes/"]);
+    });
+  }
+
+  test("a new film's graph is loaded as it is stored", () => {
+    assert.deepEqual(currentDefinition(stageGraph(), ["concept", "styleframes"]), stageGraph());
   });
 });

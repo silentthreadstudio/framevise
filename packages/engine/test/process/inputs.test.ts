@@ -25,8 +25,11 @@ import { appendAssets } from "../../src/manifest/index.ts";
 import { approvalInputs, PICTURE_METHOD, SOUND_METHOD } from "../../src/process/hashes.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
 import { APPROVAL_INPUTS, changedInputs, recordedInputs } from "../../src/process/inputs.ts";
+import { EARLIER_ORDERS, earlierGraph } from "./earlier.ts";
 
 const STAGES = stageGraph().stages;
+/** The steps of a film whose look was approved before its stills. */
+const EARLIER = earlierGraph().stages;
 
 type Json = Record<string, unknown>;
 
@@ -86,6 +89,7 @@ async function withFixture(fn: (f: Fixture) => Promise<void>): Promise<void> {
     "stylesheet.md",
     "styleframes/plan.json",
     "styleframes/hook/9x16.png",
+    "looks/amber/look/look.css",
     "assets/tape.json",
     "sound/song.wav",
     "beats/b1/renders/b1-9x16.mp4",
@@ -129,12 +133,8 @@ async function withFixture(fn: (f: Fixture) => Promise<void>): Promise<void> {
 }
 
 /** For each approval: a file of each of its inputs, and the name a change to it goes by. */
-const FILES: Record<string, [path: string, named: string][]> = {
-  research: [
-    ["idea.md", "idea.md"],
-    ["research/subject.md", "research/subject.md"],
-    ["research/measurements/one.md", "research/measurements/one.md"],
-  ],
+type Files = Record<string, [path: string, named: string][]>;
+const FILES: Files = {
   concept: [
     ["research/audience.md", "research/audience.md"],
     ["concepts.md", "concepts.md"],
@@ -145,13 +145,10 @@ const FILES: Record<string, [path: string, named: string][]> = {
     ["assets/tape.json", "assets/tape.json"],
     ["sound/song.wav", "sound/song.wav"],
   ],
-  look: [
-    ["concept.json", "concept.json"],
-    ["stylesheet.md", "stylesheet.md"],
-  ],
   styleframes: [
-    ["stylesheet.md", "stylesheet.md"],
+    ["concept.json", "concept.json"],
     ["styleframes/hook/9x16.png", "styleframes/hook/9x16.png"],
+    ["looks/amber/look/look.css", "looks/amber/look/look.css"],
   ],
   beat: [
     ["stylesheet.md", "stylesheet.md"],
@@ -164,48 +161,75 @@ const FILES: Record<string, [path: string, named: string][]> = {
   ],
 };
 
+/** The approvals an earlier film has of its own, or that rest on something else in it. */
+const EARLIER_FILES: Files = {
+  research: [
+    ["idea.md", "idea.md"],
+    ["research/subject.md", "research/subject.md"],
+    ["research/measurements/one.md", "research/measurements/one.md"],
+  ],
+  look: [
+    ["concept.json", "concept.json"],
+    ["stylesheet.md", "stylesheet.md"],
+  ],
+  styleframes: [
+    ["stylesheet.md", "stylesheet.md"],
+    ["styleframes/hook/9x16.png", "styleframes/hook/9x16.png"],
+  ],
+};
+
 describe("the inputs of each approval", () => {
-  test("the table has a row for every approval of a new film, and each row is tried", () => {
-    const gated = STAGES.filter((s) => s.gate).map((s) => s.id);
-    assert.deepEqual(Object.keys(APPROVAL_INPUTS), gated);
-    assert.deepEqual(Object.keys(FILES), gated);
+  test("the table has a row for every approval, and each row is tried", () => {
+    const gated = (stages: typeof STAGES) => stages.filter((s) => s.gate).map((s) => s.id);
+    assert.deepEqual(Object.keys(FILES), gated(STAGES));
+    assert.deepEqual(Object.keys(APPROVAL_INPUTS), gated(EARLIER));
+    const tried = Object.keys({ ...FILES, ...EARLIER_FILES });
+    assert.deepEqual(tried.sort(), gated(EARLIER).sort());
   });
 
-  for (const [stage, files] of Object.entries(FILES)) {
-    test(`${stage}: nothing changed names nothing`, async () => {
-      await withFixture(async (f) => {
-        const recorded = await f.inputs(stage);
-        assert.ok(Object.keys(recorded).length > 0);
-        assert.deepEqual(changedInputs(recorded, await f.inputs(stage)), []);
-      });
-    });
-    for (const [path, named] of files) {
-      test(`${stage}: ${path} changed, missing and put back`, async () => {
+  for (const [of, stages, table] of [
+    ["", STAGES, FILES],
+    ["an earlier film's ", EARLIER, EARLIER_FILES],
+  ] as const) {
+    for (const [stage, files] of Object.entries(table)) {
+      test(`${of}${stage}: nothing changed names nothing`, async () => {
         await withFixture(async (f) => {
-          const recorded = await f.inputs(stage);
-          const before = readFileSync(join(f.dir, path), "utf8");
-          f.write(path, `${before} changed`);
-          assert.ok(changedInputs(recorded, await f.inputs(stage)).includes(named), "changed");
-          f.remove(path);
-          assert.ok(changedInputs(recorded, await f.inputs(stage)).includes(named), "missing");
-          f.write(path, before);
-          assert.deepEqual(changedInputs(recorded, await f.inputs(stage)), [], "put back");
+          const recorded = await f.inputs(stage, stages);
+          assert.ok(Object.keys(recorded).length > 0);
+          assert.deepEqual(changedInputs(recorded, await f.inputs(stage, stages)), []);
         });
       });
+      for (const [path, named] of files) {
+        test(`${of}${stage}: ${path} changed, missing and put back`, async () => {
+          await withFixture(async (f) => {
+            const recorded = await f.inputs(stage, stages);
+            const changed = async () => changedInputs(recorded, await f.inputs(stage, stages));
+            const before = readFileSync(join(f.dir, path), "utf8");
+            f.write(path, `${before} changed`);
+            assert.ok((await changed()).includes(named), "changed");
+            f.remove(path);
+            assert.ok((await changed()).includes(named), "missing");
+            f.write(path, before);
+            assert.deepEqual(await changed(), [], "put back");
+          });
+        });
+      }
     }
   }
 
   test("the look's part of film.json is its colours, type and floors", async () => {
     await withFixture(async (f) => {
       for (const stage of ["look", "styleframes", "beat", "film"]) {
-        const recorded = await f.inputs(stage);
+        const recorded = await f.inputs(stage, EARLIER);
+        const picked = await f.inputs(stage);
         f.film((film) => {
           (film.world as { tokens: Json }).tokens.ink = stage;
         });
-        assert.ok(
-          changedInputs(recorded, await f.inputs(stage)).includes("film.json world.tokens"),
-          stage,
-        );
+        const changed = changedInputs(recorded, await f.inputs(stage, EARLIER));
+        assert.ok(changed.includes("film.json world.tokens"), stage);
+        // The look is written from the pick, so the pick does not rest on it.
+        const since = changedInputs(picked, await f.inputs(stage));
+        assert.deepEqual(since, stage === "styleframes" ? [] : changed, stage);
       }
       const recorded = await f.inputs("look");
       f.film((film) => {
@@ -326,9 +350,7 @@ describe("the inputs of each approval", () => {
  * The film approved through, then each change, and only the engine's own words followed to the
  * package step again: which approvals the owner is asked for.
  */
-const ALL = ["research", "concept", "animatic", "look", "styleframes", "beat", "film"];
-const FROM_CONCEPT = ALL.slice(1);
-const FROM_LOOK = ALL.slice(3);
+const ALL_EARLIER = ["research", "concept", "animatic", "look", "styleframes", "beat", "film"];
 
 const beatJson = (f: Fixture, cues: Json) => {
   const beat = JSON.parse(readFileSync(join(f.dir, "beats/b1/beat.json"), "utf8")) as Json;
@@ -481,16 +503,21 @@ const COMES_BACK: [change: string, asked: string[], make: Change, film?: Change]
     [],
     (f) => f.write("film/renders/demo-9x16.mp4", "film/renders/demo-9x16.mp4"),
   ],
-  ["a measurement altered", ALL, (f) => append(f, "research/measurements/one.md")],
-  ["a measurement removed", ALL, (f) => f.remove("research/measurements/one.md")],
-  ["a line added to the research", ALL, (f) => append(f, "research/subject.md")],
-  ["a new concept", FROM_CONCEPT, (f) => append(f, "concept.json")],
+  ["a measurement altered", ["concept"], (f) => append(f, "research/measurements/one.md")],
+  ["a measurement removed", ["concept"], (f) => f.remove("research/measurements/one.md")],
+  ["a line added to the research", ["concept"], (f) => append(f, "research/subject.md")],
+  [
+    "a new concept",
+    ["concept", "animatic", "styleframes", "beat"],
+    (f) => append(f, "concept.json"),
+  ],
   ["the concept's notes", ["concept"], (f) => append(f, "concepts.md")],
   [
     "one colour",
-    FROM_LOOK,
+    ["beat", "film"],
     (f) => f.film((film) => Object.assign(film.world as Json, { tokens: { ink: "#202020" } })),
   ],
+  ["one of the looks", ["styleframes", "beat"], (f) => append(f, "looks/amber/look/look.css")],
   ["the recording replaced", ["animatic"], (f) => append(f, "assets/tape.json")],
   ["the music changed", ["animatic", "film"], (f) => append(f, "sound/song.wav")],
   ["a cue moved", ["film"], (f) => beatJson(f, { hit: { t: 0.2 } })],
@@ -524,27 +551,34 @@ async function unaskedInputs(f: Fixture, stage: string): Promise<Record<string, 
 }
 
 /** The process over the fixture, its inputs hashed before each call as the engine's films do. */
-function machine(f: Fixture, inputsOf = (id: string) => f.inputs(id)) {
+function machine(
+  f: Fixture,
+  definition = stageGraph(),
+  inputsOf = (id: string) => f.inputs(id, definition.stages),
+) {
   let now = new Map<string, Record<string, string>>();
   const p = openProcess({
     journal: f.journal,
     film: "demo",
     dir: f.dir,
-    definition: stageGraph(),
+    definition,
     inputsNow: (id) => now.get(id),
   });
   return async <T>(call: (p: Process) => T): Promise<T> => {
     now = new Map();
-    for (const { id, gate } of STAGES) if (gate) now.set(id, await inputsOf(id));
+    for (const { id, gate } of definition.stages) if (gate) now.set(id, await inputsOf(id));
     return call(p);
   };
 }
 
 /** Submits and approves every step up to the package step, which stays to be submitted. */
-async function approveAll(call: ReturnType<typeof machine>): Promise<void> {
+const approveAll = (call: ReturnType<typeof machine>) => approveUpTo(call, "package");
+
+/** Submits and approves every step before `last`, which stays to be submitted. */
+async function approveUpTo(call: ReturnType<typeof machine>, last: string): Promise<void> {
   for (;;) {
     const step = (await call((p) => p.next()))?.step as string;
-    if (step === "package") return;
+    if (step === last) return;
     const sent = await call((p) => p.submit(step));
     if (!sent.ok || !sent.gate) continue;
     await call((p) => {
@@ -597,7 +631,8 @@ describe("what comes back to the owner", () => {
       for (;;) {
         const step = (await call((p) => p.next()))?.step as string;
         const sent = await call((p) => p.submit(step));
-        assert.ok(sent.ok && sent.gate);
+        assert.ok(sent.ok);
+        if (!sent.gate) continue;
         await call((p) => p.openGate(step));
         if (step === "script") break;
         await call((p) => p.decide(`demo.${sent.gate}`, "approve"));
@@ -620,6 +655,49 @@ describe("what comes back to the owner", () => {
         assert.deepEqual(await askedAgain(call), asked);
       });
     });
+  }
+
+  test("the look written down after the pick opens nothing again", async () => {
+    await withFixture(async (f) => {
+      const call = machine(f);
+      await approveUpTo(call, "look");
+      f.write("stylesheet.md", "the picked look");
+      f.film((film) => {
+        Object.assign(film.world as Json, { tokens: { ink: "#ffb347" } });
+        (film.formats as { "9x16": { floors: Json } })["9x16"].floors.textPx = 30;
+      });
+      f.write("beats/b1/look/look.css", "amber");
+      assert.deepEqual(await call((p) => p.submit("look")), { ok: true });
+      assert.equal((await call((p) => p.next()))?.step, "beat");
+      assert.deepEqual(await call((p) => p.submit("beat")), { ok: true, gate: "beat" });
+      const reopened = f.journal.approvals("demo").filter((a) => a.record.what === "reopened");
+      assert.deepEqual(reopened, []);
+    });
+  });
+
+  for (const [name, order] of Object.entries(EARLIER_ORDERS)) {
+    const graph = earlierGraph(order);
+    const inOrder = (gates: string[]) =>
+      graph.stages.flatMap(({ gate }) => (gate && gates.includes(gate) ? [gate] : []));
+    for (const [change, asked, make] of [
+      ["nothing", [], () => {}],
+      ["a line added to the research", ALL_EARLIER, (f) => append(f, "research/subject.md")],
+      ["a new concept", ALL_EARLIER.slice(1), (f) => append(f, "concept.json")],
+      [
+        "a line in the look",
+        ["look", "styleframes", "beat", "film"],
+        (f) => append(f, "stylesheet.md"),
+      ],
+    ] as [string, string[], Change][]) {
+      test(`in an earlier film, ${name}, ${change}: ${asked.join(", ") || "nothing"}`, async () => {
+        await withFixture(async (f) => {
+          const call = machine(f, graph);
+          await approveAll(call);
+          make(f);
+          assert.deepEqual(await askedAgain(call), inOrder(asked));
+        });
+      });
+    }
   }
 });
 
@@ -665,7 +743,7 @@ describe("an approval recorded as picture-1", () => {
         draws(f);
         // No sound, whose own hash would say some of these changes.
         silent(f);
-        await approveAll(machine(f, (id) => unaskedInputs(f, id)));
+        await approveAll(machine(f, stageGraph(), (id) => unaskedInputs(f, id)));
         const drawn = () =>
           recordedInputs(f.journal, "demo", "demo.film")?.["the film as drawn in 9x16"] ?? "";
         assert.match(drawn(), /^picture-1:/);

@@ -17,6 +17,7 @@ import { describe, test } from "node:test";
 import type {
   GateOption,
   Miss,
+  ProcessDefinition,
   ProcessMode,
   Stage,
   SubmitResponse,
@@ -30,6 +31,7 @@ import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { LINKS_CUT, linkNotes, TITLE_NOTE } from "../../src/process/links.ts";
 import { checkOutputs } from "../../src/process/outputs.ts";
+import { earlierGraph } from "./earlier.ts";
 
 const option = {
   id: "cold-open",
@@ -68,13 +70,17 @@ interface Rig {
   remove(path: string): void;
   /** Submits `step`; the misses, or none when it was taken. */
   misses(step: string, options?: GateOption[] | null): Promise<Miss[]>;
-  /** Submits `step`, which must pass, and decides its gate: approve, unless told otherwise. */
+  /** Submits `step`, which must pass, and decides its gate, if any: approve, unless told otherwise. */
   pass(step: string, verdict?: Verdict): Promise<void>;
   /** Passes a gated `step` without its checks: its outputs are renders these tests do not make. */
   journalled(step: string): void;
 }
 
-async function withFilm(mode: ProcessMode, fn: (rig: Rig) => void | Promise<void>) {
+async function withFilm(
+  mode: ProcessMode,
+  fn: (rig: Rig) => void | Promise<void>,
+  graph: ProcessDefinition = stageGraph(),
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-outputs-")));
   const dir = join(root, "demo");
   const home = join(root, "home");
@@ -84,7 +90,7 @@ async function withFilm(mode: ProcessMode, fn: (rig: Rig) => void | Promise<void
   };
   put("film.json", JSON.stringify(FILM));
   put("idea.md", "Show where a request goes.");
-  writeRegistry([{ dir, definition: { ...stageGraph(), mode } }], home);
+  writeRegistry([{ dir, definition: { ...graph, mode } }], home);
   const journal = openJournal(join(home, "journal.sqlite"));
   try {
     const films = openFilms({
@@ -129,7 +135,7 @@ async function withFilm(mode: ProcessMode, fn: (rig: Rig) => void | Promise<void
       misses,
       pass: async (step, verdict) => {
         assert.deepEqual(await misses(step), [], step);
-        await decide(step, verdict);
+        if (graph.stages.find((s) => s.id === step)?.gate) await decide(step, verdict);
       },
       journalled: (step) => {
         const stage = stageGraph().stages.find((s) => s.id === step) as Stage;
@@ -293,7 +299,6 @@ describe("submit on a new film", () => {
       const answer = await rig.process.submit("research");
       assert.ok(answer.ok);
       assert.equal(answer.notes, undefined);
-      await rig.process.decide(rig.process.openGate("research").gate_id, "approve", "ok");
       rig.put("film.json", JSON.stringify(FILM));
       rig.put("concepts.md", "One option.");
       concept(rig, option);
@@ -302,7 +307,7 @@ describe("submit on a new film", () => {
       assert.ok(!later.notes?.includes(TITLE_NOTE));
     }));
 
-  test("a title set later asks for no research or concept approval again", () =>
+  test("a title set later asks for no concept approval again", () =>
     withFilm("film", async (rig) => {
       await toConcept(rig);
       concept(rig, option);
@@ -317,19 +322,23 @@ describe("submit on a new film", () => {
     ["changed", "A note.", "Another."],
     ["removed", "A note.", undefined],
   ] as const) {
-    test(`refuses the research's approval with references ${what} while it waits`, () =>
-      withFilm("film", async (rig) => {
-        research(rig);
-        if (before !== undefined) rig.put("research/references.md", before);
-        assert.deepEqual(await rig.misses("research"), []);
-        const gate = rig.process.openGate("research").gate_id;
-        if (after === undefined) rig.remove("research/references.md");
-        else rig.put("research/references.md", after);
-        await assert.rejects(
-          async () => rig.process.decide(gate, "approve", "as told"),
-          /research\/references\.md changed/,
-        );
-      }));
+    test(`refuses an earlier film's research with references ${what} while it waits`, () =>
+      withFilm(
+        "film",
+        async (rig) => {
+          research(rig);
+          if (before !== undefined) rig.put("research/references.md", before);
+          assert.deepEqual(await rig.misses("research"), []);
+          const gate = rig.process.openGate("research").gate_id;
+          if (after === undefined) rig.remove("research/references.md");
+          else rig.put("research/references.md", after);
+          await assert.rejects(
+            async () => rig.process.decide(gate, "approve", "as told"),
+            /research\/references\.md changed/,
+          );
+        },
+        earlierGraph(),
+      ));
   }
 
   for (const [what, before, after] of [
@@ -337,14 +346,18 @@ describe("submit on a new film", () => {
     ["removed", "A note.", undefined],
   ] as const) {
     test(`references ${what} after the research's approval reopen nothing`, () =>
-      withFilm("film", async (rig) => {
-        if (before !== undefined) rig.put("research/references.md", before);
-        await toConcept(rig);
-        if (after === undefined) rig.remove("research/references.md");
-        else rig.put("research/references.md", after);
-        concept(rig, option);
-        assert.deepEqual(await rig.misses("concept"), []);
-      }));
+      withFilm(
+        "film",
+        async (rig) => {
+          if (before !== undefined) rig.put("research/references.md", before);
+          await toConcept(rig);
+          if (after === undefined) rig.remove("research/references.md");
+          else rig.put("research/references.md", after);
+          concept(rig, option);
+          assert.deepEqual(await rig.misses("concept"), []);
+        },
+        earlierGraph(),
+      ));
   }
 
   test("refuses research on an idea.md with no visible text", () =>
@@ -633,8 +646,9 @@ describe("submit on a new film", () => {
       const source = { url: "https://example.org", title: "A page", retrieved: "2026-12-20" };
       const fact = { claim: "41% faster", where: "script.md", source };
       rig.put("research/facts.json", JSON.stringify([fact]));
-      // What is left is the grey film, which no render has made.
+      // What is left are renders: the grey film's, then the stills'.
       rig.journalled("script");
+      rig.journalled("styleframes");
       rig.put("stylesheet.md", "x");
       rig.put("film.json", JSON.stringify({ ...FILM, fps: 29 }));
       assert.match((await rig.misses("look"))[0]?.message ?? "", /^film\.json \/fps:/);

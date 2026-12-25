@@ -1,6 +1,6 @@
 /**
- * The stage graphs films are registered with: the default order (D11, plan § 2.4), with the
- * agents, skills and gates of the plan's table.
+ * The stage graphs films are registered with: a new film's order and the earlier ones, and the
+ * default order (D11, plan § 2.4) with the agents, skills and gates of the plan's table.
  *
  * An imported film's graph is in lab mode, so the lab's earlier work is recorded as run ahead of
  * its gates (D13), never as passed; promoting the film to film mode opens the skipped gates in
@@ -14,10 +14,27 @@ import { ANIMATIC, DELIVERABLE_RENDERS } from "./fingerprint.ts";
 type StageId = (typeof DEFAULT_STAGES)[number];
 
 /**
- * The order a new film runs in (D125): the whole film is approved as moving grey shapes before its
- * look. An imported film runs `DEFAULT_STAGES`, as did a new film made before this order.
+ * The order a new film runs in: the whole film is approved as an animatic before its look (D125),
+ * and the look is picked from style frames before it is written down. An imported film runs
+ * `DEFAULT_STAGES`.
  */
 const FILM_ORDER: readonly StageId[] = [
+  "research",
+  "concept",
+  "script",
+  "styleframes",
+  "look",
+  "beat",
+  "build",
+  "assemble",
+  "critique",
+  "film",
+  "package",
+  "publish",
+];
+
+/** The order before it, whose look was written and approved in words, then shown in stills. */
+const LOOK_IN_WORDS: readonly StageId[] = [
   "research",
   "concept",
   "script",
@@ -142,7 +159,8 @@ const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
   // The sketches are optional: listed when there, never missing when not (`outputs.ts`).
   concept: ["concepts.md", "concept.json", SKETCHES],
   look: ["stylesheet.md", "film.json"],
-  styleframes: ["styleframes/"],
+  // What the user picks from: `styleframes/` holds the stills, `looks/<look>/` what draws each look.
+  styleframes: ["styleframes/", "looks/"],
   script: ["script.md", "film.json", "beats/", `${ANIMATIC}/`],
   film: [`${DELIVERABLE_RENDERS}/`],
   // The film ends at its approval, so these leave nothing.
@@ -159,21 +177,21 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   research: { agent: "fv-researcher", skill: "fv-research" },
   // Its one job draws an idea's sketch (`render sketches/<idea>`).
   concept: { agent: "fv-storyteller", skill: "fv-concept", allowedJobs: [HYPERFRAMES_KIND] },
-  look: { agent: "fv-art-director", skill: "fv-look" },
+  look: { agent: "fv-art-director", skill: "fv-styleframes" },
   styleframes: {
     agent: "fv-art-director",
     skill: "fv-styleframes",
     allowedJobs: [HYPERFRAMES_KIND],
   },
   beat: { agent: "fv-beat-builder", skill: "fv-beat" },
-  build: { agent: "fv-beat-builder", skill: "fv-build" },
+  build: { agent: "fv-beat-builder", skill: "fv-beat" },
   // The finished film is the main session's: it talks to the owner, which a subagent cannot.
   assemble: { agent: NONE, skill: "fv-finish" },
   critique: { agent: NONE, skill: "fv-finish" },
   film: { agent: NONE, skill: "fv-finish" },
   package: { agent: NONE, skill: NONE },
   publish: { agent: NONE, skill: NONE },
-  // The script step ends with the grey film: every beat as boxes, watched before its look.
+  // The script step ends with the animatic: every beat in plain shapes, watched before its look.
   script: {
     agent: "fv-storyteller",
     skill: "fv-beat-plan",
@@ -182,24 +200,45 @@ const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
   },
 };
 
-/** The steps a new film stops at for the owner, by gate, and no others (D81, D93). */
-const FILM_GATES = new Set([
-  "research",
+/** The steps a new film stops at for the user, by gate, and no others. */
+const FILM_GATES: ReadonlySet<string> = new Set([
   "concept",
   "animatic",
-  "look",
   "styleframes",
   "beat",
   "film",
 ]);
 
-/** The stage graph of a new film, in film mode: one for every film, whatever its sources. */
-export function stageGraph(): ProcessDefinition {
-  return { mode: "film", stages: FILM_ORDER.map(filmStage) };
+/** Those of a film made before its look was picked from style frames (D81, D93). */
+const EARLIER_GATES: ReadonlySet<string> = new Set([...FILM_GATES, "research", "look"]);
+
+/** An order a new film is or was made with, and what its steps have of their own. */
+interface FilmOrder {
+  ids: readonly StageId[];
+  gates: ReadonlySet<string>;
+  expects?: Partial<Record<StageId, readonly string[]>>;
 }
 
-/** A stage of a new film, with today's fields. */
-function filmStage(id: StageId): Stage {
+/** Today's order. */
+const TODAY: FilmOrder = { ids: FILM_ORDER, gates: FILM_GATES };
+/** Its stills are drawn in the one look, so there are no `looks/` to pick from. */
+const EARLIER = { gates: EARLIER_GATES, expects: { styleframes: ["styleframes/"] } };
+/** Every order a new film has been made with, today's first. */
+const FILM_ORDERS: readonly FilmOrder[] = [
+  TODAY,
+  { ids: LOOK_IN_WORDS, ...EARLIER },
+  { ids: DEFAULT_STAGES, ...EARLIER },
+];
+
+/** The stage graph of a new film, in film mode: one for every film, whatever its sources. */
+export function stageGraph(): ProcessDefinition {
+  return { mode: "film", stages: stagesOf(TODAY) };
+}
+
+const stagesOf = (order: FilmOrder) => order.ids.map((id) => filmStage(id, order));
+
+/** A stage of a film made with `order`, with today's fields. */
+function filmStage(id: StageId, order: FilmOrder): Stage {
   const { gate: lab, expects, ...stage } = STAGES[id];
   const own = FILM_STAGES[id];
   const gate = own?.gate ?? lab;
@@ -208,22 +247,20 @@ function filmStage(id: StageId): Stage {
     refs: [],
     ...stage,
     ...own,
-    expects: [...(FILM_EXPECTS[id] ?? expects)],
-    ...(gate !== undefined && FILM_GATES.has(gate) ? { gate } : {}),
+    expects: [...(order.expects?.[id] ?? FILM_EXPECTS[id] ?? expects)],
+    ...(gate !== undefined && order.gates.has(gate) ? { gate } : {}),
   };
 }
 
-/** The orders a new film has been made with: today's, and the one before it. */
-const FILM_ORDERS = [FILM_ORDER, DEFAULT_STAGES].map((order) => order.join());
-
 /**
  * The graph a registered film runs on (D91): a film `framevise new` made keeps the order it was
- * stored with and takes today's fields. It is known by film mode, one of the orders a new film has
- * had and `stylesheet.md` at the folder root; any other graph, an imported film's among them
- * (`research/stylesheet.md`), is the stored one. So is the graph of a film that has opened a gate
- * today's graph lacks (`openedGates`, such as `voice`): the owner must still be able to answer it.
+ * stored with, and the gates of that order, and takes today's fields. It is known by film mode, one
+ * of the orders a new film has had and `stylesheet.md` at the folder root; any other graph, an
+ * imported film's among them (`research/stylesheet.md`), is the stored one. So is the graph of a
+ * film that has opened a gate its order lacks (`openedGates`, such as `voice`): the owner must still
+ * be able to answer it.
  *
- * A step `submitted` with no gate where today's has one is past: it is not opened again, and keeps
+ * A step `submitted` with no gate where its order has one is past: it is not opened again, and keeps
  * the paths it was submitted with.
  */
 export function currentDefinition(
@@ -234,19 +271,17 @@ export function currentDefinition(
   const parsed = ProcessDefinition.safeParse(stored);
   if (!parsed.success || parsed.data.mode !== "film") return stored;
   const { stages } = parsed.data;
-  const isNewFilm =
-    FILM_ORDERS.includes(stages.map((s) => s.id).join()) &&
-    stages.some((s) => s.id === "look" && s.expects.includes("stylesheet.md"));
-  if (!isNewFilm) return stored;
-  const today = stageGraph();
-  const gates = new Set(today.stages.map((s) => s.gate));
-  if (!openedGates.every((gate) => gates.has(gate))) return stored;
+  const ids = stages.map((s) => s.id).join();
+  const order = FILM_ORDERS.find((o) => o.ids.join() === ids);
+  if (!order || !stages.some((s) => s.id === "look" && s.expects.includes("stylesheet.md"))) {
+    return stored;
+  }
+  if (!openedGates.every((gate) => order.gates.has(gate))) return stored;
   const last = new Map(submitted.map((s) => [s.id, s]));
   return {
-    ...today,
-    stages: stages.map(({ id }) => {
-      const stage = filmStage(id as StageId);
-      const passed = last.get(id);
+    mode: "film",
+    stages: stagesOf(order).map((stage) => {
+      const passed = last.get(stage.id);
       if (!passed || passed.gate !== undefined || stage.gate === undefined) return stage;
       const { gate: _, ...ungated } = stage;
       return { ...ungated, expects: [...passed.expects] };
