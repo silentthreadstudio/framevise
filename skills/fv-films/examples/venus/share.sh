@@ -10,7 +10,7 @@ set -e
 stop() { echo "$1" >&2; exit 1; }
 if [ "$1" = into ]; then
   if [ ! -f "$2/film.json" ]; then stop "no film in \"$2\": run framevise new first"; fi
-  to=$(cd "$2" && pwd)
+  to=$(cd -- "$2" && pwd)
   if grep -q '[^[:space:]]' "$to/idea.md" 2>/dev/null; then
     stop "$to has an idea already (idea.md), and this would write over its files: copy into a new film"
   fi

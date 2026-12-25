@@ -221,6 +221,14 @@ describe("the example film's share.sh", () => {
     }
   });
 
+  test("copies into a folder whose name begins with a dash", () => {
+    mkdirSync(at("-film"));
+    writeFileSync(at("-film/film.json"), "{}");
+    const run = into(dir, "-film");
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(existsSync(at("-film/beats/rose/move.js")));
+  });
+
   test("refuses a film that has begun, and changes nothing in it", () => {
     writeFileSync(at("film/idea.md"), "My own words.");
     const idea = into(dir, "film");
