@@ -46,14 +46,22 @@ globalThis.fvMotion = (() => {
 
   /**
    * 0 to 1, past it, and home. `since` is seconds since it was let go, `hz` how quick (heavy is
-   * slow), `damping` from 0 (rings on) to under 1 (no overshoot).
+   * slow), `damping` from 0 (rings on) through 1 (home soonest, never past it) to more (creeps in).
    */
   const spring = (since, hz = 2.4, damping = 0.55) => {
     if (since <= 0) return 0;
     const w = TURN * hz;
-    const turning = w * Math.sqrt(1 - damping * damping);
-    const swing = Math.cos(turning * since) + ((damping * w) / turning) * Math.sin(turning * since);
-    return 1 - Math.exp(-damping * w * since) * swing;
+    const loss = damping * w;
+    const turning = w * Math.sqrt(Math.abs(1 - damping * damping));
+    if (turning < 1e-4 * w) return 1 - Math.exp(-w * since) * (1 + w * since);
+    if (damping > 1) {
+      const slow = loss - turning;
+      const quick = loss + turning;
+      const left = quick * Math.exp(-slow * since) - slow * Math.exp(-quick * since);
+      return 1 - left / (quick - slow);
+    }
+    const swing = Math.cos(turning * since) + (loss / turning) * Math.sin(turning * since);
+    return 1 - Math.exp(-loss * since) * swing;
   };
 
   /** 0, a shiver that dies, 0. What a hit leaves behind. `loss`: how fast it dies, per second. */

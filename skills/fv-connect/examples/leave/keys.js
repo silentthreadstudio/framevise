@@ -54,16 +54,19 @@ globalThis.fvKeys = (() => {
 
   /**
    * What hangs on a moving goal by a spring: it leaves late, goes past and settles. `goal` is a
-   * function of time, `w` the speed in radians a second, `z` the damping ratio (under 1). It is
-   * a true spring of mass 1, stiffness w * w and damping 2 * z * w, asked as an average of where the
-   * goal was, so it needs no frame before this one.
+   * function of time, `w` the speed in radians a second, `z` the damping ratio: 1 never goes past,
+   * more creeps in. A true spring of mass 1, stiffness w * w and damping 2 * z * w, asked as an
+   * average of where the goal was, so it needs no frame before this one.
    */
   const follow = (goal, w, z) => {
     const STEP = 1 / 240;
-    const turn = w * Math.sqrt(1 - z * z);
-    const long = Math.min(2400, Math.ceil(6 / (z * w) / STEP));
+    const turn = w * Math.sqrt(Math.abs(1 - z * z));
+    const slow = z > 1 ? z * w - turn : z * w; // what dies last says how far back to look
+    const long = Math.min(2400, Math.ceil(6 / slow / STEP));
     const weight = Array.from({ length: long }, (_, k) => {
       const s = (k + 0.5) * STEP;
+      if (turn < 1e-4 * w) return s * Math.exp(-w * s);
+      if (z > 1) return Math.exp(-slow * s) * (1 - Math.exp(-2 * turn * s));
       return Math.exp(-z * w * s) * Math.sin(turn * s);
     });
     const all = weight.reduce((a, b) => a + b, 0);
