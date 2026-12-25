@@ -214,7 +214,10 @@ describe("the example film's share.sh", () => {
       assert.ok(existsSync(at("film/beats/rose/move.js")), `into ${to}`);
       assert.ok(!existsSync(at("film/critique")), `into ${to}`);
       assert.equal(text("film/idea.md"), "", `into ${to}`);
-      rmSync(at("film/beats"), { recursive: true });
+      rmSync(at("film"), { recursive: true });
+      mkdirSync(at("film"));
+      writeFileSync(at("film/film.json"), "{}");
+      writeFileSync(at("film/idea.md"), "");
     }
   });
 
@@ -232,6 +235,13 @@ describe("the example film's share.sh", () => {
     assert.match(beats.stderr, /beats/);
     assert.equal(text("film/script.md"), "My script.");
     assert.ok(!existsSync(at("film/shared")));
+
+    rmSync(at("film/beats"), { recursive: true });
+    const script = into(dir, "film");
+    assert.notEqual(script.status, 0);
+    assert.match(script.stderr, /script\.md/);
+    assert.equal(text("film/script.md"), "My script.");
+    assert.ok(!existsSync(at("film/beats")));
   });
 
   test("refuses a folder that is no film", () => {

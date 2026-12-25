@@ -23,7 +23,7 @@ and `film/5.json`: what was wanted, planned, built, and what was wrong with it.
 3. **A new version often loses.** In rounds 1, 3 and 5 one lost against the old, chosen blind, and the
    old stayed. Round 4 kept two new versions that had not won. Do not copy that: the old one stays.
 4. **Polish cannot lift the idea.** The argument stood at 6 in all six rounds, because the end compares
-   unlike things, a way and lines, and did so in the concept already. Judge that at the storyboard.
+   unlike things, a path and lines, and did so in the concept already. Judge that at the storyboard.
 
 **Run it** in a new, empty film that `{{profile.cli.name}} new` made (it refuses one that has begun):
 
@@ -40,7 +40,7 @@ in `beat.json`, sound made from the movement.
 
 - **`critique/` and `idea.md`.** They are this film's. `into` leaves them out; yours holds your user's words.
 - **`"asked"` in `film/5.json`.** Those are the words of the person who ordered this example. Write
-  `asked` only when your user has said it in this chat, with their exact words. Without them, go on, or
-  stop with `no gain`.
+  `asked` only when your user asked to see it now, or asked for a change, in the chat or in a note, with
+  their exact words. Without them, go on, or stop with `no gain`.
 - **The story.** Rose, loops and "where you stand" are Venus's. Yours comes from your subject.
 - **The look.** Thin light on night is made for these lines. Offer looks made for yours.
