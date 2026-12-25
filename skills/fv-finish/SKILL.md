@@ -68,8 +68,8 @@ approval. Mend each one, and only its own seconds (`fv-eye`, [answers](../fv-eye
 - Look at the changed seconds again: a note is mended only when you have seen it mended. Then hand it back:
   `{{profile.cli.name}} note ready <id> --fix <file> --say "<line>" --json`.
 - **Which round their wish needs** depends on when they say it: the five cases in `fv-directing`, commands, "The user
-  asks for a change". After "changes" only new movement
-  needs one first; after an approval every wish does.
+  asks for a change". After "changes" none does,
+  new movement neither; after an approval every wish does.
 
 ## Show it
 

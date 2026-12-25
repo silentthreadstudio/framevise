@@ -54,10 +54,11 @@ Say in the message how long the whole film will take to draw, and what moved sin
 |---|---|
 | `look/`, `intendedStill`, effects (`sfx`) | pages, `move.js`, cue times, lengths, words |
 
-**Movement opens only in a scene that a polish round names** in `weakest`, also when the user asks for it, and only at `beat`
-and `film`, never at `build`. Then `cues build` again, and tell them what moved. Lengths and words stay locked. They ask for a
-change: [what to do in each case](../fv-directing/references/commands.md#the-user-asks-for-a-change). The look cannot work on
-this movement? Stop and say why.
+**Movement opens in a scene that a polish round names** in `weakest`, or once the user has pressed "changes" at this gate:
+then no round is needed. Only at `beat` and `film`, never at `build`. Then `cues build` again, and tell them what moved.
+Lengths and words open only with their "changes", and only as they asked. They ask for a change:
+[what to do in each case](../fv-directing/references/commands.md#the-user-asks-for-a-change). The look cannot work on this
+movement? Stop and say why.
 
 ## Paint
 

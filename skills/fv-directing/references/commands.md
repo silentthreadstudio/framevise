@@ -129,7 +129,8 @@ one file for each round, `critique/rounds/<animatic|beat|film>/<n>.json`, from 0
   `beat` from the first `assemble --beat`. For the film, round 0
   belongs to `critique`, and is not changed afterwards.
 - **`scores`:** `argument`, `transitions`, `shapes`, `reading`; at `beat` and `film` also `animation`, `look`, `sound`.
-- **`weakest`:** three moments, each with its scenes. At `beat` and `film` movement opens only in a scene named here.
+- **`weakest`:** three moments, each with its scenes. At `beat` and `film` movement opens in a scene named
+  here, or once the user has pressed "changes".
 - **`redone`,** from round 1, one for each of the three before. The scene must have been drawn anew.
 - **`by`:** `viewer`, or `maker` when you judged your own work.
 - **How many.** `script` and `beat`: round 0 and one real round 1, whatever the scores. Tell the user in one line what is still
@@ -143,7 +144,7 @@ one file for each round, `critique/rounds/<animatic|beat|film>/<n>.json`, from 0
 |---|---|
 | write it while you still work, before the gate is open | their exact words go into `cause.why` of the next round, and the change is one of its `weakest`. "Show me now" is `"stop": "asked"`; before round 1 it opens no gate, so send the file |
 | write it only in the chat, and the gate waits | nothing can be drawn or submitted now: ask them to press "changes" there. Then the next row |
-| pressed "changes" | mend, draw, `submit`, open the gate: no new round. Movement at `beat` or `film`: the wish round first |
+| pressed "changes" | mend, draw, `submit`, open the gate: no new round. At `beat` and `film` their "changes" opens movement, lengths and words too: touch only what they asked for |
 | ask after they approved the animatic or the film | change it, `submit` that step: refused, and so opened again. Draw, the wish round, `submit`, open the gate |
 | ask after they approved the motion test | paint: change it now, at `build`. Movement: at `film`, as one of the `weakest` of a round. Say when they will see it |
 
