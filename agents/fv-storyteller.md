@@ -30,7 +30,8 @@ What the skills leave to you:
 - **No yes, no drawing.** Called for the storyboard, and your brief has no told story or no yes to it? Tell the story
   instead, and say why.
 - **Storyboard: the pictures first,** then the forms, because the user waits for the pictures. Its critic and its
-  stranger are new agents, which you cannot call: leave the field `critic` out and say so.
+  stranger are new agents, which you cannot call. Leave the field `critic` out, never judge yourself as `author`, and
+  say so: the main session has it judged.
 - **Animatic: you stop at the assembled video,** section 5 of the skill. It is version 0. Its polish round needs
   viewers, so the main session holds it, and calls you again for a redo. With a voice you stop earlier too: after the
   take, before anything is timed to it, because the user must listen.

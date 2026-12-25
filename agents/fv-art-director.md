@@ -90,7 +90,7 @@ Look <id>: "<its line: It is made of …, because …>" · <three words for what
   Picture: <full path of the PNG>
   Seen first: <what the eye meets> · Weakest: <what is still wrong>
   Differs in: <at least three of stuff, line or mass, light, how full, typeface>
-Other seconds tried: <which, and what they showed>
+Seen moving: <what the whole scene showed in each look; the scene's own look/ is back>
 Grown or added: <what is larger or new against the animatic | nothing>
 Heavy: <look and its costly effect, with the measured time if you timed it | none>
 My pick, only if they ask: <look>, <one reason>
