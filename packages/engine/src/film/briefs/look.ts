@@ -6,7 +6,7 @@ export const BRIEF: readonly string[] = [
   "Give each colour a role and each typeface its sizes and places.",
   "Give each main thing's parts and what it must never look like, the hardest above all; how we know a place.",
   "A web family a page's <style> names needs no file: framevise fetches it and keeps it with the film.",
-  "Copy any other font and its licence into fonts/ beside the page that uses it: from this machine or the user.",
+  "Copy any other font and its licence into the scene's look/fonts/, never elsewhere: from this machine or the user.",
   "For each format, say the view of the subject and its share of the frame. Never crop one format from another.",
   "The animatic's movement, rests and times stay. What paint does has a cause. No zoom-and-fade montage.",
   "In film.json change only world.tokens and each format's floors. Text must read on a phone.",

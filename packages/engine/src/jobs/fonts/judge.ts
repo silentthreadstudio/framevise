@@ -25,13 +25,13 @@ export interface Verdict {
   broken: string[];
 }
 
-const BESIDE = "put the font file in fonts/ beside the page and name it with @font-face";
+const BESIDE = "put the font file in look/fonts/ beside the page and name it with @font-face";
 const notFetched = (font: string) =>
   `drawn with a stand-in because ${font} could not be fetched: connect and render again, or ${BESIDE}`;
 const notThere = (family: string) =>
   `${family} is on neither this Mac nor in the film, so its text was drawn in another font: name ` +
   "it in a <style> of the page, with the exact spelling and capitals its source uses, and " +
-  "framevise fetches it, or put its file in fonts/ beside the page with @font-face";
+  "framevise fetches it, or put its file in look/fonts/ beside the page with @font-face";
 const unreadable = (font: string, files: string[]) =>
   `${font} could not be read from ${files.join(" or ") || "its @font-face src"}, so its text was ` +
   "drawn in another font: put a whole font file there, or take that @font-face out";
@@ -94,7 +94,7 @@ export function judge({ said, unseen, web, served, failed }: Heard): Verdict {
   for (const host of web) {
     standIns.add(
       `the page loads a font from ${host}, which may change or be offline: put the file in ` +
-        "fonts/ beside the page and name it with @font-face",
+        "look/fonts/ beside the page and name it with @font-face",
     );
   }
   for (const where of unseen) notes.add(`framevise could not check the fonts of ${where}`);
