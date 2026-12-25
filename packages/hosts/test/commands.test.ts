@@ -75,6 +75,33 @@ describe("the commands the generated files name", () => {
     });
   }
 
+  test("the command reference has every step's row, with what is run in it", () => {
+    const reference = generate("claude", profiles.plain).find(
+      (w) => w.kind === "file" && w.path.endsWith("fv-directing/references/commands.md"),
+    );
+    assert.ok(reference?.kind === "file");
+    const rows = new Map(
+      [...reference.content.matchAll(/^\| `([a-z]+)` \| (.+) \|$/gm)].map((m) => [m[1], m[2]]),
+    );
+    const steps = {
+      research: ["submit research"],
+      concept: ["render sketches/<id>", "submit concept --option", "gate open concept"],
+      script: ["cues build", "render all", "mix", "assemble", "submit script", "gate open script"],
+      styleframes: ["render styleframes", "submit styleframes --option", "gate open styleframes"],
+      look: ["submit look"],
+      beat: ["render <scene>", "mix", "assemble", "submit beat", "gate open beat"],
+      build: ["render <scene>", "submit build"],
+      assemble: ["render all", "mix", "assemble", "submit assemble"],
+      critique: ["check all", "submit critique"],
+      film: ["render all", "mix", "assemble", "check all", "submit film", "gate open film"],
+    };
+    for (const [step, commands] of Object.entries(steps)) {
+      for (const command of commands) {
+        assert.ok(rows.get(step)?.includes(`\`${command}`), `${step}: ${command}`);
+      }
+    }
+  });
+
   test("a skill naming a missing command or subcommand is caught, inline or fenced", () => {
     const skill = `---
 name: fv-test
