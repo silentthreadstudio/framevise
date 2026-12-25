@@ -172,13 +172,21 @@ async function grey(film: Film, session: Session): Promise<void> {
   assert.equal((await film.ok("gate", "wait", gate.id)).status, "decided");
 }
 
-/** The owner turns the animatic down for its story: a new storyboard is drawn and approved first. */
+/**
+ * The animatic fails for its story while its approval waits: a new story is drawn and approved
+ * first, and the animatic made before it can no longer be approved.
+ */
 async function backToStoryboard(film: Film): Promise<void> {
   const failed = await film.gate("script");
-  await film.ok("gate", "decide", failed.id, "changes", "--note", "I do not see why it splits");
   // The concept step alone renders a sketch, and it is not the current step yet.
   await film.refused(3, "render", "sketches/grow");
   appendFileSync(join(film.dir, "concepts.md"), "\nBoard 1 failed: the split came from nowhere.\n");
+  film.edit<{ options: { sentence: string; tension: string }[] }>("concept.json", ({ options }) => {
+    Object.assign(options[0] as object, {
+      sentence: "A dot swells until it cannot hold, and splits in two",
+      tension: "one shape that grows too large to stay one",
+    });
+  });
   // With nothing offered it is refused, which leaves the step open to draw in.
   const opened = await film.refused(4, "submit", "concept");
   assert.match(JSON.stringify(opened.misses), /--option/);
@@ -189,6 +197,7 @@ async function backToStoryboard(film: Film): Promise<void> {
   assert.equal((await film.job("render", "sketches/grow")).status, "done");
   const again = await film.gate("concept", ...offered(film));
   await film.ok("gate", "decide", again.id, "approve", "--pick", "grow");
+  await film.refused(3, "gate", "decide", failed.id, "approve");
   await expectStep(film, "script");
 }
 

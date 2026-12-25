@@ -22,9 +22,9 @@ Three things are done by the script itself, as they would be by hand: each look 
 the scene `grow`, so `4-styleframes` holds only its paint; the picked look's `look/` is copied into
 that scene; and `world.tokens` is set in `film.json`.
 
-The owner says no twice, and the walk goes back a step each time: from the animatic to the
-storyboard, which is drawn again, and from the motion test to the style frames, where the other
-look is picked.
+The walk goes back a step twice: from the animatic, still waiting for its approval, to the
+storyboard, whose story is told and drawn again, and from the motion test, which the owner turns
+down, to the style frames, where the other look is picked.
 
 A measurement is a folder with what was run (`measurement.json`), the script (`count.sh`) and its
 output (`count.txt`). The research step asks for that folder; the film quotes no number, so
