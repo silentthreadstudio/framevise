@@ -1,0 +1,96 @@
+{
+  "round": 1,
+  "by": "viewer",
+  "beside": null,
+  "scores": [
+    {
+      "part": "argument",
+      "score": 7,
+      "at": 25.5,
+      "why": "Both views are shown and named, so the claim is proved, but late and crowded."
+    },
+    {
+      "part": "animation",
+      "score": 6,
+      "at": 24.1,
+      "why": "Two webs slide apart through each other. The rest after the first loop is good."
+    },
+    {
+      "part": "transitions",
+      "score": 5,
+      "at": 23.7,
+      "why": "The figure doubles, shrinks and moves with no cause that one can see."
+    },
+    {
+      "part": "shapes",
+      "score": 6,
+      "at": 29.0,
+      "why": "The rose carries the film; then two equal small discs share the end."
+    },
+    {
+      "part": "look",
+      "score": 6,
+      "at": 28.0,
+      "why": "One world, but at the end headline, name, two labels and two moving lights compete."
+    },
+    {
+      "part": "sound",
+      "score": 6,
+      "at": 23.2,
+      "why": "Measured, not heard: sounds fit the first line, the loops and the letters, but the quiet lies under the end and not before the turning back."
+    },
+    {
+      "part": "reading",
+      "score": 5,
+      "at": 1.7,
+      "why": "Six opening words leave after about 1.5 s, and the end has four texts to sort."
+    }
+  ],
+  "weakest": [
+    {
+      "id": "no-cause",
+      "scenes": ["loops", "name"],
+      "from": 23.6,
+      "to": 24.6,
+      "part": "transitions",
+      "why": "Two gold webs overlap, nothing causes the split, and the eye has no home."
+    },
+    {
+      "id": "crowded-end",
+      "scenes": ["name"],
+      "from": 25.1,
+      "to": 30,
+      "part": "reading",
+      "why": "Headline, name, two labels and two moving discs compete; in 9:16 the rose is cut and its label stands under the other figure."
+    },
+    {
+      "id": "tiny-loop",
+      "scenes": ["loops"],
+      "from": 16.7,
+      "to": 17.5,
+      "part": "shapes",
+      "why": "The turning back is the heart of the scene, and it is a small dot on a tiny loop."
+    }
+  ],
+  "redone": [
+    {
+      "id": "pull-back",
+      "change": "The camera moves back from 2.0 s, before the lines speed up; the Sun is named only when its name is whole.",
+      "kept": "new",
+      "why": "Planets, lines and Sun stay in view, so one sees the drawing grow. The viewer preferred it."
+    },
+    {
+      "id": "dark-disc",
+      "change": "Venus stays a gold dot, the Sun is dim, a rest follows the first loop, and the words say that Venus seems to turn back.",
+      "kept": "new",
+      "why": "Calmer, and the words are true. But the viewer narrowly preferred the old one, where Venus is large enough to see: so it is weak again, as tiny-loop."
+    },
+    {
+      "id": "star",
+      "change": "No star. The figure divides into the view from Earth and the view from the Sun, and both are named.",
+      "kept": "new",
+      "why": "It proves the sentence, which the star did not. But the viewer narrowly preferred the old picture, one large rose: so it is weak again, as no-cause and crowded-end."
+    }
+  ],
+  "stop": null
+}
