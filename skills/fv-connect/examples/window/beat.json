@@ -1,0 +1,10 @@
+{
+  "id": "window",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/window/9x16.html"
+  }
+}

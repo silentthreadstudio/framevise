@@ -1,0 +1,10 @@
+{
+  "id": "leave",
+  "triggers": {},
+  "cues": {},
+  "sfx": [],
+  "text": [],
+  "roots": {
+    "9x16": "beats/leave/9x16.html"
+  }
+}

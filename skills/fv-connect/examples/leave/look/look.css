@@ -1,0 +1,87 @@
+body {
+  margin: 0;
+}
+#root {
+  background: #f1b8a0;
+}
+/* LOOK: cut paper on a warm wall, light from the upper left, one red thing. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.shade {
+  fill: #5a1f2c;
+  opacity: 0.22;
+}
+.table {
+  fill: #7a2f3d;
+}
+.table-front {
+  fill: #5a1f2c;
+}
+.string {
+  fill: none;
+  stroke: #5a1f2c;
+  stroke-linejoin: round;
+}
+.nail {
+  fill: #3a1420;
+}
+.frame {
+  fill: #f7c95c;
+}
+.frame-in {
+  fill: #d9a035;
+}
+.cut,
+.sky {
+  fill: #cfeae6;
+}
+.sun {
+  fill: #fff6e6;
+}
+.sea-far,
+.water {
+  fill: #4fa3ab;
+}
+.sea {
+  fill: #1d7886;
+}
+.empty {
+  fill: #fff6e6;
+}
+.boat-side {
+  fill: #8e2321;
+}
+.hull,
+.mast {
+  fill: #e2452f;
+}
+.sail {
+  fill: #fffaf0;
+}
+.water-front {
+  fill: #1d7886;
+  opacity: 0.34;
+}
+.water-drop {
+  fill: #1d7886;
+}
+.bubble {
+  fill: #cfeae6;
+}
+.glass,
+.shine {
+  fill: none;
+  stroke: #fffaf0;
+  stroke-linecap: round;
+}
+.shine {
+  opacity: 0.55;
+}
+.fish {
+  fill: #f7a53c;
+}
+.fin {
+  fill: #ec8524;
+}
+.eye {
+  fill: #3a1420;
+}

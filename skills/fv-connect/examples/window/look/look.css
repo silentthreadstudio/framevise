@@ -1,0 +1,89 @@
+body {
+  margin: 0;
+}
+#root {
+  background: #f0b45c;
+}
+/* LOOK: warm flat table, cold flat night, light from the upper left. */
+/* Each thing that move.js draws has the name of its part as its class. */
+.stripe {
+  fill: #f6c67c;
+}
+.shade,
+.drop-shade {
+  fill: #2a1408;
+  opacity: 0.2;
+}
+.saucer,
+.cup {
+  fill: #fff4e2;
+}
+.saucer-well {
+  fill: #f3dfc4;
+}
+.handle {
+  stroke: #fff4e2;
+  stroke-linecap: round;
+}
+.spoon {
+  fill: #b9805a;
+}
+.coffee {
+  fill: #2b1512;
+}
+.lip {
+  fill: none;
+  stroke: #d9bd9d;
+}
+.jug {
+  fill: #d9543a;
+}
+.jug-handle {
+  stroke: #b8412b;
+  stroke-linecap: round;
+}
+.milk,
+.moon {
+  fill: #fff6e0;
+}
+.ripple {
+  fill: none;
+  stroke: #fff6e0;
+}
+.cut,
+.night {
+  fill: #18204a;
+}
+.glow-far {
+  fill: #222d62;
+}
+.glow-near {
+  fill: #33417f;
+}
+.star {
+  fill: #cdd6f5;
+}
+.ridge {
+  fill: #121a3f;
+}
+.lake {
+  fill: #2a3874;
+}
+.glint {
+  fill: #fff6e0;
+}
+.shore,
+.house,
+.pine {
+  fill: #0a0f2a;
+}
+.lamp {
+  fill: #ffb648;
+}
+.warm {
+  fill: #ffb648;
+  opacity: 0.2;
+}
+.smoke {
+  fill: #3d4c8f;
+}
