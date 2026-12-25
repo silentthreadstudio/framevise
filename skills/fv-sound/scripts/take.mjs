@@ -4,7 +4,8 @@
  *
  * Use: node take.mjs <sound or video file>. Needs ffmpeg.
  * A hit is a sudden rise in level. The tempo is a guess from how the rises repeat: it is often
- * half or double the true one, and it does not tell a count of three from a count of four.
+ * half, double, two thirds or three halves of the true one, and it does not tell a count of three
+ * from a count of four.
  */
 import { execFileSync } from "node:child_process";
 
@@ -18,7 +19,7 @@ const HOP = 240; // 10 ms
 const raw = execFileSync(
   "ffmpeg",
   ["-nostdin", "-v", "error", "-i", file, "-vn", "-ac", "1", "-ar", `${RATE}`, "-f", "f32le", "-"],
-  { maxBuffer: 1024 * 1024 * 1024 },
+  { maxBuffer: 1024 * 1024 * 1024, timeout: 120_000 },
 );
 const x = new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 4));
 const frames = Math.floor(x.length / HOP);
@@ -82,6 +83,9 @@ for (let lag = 33; lag <= 100; lag += 1) {
   score /= Math.max(1, frames - lag);
   if (score > best.score) best = { lag, score };
 }
+const bpm = Math.round(6000 / best.lag);
 console.log(
-  best.lag ? `tempo about ${Math.round(6000 / best.lag)} beats a minute` : "tempo: none found",
+  best.lag
+    ? `tempo about ${bpm} beats a minute (the true one may be half, double, 2/3 or 3/2 of it)`
+    : "tempo: none found",
 );

@@ -17,8 +17,9 @@ you measured and ask them to listen once.
 ## Order of work
 
 1. Write the silences into the story: where, how long, what follows.
-2. The voice, if there is one, and its word times.
-3. Two songs, or two scores made in code. The user picks. Measure the winner and move the scenes to its hits.
+2. The voice, if there is one. **The words lead:** make it first; its word times set the picture.
+3. Two songs, or two scores made in code. The user picks. Measure the winner. With a voice, cut or shift
+   the song to the words; without one, move the scenes to its hits.
 4. One list of times for picture and sound, then the effects.
 5. `mix`, `assemble`, measure the delivered video, and ask the user to listen.
 
@@ -26,7 +27,9 @@ you measured and ask them to listen once.
 
 1. **Must: one list of times drives picture, voice and sound.** Two lists drift apart at the first
    change. In framevise it is the scene's `cues`: `move.js` reads them through `times.js`, and each
-   effect's `at` names the same cue or word. Run `cues build` after any change of time.
+   effect's `at` names the same cue or word. Run `cues build` after any change of time. A cue in
+   `beat.json` is `"cues": { "stops": { "t": 1.1 } }`, in scene seconds; `move.js` reads it as
+   `window.TIMES[root.dataset.format].cues.stops` (more: `fv-beat-plan`).
 2. **Must: silence before what matters.** About **1 s before a hit** and **almost 3 s before a line the
    viewer should feel**; less is not noticed as waiting. Keep the picture alive in it: a long black
    reads as the end.
@@ -60,9 +63,8 @@ minute. A prompt has **five parts**:
 **No music tool?** Make two scores in code from the picture's own times: for a short,
 drawn or counting film. How: [music](references/music.md).
 
-The music model does not keep your seconds. **Never plan a cut on the prompt: measure the take.** A full
-example, the measuring commands and how to move scenes to the hits: [music](references/music.md). Read
-it before you write a prompt.
+The music model does not keep your seconds. **Never plan a cut on the prompt: measure the take.** Read
+[music](references/music.md) before you write a prompt.
 
 ## Effects
 
@@ -72,7 +74,8 @@ hard is high and short; large and soft is low and long.
 - Quick: `{{profile.cli.name}} asset add --synth tick|knock|swish`.
 - Your own: copy [effects.mjs](scripts/effects.mjs) outside the scene folders, put in the function that
   `move.js` moves the thing by, and run `node effects.mjs <folder>`. It writes a slide that follows
-  speed and three knocks. Add each file: `{{profile.cli.name}} asset add <folder>/slide.wav --id slide --capability sfx`.
+  speed and three knocks. Add each file: `{{profile.cli.name}} asset add <folder>/slide.wav --id slide --capability sfx
+  --licence "made for this film"`.
 
 Then give each sound its entry in the scene's `sfx`. A contact takes `"align": "peak+1f"`, so its peak
 lands one frame after the picture. A sound that follows speed takes `"align": "start"`, on the cue
@@ -83,17 +86,17 @@ where the movement starts.
   "align": "peak+1f", "kind": "action", "what": "the drawer hits its stop" }
 ```
 
-Make one sound clearly the loudest and the others quieter, or none matters. `gainDb` sets this. A bought
-or generated effect needs a prompt with material, gesture, room, length and what must not be there.
+Make one sound clearly the loudest, with `gainDb`. A generated effect needs a prompt with material, gesture, room, length and what must not be there.
 
-**A sound has parts.** A key is touch, bottom, and release about 0.1 s later; give each key its own
-pitch. **Many become one:** knocks that come faster and faster (45 a second and up) melt into one note.
+**Many become one:** knocks that come faster and faster (45 a second and up) melt into one note.
 
 ## Voice
 
 - **Must:** use the default voice, Kokoro's Heart, without `--voice`, and ask nothing about it. Another
   voice only when the user asks. Keep its natural speed.
-- **Must:** take the picture's times from the words of the take, never from a guess.
+- **Must:** make the voice first: write `voice/lines.json`, run `{{profile.cli.name}} job run voice --json`.
+  A cue then names a word, `{ "mark": "voice:w3.start" }`, never a guessed second (`fv-beat-plan`,
+  sound files).
 - **Good:** write short pauses into the line with punctuation, and keep the pauses that the take has.
   Actions play under them.
 - **A long silence inside one take:** cut the take between two words and place the second piece later.
@@ -117,10 +120,12 @@ Each `silence_end` is the start of a phrase. Raise `-35dB` to `-30dB` if a noisy
 
 ## Check the delivered film
 
-Run on the video that `assemble` wrote, not on a stem:
+Read loudness and holes from the video that `assemble` wrote: in `film/animatic/` at the script step,
+in `film/renders/` later. Read **hits against frames from the effects alone**, where no music hides them:
 
 ```sh
 node take.mjs film/renders/<film>-<format>.mp4
+node take.mjs .fv/sound/film/renders/<film>-<format>/effects.wav
 ffmpeg -nostdin -hide_banner -nostats -i film/renders/<film>-<format>.mp4 -af ebur128=peak=true -f null - 2>&1 | tail -n 14
 ```
 
@@ -130,10 +135,8 @@ under -2 dBFS**; `film.json` holds both targets.
 | Ask | Read in the numbers |
 |---|---|
 | Is the silence there? | `holes` shows it, at the right second and length |
-| Are the hits on their frames? | each `hits` time against its contact |
+| Are the hits on their frames? | each `hits` time of `effects.wav` against its contact |
 | Is one moment the biggest? | the level of each second; if all are alike, none matters |
-| Does anything never stop? | no hole anywhere, a whoosh on every change |
-| Does the picture need the sound? | imagine it muted; if nothing is lost, it is decoration |
 
 **Tell the user:** "I cannot hear this. I measured that the hits are on their frames and that it is
 silent before the peak. Please listen once, all through, with your eyes closed. Which sound is wrong?"
