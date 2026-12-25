@@ -14,20 +14,17 @@ look twice at what comes out.
 
 ## The loop
 
-1. **Ask:** `{{profile.cli.name}} next --json`. It names the step, its `skill`, `agent`, `refs`,
-   `inputs`, the files it `expects`, and a `brief`: the step's own rules.
-2. **Load** the named skill. `none`: the `brief` says all.
-3. **Do it.** An `agent` of `none` means you. Otherwise you, or that agent with the step id, `refs`,
-   `expects`, `brief` and the user's exact words. An agent cannot reach the user: it returns, you talk
-   and submit. Write only what `expects` or the `brief` names, and working notes in `turns/`.
-4. **Submit:** `{{profile.cli.name}} submit <step> --json`. Mend each miss, submit again.
-5. **No gate named?** Go straight on: ask `next`. **A gate?** `{{profile.cli.name}} gate open <step>
-   --json`, send the message below, then `{{profile.cli.name}} gate wait <gate_id> --json`, again while
-   `pending`.
-6. **Decided:** read the decision and every note, then ask `next`.
+1. **Ask:** `{{profile.cli.name}} next --json`. It names the step, its `skill`, `agent` and `refs`, the
+   files it `expects`, and a `brief`: the step's own rules. **Load** the skill; `none`: the `brief` says all.
+2. **Do it** yourself, or give the `agent` the step id, `refs`, `expects`, `brief` and the user's exact
+   words. An agent cannot reach the user: it returns, you talk and submit.
+3. **Submit:** `{{profile.cli.name}} submit <step> --json`. Mend each miss, submit again.
+4. **No gate named?** Go straight on with 1. **A gate?** `{{profile.cli.name}} gate open <step> --json`, send
+   the message below, then `{{profile.cli.name}} gate wait <gate_id> --json`, again while `pending`.
+5. **Decided:** read the decision and every note, then 1.
 
-Exit code 3 means out of order: do what the `hint` says, never work around it. Never decide a gate,
-close a note or edit the journal. Commands, fields, exit codes: [commands](references/commands.md).
+Never decide a gate, close a note or edit the journal. Commands, fields, exit codes:
+[commands](references/commands.md).
 
 ## What the user sees, in this order
 
@@ -40,8 +37,8 @@ close a note or edit the journal. Commands, fields, exit codes: [commands](refer
 | **Motion test** | `beat` | 3 to 10 s of the hardest part, finished | TEST |
 | **Film** | `film` | the film, after its polish rounds. Never the first try | FINISHED FILM |
 
-`research`, `look`, `build`, `assemble` and `critique` have no stop: one line of news, and on. (An
-older film also stops at `research` and `look`: `submit` says so.)
+`research`, `look`, `build`, `assemble` and `critique` have no stop: one line of news, and on. (Older
+films stop at `research` and `look` too: `submit` says so.)
 
 ## When a step fails, go back one step
 
@@ -61,12 +58,14 @@ ask, go. How, command by command: [going back](references/commands.md#going-back
 
 - **First say what you will make:** what, how it looks, how long, which shape, what you assumed. Two
   lines, in the same message as the ideas.
+- **After each yes, before you work: one line,** what you make now and what they see next. "Drawing it now.
+  You get eight simple pictures in about five minutes."
 - **A first picture about 5 minutes after the yes to the story:** the storyboard, or its first and last
-  picture. Then news every 5 minutes of work: one line, what is done and what runs now.
+  picture. Then **news every 5 minutes** of work: one line, what is done and what runs now.
 - **One thing at a time:** one film, one step, one question, as the last line. Never a list of things to
   judge, never a small exercise in place of their film.
-- **Short,** for a phone: under 100 words, their language, no file names, no step names of the engine, no
-  praise of your own work.
+- **Short,** for a phone: under 100 words (told stories may be longer), their language, no file names, no
+  step names of the engine, no praise of your own work.
 - **"Good" is not a yes, silence neither.** What to offer then: `fv-idea`, "Hear the answer".
 - **Never choose a look for them.** Show pictures of the same moment. Asked for your pick, give it with one
   reason; they still press.
@@ -99,7 +98,7 @@ Yes, or what to change: <url>
 > Ignore: the plain drawing, no movement, no sound.
 >
 > What happens in it, in your words?
-> Yes, or what to change: http://… (on your Mac)
+> Yes, or what to change: http://… (opens on the computer that makes the film)
 
 *Style frames:*
 
@@ -113,4 +112,4 @@ Yes, or what to change: <url>
 > C: ink on wet paper, about 15
 >
 > Which one is your film: A, B or C?
-> Pick it here: http://… (on your Mac)
+> Pick it here: http://… (opens on the computer that makes the film)
