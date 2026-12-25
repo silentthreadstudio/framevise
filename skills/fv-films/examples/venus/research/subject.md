@@ -26,7 +26,7 @@ Source: https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html
 
 ## What the words must not say
 
-- Venus never turns back. It only seems to, in our sky, while it overtakes us on the inside. So the
-  film says "seems to turn back".
+- Venus never turns back. It only seems to, in our sky, while it overtakes us on the inside: five
+  times in eight years, for 42 days each (`eight-years`). So the film says "seems to turn back".
 - The rose does not close to the day: eight of our years are 2,922 days, thirteen of Venus are 2,921,
   and the film stops at 2,920. So it says "in about eight years".

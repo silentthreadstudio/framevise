@@ -36,10 +36,6 @@
   {
     "claim": "Venus seems to turn back",
     "where": "script.md",
-    "source": {
-      "url": "https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html",
-      "title": "Venus Fact Sheet, NASA Space Science Data Coordinated Archive",
-      "retrieved": "2026-12-25"
-    }
+    "measurement": "eight-years"
   }
 ]
