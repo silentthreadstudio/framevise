@@ -23,7 +23,7 @@ why*. Each place must be known in one second, and the shape must mean more in th
 A link that only looks alike comes out.
 
 **The joins come before the parts:** five stills of each. Ugly in between? These two do not belong together:
-change the story, not the easing. The order of the whole work is in `fv-eye` 2.
+change the story, not the easing. The order of the whole work is in `fv-directing`.
 
 ## When you do need two pages
 
