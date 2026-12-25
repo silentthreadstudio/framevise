@@ -37,7 +37,8 @@ in one line that it exists and that you now better it; do not show it as the fil
 **Round 1 and on,** as `fv-eye` 2 says: keep the old files, redo the three weakest moments, compare blind, the better one
 stays, a new viewer scores. What is special here:
 
-- **First the small faults** of `judgement.md` that nobody needs to compare: a wrong letter, a colour, a cut-off edge.
+- **First the small faults** of `judgement.md` that nobody needs to compare: a colour, a stray edge. **Not a word, not even
+  a wrong letter:** `submit film` refuses changed words until the user asks for them.
 - **A round opens only the scenes that it names.** There pages, `move.js`, cues and joins may change; a join needs both
   scenes in `scenes`. Scenes, their order and lengths, and the words stay locked until the user asks. A weak moment
   that needs them: write it down, tell the user, and give the sentence to send back, such as "make the second scene two
@@ -46,8 +47,7 @@ stays, a new viewer scores. What is special here:
   seconds, then `cues build`. `check all` then fails it under `onsets`, which holds a sound to its cue: tell the user why.
 - **After each change** `cues build`, `render all` (only changed scenes are drawn), `mix`, `assemble`; at the end of the
   round `check all`.
-- **One line to the user after each round:** "Round 2: the well scene is better, the kite is gone. Weakest now: the fall at
-  9 s."
+- **One line to the user after each round:** "The well scene is better, the kite is gone. Weakest now: the fall at 9 s."
 
 **Stop** when the last round has `"stop": "at the measure"` or `"no gain"`, or when the user says "show me now"
 (`"asked"`). With `no gain`, ask before you show it: go back to the step that `cause` names, or see the film with this
@@ -66,21 +66,27 @@ approval. Mend each one, and only its own seconds (`fv-eye`, [answers](../fv-eye
 - **`idea.md` keeps their own words:** say how the film now differs from them, and leave the file.
 - Look at the changed seconds again: a note is mended only when you have seen it mended. Then hand it back:
   `{{profile.cli.name}} note ready <id> --fix <file> --say "<line>" --json`.
-- After "changes" at the gate no new round is asked for. After an approval, a wish is a round of its own with
-  `"stop": "asked"` and their words.
+- **Which round their wish needs** depends on when they say it: the five cases in `fv-directing`, commands, "The user
+  asks for a change". After "changes" only new movement
+  needs one first; after an approval every wish does.
 
 ## Show it
 
 `{{profile.cli.name}} submit film --json`, then `{{profile.cli.name}} gate open film --json`. Send the message of `fv-directing`,
-label FINISHED FILM, short, in their words, no file names but the videos':
+label FINISHED FILM: **at most 60 words, one question.** In it: the weakest second that is left, and that nobody has
+watched it at speed or heard it. No viewer looked: say that you judged it yourself.
 
-- what the rounds made better, one line each, and which scenes moved since the animatic;
-- **the weakest second that is left,** and any fault that needs their word, with the sentence to send back;
-- what the checks found, and what nobody could judge: "Somebody new looked at the pictures. Nobody has watched it at full
-  speed or heard it";
-- when you judged it without a viewer: that the maker did.
+> **FINISHED FILM**, 24 s, with sound.
+> Look at: 9 s, where the bucket falls. It is the weakest place left.
+> I measured the sound. Nobody has heard it, or watched the film at full speed.
+>
+> Is this your finished film?
+>
+> Opens on your Mac: http://…
 
-Say what was done, never that framevise found it good: it saw rounds, not quality.
+The rest only when they ask, or one thing at a time: what the rounds made better, which scenes moved since the animatic,
+what the checks found, the sentence that opens a fault you may not mend. Say what was done, never that framevise found it
+good: it saw rounds, not quality.
 
 **Wait** with `gate wait`. Changes: `next` gives `film` again, start at the notes. Approved: ask `next` once more and do
 what its brief says.
