@@ -49,13 +49,3 @@ console.log(line(letters, 11));
 
 `first` is the time to read one item, with a breath. `floor`: below about 0.1 s they become one thing. `rest`: 1 s before a
 hit, 2.8 before what they should feel.
-
-## It went wrong
-
-| You see | Mend |
-|---|---|
-| equal gaps | shorten each repeat, then stop |
-| no longest rest, just before or after the peak | there is no peak, only a loudest part: write the quiet |
-| 5 s with nothing new | shorter does not help; the beat needs something to say |
-| several changes at once, each with its own logic | one at a time, one rule for all |
-| good pictures, nothing at stake | no cut helps: back to the story |

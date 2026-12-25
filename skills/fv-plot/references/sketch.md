@@ -14,9 +14,3 @@ second: eight pictures, 8 s. Their real length is in the told story.
 4. **A stranger,** a fresh session or subagent that does not know the story, sees only the pictures: "What happens? What changed? What did you understand least?" Mend that picture and
    ask a new stranger. The turn was missed: make it larger, never explain it.
 5. Take out the picture that you could defend least.
-
-**Faults that were found only when it was drawn**
-- Something behind a head looked like a part of it. Look at what touches the outline.
-- A pointer beside a thing seemed to drag it.
-- The last picture broke the film's own rule: the sign for "arrived" stood there while the film meant "waiting".
-- Rings and arrows had to say "not like that". A picture that needs signs is not clear yet.

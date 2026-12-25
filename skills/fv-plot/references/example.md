@@ -31,8 +31,5 @@ this key is broken. *True at 35 s:* it was the only one that was not.
 | 31-35 | A new, bright wire is wound on. They sound, and it begins to tremble with them | so: the empty place | given back | they do for it what it did |
 | 35-40 | Daylight, the first picture. The scale climbs, goes through the key, and on. `We tune pianos.` | so: the new string lifts the first key | one of them | same key, same scale |
 
-**Tests.** Belief, so/but, pictures, new, return: pass. Stop at 15 s: it is right, and what becomes of it? Swap: 3 s and 7 s
-could almost change places, so that is the weakest part; shorten it first. Price: the string.
-
 **The doubt for a stranger:** turn 1 is a string that trembles while others are still. It must be very large, or it is missed.
 And I invented that this one held; tuners may smile at it.

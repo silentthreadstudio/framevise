@@ -92,15 +92,15 @@ Read [one whole story](references/example.md) first.
 | Product, if there is one | the trouble starts where it comes in |
 
 5. Numbers in one film agree with each other: sums, clocks, dates. A picture states facts too: three
-   tries are read as three; to show time, let something fade. Invent scenes and say so; never a fact about them. If a real person will
-   watch, tease the thing, never their failing.
+   tries are read as three; to show time, let something fade. Invent scenes and say so; never a fact
+   about them. If a real person will watch, tease the thing, never their failing.
 
 ## The seconds
 
 Uneven, or it is a slide show. Teach once, slowly; then each repeat is shorter; then stop. An effort
-only gets faster and never steps back. Read first, then speed. Turn 1 at about 15 s, rather earlier;
-the peak at about 28; the last 3 s are the first picture, changed. With a voice, the measured words
-set the times. Plan, numbers, and code that prints the film as one line: [times](references/times.md).
+only gets faster and never steps back. Read first, then speed. With a voice, the measured words set
+the times. The plan for 40 s, numbers, and code that prints the film as one line:
+[times](references/times.md).
 
 ## Tell it, then draw it
 
@@ -111,16 +111,16 @@ Nothing is drawn before. A line of words changes in a minute.
   "but". Not your table, no techniques, no praise.
 - Then your weakest beat, what you invented, and one question: "Where did you stop caring?"
 - Change what they name, test again, tell only the changed beats.
-- "Good" is not a yes, silence neither: `fv-idea`, "Hear the answer". After three rounds with no yes,
-  offer another idea.
+- "Good" is not a yes, silence neither: swaps, as in `fv-idea`, "Hear the answer". After three rounds
+  with no yes, offer another idea.
 - Save the version they said yes to in `concepts.md`: the sentence of feeling, the table, what you
   invented, and their yes in their own words.
 
-[How a told story sounds](references/told.md).
+How a told story sounds: the example in [explain](references/explain.md). A weak telling, and how a note
+is answered: [told](references/told.md).
 
 **2. Then the storyboard:** 4 to 8 simple stills of the whole story, black on white
 ([which pictures](references/sketch.md)). Ask "What happened?" first: they retell it, or it is not
-clear. Then: "Do you want this film, or only like this sketch?" A laugh is a strong sign. "Looks
-good" is none.
+clear. Then: "Do you want this film, or only like this sketch?" Hear the answer as `fv-idea` says.
 
 Never judge a feeling from stills, your own neither: it lives in the times, so in the animatic.

@@ -33,7 +33,8 @@ Who meets this subject, on one day? What do they feel, fear or want there, and w
 
 Put your own first idea aside: everybody has it. Each story must have:
 
-1. **One breath.** One sentence is enough, without knowing anything first.
+1. **One breath.** One sentence is enough, without knowing anything first. Simple to read beats
+   impressive.
 2. **One known thing, from first to last, and it changes.** If it looks the same in every scene, it
    joins them and bores us.
 3. **Somebody who wants or fears something,** if only a coin. It goes wrong, then it turns. A product
@@ -41,21 +42,29 @@ Put your own first idea aside: everybody has it. Each story must have:
 4. **A turn that is a picture.** Best: what stood in the way becomes the way out.
 5. **Connection and feeling, both.** Only connected is cold; only feeling has nothing to see.
 6. **Its own world:** a name, three colours. You may invent a product or brand: say so, and put
-   `A fictional company` in the film. About their real one you may invent
-   a scene, and say so; never a fact.
+   `A fictional company` in the film. About their real one you may invent a scene, and say so; never a
+   fact.
 7. **An ending you can draw,** with the joke or the truth in it, and a last line of about four words.
-8. **Things that code draws well:** shapes, letters, paper, ink, objects, screens, data, a hand. No
-   real people, no acted daily life, no found clips.
+   The film's largest picture must keep what its words promise: it is the first that you draw.
+8. **Real things that code draws well:** paper, ink, objects, letters, screens, data, a hand. Real
+   things beat boxes. *Box:* a card that says `Late bus: 20 min`. *Thing:* the nurse's loaf, and each
+   late bus cuts off a slice. No real people, no acted daily life, no found clips.
+
+**Facts in a row are not a story. Which one is the turn?** *Row:* an octopus has three hearts, blue
+blood and eight arms. *Story:* it wants the crab on the far side, and one of its hearts stops whenever
+it swims.
+
+Never pick a real tragedy or a real victim as the subject, unless the user brings it.
 
 A joke must be funny as plain text; a true, odd detail is often the funniest thing you have. Memes
-made to order never worked. A weak picture: [two that got better](references/before-after.md).
+made to order never worked.
 
 ## 4. The offer
 
 In the chat, in their language, nothing drawn yet. Copy the form; the stories, their feelings and the
 pick are yours. The request was "I need a film for my portfolio, no idea what about".
 
-> Three ideas. The two brands are invented, the moon is true. Each has its own feeling, colours and
+> Three ideas. The two brands are invented; the moon's numbers are true. Each has its own feeling, colours and
 > one thing that changes.
 >
 > **A. Tuppence: a jar for small change** (funny)
@@ -78,7 +87,7 @@ pick are yours. The request was "I need a film for my portfolio, no idea what ab
 > - **Ending:** a child tells a terrible joke. He heard every word, and wants it once more.
 > - **Line:** "Say that again."
 >
-> **C. 3.8 centimetres: the moon is leaving** (awe, all true)
+> **C. 3.8 centimetres: the moon is leaving** (awe; the scissors are ours)
 > - **Colours:** black, bone, one coral
 > - **The one thing:** a thin white crescent
 > - **Story:** the moon, we think. Snip: it is a fingernail. The cut piece falls, turns in the dark,
@@ -101,10 +110,19 @@ pick are yours. The request was "I need a film for my portfolio, no idea what ab
 |---|---|---|
 | a laugh, "go", a sentence that adds to it | a strong yes | tell that film second by second: `fv-plot`, "Tell it, then draw it" |
 | only a letter | yes, but weak proof | the same, and watch for the first real reaction |
-| "good", "looks good", "nice" | **not a yes** | ask "Do you want this film, or only like the idea?"; after a sketch, "…or only like this sketch?" |
+| "good", "looks good", "nice" | **not a yes** | ask "Do you want this film, or only like the idea?" (after a sketch, "…or only like this sketch?") **and offer swaps,** below |
 | "you choose" | an answer | take your pick |
 | an idea of their own | the best answer | drop yours; last row of the first table |
 | nothing | not a yes | start nothing |
+
+**A "good".** It is clear, and it has not won them; often they cannot say why, so do not ask why. In the
+same message, two or three concrete swaps, each of which still connects, and the one you would take:
+
+- **a picture:** "We see the kitchen from the bird's side of the glass."
+- **a join:** "The colour comes back with the steam of the kettle, not out of the bird."
+- **a concept:** "He does not miss the bird. He misses his own whistling."
+
+More on swaps, and on what a word means: [answers](../fv-eye/references/answers.md).
 
 **A no.** In the same answer:
 
@@ -121,6 +139,7 @@ What each word asks for, a worked no, and what to do after two:
 ## Check before you send
 
 - Read only the sentence of each. Do you see a film? Would it fit a neighbour's product as well?
-- For yourself, say what is seen, one thing after the other. "Then another … appears" means that nothing happens.
+- For yourself, say what is seen, one thing after the other. "Then another … appears" means that
+  nothing happens.
 - One want, one obstacle, one answer is **a moment:** good for about 10 s. The normal film, 30 to
   45 s, has to grow: `fv-plot`.
