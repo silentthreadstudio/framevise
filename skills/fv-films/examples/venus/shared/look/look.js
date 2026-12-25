@@ -11,7 +11,9 @@
   const glow = ([x, y], r, colour, light) => {
     const soft = ink.createRadialGradient(x, y, 0, x, y, r);
     soft.addColorStop(0, `rgba(${colour}, ${light})`);
-    soft.addColorStop(0.3, `rgba(${colour}, ${light * 0.35})`);
+    soft.addColorStop(0.15, `rgba(${colour}, ${light * 0.5})`);
+    soft.addColorStop(0.35, `rgba(${colour}, ${light * 0.2})`);
+    soft.addColorStop(0.65, `rgba(${colour}, ${light * 0.05})`);
     soft.addColorStop(1, `rgba(${colour}, 0)`);
     ink.fillStyle = soft;
     ink.fillRect(x - r, y - r, 2 * r, 2 * r);

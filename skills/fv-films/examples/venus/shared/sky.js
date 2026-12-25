@@ -57,7 +57,7 @@ globalThis.sky = (() => {
     rose: { day: [40, 30], zoom: [0.14, -0.15], x: [0.6 - MID, 0.25], y: [-0.1, 0.08] },
     turn: { day: [LAP, 0], zoom: [0.08, 0.012] },
     loops: { day: [LAP + 292, 200], zoom: [0.08, 0] },
-    name: { day: [2 * LAP + 0.07 * MEET, 20], zoom: [0.08, 0] },
+    name: { day: [2 * LAP + 0.07 * MEET, 5], zoom: [0.08, 0] },
   };
   /** One value from one join to another, or to any [value, change in a second]. */
   const between = (t, from, to, a, b) => fvMotion.glide(t, [from, ...a], [to, ...b]);
@@ -101,7 +101,6 @@ globalThis.sky = (() => {
     sunlight: 1,
     planets: 1,
     trace: 1,
-    orbit: 1, // Earth's own way
     ground: 0, // we stand on Earth: its name is to the right of it, and the Sun's is under it
     x: 0,
     y: 0,
@@ -115,9 +114,6 @@ globalThis.sky = (() => {
     path: [0, 0], // the days of Venus's own way that are drawn
     since: 0, // the way before this day is old, and `old` says how much of it is seen
     old: 1,
-    // `stand` for each line alone, by how far round the orbit it is from Earth when the rose is
-    // whole: 0 is where Earth is then, 1 the other side.
-    pull: undefined,
   };
 
   /** What look.js paints: one entry for each view. */
@@ -157,25 +153,20 @@ globalThis.sky = (() => {
     /** From a place on one day to the picture. `stand` 0: the Sun stays. 1: Earth does. */
     const lens = ({ middle = home.middle, size = home.size, ...s }) => {
       const long = size * Math.exp(s.zoom) * room(s.stand);
-      const standOf = (day) => {
-        if (!s.pull) return s.stand;
-        const round = Math.abs((LAP - day) / EARTH.year) % 1;
-        return s.pull(day > LAP ? 0 : 2 * Math.min(round, 1 - round));
-      };
-      const see = ([x, y], day, stand = standOf(day)) => {
+      const see = ([x, y], day) => {
         const [ex, ey] = place(EARTH, day);
         return [
-          middle[0] + long * (x - stand * ex - s.x),
-          middle[1] - long * (y - stand * ey - s.y),
+          middle[0] + long * (x - s.stand * ex - s.x),
+          middle[1] - long * (y - s.stand * ey - s.y),
         ];
       };
-      return { see, standOf };
+      return see;
     };
 
     run((t) => {
       const s = { ...REST, ...at(t) };
       const { size = home.size } = s;
-      const { see, standOf } = lens(s);
+      const see = lens(s);
       const seen = (planet, day) => see(place(planet, day), day);
       const path = (planet, from, to, step = 3) => {
         const n = Math.max(1, Math.ceil((to - from) / step));
@@ -191,10 +182,9 @@ globalThis.sky = (() => {
       const lines = [];
       const beads = [];
       for (const { day, ends } of LINES) {
-        const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
+        const grown = span(s.day, day, day + s.pen);
         if (grown <= 0) continue;
-        const stand = standOf(day);
-        const [a, b] = ends.map((end) => see(end, day, stand));
+        const [a, b] = ends.map((end) => see(end, day));
         if (s.beads) beads.push(b); // Venus is one dot on every line: they are the way that it takes
         // `sweep`: a day that runs through the finished lines again, and lights them.
         const age = s.sweep === undefined ? s.day - day : (s.sweep - day + LAP) % LAP;
@@ -202,7 +192,7 @@ globalThis.sky = (() => {
           from: a,
           to: [mix(a[0], b[0], grown), mix(a[1], b[1], grown)],
           fresh: s.fresh * (1 - span(age, 12, 110)),
-          held: stand,
+          held: s.stand,
           day,
         });
       }
@@ -214,7 +204,7 @@ globalThis.sky = (() => {
 
       put(ringEarth, {
         d: path(EARTH, Math.max(tail, s.day - 366), s.day),
-        opacity: s.trace * s.orbit,
+        opacity: s.trace,
       });
       const fine = 3 / Math.max(1, Math.exp(s.zoom)); // seen close, a way needs more points
       const [begin, end] = s.path;
@@ -305,7 +295,6 @@ globalThis.sky = (() => {
     JOINS,
     layout,
     place,
-    room,
     lineOf,
     apart,
     between,

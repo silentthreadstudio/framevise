@@ -9,29 +9,26 @@
       "t": 1.05
     },
     "over": {
-      "t": 0.7
-    },
-    "draw": {
-      "t": 1.5
+      "t": 0.55
     },
     "there": {
-      "t": 2.75
+      "t": 2.4
     },
     "letter": [
       {
-        "t": 5.2
+        "t": 5.35
       },
       {
-        "t": 5.3
+        "t": 5.45
       },
       {
-        "t": 5.4
+        "t": 5.55
       },
       {
-        "t": 5.5
+        "t": 5.65
       },
       {
-        "t": 5.6
+        "t": 5.75
       }
     ]
   },
@@ -44,7 +41,7 @@
       "asset": "movement-name",
       "gainDb": 0,
       "kind": "action",
-      "what": "air while the line goes over, the chord of the rose, one bell for each letter that lands, then the last chord"
+      "what": "air while the flower goes over, the chord of the rose, one bell for each letter that lands, then the last chord"
     }
   ],
   "text": [
@@ -60,7 +57,7 @@
     {
       "id": "sun",
       "on": {
-        "t": 2.6
+        "t": 2.35
       },
       "off": {
         "t": 7.6
@@ -69,10 +66,10 @@
     {
       "id": "depends",
       "on": {
-        "t": 2.75
+        "t": 2.45
       },
       "off": {
-        "t": 5.4
+        "t": 5.55
       }
     }
   ],

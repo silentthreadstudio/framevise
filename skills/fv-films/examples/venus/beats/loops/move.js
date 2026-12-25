@@ -18,6 +18,7 @@ const KEYS = [
   [rest, NEAR[0] + 0.07 * MEET, 6],
   [on, NEAR[0] + 0.075 * MEET, 6],
   ...others,
+  [cues.closed.at(-1), NEAR.at(-1) + 34, 8], // the last loop closes, and Venus comes to rest
   [dur, ...name.day],
 ];
 function dayAt(t) {
@@ -52,8 +53,9 @@ sky.play((t) => {
     y: aim[1] * near,
     sunlight: 0,
     // The line fades while it whirls.
-    live: mix(1, 0.12, clamp((speed - 200) / 250)),
-    beads: 1 - near,
+    live: mix(1, 0.45, clamp((speed - 200) / 250)),
+    // The dots show the way that is to come: weak, or the loops seem to be there before they are counted.
+    beads: (1 - near) * mix(1, 0.3, travel(t, 0, first[0])),
     lines: 0.8 * (1 - near),
     // A loop gets thick, and has its number and its bell, when it closes and not before.
     loops: cues.closed.map((at) => arrive(t, at, at + 0.3)),

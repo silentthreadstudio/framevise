@@ -1,24 +1,19 @@
-// We go and stand on Earth. Earth moves first, to the middle, and pulls the ends of its lines after
-// it, the near ones before the far ones. Not one line turns: their other ends open into loops.
-const { arrive, mix, travel } = fvMotion;
+// We go and stand on Earth. No time passes: Earth goes to the middle, and takes the ends of all its
+// lines along. Not one line turns. So the rose opens into loops, and is a flower in every picture.
+const { arrive, travel } = fvMotion;
 const { cues, dur } = sky.times();
 const { turn, loops } = sky.JOINS;
 const { LAP, MEET, VENUS } = sky;
 
-const LONG = 1.05; // seconds that one line takes
 sky.play((t) => {
   const day = t < cues.year ? turn.day[0] : sky.between(t, cues.year, dur, turn.day, loops.day);
+  const u = travel(t, cues.go, cues.there);
   const left = 1 - travel(t, dur - 0.5, dur - 0.05); // the Sun: from here only Venus is to be followed
   return {
     day,
-    stand: travel(t, cues.go, cues.there),
-    pull: (far) => {
-      const from = mix(cues.go, cues.there - LONG, far);
-      return travel(t, from, from + LONG);
-    },
-    // The old way goes, so that later each loop is drawn and counted in the same second.
-    path: [mix(LAP - VENUS.year, LAP + 0.07 * MEET, travel(t, cues.go, dur)), day],
-    orbit: 1 - travel(t, cues.go + 0.5, cues.there - 0.4),
+    stand: u,
+    // The old way goes while it is not seen: so later each loop is drawn and counted in one second.
+    path: [t < cues.there ? LAP - VENUS.year : LAP + 0.07 * MEET, day],
     // The Sun leaves the middle: it says its name again.
     names: [0, 0, travel(t, cues.go + 0.3, cues.go + 0.7) * left],
     sunlight: left,
@@ -28,6 +23,8 @@ sky.play((t) => {
     beads: travel(t, cues.go + 0.5, cues.there),
     call: t > cues.call ? arrive(t, cues.call, cues.call + 0.7) : 0,
     fresh: 0,
-    lines: 1 - 0.2 * travel(t, cues.go, dur),
+    // The smaller the flower, the closer its lines: it is dimmed by as much, or it burns out.
+    lines: 1 - 0.2 * u - 0.55 * Math.sin(Math.PI * u) ** 2,
+    trace: 1 - travel(t, cues.go, cues.go + 0.4) + travel(t, cues.there, cues.there + 0.4),
   };
 });

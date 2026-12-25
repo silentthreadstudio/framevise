@@ -126,7 +126,7 @@ const calm = (t) => {
       Math.min(1, Math.max(0, (t - at + 1.9) / 1.2)) *
       Math.min(1, Math.max(0, (at + 0.9 - t) / 0.8)),
   );
-  return inOut(t) * (1 - 0.8 * Math.max(...quiet));
+  return inOut(t) * (1 - 0.97 * Math.max(...quiet));
 };
 const side = (planet, day) => 0.6 * sky.place(sky[planet], day)[0];
 
@@ -178,10 +178,10 @@ for (const [at, ring] of [
     [10, 0.06],
   ]);
 
-// Earth pulls the lines to the middle, and at the end one goes over to the Sun: air, as loud as they
+// Earth pulls the lines to the middle, and at the end they go over to the Sun: air, as loud as they
 // are fast.
 const call = by.turn.start + by.turn.cues.call;
-bell(call, note(15), 0.1, { ring: 0.7, pan: -0.2 });
+bell(call, note(15), 0.18, { ring: 0.7, pan: -0.2 });
 air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * (change("stand", t) + change("moved", t)), 0]);
 
 // Seen from Earth, Venus stops here and goes back: a low bell, and after it the way back.
@@ -191,7 +191,7 @@ bell(stops, note(5), 0.13, { ring: 0.9, pan: -0.2 });
 
 // Five loops closed, one step higher each time; the same five notes then make the word.
 by.loops.cues.closed.forEach((t, i) => {
-  bell(by.loops.start + t, note(10 + i), 0.16, { ring: 0.8 });
+  bell(by.loops.start + t, note(10 + i), 0.26, { ring: 0.8 });
 });
 by.name.cues.letter.forEach((t, i) => {
   bell(by.name.start + t, note(15 + i), 0.05, { ring: 0.2, pan: 0.4 });

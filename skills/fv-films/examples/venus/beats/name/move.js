@@ -1,9 +1,9 @@
-// One clock, two views. The loops step aside, and their line from Earth to Venus goes over to the
-// other side. There it turns once, and leaves the rose behind it. Then both lines turn on together.
-const { arrive, mix, span, travel } = fvMotion;
-const { cues } = sky.times();
+// One clock, two views. The loops step aside, and their own lines leave them as one flower, which
+// opens into the rose on its way: the turn, backwards. Then the same line goes on in both.
+const { arrive, mix, travel } = fvMotion;
+const { cues, dur } = sky.times();
 const { name } = sky.JOINS;
-const { EARTH, EVERY, LAP, MEET, NEAR, VENUS } = sky;
+const { LAP, MEET, NEAR, VENUS } = sky;
 const { word, aside, rose, middle, size } = sky.layout();
 
 const { make, put, stroke } = fvPage();
@@ -17,52 +17,33 @@ const letters = [...WORD].map((letter) => {
 });
 
 const zoom = name.zoom[0];
-/** The same day in both: a slow start, one year while the rose is drawn, then slowly on. */
-const begin = [name.day[0] + 20, 60];
-const drawn = [begin[0] + EARTH.year, 90];
-function dayAt(t) {
-  if (t < cues.draw) return sky.between(t, 0, cues.draw, name.day, begin);
-  if (t < cues.there) return sky.between(t, cues.draw, cues.there, begin, drawn);
-  return drawn[0] + drawn[1] * (t - cues.there);
-}
-const both = (t) => ({
-  day: dayAt(t),
-  zoom,
-  live: 1,
+const both = (t) => {
+  const day = sky.between(t, 0, dur, name.day, [name.day[0] + 62 * dur, 70]);
   // The light in the lines is the trail of the live one.
-  sweep: dayAt(t) - 2 * LAP,
-  fresh: travel(t, cues.there, cues.there + 0.6),
-});
+  const fresh = 0.6 * travel(t, cues.there, cues.there + 0.6);
+  return { day, zoom, live: 1, sweep: day - 2 * LAP, fresh };
+};
 
-/** Where the loops are, on their way to the side. */
-function loopsAt(t) {
+/** Where the loops are, on their way to the side: x, y, size. */
+const loopsAt = (t) => {
   const u = travel(t, cues.go, cues.aside);
-  return [mix(middle[0], aside[0], u), mix(middle[1], aside[1], u), mix(size, aside[2], u)];
-}
+  return [...middle, size].map((v, i) => mix(v, aside[i], u));
+};
 
-// From the Sun. The line comes out of the loops as it is, so at first its Earth lies on theirs.
+// From the Sun: `stand` goes back from 1 to 0 while the flower goes over.
 sky.play((t) => {
-  const u = travel(t, cues.over, cues.draw);
-  const [x, y, big] = loopsAt(t);
-  const day = dayAt(t);
-  const long = mix(big * sky.room(1), rose[2], u);
-  const [ex, ey] = sky.place(EARTH, day);
-  const from = [x - long * Math.exp(zoom) * ex, y + long * Math.exp(zoom) * ey];
-  const done = travel(t, cues.there - 0.4, cues.there);
-  // One turn of the line uncovers all eight years: each line comes when Earth is where it began.
-  const round = (dayAt(t) - begin[0]) / EARTH.year;
+  const u = travel(t, cues.over, cues.there);
+  const [x, y, big] = loopsAt(t).map((v, i) => mix(v, rose[i], u));
+  const { day, ...same } = both(t);
   return {
-    ...both(t),
-    middle: [mix(from[0], rose[0], u), mix(from[1], rose[1], u)],
-    size: long,
-    planets: t < cues.over ? 0 : 1,
-    live: t < cues.over ? 0 : 1,
-    grown: (i) => {
-      const years = (i * EVERY - begin[0]) / EARTH.year;
-      return span(round, years - Math.floor(years), years - Math.floor(years) + 0.04);
-    },
-    trace: done,
-    sunlight: u,
+    ...same,
+    day,
+    stand: 1 - u,
+    middle: [x, y],
+    size: big,
+    sunlight: travel(t, cues.there - 0.7, cues.there),
+    lines: (1 - 0.5 * Math.sin(Math.PI * u) ** 2) * travel(t, cues.over, cues.over + 0.6), // until then they lie on the loops' own
+    trace: travel(t, cues.there - 0.8, cues.there),
     path: [day - VENUS.year, day],
   };
 });
@@ -70,20 +51,21 @@ sky.play((t) => {
 // From Earth: the loops stay as they are.
 sky.play((t) => {
   const [x, y, big] = loopsAt(t);
-  const u = travel(t, cues.go, cues.aside);
+  const same = travel(t, cues.there - 0.6, cues.there + 0.3);
   return {
     ...both(t),
     stand: 1,
     middle: [x, y],
     size: big,
-    // sound.mjs hears the line go over.
-    moved: travel(t, cues.over, cues.draw),
+    // sound.mjs hears the flower go over.
+    moved: travel(t, cues.over, cues.there),
     sunlight: 0,
     path: [LAP + 0.07 * MEET, name.day[0]],
-    beads: 1 - 0.5 * u,
-    lines: 0.8,
+    beads: 0.3 * (1 - same),
+    // Lines beside lines: only so one sees that both are the same drawing.
+    lines: 0.8 + 1.1 * same,
     loops: NEAR.map(() => 1),
-    trace: 0.65,
+    trace: 0.65 - 0.35 * same,
     also: (seen) => {
       for (const [i, letter] of letters.entries()) fly(t, letter, i, seen(VENUS, NEAR[i]));
     },
@@ -102,6 +84,6 @@ function fly(t, { node, become, middle }, i, from) {
   });
   put(threads[i], {
     d: `M${from.join(" ")}L${cx} ${cy}`,
-    opacity: t < at ? 0 : 0.6 * (1 - arrive(t, at + 0.75, at + 1.4)),
+    opacity: t < at ? 0 : 0.6 * (1 - arrive(t, at + 0.6, at + 1)),
   });
 }
