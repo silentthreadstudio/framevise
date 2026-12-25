@@ -14,7 +14,7 @@ hardest 3 to 10 s, finished,** and the user judges them in motion. On the `build
 ## Read first
 
 - `script.md`: the scene or join that `Riskiest:` names is the motion test.
-- `stylesheet.md`, the picked still in `styleframes/`, and the scene's own files.
+- `stylesheet.md` (it begins with `The pick: <look>`), the picked still in `styleframes/`, and the scene's own files.
 - What the scene's `techniques` in `film.json` name: a card of `fv-techniques`, an example of `fv-connect` or
   `fv-shapes`. Light, shadow and blur that follow movement: `fv-light`.
 
@@ -65,7 +65,7 @@ Each command with `--json`; again while `pending`.
 4. `{{profile.cli.name}} check all`: mend what fails in your scene. A rest that it calls still gets its `intendedStill`.
    A `floors` miss on texture, not on words: report it and leave the picture.
 5. **One polish round,** with 2 done first: round 0 from a new viewer, its three weakest moments redone, the
-   better version kept (`fv-eye`; the files:
+   better version kept, whatever the scores. What is still weak: say it to the user in one line (`fv-eye`; the files:
    [polish rounds](../fv-directing/references/commands.md#polish-rounds)).
 6. `{{profile.cli.name}} submit beat`, `{{profile.cli.name}} gate open beat`. Label TEST. Tell them the minutes for the
    whole film, and what moved since the animatic.

@@ -111,7 +111,8 @@ Each with `--json`; mend a failure before the next one; again while `pending`.
 ## 6. One polish round, then show it
 
 Never show the first try. With the first whole animatic assembled, a new viewer scores it: round 0. Redo its three
-weakest moments, 3 and 4 again, keep the better version of each: round 1. How: `fv-eye`; the files:
+weakest moments, 3 and 4 again, keep the better version of each: round 1. That is enough, whatever the
+scores; tell the user in one line what is still weak. How: `fv-eye`; the files:
 [polish rounds](../fv-directing/references/commands.md#polish-rounds).
 
 `{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`. Label SKETCH: ignore colour, light,

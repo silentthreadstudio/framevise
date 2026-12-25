@@ -39,6 +39,7 @@ above this folder; `--help` after any of them lists the rarer flags. `render`, `
   that say what to mend. It asks for: every path in `expects`; a valid `film.json`, `concept.json` and `idea.md`; a
   source, a measurement or a `notAClaim` reason in `research/facts.json` for each number in `script.md` and `world.text`;
   renders and `times.js` of the files as they are now; the polish rounds. `notes` are worth doing and refuse nothing.
+  `look` wants a `stylesheet.md` that begins with `The pick: <look>`, the look that the user chose.
   At `concept` offer every option of `concept.json`, word for word its `sentence`; at `styleframes` every look.
 - A file changed while its gate waits makes the approval impossible: submit again, open the gate again.
 - `{{profile.cli.name}} status --json`: the step, open gates, jobs, notes, what waits for the user.
@@ -129,11 +130,15 @@ its whole form in the message.
 - **`weakest`:** three moments, each with its scenes. A scene named here may change its movement at `beat` and `film`; no other may.
 - **`redone`,** from round 1: each of the three of the round before, what changed, and `kept`, `new` or `old`. The scene must have
   been drawn anew.
-- **`stop`:** `at the measure` (every part 8, or the score of the film beside it) · `no gain` (two rounds raised nothing; `cause`
-  names the step to go back to: ask the user) · `asked`.
+- **How many.** `script` and `beat`: round 0 and one real round 1, whatever the scores. Tell the user in one line what is still
+  weak, and take it into the next step. Only `film` goes on until its last round has a `stop`: `at the measure` (every part 8, or
+  the score of the film beside it) or `no gain` (two rounds raised no part above its best score so far; `cause` names the step to
+  go back to: ask the user).
 - **The user speaks up meanwhile:** their exact words go into `cause.why` of that round. A change they ask for is one of its
   weakest moments. "Show me now" is `"stop": "asked"`; before round 1 it opens no gate, so send the file.
-- After "changes" at a gate no new round is asked for.
+- **They want a change after they approved:** one more round with `"stop": "asked"` and their words in `cause.why` is enough.
+- **"Changes" at a gate** needs no new round at that gate. Once an earlier step is submitted again, the steps after it need their
+  rounds again.
 
 ## Going back a step
 
@@ -151,6 +156,7 @@ still waits, the user first answers it with changes.
 | motion test, its look | `looks/`, `styleframes/plan.json` | `submit styleframes`, render, submit again |
 | film | the row of the step where the cause lies | the same |
 
-What follows is asked again only where its files changed. After a new pick `next` asks for `look` again: write the new one down.
+What follows is asked again only where its files changed. After a new pick of the look, `look` and `build` are both asked again:
+write the new one down, and paint the other scenes with it.
 A film made in an older order also has an approval of the research and one of the look, and no polish rounds; its look is changed
 in `stylesheet.md`, then `submit look`.
