@@ -2,6 +2,7 @@
  * `framevise cues build`: the route that writes `cues.json`, the cue table the film's files give.
  * It also writes each scene's own times into its folder as `times.js`, which the scene's page loads
  * with a plain script tag: a page reads only its own folder. A submit holds them to the film's.
+ * A look is a copy of a scene's folder, so a render of it writes the same files there (`timeLooks`).
  * No step limits it and it starts no job. The film is untrusted: its beat files and words are held
  * to a size before they are read, and its names to a length before it is validated, which repeats
  * them; and a table larger than a check reads is not written. The table
@@ -83,6 +84,22 @@ export function buildCueFile(dir: string): CuesBuildResponse {
     drawn.filter((t) => t.text !== undefined).map((t) => t.path),
   );
   replace(root, CUES, text);
+  writeScenes(root, scenes, drawn);
+  return {
+    film: film.id,
+    written: CUES,
+    marks: Object.keys(table.marks).length,
+    cues: table.cues.length,
+  };
+}
+
+interface Written {
+  scenes: { id: string; path: string; text: string }[];
+  drawn: { id: string; path: string; text: string | undefined }[];
+}
+
+/** Writes each `times.js` and `take.json` that is not what it should be. */
+function writeScenes(root: string, scenes: Written["scenes"], drawn: Written["drawn"]): void {
   // A file written again is drawn again, so one whose bytes stay is left alone.
   for (const scene of scenes) {
     if (kept(root, scene.path) !== scene.text) replace(root, scene.path, scene.text);
@@ -94,12 +111,53 @@ export function buildCueFile(dir: string): CuesBuildResponse {
       if (found?.startsWith(TAKE_OURS)) rmSync(filmPath(root, path));
     } else if (found !== text) replace(root, path, text);
   }
-  return {
-    film: film.id,
-    written: CUES,
-    marks: Object.keys(table.marks).length,
-    cues: table.cues.length,
-  };
+}
+
+/** The id of the scene that each look's folder is a copy of. */
+export type LookScenes = ReadonlyMap<string, string>;
+
+/** What `cues build` would write now for the scene of each look, by its path in the look. */
+function inLooks(dir: string, looks: LookScenes): Written & { root: string } {
+  const { root, scenes, drawn } = resolveFilm(dir);
+  const moved = <T extends { id: string; path: string }>(files: T[]) =>
+    [...looks].flatMap(([folder, scene]) =>
+      files
+        .filter(({ id }) => id === scene)
+        .map((file) => ({ ...file, path: posix.join(folder, posix.basename(file.path)) })),
+    );
+  return { root, scenes: moved(scenes), drawn: moved(drawn) };
+}
+
+/** Gives each look its scene's times and take as they are now, whatever its copy came with. */
+export function timeLooks(dir: string, looks: LookScenes): void {
+  if (looks.size === 0) return;
+  const { root, scenes, drawn } = inLooks(dir, looks);
+  authorsOwn(
+    root,
+    scenes.map((s) => s.path),
+    drawn.filter((t) => t.text !== undefined).map((t) => t.path),
+  );
+  writeScenes(root, scenes, drawn);
+}
+
+/** A miss for each file `timeLooks` would write or remove: the look was drawn with other times. */
+export function lookTimeMisses(dir: string, looks: LookScenes): Miss[] {
+  if (looks.size === 0) return [];
+  try {
+    const { root, scenes, drawn } = inLooks(dir, looks);
+    return [...scenes, ...drawn].flatMap(({ path, text }) => {
+      const found = kept(root, path);
+      if (text === undefined ? !found?.startsWith(TAKE_OURS) : found === text) return [];
+      const why = "is not what the film's times and takes give now";
+      const fix =
+        "framevise render styleframes, which writes it, then framevise submit styleframes";
+      return [{ path, message: `${path} ${why}: run ${fix}` }];
+    });
+  } catch (e) {
+    // Times that do not resolve are said by `cueMisses`, of the scene itself.
+    if (!(e instanceof RefusalError)) throw e;
+    return [];
+  }
 }
 
 /** A scene's own file under the name `cues build` writes is refused before anything is written. */

@@ -19,7 +19,7 @@
  * is asked for and again before its job, and `stillMisses` reads it at submit.
  *
  * A still of a look (`look` in the plan) is drawn as a beat is, from `looks/<look>/`, which holds a
- * painted copy of the beat's folder. No film is made of that folder, so only the look's own still is
+ * painted copy of the beat's folder, and is given the beat's times as it is drawn. No film is made of that folder, so only the look's own still is
  * old after a change in it.
  *
  * On the concept step the one thing rendered is an idea's sketch (`sketches.ts`).
@@ -114,6 +114,7 @@ import { parseRecord, RefusalError } from "../process/index.ts";
 import { SKETCHES } from "../process/inputs.ts";
 import { LOOKS } from "../process/outputs.ts";
 import { readSketch } from "../process/sketches.ts";
+import { lookTimeMisses, timeLooks } from "./cues.ts";
 import type { Film } from "./films.ts";
 import { createMake, type Make } from "./make.ts";
 import {
@@ -551,6 +552,8 @@ export function createWork({
         }
         units = [found];
       } else units = plan(film.dir, spec, request);
+      // Before the pictures are hashed: a page with no times, or old ones, is drawn all the same.
+      timeLooks(film.dir, looksOf(units));
       // The hashes in the key: a render asked for after an edit is a new one, never the old answer.
       const prints = askedOf(journal, film, spec, units, digests, options.onListed);
       const now = async (unit: Unit) => (await prints(unit)).hash;
@@ -657,6 +660,14 @@ const ownOutputs = (units: Unit[]) =>
 
 /** The scene of the film a unit shows. */
 const sceneOf = ({ part, moment }: Unit) => moment?.beat ?? part.id;
+
+/** The folder of each look that `units` draw, with the scene it is a copy of. */
+const looksOf = (units: Unit[]) =>
+  new Map(
+    units.flatMap(({ part, moment }) =>
+      moment?.look && part.dir !== undefined ? [[part.dir, moment.beat] as const] : [],
+    ),
+  );
 
 const nameOfUnit = ({ part, moment, sketch }: Unit) => {
   if (sketch) return `sketch ${sketch.id}`;
@@ -901,7 +912,8 @@ function stillMisses(
     const moments = new Set(units.flatMap((u) => (u.moment ? [u.moment.id] : [])));
     // Stills drawn from one folder meet the same unreadable file, which is named once.
     const once = new Map(misses.map((miss) => [miss.message, miss]));
-    return [...unplannedMisses(dir, moments, planned), ...once.values()];
+    const timed = lookTimeMisses(dir, looksOf(units));
+    return [...unplannedMisses(dir, moments, planned), ...timed, ...once.values()];
   } catch (e) {
     return readMisses(dir, e);
   }

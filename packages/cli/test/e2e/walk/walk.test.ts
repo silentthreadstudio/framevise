@@ -22,6 +22,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -253,7 +254,11 @@ async function styleframes(film: Film): Promise<void> {
   const strayed = await film.refused(4, "render", "styleframes");
   assert.match(JSON.stringify(strayed), /look rose .*move\.js differs/);
   writeFileSync(move, approved);
+  // A look copied without the scene's times, which its page cannot do without, is given them.
+  const times = (folder: string) => join(film.dir, folder, "times.js");
+  rmSync(times("looks/rose"), { force: true });
   assert.equal((await film.job("render", "styleframes")).status, "done");
+  assert.deepEqual(readFileSync(times("looks/rose")), readFileSync(times("beats/grow")));
   looksDiffer(film, { amber: TOKENS.dot, rose: ROSE.dot });
   const gate = await film.gate("styleframes", ...LOOKS);
   await film.ok("gate", "decide", gate.id, "approve", "--pick", "rose");

@@ -6,7 +6,7 @@
 import { closeSync, type Dirent, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
-/** At the top of the folder: the paint itself, a scene's videos, and what `cues build` writes. */
+/** At the top of the folder: the paint itself, a scene's videos, and what `cues build` writes, which a render brings. */
 const APART = new Set(["look", "renders", "times.js", "take.json"]);
 /** Read at a time, so that a long clip is never whole in memory. */
 const CHUNK = 2 ** 20;

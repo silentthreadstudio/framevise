@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, before, beforeEach, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse, SubmitResponse } from "@framevise/spec";
+import { buildCueFile } from "../../src/api/cues.ts";
 import { type Film, openFilms } from "../../src/api/films.ts";
 import { JournalBusyError, serve } from "../../src/api/index.ts";
 import { createWork, type Work, type WorkOptions } from "../../src/api/work.ts";
@@ -1068,15 +1069,61 @@ describe("two or three looks of one moment", () => {
       "beats/b2/renders/b2-9x16.mp4",
       "beats/b2/.DS_Store",
       "beats/b2/look/a.css",
-      // The times and the voice of the scene as it was copied: only the scene's are written anew.
-      "looks/ink/times.js",
-      "looks/ink/take.json",
     ]) {
       mkdirSync(dirname(join(film.dir, file)), { recursive: true });
       writeFileSync(join(film.dir, file), "x");
     }
     await draw(film);
     assert.deepEqual(await submit(film), { ok: true, gate: "styleframes" });
+  });
+
+  test("each is drawn with the scene's times as they are now, whatever its copy had", async () => {
+    const film = lookFilm();
+    const times = (folder: string) => readFileSync(join(film.dir, folder, "times.js"), "utf8");
+    const same = () => {
+      buildCueFile(film.dir);
+      for (const look of LOOKS) assert.equal(times(`looks/${look}`), times("beats/b2"), look);
+    };
+    const old = "// Written by `framevise cues build`: the times before\n";
+    writeFileSync(join(film.dir, "looks/ink/times.js"), old);
+    // The scene plays no recording any more.
+    const take = join(film.dir, "looks/ink/take.json");
+    writeFileSync(take, '{"by":"framevise cues build"}');
+    await draw(film);
+    assert.equal(existsSync(take), false);
+    same();
+    assert.equal((await submit(film)).ok, true);
+  });
+
+  test("a time changed in film.json alone asks for the looks again", async () => {
+    const film = lookFilm();
+    await draw(film);
+    const file = join(film.dir, "film.json");
+    const spec = JSON.parse(readFileSync(file, "utf8"));
+    spec.beats[1].dur = 0.8;
+    json(file, spec);
+    buildCueFile(film.dir);
+    const answer = await submit(film);
+    const said = answer.ok ? [] : answer.misses.map((m) => m.message);
+    for (const look of LOOKS) {
+      const why = `looks/${look}/times.js is not what the film's times and takes give now: run framevise render`;
+      assert.ok(
+        said.some((line) => line.startsWith(why)),
+        said.join("\n"),
+      );
+    }
+    await draw(film);
+    assert.deepEqual(await submit(film), { ok: true, gate: "styleframes" });
+  });
+
+  test("a times.js of the author's own in a look is left, and refused", async () => {
+    const film = lookFilm();
+    const own = join(film.dir, "looks/ink/times.js");
+    writeFileSync(own, "// mine");
+    await assert.rejects(draw(film), (e) =>
+      /looks\/ink\/times\.js \(own-file\)/.test(JSON.stringify(e)),
+    );
+    assert.equal(readFileSync(own, "utf8"), "// mine");
   });
 
   test("a changed file in one makes only its picture old", async () => {
