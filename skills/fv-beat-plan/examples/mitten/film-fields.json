@@ -1,0 +1,20 @@
+{
+  "world": {
+    "text": {
+      "lost": { "en": "Lost: one mitten." },
+      "found": { "en": "Found: one home." }
+    }
+  },
+  "beats": [
+    {
+      "id": "winter",
+      "dur": 4,
+      "dir": "beats/winter",
+      "carries": [{ "element": "mitten", "how": "the camera goes on towards it, on one clock" }]
+    },
+    { "id": "tenant", "dur": 4, "dir": "beats/tenant" }
+  ],
+  "intendedStill": [
+    { "from": 6.3, "to": 8, "reason": "the bird looks at us while the last line is read" }
+  ]
+}

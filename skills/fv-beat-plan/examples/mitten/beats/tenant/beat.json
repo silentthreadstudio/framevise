@@ -1,0 +1,17 @@
+{
+  "id": "tenant",
+  "triggers": {},
+  "cues": { "push": { "t": 1.2 }, "look": { "t": 1.5 }, "say": { "t": 2 } },
+  "sfx": [
+    {
+      "id": "push",
+      "at": { "mark": "beat:tenant.cue:push" },
+      "asset": "synth-tick",
+      "gainDb": -10,
+      "kind": "action",
+      "what": "the wool gives way"
+    }
+  ],
+  "text": [{ "id": "found", "on": { "mark": "beat:tenant.cue:say" }, "off": { "t": 4 } }],
+  "roots": { "9x16": "beats/tenant/9x16.html" }
+}

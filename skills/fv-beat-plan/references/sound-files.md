@@ -1,4 +1,4 @@
-# Sound files of the grey film
+# Sound files of the animatic
 
 What to choose and why is in `fv-sound`. Here is where it goes.
 
@@ -8,8 +8,8 @@ What to choose and why is in `fv-sound`. Here is where it goes.
   `synth-<name>` and capability `sfx`. Your own sound, made as `fv-sound` shows, enters with
   `{{profile.cli.name}} asset add <file> --id <id> --capability sfx`. Never invent an asset id.
 - An effect is one entry in a scene's `sfx`, its `asset` a `manifest.jsonl` row with capability `sfx`:
-  `{"id": "rim", "at": {"mark": "beat:hook.cue:over"}, "asset": "<that row's id>", "gainDb": -12, "kind": "action",
-  "what": "the dough meets the rim"}`. `kind` is `action` or `accent`. Cue each contact, so its sound lands on it.
+  `{"id": "shiver", "at": {"mark": "beat:winter.cue:shiver"}, "asset": "<that row's id>", "gainDb": -12, "kind": "action",
+  "what": "something moves inside"}`. `kind` is `action` or `accent`. Cue each contact, so its sound lands on it.
 
 ## The voice
 
@@ -21,7 +21,7 @@ What to choose and why is in `fv-sound`. Here is where it goes.
 4. Give each scene its part: `"voice": {"slice": [from, to], "at": 0}`, take seconds, then where it starts in the scene. Cut
    between words, and make `dur` long enough. A cue may name a word: `{"mark": "voice:w3.start"}`.
 
-**The owner's own recording** is added with `{{profile.cli.name}} asset add <file> --id take --capability voice` and listed in
+**The user's own recording** is added with `{{profile.cli.name}} asset add <file> --id take --capability voice` and listed in
 `film.json`: `"sources": [{"id": "voice", "kind": "voice", "take": "take", "words": "timeline/words.json", "aligner":
 {"model": "<what timed the words>", "stepMs": 20}}]`. That file is `[{"id": "w0", "text": "Why", "start": 0.4, "end": 0.7}]`
 in take seconds, or `[]` if nobody timed them; then no cue names a word.
