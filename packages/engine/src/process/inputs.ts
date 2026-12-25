@@ -158,8 +158,9 @@ export function approvalsOf(journal: Journal, film: string, gateId: string) {
       why = record.reason;
     }
   }
-  /** `earlierAt`: the approval before the latest one. */
-  return { recorded, submitted, resendAt, why, earlierAt: approvals.at(-2)?.seq ?? 0 };
+  /** `approvedAt`: the seq of the latest approval, 0 when there is none; `earlierAt`: of the one before. */
+  const earlierAt = approvals.at(-2)?.seq ?? 0;
+  return { recorded, submitted, resendAt, why, approvedAt, earlierAt };
 }
 
 /** What was recorded at the gate's latest approval; undefined when nothing was. */
