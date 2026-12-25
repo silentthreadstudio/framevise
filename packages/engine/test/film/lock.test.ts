@@ -285,6 +285,21 @@ describe("from the hardest scene on", () => {
     });
   }
 
+  test("movement refused at build is told to wait for the film step, a new length is not", async () => {
+    const r = await rig();
+    await r.greyFilm();
+    r.through("build");
+    r.write("beats/b2/move.js", "// it turns\n");
+    const waits = /can wait for the film step, where a polish round may name the scene\./;
+    const moved = await r.submit("build");
+    assert.match(moved, REFUSED);
+    assert.match(moved, waits);
+    assert.doesNotMatch(moved, /critique\/rounds\/build/);
+    film(r, (f) => (f.beats[1].dur = 0.8));
+    r.write("beats/b2/move.js", "// where each holder is\n");
+    assert.doesNotMatch(await r.submit("build"), waits);
+  });
+
   test("with his notes at that approval it passes, and the page lists it", async () => {
     const r = await atFilm();
     assert.equal(await r.submit("film"), "");

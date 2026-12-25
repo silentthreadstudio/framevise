@@ -217,7 +217,8 @@ export function openFilms(options: FilmsOptions): Films {
           const named = some ? polishing : undefined;
           // A round that names the scene and cannot be used is what to mend, so it is told first.
           const faults = named ? roundFault(dir, named) : [];
-          return { moved: [...faults, movedMiss(lines, grey.id, named)] };
+          const waits = some && stage.id === "build";
+          return { moved: [...faults, movedMiss(lines, grey.id, waits ? "build" : named)] };
         }
         const since = pageLines(approved.grey, now);
         if (since.length > 0) now = { ...now, since };
@@ -533,17 +534,20 @@ function listedMoves(lines: readonly string[]): string {
 
 /**
  * The refusal of a submit whose film no longer moves as the one the owner approved. `polishing` is
- * the step whose rounds would let some of it through.
+ * the step whose rounds would let some of it through, or the build, which has none: the film's will.
  */
 const movedMiss = (
   lines: readonly string[],
   greyStep: string,
-  polishing: "beat" | "film" | undefined,
+  polishing: "beat" | "build" | "film" | undefined,
 ): Miss => ({
   message:
     `moved since the animatic: ${listedMoves(lines)}. Put it back, or run framevise submit ` +
     `${greyStep} for a new animatic, which the owner approves again. ` +
-    (polishing
+    (polishing === "build"
+      ? "Movement alone can wait for the film step, where a polish round may name the scene. "
+      : "") +
+    (polishing && polishing !== "build"
       ? "Movement alone may change in a scene that a polish round names: if a viewer found it " +
         `weak, name it in "weakest" of a round in critique/rounds/${polishing}/. `
       : "") +
