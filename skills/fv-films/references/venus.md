@@ -2,14 +2,15 @@
 
 ## Run it
 
-1. `sh <this skill>/examples/venus/share.sh into <film folder>`, then go there. Is the film's name not
-   `venus`, put yours into `id` of `film.json`.
+1. `sh <this skill>/examples/venus/share.sh into <film folder>`, then go there. If the film is not
+   called `venus`, put its name into `id` of `film.json`. `idea.md` is empty: write your user's words.
 2. `sh share.sh plain` puts the shared scripts and the animatic's paint into every scene. Without it no
    page works.
 3. `{{profile.cli.name}} cues build`, `node sound.mjs`, then for each file of `made/`:
-   `{{profile.cli.name}} asset add made/line.wav --id movement-line --capability sfx --provider film`.
-4. The steps as `next` gives them. After the look is picked, `sh share.sh` gives the same pages the
-   finished paint.
+   `{{profile.cli.name}} asset add made/line.wav --id movement-line --capability sfx --provider film
+   --licence "made for this film"`.
+4. The steps as `next` gives them. After the pick, copy `looks/<pick>/look/` over `shared/look/`, then
+   `sh share.sh`: the same pages have the finished paint. The looks are `thinlight` and `thread`.
 
 | File | Holds |
 |---|---|
@@ -18,7 +19,7 @@
 | `beats/<scene>/move.js` | what the sky does here, as a function of time |
 | `beats/<scene>/beat.json` | every time of the scene, for picture and sound |
 | `plain/look/` · `shared/look/` | the animatic's paint · the finished paint |
-| `looks/thread/look/` | the second look, thread and pins: another material, not another colour |
+| `looks/thread/look/` | the second look, thread and pins: another material, not another colour. For a new look, bring the font as `fv-styleframes` says; these two (Geist, Instrument Serif) are under the SIL Open Font License |
 | `sound.mjs` | plays every `move.js` without a picture and makes sound from its numbers |
 | `research/` | each number with its source, and the script that counts the rest |
 | `critique/rounds/` | what viewers found weak, what was redone, which version stayed |
@@ -37,7 +38,7 @@ Change one thing, render that scene, look, then the next.
    `sound.mjs` is the day it turns back: for Mars 36 days before.
 4. **The last word** in `beats/name/move.js`, one `letter` time for each letter. `letters.js` holds only V,
    E, N, U, S. For another word take out `fly` and set it as a second title.
-5. **Every other word:** pages, `film.json`, `script.md`, `research/`, `idea.md`, `concepts.md`,
+5. **Every other word:** pages, `film.json`, `script.md`, `research/`, `concepts.md`,
    `concept.json`, storyboard. A new number needs its own source.
 
 ## Why it holds together
