@@ -199,13 +199,18 @@ Without `--film`, the CLI finds `film.json` by walking up from the working direc
 
   | What failed | Change first | Then |
   | --- | --- | --- |
-  | the animatic, for its story | `concepts.md`, with the reason | `submit concept`, draw the new storyboard |
+  | the animatic, for its story | `concepts.md`, with the reason, and the new story in `concept.json` | `submit concept`, draw and render the new storyboard |
   | the style frames, for the moment itself | the scene in `beats/` | `submit script`, render, mix and assemble |
   | the motion test, for its look | `looks/` and the times in `styleframes/plan.json` | `submit styleframes`, render the stills |
 
-  The research and the look have no approval in a new film, so `next` does not ask for them again: after a new pick,
-  write the look down again at the motion test. A film made before the look was picked from stills keeps its own
-  order, with an approval of the research and one of the look.
+  When the failed step's gate still waits, the user answers it with changes first. What follows the storyboard rests
+  on `concept.json`, not on `concepts.md`: with the new story in the notes alone, an animatic already approved stays
+  approved. A later step that was submitted and not decided is asked again once the earlier one is approved.
+
+  The research and the look have no approval in a new film. After a new pick, `next` asks for the look step again:
+  write the new look down there. A film made before the look was picked from stills keeps its own
+  order, with an approval of the research and one of the look; its look is changed in `stylesheet.md`, with
+  `submit look`.
 - `{{profile.cli.name}} gate open <stage> --json`: opens the gate and returns at once:
   `{gate_id, url, link, status: "pending"}`. `link` opens the gate in the desktop app, `url` in a browser; give
   `url` to the owner only.
