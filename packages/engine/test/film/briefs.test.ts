@@ -4,6 +4,7 @@ import { ConceptOption, DEFAULT_STAGES, Measurement, TextLine } from "@framevise
 import { MIN_TEXT_CAP_PX } from "../../src/checks/floors.ts";
 import { MAX_NEAR_STILL_SECONDS, MAX_STILL_SHARE } from "../../src/checks/renders.ts";
 import { BRIEF_MAX_LINES, BRIEFS, briefFor } from "../../src/film/briefs/index.ts";
+import { stageGraph } from "../../src/film/stages.ts";
 
 /** A line that wraps more than once would make the brief longer than a screen. */
 const LINE_MAX = 120;
@@ -94,8 +95,13 @@ describe("stage briefs", () => {
     assert.match(briefFor("concept").join("\n"), /told beat by beat until the owner says yes/);
   });
 
-  test("look times its frames before it is proposed", () => {
-    assert.match(briefFor("look").join("\n"), /Time a few full-size frames.*under 20 minutes/);
+  // The look step runs no job, so its brief may not order a timing that only a render gives.
+  test("look tells a measured time or none, and orders no render", () => {
+    const look = briefFor("look").join("\n");
+    assert.deepEqual(stageGraph().stages.find((s) => s.id === "look")?.allowedJobs, []);
+    assert.match(look, /under 20 minutes.*concept step measured it, else "not measured yet"/);
+    assert.match(look, /render nothing: this step runs no job/);
+    assert.doesNotMatch(look, /\bTime (a|some|the) /);
   });
 
   test("concept says what counts as material", () => {

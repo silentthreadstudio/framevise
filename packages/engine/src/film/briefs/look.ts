@@ -1,6 +1,6 @@
 export const BRIEF: readonly string[] = [
   "The picked option's sentence, bar, medium and limits are fixed. One must change: say which and why, and stop.",
-  "Time a few full-size frames before proposing a look: the film renders in under 20 minutes. Tell the time with it.",
+  'The film renders in under 20 minutes. Tell the time if the concept step measured it, else "not measured yet".',
   "Make a new look for this film. A reference lends a technique, never a template.",
   "In stylesheet.md, name the technique and why it carries the subject (D78).",
   "Give each colour a role and each typeface its sizes and places.",
@@ -10,5 +10,5 @@ export const BRIEF: readonly string[] = [
   "For each format, say the view of the subject and its share of the frame. Never crop one format from another.",
   "The grey film's movement, rests and times stay. What paint does has a cause. No zoom-and-fade montage.",
   "In film.json change only world.tokens and each format's floors. Text must read on a phone.",
-  "Write no compositions, stills or beats.",
+  "Write no compositions, stills or beats, and render nothing: this step runs no job.",
 ];
