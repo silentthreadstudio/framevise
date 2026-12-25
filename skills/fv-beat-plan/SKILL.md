@@ -61,7 +61,7 @@ Glance: none.
   `"transitionIn": { "kind": "hard-cut", "reason": "…" }`.
 - `techniques`: `[{ "id": "parts", "why": "…" }]`, two at most: the card or example you started from.
 - `world.text`: every word shown. `intendedStill`: `[{ "from", "to", "reason" }]` in film seconds for each rest over
-  1 s, `from` about 0.8 s before the last move ends. `intendedBlack`: the same, without a reason.
+  1 s (over 2.5 s without it: refused), `from` about 0.8 s before the last move ends. `intendedBlack`: the same, without a reason.
 
 **In `beats/<id>/beat.json`:** `cues`, each moment that movement or sound needs, `{ "t": seconds }` or a mark such as
 `{ "mark": "voice:w3.start" }`: times stand here only, and `move.js` reads them from `times.js`. `text`: when each
@@ -105,8 +105,8 @@ Each with `--json`; mend a failure before the next one; again while `pending`.
 2. `{{profile.cli.name}} check continuity`, `{{profile.cli.name}} check reading-time`.
 3. `{{profile.cli.name}} render all`.
 4. `{{profile.cli.name}} mix`, then `{{profile.cli.name}} assemble`: the video is in `film/animatic/`.
-5. **Look:** one frame a second, strips of 8 to 12 neighbours at each join and landing (`fv-eye`). A stranger looks
-   (`fv-viewer`).
+5. **Look:** one frame a second, strips of 8 to 12 neighbours at each join and landing (`fv-eye`). Is a face, a hand or
+   a word cut off at an edge? Mend it now: after the yes nothing may be moved for it. A stranger looks (`fv-viewer`).
 
 ## 6. One polish round, then show it
 

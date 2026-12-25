@@ -70,7 +70,8 @@ above this folder; `--help` after any of them lists the rarer flags. `render`, `
 Under 20 minutes, and known **before** a look is offered. The time beside a style frame is a first hint only: most of it is the
 renderer's start. So for each look, at `styleframes`:
 
-1. Copy `looks/<look>/look/` over the hardest scene's `look/`, and time `render <scene>` from the call to `done`.
+1. Keep a copy of the hardest scene's `look/` in `turns/`. Copy `looks/<look>/look/` over it, and time `render <scene>` from the call
+   to `done`. Open one frame: is it painted in that look? After the last look put the old `look/` back.
 2. That time × length of the film ÷ length of the scene = the whole film, in one format. Say it beside the look.
 
 Take the short scene if the hardest is long: 30 frames or more. The `look` step copies the picked look in again. At `beat` the
@@ -96,7 +97,8 @@ render's own `note` says it exactly. At 60 frames a second everything takes twic
 ## The user's side
 
 - `{{profile.cli.name}} gate open <step> --json`: `{ gate_id, url, link, status }`. `url` opens in a browser on this
-  computer, `link` in the desktop app. Give the `url` to the user only.
+  computer, `link` in the desktop app. Give the `url` to the user only. `gate_id` is `<film>.<step>`; that of `script` is
+  `<film>.animatic`.
 - `{{profile.cli.name}} gate wait <gate_id> --json`: `pending`, or `decided` with `decision` (`verdict`, `pick`) and
   `notes`.
 - `{{profile.cli.name}} gate decide <gate_id> <approve|changes> [--note <text>] [--pick <id>]`: **theirs.** You never run it.
@@ -128,8 +130,9 @@ its whole form in the message.
 - **`scores`:** `argument`, `transitions`, `shapes`, `reading`; at `beat` and `film` also `animation`, `look`, `sound`. Each with
   its second and its reason.
 - **`weakest`:** three moments, each with its scenes. At `beat` and `film` movement opens only in a scene named here.
-- **`redone`,** from round 1: each of the three of the round before, what changed, and `kept`, `new` or `old`. The scene must have
-  been drawn anew.
+- **`redone`,** from round 1, one for each of the three before: `{ "id", "change": "<what>", "kept": "new", "why" }`, or `"old"` when
+  the first one was better. The scene must have been drawn anew.
+- **`by`:** `viewer`, or `maker` when you judged your own work.
 - **How many.** `script` and `beat`: round 0 and one real round 1, whatever the scores. Tell the user in one line what is still
   weak: the next step's round 0 looks there too. Only `film` goes on until its last round has a `stop`: `at the measure` (every part 8, or
   the score of the film beside it) or `no gain` (two rounds raised no part above its best score so far; `cause` names the step to
