@@ -185,7 +185,8 @@ describe("drawTime", () => {
     assert.equal(Math.round(time.high), 464);
     assert.equal(
       timeSentence(time),
-      "Drawing the whole film takes about 1 to 8 minutes on this Mac. " +
+      "Drawing the whole film takes about 1 to 8 minutes on this Mac: " +
+        "8 only if every scene is as heavy as this one. " +
         "Longer if another scene is heavier than this one.",
     );
   });
@@ -237,7 +238,10 @@ describe("drawTime", () => {
 
   test("says one minute and several", () => {
     assert.match(timeSentence({ low: 5, high: 40 }), /takes about 1 minute on this Mac/);
-    assert.match(timeSentence({ low: 600, high: 600 }), /takes about 10 minutes on/);
+    assert.match(
+      timeSentence({ low: 600, high: 600 }),
+      /takes about 10 minutes on this Mac\. Longer/,
+    );
     assert.match(timeSentence({ low: 594, high: 5108 }), /about 10 to 86 minutes/);
     assert.match(timeSentence({ low: 30, high: 90 }), /about 1 to 2 minutes/);
   });
@@ -299,7 +303,8 @@ const PLAN = plan(["hook", 0], ["bowl", 0.99]);
 const FAILED = { why: "the grains read as noise", instead: "one large grain." };
 
 const TIME =
-  "Drawing the whole film takes about 2 to 3 minutes on this Mac. " +
+  "Drawing the whole film takes about 2 to 3 minutes on this Mac: " +
+  "3 only if every scene is as heavy as this one. " +
   "Longer if another scene is heavier than this one.";
 const A_TEST = "This is a test. The finished scene has its own approval.";
 

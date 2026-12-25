@@ -185,9 +185,11 @@ export function timeSentence(time: { low: number; high: number } | undefined): s
   const low = Math.max(1, Math.round(time.low / 60));
   const high = Math.max(low, Math.ceil(rounded(time.high / 60, 6)));
   const minutes = low === high ? `${low}` : `${low} to ${high}`;
+  // The top is no forecast: read as one, it would throw away a look the film can afford.
+  const top = low === high ? "" : `: ${high} only if every scene is as heavy as this one`;
   return (
-    `Drawing the whole film takes about ${minutes} minute${high === 1 ? "" : "s"} on this Mac. ` +
-    "Longer if another scene is heavier than this one."
+    `Drawing the whole film takes about ${minutes} minute${high === 1 ? "" : "s"} on this Mac` +
+    `${top}. Longer if another scene is heavier than this one.`
   );
 }
 
