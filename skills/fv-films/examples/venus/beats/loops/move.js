@@ -3,6 +3,7 @@ const { clamp, mix, spring, travel } = fvMotion;
 const { cues, dur } = sky.times();
 const { loops, name } = sky.JOINS;
 const { LAP, MEET, NEAR } = sky;
+const { close } = sky.layout();
 
 if (cues.near.length !== NEAR.length)
   throw new Error(`beat.json: "near" needs ${NEAR.length} times, one for each close pass`);
@@ -33,7 +34,8 @@ sky.play((t) => {
     day,
     stand: 1,
     path: [LAP - 150, day],
-    zoom: loops.zoom[0],
+    // The camera comes close for the first loop: small as it is, it is what all is about.
+    zoom: loops.zoom[0] + close * travel(t, 0.3, first[0] - 0.2) * (1 - travel(t, rest, on + 0.45)),
     // Only Venus is to be followed: the Sun is dim, and the line fades while it whirls.
     sunlight: mix(1, name.sunlight, travel(t, 0, 0.8)),
     live: mix(1, 0.12, clamp((speed - 200) / 250)),

@@ -74,8 +74,10 @@ Change one thing, render that scene, look, then change the next.
   fades. After the first loop there is a rest, so that it is read before the others come.
 - **Nobody leaves the stage** (must). While the camera moves back, both planets stay in the frame in
   each format. Count it from `place` for each frame; do not judge it from one picture.
-- **The end shows, then says** (must). Two shapes side by side, each with its name; then the sentence;
-  then the word. `sky.play` is called twice in `beats/name/move.js`: one drawing, two views.
+- **The end shows, then says** (must). The lines of the loops fly over and build the rose, so one sees
+  that both are the same lines; then the names; then the sentence; then the word. `sky.play` is called
+  twice in `beats/name/move.js`: one drawing, two views. `from` and `flown` let the lines fly.
+- **Close for what counts** (must). The first loop is small, so the camera comes near before it.
 - **Something always moves** (good). At rest the camera still comes a little nearer. At the end the
   light in the lines goes on.
 - **A quiet second before the turn** (good). Picture and sound both rest; so the turn is felt.

@@ -64,29 +64,27 @@ globalThis.sky = (() => {
   // 3 LAYOUT. Each format has its own: where the middle is, and how many pixels Earth is from the
   // Sun when zoom is 1.
   // `tail` is the day from which the orbits are drawn: in 9x16 they start below the words.
-  // `pair` is where the two views stand at the end, and `word` the last word: left, foot, height.
+  // `close` is how much nearer the camera comes at the first loop: the figure must not reach the words.
+  // At the end `aside` is where the loops go, `rose` where their lines build the rose: x, y, size.
+  // `word` is where the last word stands: left, foot, height of a capital.
   const LAYOUT = {
     "16x9": {
       middle: [1345, 540],
       size: 432,
       tail: -34,
-      pair: [
-        [464, 690],
-        [1456, 690],
-      ],
-      small: 320,
-      word: [1150, 300, 134],
+      close: 0.46,
+      aside: [330, 570, 175],
+      rose: [1345, 490, 385],
+      word: [132, 930, 134],
     },
     "9x16": {
       middle: [540, 1230],
       size: 460,
       tail: -21,
-      pair: [
-        [345, 935],
-        [788, 1506],
-      ],
-      small: 280,
-      word: [78, 590, 160],
+      close: 0.3,
+      aside: [265, 800, 171],
+      rose: [640, 1370, 350],
+      word: [78, 575, 145],
     },
   };
   /** Seen from Earth the figure is 1.72 times as wide. It is made smaller by just so much. */
@@ -144,15 +142,20 @@ globalThis.sky = (() => {
     const count = document.getElementById("count");
     const shown = [...document.querySelectorAll("[data-text]")];
 
+    /** From a place in space, on one day, to the picture. `stand` 0: the Sun stays. 1: Earth. */
+    const lens = ({ middle = home.middle, size = home.size, zoom, stand, x: sx, y: sy }) => {
+      const long = size * Math.exp(zoom) * room(stand);
+      return ([x, y], [ex, ey]) => [
+        middle[0] + long * (x - stand * ex - sx),
+        middle[1] - long * (y - stand * ey - sy),
+      ];
+    };
+
     run((t) => {
       const s = { ...REST, ...at(t) };
-      const { middle = home.middle, size = home.size } = s;
-      const long = size * Math.exp(s.zoom) * room(s.stand);
-      /** From a place in space, on one day, to the picture. `stand` 0: the Sun stays. 1: Earth. */
-      const see = ([x, y], [ex, ey]) => {
-        const [px, py] = [x - s.stand * ex - s.x, y - s.stand * ey - s.y];
-        return [middle[0] + long * px, middle[1] - long * py];
-      };
+      const { size = home.size } = s;
+      const see = lens(s);
+      const before = s.from && lens({ ...REST, ...s.from });
       const seen = (planet, day) => see(place(planet, day), place(EARTH, day));
       const path = (planet, from, to, step = 3) => {
         const n = Math.max(1, Math.ceil((to - from) / step));
@@ -169,14 +172,20 @@ globalThis.sky = (() => {
       for (const { day, ends } of LINES) {
         const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
         if (grown <= 0) continue;
-        const a = see(ends[0], ends[0]);
-        const b = see(ends[1], ends[0]);
+        // `flown`: this line comes flying from another view, `from`. It does not turn on the way.
+        const flown = s.flown ? s.flown(day / LAP) : 1;
+        if (flown <= 0) continue;
+        const [a, b] = ends.map((end) => {
+          const here = see(end, ends[0]);
+          const there = flown < 1 ? before(end, ends[0]) : here;
+          return [mix(there[0], here[0], flown), mix(there[1], here[1], flown)];
+        });
         // `sweep`: a day that runs through the finished lines again, and lights them.
         const age = s.sweep === undefined ? s.day - day : (s.sweep - day + LAP) % LAP;
         lines.push({
           from: a,
           to: [mix(a[0], b[0], grown), mix(a[1], b[1], grown)],
-          fresh: s.fresh * (1 - span(age, 12, 110)),
+          fresh: Math.max(s.fresh * (1 - span(age, 12, 110)), 0.6 * (1 - flown)),
           day,
         });
       }
@@ -184,9 +193,9 @@ globalThis.sky = (() => {
       const now = seen(EARTH, s.day);
       const then = seen(VENUS, s.day);
       const centre = see([0, 0], place(EARTH, s.day));
-      const big = Math.exp(s.zoom / 2); // discs grow less than distances do
+      const big = Math.exp(s.zoom / 2) * Math.sqrt(size / home.size); // discs grow less than distances
 
-      put(ringEarth, { d: path(EARTH, Math.max(tail, s.day - 366), s.day) });
+      put(ringEarth, { d: path(EARTH, Math.max(tail, s.day - 366), s.day), opacity: s.trace });
       put(ringVenus, { d: path(VENUS, ...s.path), opacity: s.trace });
       put(live, { d: `M${now.join(" ")}L${then.join(" ")}`, opacity: s.live });
       dotAt(sun, ...centre, 15 * big);
@@ -211,7 +220,7 @@ globalThis.sky = (() => {
       dotAt(call, ...now, 14 + 150 * ring);
       put(call, { opacity: ring > 0 ? 1 - ring : 0, "stroke-width": 6 * (1 - ring) });
       passes.forEach((node, i) => {
-        dotAt(node, ...seen(VENUS, NEAR[i]), 13 * (s.passes?.[i] ?? 0));
+        dotAt(node, ...seen(VENUS, NEAR[i]), 12 * big * (s.passes?.[i] ?? 0));
       });
 
       [now, then, centre].forEach(([x, y], i) => {

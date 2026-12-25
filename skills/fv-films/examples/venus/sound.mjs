@@ -117,12 +117,15 @@ function air(voice) {
 // 4 THE FILM.
 const change = (key, t) => Math.abs(skyAt(t + 0.01)[key] - skyAt(t - 0.01)[key]) / 0.02 || 0;
 const inOut = (t) => Math.min(1, t / 0.4) * Math.min(1, (LONG - t) / 1.6);
-/** The hum sinks away before the view turns: what comes after a quiet second is heard. */
+/** The hum sinks away before the view turns and before the first loop: what comes after quiet is heard. */
+const HUSH = [by.turn.start + by.turn.cues.call, by.loops.start + by.loops.cues.near[0]];
 const calm = (t) => {
-  const go = by.turn.start + by.turn.cues.call;
-  const u =
-    Math.min(1, Math.max(0, (t - go + 1.9) / 1.2)) * Math.min(1, Math.max(0, (go + 0.9 - t) / 0.8));
-  return inOut(t) * (1 - 0.8 * u);
+  const quiet = HUSH.map(
+    (at) =>
+      Math.min(1, Math.max(0, (t - at + 1.9) / 1.2)) *
+      Math.min(1, Math.max(0, (at + 0.9 - t) / 0.8)),
+  );
+  return inOut(t) * (1 - 0.8 * Math.max(...quiet));
 };
 const side = (planet, day) => 0.6 * sky.place(sky[planet], day)[0];
 
@@ -168,10 +171,10 @@ chord(full, 1.3, [
   [10, 0.06],
 ]);
 
-// The view turns, and at the end one half of it turns back. The air is as loud as the turn is fast.
+// The view turns, and at the end the lines fly over. The air is as loud as they are fast.
 const call = by.turn.start + by.turn.cues.call;
 bell(call, note(15), 0.1, { ring: 0.7, pan: -0.2 });
-air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * change("stand", t), 0]);
+air((t) => [240 + 900 * (skyAt(t).stand ?? 0), 0.3 * (change("stand", t) + change("moved", t)), 0]);
 
 // Five times near, one step higher each time; the same five notes then make the word.
 by.loops.cues.near.forEach((t, i) => {

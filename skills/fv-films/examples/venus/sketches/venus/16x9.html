@@ -72,9 +72,10 @@
         }),
         "venus",
       );
-      /** The same drawing again, smaller and moved to the side. */
-      const small = (x, shapes) => `<g transform="translate(${X + x} 680) scale(0.76) translate(${-X} ${-Y})">${shapes}</g>`;
-      const word = `<text x="1150" y="300" class="word">VENUS</text>`;
+      /** The same drawing again, in another place and size. */
+      const again = (x, y, size, shapes) =>
+        `<g transform="translate(${x} ${y}) scale(${size}) translate(${-X} ${-Y})">${shapes}</g>`;
+      const word = `<text x="100" y="960" class="word">VENUS</text>`;
 
       const PICTURES = [
         ["One line, from|Earth to Venus.", path([[1080, 540], [1560, 540]]) + dot([1080, 540], "earth", 34) + dot([1560, 540], "venus", 28)],
@@ -82,7 +83,7 @@
         ["In about eight years,|a rose.", orbits + many(5, petal) + dot([X, Y], "sun")],
         ["Now stand|on Earth.", loops + dot([X, Y], "earth", 22) + dot([X + 250, Y - 120], "sun")],
         ["Venus seems to turn|back, five times.", loops + many(5, (i) => dot(at(62, 0.5 + i / 5), "venus")) + dot([X, Y], "earth", 22)],
-        ["The shape depends|on where you stand.", small(-880, loops + dot([X, Y], "earth", 22)) + small(100, orbits + many(5, petal) + dot([X, Y], "sun")) + word],
+        ["The shape depends|on where you stand.", again(300, 600, 0.45, loops + dot([X, Y], "earth", 22)) + again(1345, 540, 1, orbits + many(5, petal) + dot([X, Y], "sun")) + word],
       ];
       const draw = (t) => {
         const i = Math.min(PICTURES.length - 1, Math.floor(t + 1e-6));

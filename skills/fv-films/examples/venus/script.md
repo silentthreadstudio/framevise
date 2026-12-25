@@ -14,7 +14,7 @@ VENUS
 - line · view: from close to wide · leads: the first line · stays: the two paths · change: lines come faster than one can count, near the end · until then: one line, a stop, one more · next: the camera is already moving back, and the Sun comes in
 - rose · view: wide · leads: the lines · stays: Earth, Venus and the Sun · change: nobody drew a rose and there it is, at 4.3 s · until then: time runs faster and faster · next: all stops with the counter, and a ring goes out from Earth
 - turn · view: wide · leads: the end of each line · stays: every line · change: the Sun starts to move and Earth stands still · until then: a quiet second · next: the points are the path that Venus takes
-- loops · view: from Earth · leads: Venus · stays: the points · change: Venus comes near and seems to turn back, five times · until then: it is small and far · next: the whole figure divides in two
+- loops · view: from Earth · leads: Venus · stays: the points · change: Venus comes near and seems to turn back, five times · until then: it is small and far · next: the lines leave the loops and build the rose
 - name · view: both · leads: the light that runs through the same lines in both figures · stays: the loops, seen from Earth · change: one figure becomes two, and the second is the rose · until then: five loops · next: end
   Riskiest: turn, because the same lines must be seen to change their meaning and not themselves.
   Biggest: name, because the rose and the loops stand side by side and are one thing.
