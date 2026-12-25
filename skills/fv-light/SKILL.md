@@ -28,6 +28,7 @@ paint: it stays in `look/`, and no box moves.
    8.5 % and one shaft stayed on the character left alone.
 7. **Good: one family of colours for one hour, and one large change of light at the turn of the story.** Far
    things are paler, nearer to the colour of the air. Night is not black: the look `night` in `fv-styleframes`.
+   There lights are painted last and added (`lighter`), or the blue turns them grey.
 8. **Must: under 20 minutes for the final render of 30 to 45 s.** What each effect costs:
    `fv-styleframes`, its [looks](../fv-styleframes/references/looks.md). Never offer ray tracing or soft
    3D that needs a graphics card: the render has none.

@@ -68,15 +68,24 @@ Its faults show only in motion. Put each look into the scene once, and render al
 ```sh
 [ -d turns/look-before ] || { mkdir -p turns && cp -R beats/<scene>/look turns/look-before; }
 rm -rf beats/<scene>/look && cp -R looks/night/look beats/<scene>/look
+```
+
+Then this line alone, again and again until it says `done` (`pending` means it still draws):
+
+```sh
 {{profile.cli.name}} render <scene> --format 16x9 --json
+```
+
+```sh
 F='.fv/frames/<scene>/16x9.noindex/*.png'
 ffmpeg -v error -y -pattern_type glob -i "$F" -vf "select=not(mod(n\,10)),scale=380:-1,tile=5x6" -frames:v 1 turns/night-all.png
 ffmpeg -v error -y -pattern_type glob -i "$F" -vf "select=between(n\,60\,62),crop=640:640:400:300,tile=3x1" -frames:v 1 turns/night-near.png
 ffmpeg -v error -y -framerate 30 -pattern_type glob -i "$F" -pix_fmt yuv420p turns/night.mp4
 ```
 
-The scene, three pictures a second; three neighbouring frames at full size (`60` to `62` and `crop` are
-examples: choose where something moves or grows); a film for the user. Look for:
+The scene, three pictures a second, up to 10 s (longer: `15` for `10` in the first line); three neighbouring frames at
+full size (`60` to `62` and `crop` are examples: choose where something moves or grows, inside the scene, or no picture
+comes); a film for the user. Look for:
 
 - **Texture that crawls.** It is fixed to what stands still, or rides whole with its thing. Its slant, gaps and
   number never follow a size that changes: a growing bar uncovers more of a hatching that begins at its foot.
