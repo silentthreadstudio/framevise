@@ -3,7 +3,7 @@
 const { mix, travel, arrive } = fvMotion;
 const { cues, dur } = sky.times();
 const { name } = sky.JOINS;
-const { LAP, NEAR, VENUS } = sky;
+const { LAP, LIGHT, NEAR, VENUS } = sky;
 
 const { word, pair, small, middle, size } = sky.layout();
 const apartAt = (t) => travel(t, cues.go, cues.there);
@@ -17,9 +17,7 @@ function both(t, i) {
     middle: [mix(middle[0], pair[i][0], apart), mix(middle[1], pair[i][1], apart)],
     size: mix(size, small, apart),
     zoom: name.zoom[0],
-    planets: 1 - travel(t, cues.go, cues.go + 0.5),
-    live: 1 - travel(t, cues.go, cues.go + 0.5),
-    sweep: (LAP * (t - cues.go)) / cues.round,
+    sweep: LIGHT * (t - cues.go),
     fresh: travel(t, cues.go, cues.there),
   };
 }
@@ -39,6 +37,8 @@ sky.play((t) => ({
   ...both(t, 0),
   stand: 1,
   sunlight: name.sunlight * (1 - apartAt(t)),
+  planets: 1 - travel(t, cues.go, cues.go + 0.5),
+  live: 1 - travel(t, cues.go, cues.go + 0.5),
   path: [LAP - 150, name.day[0]],
   beads: 1,
   lines: 0.8,
@@ -53,15 +53,18 @@ sky.play((t) => ({
 // From the Sun: the same lines slide back, and are the rose.
 sky.play((t) => {
   const stand = 1 - apartAt(t);
+  // At first it lies exactly on the other one: it must not make that one brighter.
+  const come = travel(t, cues.go, cues.go + 0.6);
   const { day } = both(t, 1);
   return {
     ...both(t, 1),
     stand,
-    sunlight: mix(1, name.sunlight, stand),
+    planets: 0,
+    trace: come,
+    sunlight: come * mix(1, name.sunlight, stand),
     path: [mix(day - VENUS.year, LAP - 150, travel(stand, 0, 0.35)), day],
-    beads: travel(stand, 0, 0.5),
-    lines: 1 - 0.2 * stand,
-    passes: NEAR.map(() => travel(stand, 0.3, 1)),
+    beads: come * travel(stand, 0, 0.5),
+    lines: come * (1 - 0.2 * stand),
   };
 });
 

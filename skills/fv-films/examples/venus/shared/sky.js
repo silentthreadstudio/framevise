@@ -45,6 +45,9 @@ globalThis.sky = (() => {
   /** The days of the close passes in the second round. */
   const NEAR = Array.from({ length: Math.round(LAP / MEET) }, (_, i) => LAP + (i + 1) * MEET);
 
+  /** How fast the light runs through the finished lines: days in a second. */
+  const LIGHT = 195;
+
   // 2 JOINS. The state in which a scene begins, and in which the one before it ends: [value, change
   // in a second]. Both scenes read it here, so the picture cannot jump between them. `zoom` is kept
   // as a logarithm: then a long way in feels as even as a short one.
@@ -80,9 +83,9 @@ globalThis.sky = (() => {
       tail: -21,
       pair: [
         [345, 935],
-        [770, 1500],
+        [788, 1506],
       ],
-      small: 290,
+      small: 280,
       word: [78, 590, 160],
     },
   };
@@ -249,6 +252,7 @@ globalThis.sky = (() => {
     MID,
     NEAR,
     LINES,
+    LIGHT,
     views,
     JOINS,
     layout,

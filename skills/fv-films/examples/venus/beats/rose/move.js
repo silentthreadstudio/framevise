@@ -2,7 +2,7 @@
 const { mix, travel } = fvMotion;
 const { cues, dur } = sky.times();
 const { rose, turn } = sky.JOINS;
-const { LAP, EVERY, VENUS } = sky;
+const { LAP, LIGHT, EVERY, VENUS } = sky;
 const HALF = [0.534 * LAP, 0.294 * LAP]; // the day at the fastest moment, and days in a second
 const { tail } = sky.layout();
 
@@ -29,8 +29,10 @@ sky.play((t) => {
     y: go("y"),
     // How many days a line takes to grow: many while time runs, few when it rests.
     pen: mix(4, 24, travel(t, 0, 1.5) * (1 - travel(t, cues.full - 1, cues.full))),
-    // The newest lines shine. When the rose is whole, no line is newer than another.
-    fresh: 1 - travel(t, cues.full, cues.full + 1),
+    // The newest lines shine. When the rose is whole, the planets stand, and the light goes on
+    // through the lines once more: the end of the film shows it again, in two figures.
+    sweep: t < cues.full ? undefined : LAP + LIGHT * (t - cues.full),
+    fresh: 1 - travel(t, dur - 1, dur),
     names: [0, 0, 1 - travel(t, cues.sun - 0.4, cues.sun)],
     live: travel(t, cues.full, cues.full + 0.4),
     blur: day - dayAt(t - 1 / 60),
