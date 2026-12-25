@@ -36,14 +36,15 @@ const TURN = NEAR[0] - 21; // Venus goes back from here for 42 days
 sky.play((t) => {
   const day = dayAt(t);
   // Small as it is, the first loop is what all is about: the camera goes there and the rest is dark.
-  const near = travel(t, 0.2, cues.near[0] - 0.8) * (1 - travel(t, rest, on + 0.5));
+  const back = 1 - travel(t, rest, on + 0.5);
+  const near = travel(t, 0.5, cues.near[0] - 0.4) * back;
   const speed = (dayAt(t + 0.01) - dayAt(t - 0.01)) / 0.02;
   const done = cues.closed.filter((at) => at <= t).length;
   return {
     day,
     stand: 1,
     // Its beginning follows Venus while the camera is close: the old way must not cross the words.
-    path: [mix(LAP + 0.07 * MEET, NEAR[0] - CLOSES - 28, near), day],
+    path: [mix(LAP + 0.07 * MEET, NEAR[0] - CLOSES - 28, travel(t, 0.3, 1.5) * back), day],
     // Close, the way through this one loop is bright, and the way before it dim.
     since: NEAR[0] - CLOSES,
     old: 1 - 0.7 * travel(t, 0.2, 1.2) * (1 - travel(t, on + 0.1, on + 0.6)),
@@ -55,7 +56,6 @@ sky.play((t) => {
     sunlight: 0,
     // The line fades while it whirls.
     live: mix(1, 0.45, clamp((speed - 200) / 250)),
-    beads: 0,
     lines: 0.4 * (1 - near),
     // A loop gets thick, and has its number and its bell, when it closes and not before.
     loops: cues.closed.map((at) => arrive(t, at, at + 0.3)),

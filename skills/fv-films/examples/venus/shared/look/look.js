@@ -23,11 +23,11 @@
     ink.clearRect(0, 0, canvas.width, canvas.height);
     sky.views.forEach(paintView);
   };
-  const paintView = ({ lines, beads, state, big, sun, venus }) => {
+  const paintView = ({ lines, state, big, sun, venus }) => {
     ink.globalCompositeOperation = "lighter";
     ink.lineCap = "round";
     for (const { from, to, fresh, held } of lines) {
-      const light = (0.27 + 0.68 * fresh) * state.lines;
+      const light = 0.27 * state.lines + 0.68 * fresh; // the newest shine, however dim the rest is
       const colour = ink.createLinearGradient(...from, ...to);
       // Seen from Earth all lines meet there: each one starts dark, or the middle would burn out.
       colour.addColorStop(0, `rgba(${EARTH}, ${light * (1 - (0.95 - 0.5 * fresh) * held)})`);
@@ -41,12 +41,6 @@
     }
     glow(sun, 190, SUN, 0.5 * state.sunlight);
     glow(venus, 90, VENUS, 0.35 * state.planets);
-    ink.fillStyle = `rgba(${VENUS}, ${0.75 * state.beads})`;
-    for (const [x, y] of beads) {
-      ink.beginPath();
-      ink.arc(x, y, 2.6, 0, 7);
-      ink.fill();
-    }
   };
   window.addEventListener("hf-seek", paint);
   paint();

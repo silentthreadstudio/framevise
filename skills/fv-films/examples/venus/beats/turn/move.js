@@ -21,8 +21,6 @@ sky.play((t) => {
     ground: 1,
     zoom: sky.between(t, 0, dur, turn.zoom, loops.zoom),
     live: 1,
-    // The dots are where the lines end. They go again: the loops must not be there before Venus.
-    beads: 0.8 * travel(t, cues.go + 0.5, cues.there) * after,
     call: t > cues.call ? arrive(t, cues.call, cues.call + 0.7) : 0,
     fresh: 0,
     // The smaller the flower, the closer its lines: it is dimmed by as much, or it burns out.

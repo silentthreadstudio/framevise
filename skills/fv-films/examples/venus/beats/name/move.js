@@ -19,8 +19,8 @@ const letters = [...WORD].map((letter) => {
 const zoom = name.zoom[0];
 const both = (t) => {
   const day = sky.between(t, 0, dur, name.day, [name.day[0] + 62 * dur, 70]);
-  // The light in the lines is the trail of the live one.
-  const fresh = 0.6 * travel(t, cues.there, cues.there + 0.6);
+  // The lines behind the live one shine in both: so one sees that it makes both.
+  const fresh = 0.9 * travel(t, cues.there, cues.there + 0.6);
   return { day, zoom, live: 1, sweep: day - 2 * LAP, fresh };
 };
 

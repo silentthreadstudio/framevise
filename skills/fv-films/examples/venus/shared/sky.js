@@ -119,7 +119,6 @@ globalThis.sky = (() => {
     y: 0,
     stand: 0,
     lines: 1,
-    beads: 0,
     live: 0,
     still: [0, 0], // a line from Earth that stays where Venus stood: the day, and how much of it is there
     names: [0, 0, 0],
@@ -193,12 +192,10 @@ globalThis.sky = (() => {
 
       // Every line that has been drawn by this day, for the canvas of look/look.js.
       const lines = [];
-      const beads = [];
       for (const { day, ends } of LINES) {
         const grown = s.grown ? s.grown(day / EVERY) : span(s.day, day, day + s.pen);
         if (grown <= 0) continue;
         const [a, b] = ends.map((end) => see(end, day));
-        if (s.beads) beads.push(b); // Venus is one dot on every line: they are the way that it takes
         // `sweep`: a day that runs through the finished lines again, and lights them.
         const age = s.sweep === undefined ? s.day - day : (s.sweep - day + LAP) % LAP;
         lines.push({
@@ -273,7 +270,6 @@ globalThis.sky = (() => {
       Object.assign(view, {
         state: s,
         lines,
-        beads,
         big,
         sun: centre,
         venus: then,

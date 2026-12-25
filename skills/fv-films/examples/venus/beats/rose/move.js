@@ -36,7 +36,7 @@ sky.play((t) => {
     // While time runs, the lines lead. The planets are only there to say who draws.
     planets: 1 - 0.6 * travel(t, 1, 1.8) * (1 - travel(t, cues.full - 0.8, cues.full)),
     names: [0, 0, 1 - travel(t, cues.sun - 0.4, cues.sun)],
-    live: travel(t, cues.full, cues.full + 0.4),
+    live: travel(t, 0.2, 0.8), // one line from planet to planet: it is what makes the rose
     blur: day - dayAt(t - 1 / 60),
     count: `${(EVERY * Math.floor(Math.min(day, LAP) / EVERY)).toLocaleString("en-US")} days`,
   };
