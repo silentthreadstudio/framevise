@@ -60,6 +60,9 @@ above this folder; `--help` lists the rarer flags. `render`, `mix`, `assemble` a
     `look`, one `beat` and one `t` for all, drawn from `looks/<look>/`, a whole copy of that scene's folder with its own
     paint. They land in `styleframes/<look>/<format>.png`.
   - Text under the format's floor fails, never under 40 px capitals at 1080 wide.
+- `{{profile.cli.name}} job run voice [--speed <n>] [--id <take>] --json`: speaks `voice/lines.json`. Its fields:
+  [sound files](../../fv-beat-plan/references/sound-files.md#the-voice). It is allowed on the script, beat, assemble and
+  film steps.
 - `{{profile.cli.name}} mix [--beat <scene>] [--format <id>] --json`: the sound. Its `note` says what could not reach its
   loudness: tell the user. It is allowed on the script, beat, assemble and film steps.
 - `{{profile.cli.name}} assemble [--beat <scene>] [--format <id>] --json`: picture and sound into one video. At `script`
@@ -87,8 +90,6 @@ takes twice as long as at 30: a film of 30 s can pass 20 minutes.
   [--author <name>] --json`: copies a file into the film and writes its row in `manifest.jsonl`, which is never edited: give all
   you know. `<c>`: `image`, `image-edit`, `video`, `model3d`, `music`, `voice`, `sfx`, `capture`, `render` or `font`. A page
   draws only files in its own folder: copy pictures and fonts there.
-- `{{profile.cli.name}} job run voice [--speed <n>] [--id <take>] --json`: speaks `voice/lines.json`. Fields and steps:
-  [sound files](../../fv-beat-plan/references/sound-files.md#the-voice).
 - `{{profile.cli.name}} job list --json`, `{{profile.cli.name}} job cancel <id> --json`: what runs, and stop it.
 
 ## The user's side
