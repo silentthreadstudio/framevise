@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -43,6 +44,11 @@ const TOKENS = {
   words: "#ffffff",
   font: "sans-serif",
 };
+/** What the looks are offered to the owner as, by the folder of each in `looks/`. */
+const LOOKS = [
+  "amber=An amber dot in a night blue room",
+  "rose=A rose dot, not quite round, on paper",
+];
 const LIMIT_MS = 15 * 60_000;
 const skip = process.env.FV_WALK ? false : "renders for minutes: run bun run test:walk";
 
@@ -57,8 +63,8 @@ test("a new film is walked from new to the approved film", {
     await research(film);
     await concept(film);
     await grey(film, session);
-    await look(film);
     await styleframes(film);
+    await look(film);
     await hardest(film);
     await build(film);
     await assembled(film, session);
@@ -90,15 +96,14 @@ async function research(film: Film): Promise<void> {
   const early = await film.refused(3, "submit", "script");
   assert.equal(early.error, "out_of_order");
   film.write("1-research");
-  const gate = await film.gate("research");
-  assert.equal((await film.ok("gate", "wait", gate.id, "--max", "1")).status, "pending");
-  // A file changed while the gate waits: the owner would approve what he did not read.
-  appendFileSync(join(film.dir, "research/subject.md"), "A line added after the submit.\n");
-  const stale = await film.refused(3, "gate", "decide", gate.id, "approve");
-  assert.match(JSON.stringify(stale), /subject\.md changed/);
-  const fresh = await film.gate("research");
-  await film.ok("gate", "decide", fresh.id, "approve");
-  assert.equal((await film.ok("gate", "wait", fresh.id)).status, "decided");
+  await submitted(film, "research");
+}
+
+/** Submits a step that has no gate. */
+async function submitted(film: Film, step: string): Promise<void> {
+  const answer = await film.ok("submit", step);
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+  assert.equal(answer.gate, undefined);
 }
 
 /** The options of concept.json, as the concept step offers them. */
@@ -112,6 +117,13 @@ function offered(film: Film): string[] {
 async function concept(film: Film): Promise<void> {
   await expectStep(film, "concept");
   film.write("2-concept");
+  assert.equal((await film.job("render", "sketches/grow")).status, "done");
+  const read = await film.gate("concept", ...offered(film));
+  assert.equal((await film.ok("gate", "wait", read.id, "--max", "1")).status, "pending");
+  // A file changed while the gate waits: the owner would approve what was made without it.
+  appendFileSync(join(film.dir, "research/subject.md"), "A line added after the submit.\n");
+  const stale = await film.refused(3, "gate", "decide", read.id, "approve", "--pick", "grow");
+  assert.match(JSON.stringify(stale), /subject\.md changed/);
   const first = await film.gate("concept", ...offered(film));
   const note = "name the split in the first option";
   await decideInRoom(first.url, first.id, { verdict: "changes", note });
@@ -124,6 +136,7 @@ async function concept(film: Film): Promise<void> {
   });
   const second = await film.gate("concept", ...offered(film));
   await film.ok("gate", "decide", second.id, "approve", "--pick", "grow");
+  assert.equal((await film.ok("gate", "wait", second.id)).status, "decided");
 }
 
 /** Sound, frames and video of the whole film, as the step's brief asks. */
@@ -152,9 +165,30 @@ async function grey(film: Film, session: Session): Promise<void> {
   await film.ok("check", "reading-time");
   await killedMidRender(film, session);
   await makeFilm(film);
+  await backToStoryboard(film);
   const gate = await film.gate("script");
   await decideInRoom(gate.url, gate.id, { verdict: "approve" });
   assert.equal((await film.ok("gate", "wait", gate.id)).status, "decided");
+}
+
+/** The owner turns the animatic down for its story: a new storyboard is drawn and approved first. */
+async function backToStoryboard(film: Film): Promise<void> {
+  const failed = await film.gate("script");
+  await film.ok("gate", "decide", failed.id, "changes", "--note", "I do not see why it splits");
+  // The concept step alone renders a sketch, and it is not the current step yet.
+  await film.refused(3, "render", "sketches/grow");
+  appendFileSync(join(film.dir, "concepts.md"), "\nBoard 1 failed: the split came from nowhere.\n");
+  // With nothing offered it is refused, which leaves the step open to draw in.
+  const opened = await film.refused(4, "submit", "concept");
+  assert.match(JSON.stringify(opened.misses), /--option/);
+  await expectStep(film, "concept");
+  const page = join(film.dir, "sketches/grow/9x16.html");
+  const board = readFileSync(page, "utf8");
+  writeFileSync(page, board.replace("[[140, 800, true]]", "[[90, 900, true]]"));
+  assert.equal((await film.job("render", "sketches/grow")).status, "done");
+  const again = await film.gate("concept", ...offered(film));
+  await film.ok("gate", "decide", again.id, "approve", "--pick", "grow");
+  await expectStep(film, "script");
 }
 
 /** Starts a render, kills the engine once a frame is drawn, and leaves the render to be asked again. */
@@ -190,41 +224,84 @@ async function movedCue(film: Film, step: string, scene: string, nth: number): P
   await film.ok("cues", "build");
 }
 
-async function look(film: Film): Promise<void> {
-  await expectStep(film, "look");
-  film.write("4-look");
-  // The stylesheet's palette and type, in the one field of film.json the look writes.
-  film.edit<{ world: { tokens: Record<string, string> } }>("film.json", (f) => {
-    f.world.tokens = TOKENS;
-  });
-
-  // After the grey film the look may move nothing.
-  await movedCue(film, "look", "grow", 1);
-  // A new file in look/ is not movement.
-  writeFileSync(join(film.dir, "beats/grow/look/extra.css"), "/* paint only */\n");
-
-  const gate = await film.gate("look");
-  await film.ok("gate", "decide", gate.id, "approve");
+/** Each look as a whole copy of the scene `grow`, then its own paint, and the plan of the stills. */
+function paintLooks(film: Film): void {
+  for (const look of ["amber", "rose"]) {
+    cpSync(join(film.dir, "beats/grow"), join(film.dir, "looks", look), { recursive: true });
+  }
+  film.write("4-styleframes");
 }
 
 async function styleframes(film: Film): Promise<void> {
   await expectStep(film, "styleframes");
-  film.write("5-styleframes");
+  paintLooks(film);
   await film.ok("cues", "build");
   assert.equal((await film.job("render", "styleframes")).status, "done");
-  const gate = await film.gate("styleframes");
-  await film.ok("gate", "decide", gate.id, "approve");
+  const gate = await film.gate("styleframes", ...LOOKS);
+  await film.ok("gate", "decide", gate.id, "approve", "--pick", "rose");
+}
+
+/** Writes the look the owner picked down: the scene's paint, the stylesheet and the colours. */
+function writeLook(film: Film, tokens: Record<string, string>): void {
+  const { decisions } = JSON.parse(
+    readFileSync(join(film.dir, "decisions/styleframes.json"), "utf8"),
+  ) as { decisions: { pick: string }[] };
+  const pick = decisions.at(-1)?.pick as string;
+  cpSync(join(film.dir, "looks", pick, "look"), join(film.dir, "beats/grow/look"), {
+    recursive: true,
+  });
+  film.write("5-look");
+  // The stylesheet's palette and type, in the one field of film.json the look writes.
+  film.edit<{ world: { tokens: Record<string, string> } }>("film.json", (f) => {
+    f.world.tokens = tokens;
+  });
+}
+
+async function look(film: Film): Promise<void> {
+  await expectStep(film, "look");
+  writeLook(film, { ...TOKENS, ground: "#f6e7e4", dot: "#d9486b", words: "#4a1f2b" });
+
+  // After the animatic the look may move nothing.
+  await movedCue(film, "look", "grow", 1);
+  // A new file in look/ is not movement.
+  writeFileSync(join(film.dir, "beats/grow/look/extra.css"), "/* paint only */\n");
+
+  // Written after the pick, it opens nothing again: the next step is the motion test.
+  await submitted(film, "look");
 }
 
 async function hardest(film: Film): Promise<void> {
   await expectStep(film, "beat");
+  const failed = await motionTest(film);
+  await film.ok("gate", "decide", failed.id, "changes", "--note", "the rose is too sweet");
+  await backToStyleframes(film);
+  await expectStep(film, "beat");
+  writeLook(film, TOKENS);
+  const gate = await motionTest(film);
+  await film.ok("gate", "decide", gate.id, "approve");
+}
+
+async function motionTest(film: Film): Promise<{ id: string; url: string }> {
   film.write("6-beat");
   await film.ok("cues", "build");
   assert.equal((await film.job("render", "grow")).status, "done");
   assert.equal((await film.job("mix", "--beat", "grow")).status, "done");
   assert.equal((await film.job("assemble", "--beat", "grow")).status, "done");
-  const gate = await film.gate("beat");
-  await film.ok("gate", "decide", gate.id, "approve");
+  return film.gate("beat");
+}
+
+/** The owner turns the motion test down for its look: the looks change, and he picks again. */
+async function backToStyleframes(film: Film): Promise<void> {
+  appendFileSync(join(film.dir, "looks/rose/look/look.css"), ".dot { background: #b8405c; }\n");
+  film.edit<{ moments: { t: number }[] }>("styleframes/plan.json", ({ moments }) => {
+    for (const moment of moments) moment.t = 1.5;
+  });
+  // The stills are of the old looks, so it is refused, which leaves the step open to render in.
+  await film.refused(4, "submit", "styleframes");
+  await expectStep(film, "styleframes");
+  assert.equal((await film.job("render", "styleframes")).status, "done");
+  const gate = await film.gate("styleframes", ...LOOKS);
+  await film.ok("gate", "decide", gate.id, "approve", "--pick", "amber");
 }
 
 async function build(film: Film): Promise<void> {
@@ -360,12 +437,16 @@ function frames(film: Film, scenes = ["grow", "split"]): Record<string, string> 
 async function again(first: Film, session: Session): Promise<void> {
   const second = await newFilm(session, "again");
   second.write("1-research");
-  await second.ok("gate", "decide", (await second.gate("research")).id, "approve");
+  await submitted(second, "research");
   second.write("2-concept");
   const concept = await second.gate("concept", ...offered(second));
   await second.ok("gate", "decide", concept.id, "approve", "--pick", "grow");
   await second.ok("asset", "add", "--synth", "tick");
-  for (const step of ["3-grey", "5-styleframes", "6-beat", "7-build"]) second.write(step);
+  for (const step of ["3-grey", "4-styleframes"]) second.write(step);
+  cpSync(join(second.dir, "looks/amber/look"), join(second.dir, "beats/grow/look"), {
+    recursive: true,
+  });
+  for (const step of ["6-beat", "7-build"]) second.write(step);
   await second.ok("cues", "build");
   assert.equal((await second.job("render", "all")).status, "done");
 

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <style>
+      body {
+        margin: 0;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: #ffffff;
+      }
+      .shape {
+        position: absolute;
+        background: #111111;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-no-timeline
+         data-start="0" data-duration="5" data-width="1080" data-height="1920"></div>
+    <script>
+      // The story in five held pictures, one a second: [left, size, round] of each shape.
+      const PICTURES = [
+        [[420, 240, true]],
+        [[290, 500, true]],
+        [[140, 800, true]],
+        [[180, 340, false], [560, 340, false]],
+        [[60, 340, false], [680, 340, false]],
+      ];
+      const root = document.getElementById("root");
+      function renderAt(t) {
+        const shapes = PICTURES[Math.min(PICTURES.length - 1, Math.floor(t))];
+        root.replaceChildren(
+          ...shapes.map(([left, size, round]) => {
+            const shape = document.createElement("div");
+            shape.className = "shape";
+            shape.style.cssText =
+              `left:${left}px;top:${900 - size / 2}px;width:${size}px;height:${size}px;` +
+              `border-radius:${round ? "50%" : "0"}`;
+            return shape;
+          }),
+        );
+      }
+      window.addEventListener("hf-seek", (e) => renderAt(e.detail.time));
+      renderAt(0);
+    </script>
+  </body>
+</html>

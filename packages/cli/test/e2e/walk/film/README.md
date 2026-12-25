@@ -3,20 +3,28 @@
 Two scenes of 2 s in 9x16 and 1x1: an amber dot grows (`grow`), then two mint pieces part
 (`split`). Each folder holds what the agent writes at that step, by its path in the film:
 
-| Folder          | Step            | Writes                                                              |
-| --------------- | --------------- | ------------------------------------------------------------------- |
-| `idea.md`       | `framevise new` | the owner's words                                                   |
-| `1-research`    | research        | the three notes and one measurement                                 |
-| `2-concept`     | concept         | the two options                                                     |
-| `3-grey`        | script          | the words, `film.json`, the scenes in grey                          |
-| `4-look`        | look            | the stylesheet (the script also sets `world.tokens` in `film.json`) |
-| `5-styleframes` | styleframes     | the plan of the stills, and each scene's paint                      |
-| `6-beat`        | beat            | the hardest scene's drawing                                         |
-| `7-build`       | build           | the other scene's drawing                                           |
+| Folder          | Step            | Writes                                                           |
+| --------------- | --------------- | ---------------------------------------------------------------- |
+| `idea.md`       | `framevise new` | the owner's words                                                |
+| `1-research`    | research        | the three notes and one measurement                              |
+| `2-concept`     | concept         | the two options, and the storyboard of the first                 |
+| `3-grey`        | script          | the words, `film.json`, the animatic's scenes                    |
+| `4-styleframes` | styleframes     | the paint of two looks of one moment, and the plan of the stills |
+| `5-look`        | look            | the stylesheet of the look that was picked                       |
+| `6-beat`        | beat            | the hardest scene's drawing                                      |
+| `7-build`       | build           | the other scene's paint and drawing                              |
 
-They are copied in that order into one folder, so a later one overwrites an earlier one:
-`5-styleframes` replaces the grey `look/look.css` of `3-grey`, and `6-beat` and `7-build`
-replace its empty `look/look.js`. Nothing else in a scene may change after the grey film.
+They are copied in that order into one folder, so a later one overwrites an earlier one: `6-beat`
+and `7-build` replace the plain paint of `3-grey` in each scene's `look/`. Nothing else in a scene
+may change after the animatic.
+
+Three things are done by the script itself, as they would be by hand: each look starts as a copy of
+the scene `grow`, so `4-styleframes` holds only its paint; the picked look's `look/` is copied into
+that scene; and `world.tokens` is set in `film.json`.
+
+The owner says no twice, and the walk goes back a step each time: from the animatic to the
+storyboard, which is drawn again, and from the motion test to the style frames, where the other
+look is picked.
 
 A measurement is a folder with what was run (`measurement.json`), the script (`count.sh`) and its
 output (`count.txt`). The research step asks for that folder; the film quotes no number, so

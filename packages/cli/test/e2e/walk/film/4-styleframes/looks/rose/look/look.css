@@ -1,0 +1,15 @@
+body {
+  margin: 0;
+}
+#root {
+  background: #f6e7e4;
+  color: #4a1f2b;
+  font: 96px / 1.25 serif;
+}
+.words {
+  text-align: center;
+}
+.dot {
+  background: #d9486b;
+  border-radius: 46% 54% 52% 48%;
+}
