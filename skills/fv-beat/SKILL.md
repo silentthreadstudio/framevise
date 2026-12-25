@@ -1,94 +1,91 @@
 ---
 name: fv-beat
-description: Builds a framevise film's hardest scene or join in the approved look, over the approved grey film, and renders it for the owner to judge in motion. Use on the beat step, or when the owner sends notes on that scene. Not for the grey film, the look, the stills or the other scenes.
+description: Paints a framevise film's approved look over its approved movement - first the motion test, 3 to 10 finished seconds of the hardest scene or join, then every other scene - and renders each one. Use on the beat and build steps, or when the user sends notes on the motion test or a painted scene. Not for the animatic, for choosing the look, the stills or the finished film.
 license: Apache-2.0
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
-# The beat step: the hardest scene, finished
+# The motion test, then every scene
 
-The owner approved the grey film, then the look. Show the owner the riskiest scene or join finished.
+The picture was approved still, the movement was approved flat. Here both meet. On the `beat` step: **the
+hardest 3 to 10 s, finished,** and the user judges them in motion. On the `build` step: the other scenes.
 
 ## Read first
 
-- `script.md`: the line `Riskiest:` names your scene or join. Keep to it.
-- `stylesheet.md`, the stills in `styleframes/`, and each of your scene's files.
-- The scene's `techniques` in `film.json`: open what each one names, a card in `fv-techniques` or a
-  pattern of `fv-connect` or `fv-shapes`, **before** you write. How light, shadow and blur follow
-  movement: `fv-light`.
+- `script.md`: the scene or join that `Riskiest:` names is the motion test.
+- `stylesheet.md`, the picked still in `styleframes/`, and the scene's own files.
+- What the scene's `techniques` in `film.json` name: a card of `fv-techniques`, an example of `fv-connect` or
+  `fv-shapes`. Light, shadow and blur that follow movement: `fv-light`.
 
 ## What you may change
 
-| Change | Never change |
+| Yes | No |
 |---|---|
-| `look/`, `intendedStill` in `film.json`, effects (`sfx`) in `beat.json` | the pages, `move.js`, cue times, lengths, words |
+| `look/`, `intendedStill`, effects (`sfx`) | pages, `move.js`, cue times, lengths, words |
 
-Movement and words were approved in grey. If the look cannot work without changing them, stop and
-say what and why. If the owner's own notes ask for it, make it, run
-`{{profile.cli.name}} cues build`, and tell the owner what moved.
+Movement opens in a scene that a polish round names (`critique/rounds/beat/<n>.json`), or when the user's own
+note asks for it; then `cues build` again, and tell them what moved. Lengths and words stay locked in a round. The
+look cannot work on this movement? Stop and say why.
 
-## Put the look on
+## Paint
 
-- `look.css` paints: the stylesheet's colours and type. Keep the background on `#root`. Never
-  `left`, `top`, `width`, `height` or `transform` on a box.
-- `look.js` draws **inside** the boxes, as a function of time; the box stays where `move.js` puts
-  it.
-- A page copied from `fv-connect` or `fv-shapes` has no boxes, only drawn parts, each with its
-  name as its class. `look.css` paints them by name; `look.js` adds light and shadow to
-  `<svg id="s">`, reading where each part stands after `move.js` has drawn it.
-- A name painted by `::after` in the grey `look.css` is a stand-in: take it out.
-- For a canvas of many parts, call `move.js`'s `place(i, t)`; never work out a place here.
+- `look/look.css` paints the named parts: colour, type, line. Never `left`, `top`, `width`, `height` or
+  `transform`: that is movement.
+- `look/look.js` adds light, shadow, material as a function of time, and reads where each part stands after
+  `move.js` has drawn it. For a canvas it calls `move.js`'s `place(i, t)`; it never works out a place.
 
 ```js
 {
   const root = document.getElementById("root");
-  const T = window.TIMES[root.dataset.format];
   const paint = (t) => {
-    /* fill the boxes for time t */
+    /* read the parts of #s, then draw on them, for time t */
   };
   window.addEventListener("hf-seek", (e) => paint(e.detail.time));
   paint(0);
 }
 ```
 
-Keep the braces: `move.js` already uses these names, and without them the render draws nothing of
-yours and still succeeds.
+Keep the braces: `move.js` uses the same names, and without them nothing of yours is drawn and the render still
+says `done`.
 
-- A page reads only its own folder: **copy** each font, image and shared file into `look/` and name
-  it by a relative path. A link or a `../` path renders as nothing, and the render still succeeds.
+- A page reads only its own folder. **Copy** each font and picture into `look/` and name it by a relative path; a
+  link or `../` draws nothing, without a word.
 - No network, no clock, no `Math.random()`, no CSS animation.
 
-## Render and look
+## The motion test
 
-Each command with `--json`; fix a failure before the next one.
+Each command with `--json`; again while `pending`.
 
-1. `{{profile.cli.name}} cues build`
-2. `{{profile.cli.name}} render <scene>`, again while `pending`.
-3. `{{profile.cli.name}} mix --beat <scene>` when it has sound, then
-   `{{profile.cli.name}} assemble --beat <scene>`.
-4. Open the frames in `.fv/frames/<scene>/<format>.noindex/`: as strips of 8 to 12 neighbouring
-   frames at each join, landing and text (`fv-eye`), and one a second for the rest. Work in the loop
-   of `fv-eye`: at least three turns. Is it the approved still's look, is every word readable, is
-   anything clipped?
-5. `{{profile.cli.name}} check all`: fix what fails in your scene. Run it again after changing a
-   scene's `glanceAreas` (the parts whose small text nobody has to read, never text a viewer must:
-   see `fv-styleframes`). A rest it calls still gets an `intendedStill` in `film.json`, starting
-   about 0.8 s before the last move ends. For a join, `still for … % of the film` is not fixed by
-   that: draw what changes larger or thicker in `look.js`, or stop and tell the owner the movement
-   must change. A `floors` miss that points at texture, such as grains, not at words: report it and
-   leave the picture as it is.
+1. `{{profile.cli.name}} cues build`, `{{profile.cli.name}} render <scene>`. The answer says how long the **whole
+   film** takes to draw. Over 20 minutes: a lighter look first (`fv-styleframes`), before you paint anything else.
+2. `{{profile.cli.name}} mix --beat <scene>` when it has sound, `{{profile.cli.name}} assemble --beat <scene>`.
+3. **Look,** in the loop of `fv-eye`: strips at each join, landing and text, one frame a second for the rest. Is it
+   the picked still, does the light follow, is every word readable, is anything cut off?
+4. `{{profile.cli.name}} check all`: mend what fails in your scene. A rest that it calls still gets its `intendedStill`.
+   A `floors` miss on texture, not on words: report it and leave the picture.
+5. **One polish round,** with 2 done first: round 0 from a new viewer, its three weakest moments redone, the
+   better version kept (`fv-eye`; the files:
+   [polish rounds](../fv-directing/references/commands.md#polish-rounds)).
+6. `{{profile.cli.name}} submit beat`, `{{profile.cli.name}} gate open beat`. Label TEST. Tell them the minutes for the
+   whole film, and what moved since the animatic.
 
-**A join**: finish both scenes whole, each in its own `look/`: never copy one over the other. Then
-`{{profile.cli.name}} render all`, `mix` when the film has sound, `{{profile.cli.name}} assemble`,
-and `assemble --beat` for each of the two. Tell the owner to watch `film/renders/` from one second
-before the join to one second after, with both times.
+**A join** needs both scenes, each with its own `look/`: `render all`, `mix`, `assemble`, and `assemble --beat` for
+both. Say from which second to which to watch.
+
+**It is refused.** A note on one thing: mend its seconds. The look is what fails: **go back to the style frames**
+(`fv-directing`), do not tune it.
+
+## The other scenes
+
+For each scene that is not painted yet, copy the motion test's `look/` into it. Then change only what its parts need:
+`look.css` has a rule for every name that its `move.js` and its page use. Render it, and lay its strip beside the
+motion test's and beside its neighbours': one film, one light.
+
+`submit build` asks for a render of every scene as its files are now, and names no gate: go straight on to the whole
+film. A scene that cannot take the look without new movement: say which and why.
 
 ## Hand it back
 
-Delegated: return the video paths, what you drew, the seconds that a frame took to draw and what
-that makes for the whole film (over 20 minutes: say so first), and the weakest part you see. The
-main session submits and opens the gate.
-
-**Sent back a second time:** before any more tuning, offer two new ideas of what the scene is, one
-line each. Tune instead if the owner asks for that.
+Delegated: return the videos' paths, the minutes for the whole film (over 20: first), and the weakest second that you
+see. The main session submits.
