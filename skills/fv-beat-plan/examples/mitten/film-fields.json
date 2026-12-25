@@ -1,5 +1,7 @@
 {
   "world": {
+    "seed": 0,
+    "tokens": {},
     "text": {
       "lost": { "en": "Lost: one mitten." },
       "found": { "en": "Found: one home." }

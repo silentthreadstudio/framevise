@@ -13,12 +13,16 @@ What to choose and why is in `fv-sound`. Here is where it goes.
 
 ## The voice
 
-1. Write `voice/lines.json` and run `{{profile.cli.name}} job run voice --json`, again while `pending`. The fields, and what
-   the answer holds, are in `fv-directing`, commands. Leave `--voice` out. It installs nothing: when the local voice is
-   missing, the refusal says what to run and how large it is; ask the user first.
-2. Show the user every line of `heard` beside `script.md`, and have them listen to the take before anything is timed to it.
-3. Make `sources` in `film.json` the list that the job returned.
-4. Give each scene its part: `"voice": {"slice": [from, to], "at": 0}`, take seconds, then where it starts in the scene. Cut
+The words lead (`fv-sound`), so it comes before the times.
+
+1. `voice/lines.json`: `{ "lines": ["A cache is a bet."], "spoken": { "$5": "five dollars" } }`. Each line word for word from
+   `script.md`; `spoken` for odd names and every amount.
+2. `{{profile.cli.name}} job run voice --json`, again while `pending`: the free local voice. It is not installed? The refusal says
+   what to run and how large it is: ask the user first.
+3. `heard` in the answer is each `line` and how it is `said`. Show them every line beside `script.md`, and let them listen before
+   anything is timed to it.
+4. Make `sources` in `film.json` the list that the job returned.
+5. Give each scene its part: `"voice": {"slice": [from, to], "at": 0}`, take seconds, then where it starts in the scene. Cut
    between words, and make `dur` long enough. A cue may name a word: `{"mark": "voice:w3.start"}`.
 
 **The user's own recording** is added with `{{profile.cli.name}} asset add <file> --id take --capability voice` and listed in

@@ -8,14 +8,13 @@ metadata:
 
 # The animatic
 
-The whole film, moving, before it has a look: the storyboard's flat shapes, the real times, the words, basic
-sound. The user says yes to **movement, timing and words**, and the engine then locks them. Later, movement opens
-only in a scene that a polish round or the user's own note names; scenes, order, lengths and words not at all. So
-nothing here is a stand-in: a shape has its real outline and size, and moves as it will move in the film.
+The whole film, moving, before it has a look: the storyboard's flat shapes, the real times, the words, basic sound.
+The user says yes to **movement, timing and words**, and the engine locks them. So nothing here is a stand-in: a shape
+has its real outline and size, and moves as it will move in the film.
 
-Read `concepts.md` (the story they said yes to), the picked option in `concept.json`, the storyboard's page, the
-research, any notes. The story is settled; this step gives it seconds (`fv-plot`, "The seconds"), joins
-(`fv-connect`) and movement (`fv-motion`). A scene is a `beat` in the files.
+Read `concepts.md` (the story they said yes to), the storyboard's page, the research, any notes. This step gives the
+story its seconds (`fv-plot`, "The seconds"), joins (`fv-connect`) and movement (`fv-motion`). A scene is a `beat` in the
+files.
 
 **Copy first.** `examples/mitten` is a small animatic of two scenes, made from the storyboard of `fv-concept`:
 
@@ -32,32 +31,47 @@ number in it and in `world.text` needs a fact in `research/facts.json`; no proof
 
 ## 2. The plan
 
-One continuous shot is **one scene**, however long. End `script.md` with this:
+One continuous shot is **one scene**, however long; then each place in it gets its own line. (The example has two scenes, to
+show a join across two pages.) End `script.md` with this:
 
 ```
 ## Plan
-- winter · view: wide, then closer · leads: the beat itself · stays: the mitten · change: it shivers, near the middle · until then: snow buries it · next: carried
-- tenant · view: close · leads: the beat itself · stays: the mitten · change: a bird looks out, near the middle · until then: we come closer · next: end
-Riskiest: the join winter into tenant: the camera must not jump.
+- winter · view: wide, then closer · leads: the beat itself · change: it shivers, near the middle · until then: snow buries it
+- tenant · view: close · leads: the beat itself · change: a bird looks out, near the middle · until then: we come closer
+Joins:
+- winter to tenant · stays: the mitten · cause: it shivered, so we go and look · join: hand-over, nothing changes shape
+Riskiest: the join winter to tenant: the camera must not jump.
 Biggest: tenant, because the mitten fills the frame.
 Rests: the end of tenant, so the last line can be read.
 Glance: none.
 ```
+
+**`Joins` is the part users love most: one thing becomes the next.** Must: one line for every change of scene or place,
+also inside one long scene.
+
+- `stays`: the thing that is in every picture of the change. Look at what is already there: a round thing, a line, a light.
+- `cause`: what we see before it, and what makes it happen. "Then we are at the shop" is no cause.
+- `join`: the row of `fv-connect` that makes it. Copy its example.
+- **A cut needs its reason:** `join: cut, because …`. A jump in time, a contrast, a punch line. "A new scene" or "easier" is
+  none. More cuts than carried joins? Look for the thing again at each cut.
+- **Must: a film of 20 s or more without one carried join is not shown.** Go back to this list. Nothing can stay? Then the
+  story needs a thing that goes through it: `fv-plot`.
+
+The rest of the plan:
 
 - **No digits in it:** each would need a fact. Say "early", "near the end".
 - `leads`: `a word`, `a bar`, `an event in a recording or clip` or `the beat itself`.
 - `change`: the one thing that we wait for in this scene; `until then`: what visibly moves towards it. A bob, a
   drift or an arriving text is no change. None? Join the scene to the next. One scene may be quiet on purpose, never
   the first: `change: none, quiet because …`.
-- `next`: `carried`, `end`, or why it cuts. Neighbours differ in size or place.
-- `Riskiest`: the scene or join that could fail. It will be the motion test. `Glance`: text that nobody has to
-  read, and why.
+- `Riskiest`: the 3 to 10 s or the join that could fail; in a long scene say where. It will be the motion test. `Glance`:
+  text that nobody has to read, and why.
 
 ## 3. The scenes
 
 **In `film.json`:** `beats`, in order, each with `id`, `dur` (seconds) and `dir`. Leave `fps` at 30: at 60 a film of
 30 s can take over 20 minutes to draw, and the yes locks it.
-- Into the next scene: `carries` with an `element` that is an `id` or in `data-k` on both pages; or on the next scene
+- Each line of `Joins`: `carries` with an `element` that is an `id` or in `data-k` on both pages; or on the next scene
   `"transitionIn": { "kind": "hard-cut", "reason": "…" }`.
 - `techniques`: `[{ "id": "parts", "why": "…" }]`, two at most: the card or example you started from.
 - `world.text`: every word shown. `intendedStill`: `[{ "from", "to", "reason" }]` in film seconds for each rest over
@@ -88,9 +102,7 @@ word shows, 0.3 s a word and 0.5 s more. `sfx`, `triggers`, and `roots` with a p
 - Thousands of small parts: [the canvas](references/many-parts.md). An earlier scene again: [the
   rewind](references/rewind.md). Real footage goes into the scene's folder.
 
-**A long or a 3D film is still a whole animatic:** the engine refuses a scene that is added later, and
-one that stands still here stays still. Spend the work on its key moments, 5 to 10 s, first; draw the others with one simple true movement. A 3D
-thing is its flat outline, and `move.js` holds its place, size and turn as numbers of `t`: the look will need them.
+**A long or a 3D film** is a whole animatic too: [how](references/long-or-3d.md).
 
 ## 4. Sound
 
@@ -110,13 +122,9 @@ Each with `--json`; mend a failure before the next one; again while `pending`.
 
 ## 6. One polish round, then show it
 
-Never show the first try. With the first whole animatic assembled, a new viewer scores it: round 0. Redo its three
-weakest moments, 3 and 4 again, keep the better version of each: round 1. That is enough, whatever the
-scores; tell the user in one line what is still weak. How: `fv-eye`; the files:
-[polish rounds](../fv-directing/references/commands.md#polish-rounds).
+Never show the first try: rounds 0 and 1 of the animatic, as `fv-eye` says. A stranger scores its `transitions`: a cut
+that only replaces a picture costs there.
 
-`{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`. Label SKETCH: ignore colour, light,
-detail; the sounds are rough. Ask what happened, then whether they want to see it finished.
+`{{profile.cli.name}} submit script`, then `{{profile.cli.name}} gate open script`. The message: the sample in `fv-directing`.
 
-**Notes:** change only their seconds. **The story leaves them cold: go back to the storyboard** (`fv-directing`), do
-not polish the animatic.
+**Notes** change only their seconds. **The story leaves them cold:** back to the storyboard (`fv-directing`), no polishing.
