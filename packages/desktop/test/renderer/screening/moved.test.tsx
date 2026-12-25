@@ -50,7 +50,7 @@ describe("the screening room after the owner's notes let the film move", () => {
   for (const gate of ["beat", "film"] as const) {
     test(`lists what moved at the ${gate}`, () => {
       const html = room(gate, readable, true);
-      expect(html).toContain("Moved since the grey film:");
+      expect(html).toContain("Moved since the animatic:");
       expect(html).toContain("<li>scene 3 is 0.4 s longer</li>");
     });
   }

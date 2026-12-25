@@ -202,7 +202,7 @@ describe("what comes after a decision", () => {
       { film: "boats", stage: "concept", gateId: "boats.concept" },
     ]);
     expect(html).toContain("2 reviews still waiting");
-    expect(html).toContain("Next: Choose the idea, Boats");
+    expect(html).toContain("Next: Choose the storyboard, Boats");
     expect(offer([])).toContain("Back to all films");
     expect(offer(undefined)).toBe("");
   });

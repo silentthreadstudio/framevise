@@ -9,7 +9,7 @@
  * browser by itself, open it with #play at the end of its address; a render never does that.
  *
  * No colour is here or in move.js. Each thing drawn has the name of its part as its class, and
- * look/look.css paints the names: the grey film's greys first, then the look, which move nothing.
+ * look/look.css paints the names: the animatic's greys first, then the look, which move nothing.
  */
 globalThis.fvPage = () => {
   const stage = document.getElementById("s");

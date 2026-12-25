@@ -44,8 +44,8 @@ const bar = (films: RoomFilmSummary[] | undefined, gateId: string | null, status
 describe("the bar's words", () => {
   test("say what a film waits for", () => {
     expect(filmLine(film("kite", 5))).toBe("Approve the finished film");
-    expect(filmLine(film("kite", 4))).toBe("Approve the hardest scene");
-    expect(filmLine(film("kite", 3))).toBe("Approve the stills");
+    expect(filmLine(film("kite", 4))).toBe("Approve the motion test");
+    expect(filmLine(film("kite", 3))).toBe("Approve the style frames");
     expect(filmLine(film("kite", 2, {}, false))).toBe("Nothing waits for you");
     expect(filmLine(film("kite", 6))).toBe("All approved");
   });
@@ -92,10 +92,10 @@ describe("the bar", () => {
   test("names the film, counts what waits and marks the current approval", () => {
     const html = bar(films, "kite.beat");
     expect(html).toContain("The kite");
-    expect(html).toContain("Approve the hardest scene");
+    expect(html).toContain("Approve the motion test");
     expect(html).toContain('class="count" aria-hidden="true">2</span>');
     expect(html).toContain('aria-label="Approvals, 4 of 6 given"');
-    expect(html).toContain('aria-current="step"><span>Hardest scene</span>');
+    expect(html).toContain('aria-current="step"><span>Motion test</span>');
     expect(html).toContain(">5 of 6</p>");
     // Read as a list, not pressed: the films button is the bar's only one.
     expect(html.match(/<button/g)).toHaveLength(1);

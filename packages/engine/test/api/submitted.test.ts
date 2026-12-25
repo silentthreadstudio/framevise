@@ -1173,7 +1173,7 @@ describe("submit build", () => {
     const answer = await r.submit();
     assert.ok(answer.ok, JSON.stringify(answer));
     assert.equal(answer.notes?.length, 1);
-    assert.match(answer.notes?.[0] ?? "", /^scene b2 .*approved grey film.*framevise render b2$/);
+    assert.match(answer.notes?.[0] ?? "", /^scene b2 .*approved animatic.*framevise render b2$/);
   });
 });
 
@@ -1387,7 +1387,7 @@ describe("what a person meets at a gate that waits", () => {
       }
     };
     await videos();
-    assert.match(await r.said(), /scene b1 is drawn as it was in the approved grey film/);
+    assert.match(await r.said(), /scene b1 is drawn as it was in the approved animatic/);
     edit(r.dir, "b1");
     await draw(r, "b1");
     await videos();
@@ -1582,7 +1582,7 @@ describe("the grey scene rule after more grey films", () => {
     await grey(r);
     assert.equal(r.film.process.next()?.step, "beat");
   }
-  const refusedAsGrey = /drawn as it was in the approved grey film/;
+  const refusedAsGrey = /drawn as it was in the approved animatic/;
 
   for (const one of [true, false]) {
     test(`a dressed scene is accepted after a second grey film (${one ? "one scene" : "two"})`, async () => {
@@ -1604,7 +1604,7 @@ describe("the grey scene rule after more grey films", () => {
     await again(r, 0.6);
     rmSync(join(r.dir, "beats/b1/renders"), { recursive: true });
     await beatVideos(r, "b2");
-    assert.match(await r.said("beat"), /scene b2 is drawn as it was in the approved grey film/);
+    assert.match(await r.said("beat"), /scene b2 is drawn as it was in the approved animatic/);
   });
 
   test("nothing is said of a scene that the second grey film added", async () => {
@@ -1834,7 +1834,7 @@ describe("what a refusal at a waiting gate tells a person to do", () => {
     rmSync(look, { recursive: true });
     await drawn();
     const said = await approval(r, "beat");
-    assert.match(said, /drawn as it was in the approved grey film/);
+    assert.match(said, /drawn as it was in the approved animatic/);
     assert.match(said, /ask for changes/);
     assert.doesNotMatch(said, /put the file back/);
   });

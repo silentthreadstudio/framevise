@@ -2,11 +2,13 @@
 
 const STEPS: Record<string, readonly [name: string, title: string]> = {
   research: ["Research", "Approve the research"],
-  concept: ["Concept", "Choose the idea"],
-  animatic: ["Grey film", "Approve the grey film"],
+  concept: ["Storyboard", "Choose the storyboard"],
+  // The step, and the gate that it ends in.
+  script: ["Animatic", "Approve the animatic"],
+  animatic: ["Animatic", "Approve the animatic"],
   look: ["Look", "Approve the look"],
-  styleframes: ["Stills", "Approve the stills"],
-  beat: ["Hardest scene", "Approve the hardest scene"],
+  styleframes: ["Style frames", "Approve the style frames"],
+  beat: ["Motion test", "Approve the motion test"],
   film: ["Film", "Approve the finished film"],
   voice: ["Voice", "Approve the voice"],
   package: ["Package", "Approve the package"],

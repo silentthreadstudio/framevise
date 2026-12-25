@@ -110,7 +110,7 @@ mended by the pair or by the order of the parts, never by the easing. Only then 
 nothing new? The page ends there, or the next cause comes.
 
 - Colours are in `look/look.css`, by each part's name, light and shadow in `look/look.js`: both may change
-  after the grey film, `move.js` may not.
+  after the animatic, `move.js` may not.
 - A wide page (16x9), another name or length, and playing it in a browser: [page](references/page.md).
 - `scripts/` holds the functions that the examples carry, `keys.js` of `fv-motion` poses and a clock. Write no
   second set. Never add up from frame to frame, never use `Math.random`, set every attribute on every frame.

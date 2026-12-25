@@ -101,7 +101,7 @@ describe("what is watched", () => {
       formats,
       takes,
     );
-    expect(p.parts.map((x) => x.label)).toEqual(["Rough cut"]);
+    expect(p.parts.map((x) => x.label)).toEqual(["Animatic"]);
     expect(p.sounds.map((s) => s.option)).toEqual(["paper"]);
     expect(p.unmatched).toEqual(["take-paper"]);
   });

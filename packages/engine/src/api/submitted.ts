@@ -356,7 +356,7 @@ async function judge(
     if (complete.every((id) => grey.has(id))) {
       const [id = ""] = complete;
       const video = own.find((v) => v.beat === id) as Video;
-      const message = `scene ${id} is drawn as it was in the approved grey film, so its video does not show the hardest scene finished: put the approved look on it, then run ${await make(video, true)}`;
+      const message = `scene ${id} is drawn as it was in the approved animatic, so its video does not show a finished motion test: put the approved look on it, then run ${await make(video, true)}`;
       misses.push({ message });
     }
   }

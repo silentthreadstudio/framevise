@@ -73,7 +73,7 @@ export function Notices(props: {
       {submission?.moved && (
         <Notice as="div" className="yours">
           <p>
-            <strong>Moved since the grey film:</strong>
+            <strong>Moved since the animatic:</strong>
           </p>
           <ul>
             {submission.moved.map((line) => (
@@ -81,7 +81,7 @@ export function Notices(props: {
             ))}
           </ul>
           <p className="muted">
-            This compares the film's files and timing with the grey film you approved, not the
+            This compares the film's files and timing with the animatic you approved, not the
             picture.
           </p>
         </Notice>

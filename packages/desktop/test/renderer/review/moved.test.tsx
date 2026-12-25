@@ -19,11 +19,11 @@ const shown = (submission: RoomSubmission) =>
     />,
   );
 
-describe("what moved since the grey film", () => {
+describe("what moved since the animatic", () => {
   test("is listed, and says what it does not compare", () => {
     const moved = ["scene 3 is 0.4 s longer", "beats/b1/move.js changed"];
     const html = shown({ files, truncated: false, moved });
-    expect(html).toContain("<strong>Moved since the grey film:</strong>");
+    expect(html).toContain("<strong>Moved since the animatic:</strong>");
     expect(html).toContain("<li>scene 3 is 0.4 s longer</li><li>beats/b1/move.js changed</li>");
     expect(html).toContain("not the picture");
   });

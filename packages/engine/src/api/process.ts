@@ -205,7 +205,7 @@ async function scenes(
 
   const remarks = asGrey.map(
     (id) =>
-      `scene ${id} is drawn as it was in the approved grey film: if that is not by design, put ` +
+      `scene ${id} is drawn as it was in the approved animatic: if that is not by design, put ` +
       `the look on it before framevise assemble, then run framevise render ${id}`,
   );
   if (undrawn.length === 0) return { misses: [], remarks };

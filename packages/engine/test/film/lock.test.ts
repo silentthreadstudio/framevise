@@ -518,7 +518,7 @@ describe("what a refusal and the page say", () => {
     const url = "http://127.0.0.1:80/gate/demo.film?token=t";
     const answer = await page(new Request(url, { headers: { host: "127.0.0.1:80" } }));
     const html = await answer.text();
-    assert.match(html, /<strong>Moved since the grey film:<\/strong>/);
+    assert.match(html, /<strong>Moved since the animatic:<\/strong>/);
     assert.ok(html.includes("&#60;img src=x onerror=1&#62;"), "the word is listed");
     assert.ok(html.includes("<li>scene 1&#39;s page or movement changed</li>"), "in plain words");
     assert.ok(!html.includes("<img src=x"), "not as markup");

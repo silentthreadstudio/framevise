@@ -61,14 +61,14 @@ describe("the names the owner reads", () => {
     const steps = ["research", "concept", "animatic", "look", "styleframes", "beat", "film"];
     expect(steps.map(stepName)).toEqual([
       "Research",
-      "Concept",
-      "Grey film",
+      "Storyboard",
+      "Animatic",
       "Look",
-      "Stills",
-      "Hardest scene",
+      "Style frames",
+      "Motion test",
       "Film",
     ]);
-    expect(stepTitle("animatic")).toBe("Approve the grey film");
+    expect(stepTitle("animatic")).toBe("Approve the animatic");
     expect(stepTitle("colour-pass")).toBe("Approve: Colour pass");
   });
 

@@ -126,7 +126,7 @@ export function programme(
       continue;
     }
     const option = takeOf(file.path, made ? made.base : stem, options);
-    if (made) add(option ?? `cut:${made.base}`, option ?? "Rough cut", made.format, file, option);
+    if (made) add(option ?? `cut:${made.base}`, option ?? "Animatic", made.format, file, option);
     else if (option && file.kind === "audio") {
       const held = sounds.find((s) => s.option === option);
       if (held) two(`the sound of ${option}`, held.file, file);

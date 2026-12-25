@@ -20,7 +20,7 @@ const INJECT = `(() => {
     for (const gate of body.gates) {
       if (!gate.submission) continue;
       gate.submission.moved = Array.from({ length: lines }, (_, i) =>
-        'Scene ' + (i + 1) + ' is 0.4 s longer than in the grey film you approved');
+        'Scene ' + (i + 1) + ' is 0.4 s longer than in the animatic you approved');
     }
     return new Response(JSON.stringify(body), {
       status: answer.status, headers: { 'content-type': 'application/json' },

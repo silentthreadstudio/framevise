@@ -109,7 +109,7 @@ module.exports = async ({ electron, app, win }) => {
   if (last.pick !== "ledger" || last.note) throw new Error(JSON.stringify(last));
 
   await until("document.activeElement.id === 'verdict'", "focus on the verdict");
-  await expect("document.title === 'Choose the idea · Two beats · framevise'", "the title");
+  await expect("document.title === 'Choose the storyboard · Two beats · framevise'", "the title");
 
   // The next gate waiting is offered and opens only when asked for.
   await until("document.querySelector('.next-up button')", "offered what comes next");

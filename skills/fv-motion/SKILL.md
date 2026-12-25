@@ -1,6 +1,6 @@
 ---
 name: fv-motion
-description: Makes things in a framevise film move as if they had weight, with a cause, a landing that others notice, feet that hold the floor, true springs, poses set by hand with late parts, and a clock that waits where people read. Use when writing move.js for the grey film, or when movement floats, slides, rushes the words or feels like a web page. Not for joins between scenes, the camera or timing the whole story.
+description: Makes things in a framevise film move as if they had weight, with a cause, a landing that others notice, feet that hold the floor, true springs, poses set by hand with late parts, and a clock that waits where people read. Use when writing move.js for the animatic, or when movement floats, slides, rushes the words or feels like a web page. Not for joins between scenes, the camera or timing the whole story.
 license: Apache-2.0
 metadata:
   version: 0.3.0
