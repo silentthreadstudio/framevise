@@ -55,27 +55,20 @@ pixels: past 1 to 1 it is soft. Stay while the hand works in one place.
 
 ## Do this
 
-A lantern is carried along a path, and stops. The operator is an average of where it was, with a
-spring's own weights, so no frame needs the one before.
+A lantern is carried along a path, and stops. The operator hangs on it by a spring: `follow` is in `keys.js` of
+`fv-motion`, and needs no frame before this one.
 
 ```js
-const smooth = (u) => { const c = Math.min(1, Math.max(0, u)); return c * c * (3 - 2 * c); };
-const lantern = (t) => [1500 * smooth((t - 0.8) / 3), 600 - 120 * smooth((t - 1.6) / 1.8)];   // world px
-const W = 7, Z = 0.7, LATE = 0.2, DT = 1 / 240, turn = W * Math.sqrt(1 - Z ** 2);  // speed, damping ratio
-const weight = Array.from({ length: 360 }, (_, k) => Math.exp(-Z * W * k * DT) * Math.sin(turn * k * DT));
-const total = weight.reduce((a, b) => a + b, 0);
-const operator = (t) => weight.reduce(([x, y], w, k) => {
-  const p = lantern(t - LATE - k * DT);                        // make LATE negative to look ahead
-  return [x + (p[0] * w) / total, y + (p[1] * w) / total];
-}, [0, 0]);
-const NEAR = 3.9, zoom = (t) => 1.1 * (1.9 / 1.1) ** smooth((t - NEAR) / 1.4)    // even in ratio
+const { travel } = fvMotion, { follow } = fvKeys;
+const lantern = (t) => [1500 * travel(t, 0.8, 3.8), 600 - 120 * travel(t, 1.6, 3.4)];      // world px
+const W = 7, Z = 0.7, LATE = 0.2;                              // speed and damping ratio, as in fv-motion
+const x = follow((t) => lantern(t - LATE)[0], W, Z);           // make LATE negative to look ahead
+const y = follow((t) => lantern(t - LATE)[1], W, Z);
+const NEAR = 3.9, zoom = (t) => 1.1 * (1.9 / 1.1) ** travel(t, NEAR, NEAR + 1.4)  // even in ratio
   * 1.012 ** Math.max(0, t - NEAR - 1.4);                      // then it keeps creeping in
 const sway = (t, k) => 3 * Math.sin(1.3 * t + k) + 2 * Math.sin(3.1 * t + 3 * k);          // px: a hand
-function camera(t) {
-  const [x, y] = operator(t);
-  return { x: x + sway(t, 1), y: y + sway(t, 4), zoom: zoom(t) };
-}
-const onScreen = ([x, y], c, w = 1080, h = 1920) => [w / 2 + (x - c.x) * c.zoom, h / 2 + (y - c.y) * c.zoom];
+const camera = (t) => ({ x: x(t) + sway(t, 1), y: y(t) + sway(t, 4), zoom: zoom(t) });
+const onScreen = ([px, py], c, w = 1080, h = 1920) => [w / 2 + (px - c.x) * c.zoom, h / 2 + (py - c.y) * c.zoom];
 ```
 
 A calm operator is softer and later (`W` down, `LATE` up), a frightened one quicker. The delay is about
