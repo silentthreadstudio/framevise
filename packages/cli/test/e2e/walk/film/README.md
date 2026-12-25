@@ -24,7 +24,13 @@ that scene; and `world.tokens` is set in `film.json`.
 
 The walk goes back a step twice: from the animatic, still waiting for its approval, to the
 storyboard, whose story is told and drawn again, and from the motion test, which the owner turns
-down, to the style frames, where the other look is picked.
+down, to the style frames, where the other look is picked. Once every scene is built the owner looks
+at the style frames again and keeps his pick: the look, the motion test and the build are asked
+again.
+
+The script writes the polish rounds too, in `critique/rounds/`. Each step the owner judges gets
+round 0, then round 1 after a scene was drawn another way; and one more
+each time an earlier step is taken again.
 
 A measurement is a folder with what was run (`measurement.json`), the script (`count.sh`) and its
 output (`count.txt`). The research step asks for that folder; the film quotes no number, so
@@ -42,5 +48,6 @@ bunx hyperframes@0.10.52 browser ensure   # fetches HyperFrames and its Chrome
 
 Then `bun run test:walk`. The version is the one `film.json` pins in `runners`.
 
-As measured on an Apple silicon Mac: about 2 minutes and 40 MiB of disk when it is otherwise
-idle, and over 6 minutes under a load of 18.
+As measured on an Apple silicon Mac: about 4 minutes and 40 MiB of disk. Most of it goes to
+the renders: while something else renders on the same machine it takes two or three times as long. It
+stops at 15 minutes.

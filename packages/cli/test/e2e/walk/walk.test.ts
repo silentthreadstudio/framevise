@@ -149,6 +149,84 @@ async function makeFilm(film: Film): Promise<void> {
   assert.equal((await film.job("assemble")).status, "done");
 }
 
+type Place = "animatic" | "beat" | "film";
+/** The parts a viewer scores of the animatic; of the motion test and the film, three more. */
+const PARTS = ["argument", "transitions", "shapes", "reading"];
+
+/** Round `n` of `place` as it is written, its three weak moments in `scene`. */
+function round(film: Film, place: Place, n: number, scene: string, kept = "new"): void {
+  const parts = place === "animatic" ? PARTS : [...PARTS, "animation", "look", "sound"];
+  const ids = (of: number) => ["start", "middle", "end"].map((name) => `${name}-${of}`);
+  const why = "the dot grows with no cause";
+  const value = {
+    round: n,
+    by: "viewer",
+    beside: null,
+    // Only the film is held to the measure, 8.
+    scores: parts.map((part) => ({ part, score: place === "film" && n > 0 ? 8 : 6, at: 1, why })),
+    weakest: ids(n).map((id, i) => ({
+      id,
+      scenes: [scene],
+      from: i * 0.5,
+      to: i * 0.5 + 0.5,
+      part: "shapes",
+      why,
+    })),
+    redone: (n === 0 ? [] : ids(n - 1)).map((id) => ({
+      id,
+      change: "it was drawn another way",
+      kept,
+      why: "the shape stays clear of the words",
+    })),
+    stop: place === "film" && n > 0 ? "at the measure" : null,
+  };
+  const folder = join(film.dir, "critique/rounds", place);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, `${n}.json`), `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/**
+ * Round `n`: a file of a scene is written as each of `versions` in turn and drawn, one of them as
+ * the scene never was. The last stays: the new one, or the one before when it was put back.
+ */
+async function redo(film: Film, place: Place, n: number, path: string, ...versions: string[]) {
+  const step = place === "animatic" ? "script" : place;
+  const bare = await film.refused(4, "submit", step);
+  assert.match(JSON.stringify(bare.misses), new RegExp(`rounds/${place}/${n}\\.json is missing`));
+  const scene = path.split("/")[1] as string;
+  assert.notEqual(read(film, path), versions[0]);
+  for (const version of versions) {
+    writeFileSync(join(film.dir, path), version);
+    // One format is enough to turn a version down in.
+    const only = version === versions.at(-1) ? [] : ["--format", "9x16"];
+    assert.equal((await film.job("render", scene, ...only)).status, "done");
+  }
+  const kept = versions.length > 1 ? "old" : "new";
+  if (kept === "new") {
+    const of = place === "beat" ? ["--beat", scene] : [];
+    assert.equal((await film.job("assemble", ...of)).status, "done");
+  }
+  round(film, place, n, scene, kept);
+}
+
+const read = (film: Film, path: string) => readFileSync(join(film.dir, path), "utf8");
+
+/** The first two rounds, without which the step is refused; `better` is the file as redone. */
+async function polished(film: Film, place: "animatic" | "beat", path: string, better: string) {
+  const step = place === "animatic" ? "script" : place;
+  const bare = await film.refused(4, "submit", step);
+  assert.match(JSON.stringify(bare.misses), new RegExp(`rounds/${place}/0\\.json is missing`));
+  round(film, place, 0, "grow");
+  await redo(film, place, 1, path, better);
+}
+
+const MOVE = "beats/grow/move.js";
+const PAINT = "beats/grow/look/look.css";
+/** A scene's movement with everything in it lower by some pixels, in the tall frame. */
+const lower = (move: string, px: number) => move.replace("tall ? 900", `tall ? ${900 + px}`);
+/** A dot that is not quite round. */
+const uneven = (paint: string) => `${paint}.dot { border-radius: 44%; }\n`;
+
 async function grey(film: Film, session: Session): Promise<void> {
   await expectStep(film, "script");
   await film.ok("asset", "add", "--synth", "tick");
@@ -162,12 +240,19 @@ async function grey(film: Film, session: Session): Promise<void> {
   assert.match(JSON.stringify(unsourced.misses), /300/);
   writeFileSync(script, words);
 
+  // The first try starts too low: its rounds bring it to where the fixture has it.
+  const move = read(film, MOVE);
+  writeFileSync(join(film.dir, MOVE), lower(move, 40));
+
   await film.ok("cues", "build");
   await film.ok("check", "continuity");
   await film.ok("check", "reading-time");
   await killedMidRender(film, session);
   await makeFilm(film);
+  await polished(film, "animatic", MOVE, lower(move, 20));
   await backToStoryboard(film);
+  // Of a new story, the animatic is judged once more.
+  await redo(film, "animatic", 2, MOVE, move);
   const gate = await film.gate("script");
   await decideInRoom(gate.url, gate.id, { verdict: "approve" });
   assert.equal((await film.ok("gate", "wait", gate.id)).status, "decided");
@@ -314,16 +399,33 @@ async function look(film: Film): Promise<void> {
 
 async function hardest(film: Film): Promise<void> {
   await expectStep(film, "beat");
-  const failed = await motionTest(film);
+  await motionTest(film);
+  await polished(film, "beat", PAINT, uneven(read(film, PAINT)));
+  const failed = await film.gate("beat");
   await film.ok("gate", "decide", failed.id, "changes", "--note", "the rose is too sweet");
-  await backToStyleframes(film);
-  await expectStep(film, "beat");
+  await backToStyleframes(film, "#b8405c");
+  // The look written down, and the motion test's video, are the first pick's.
+  assert.equal((await film.refused(3, "submit", "beat")).error, "out_of_order");
+  await askedAgain(film, "look");
   writeLook(film, TOKENS);
-  const gate = await motionTest(film);
+  await submitted(film, "look");
+  await expectStep(film, "beat");
+  const paint = read(film, PAINT);
+  writeFileSync(join(film.dir, PAINT), uneven(paint));
+  await motionTest(film);
+  await redo(film, "beat", 2, PAINT, paint);
+  const gate = await film.gate("beat");
   await film.ok("gate", "decide", gate.id, "approve");
 }
 
-async function motionTest(film: Film): Promise<{ id: string; url: string }> {
+/** A step with no gate, done before, is the current one after another pick, and `next` says why. */
+async function askedAgain(film: Film, step: "look" | "build"): Promise<void> {
+  const next = await film.ok("next");
+  assert.equal(next.step, step);
+  assert.match(String((next.brief as string[])[0]), new RegExp(`^${step} is asked again`));
+}
+
+async function motionTest(film: Film): Promise<void> {
   film.write("6-beat");
   await film.ok("cues", "build");
   const drawn = await film.job("render", "grow");
@@ -331,12 +433,11 @@ async function motionTest(film: Film): Promise<{ id: string; url: string }> {
   assert.match(String(drawn.note), /Drawing the whole film takes about \d+/);
   assert.equal((await film.job("mix", "--beat", "grow")).status, "done");
   assert.equal((await film.job("assemble", "--beat", "grow")).status, "done");
-  return film.gate("beat");
 }
 
-/** The owner turns the motion test down for its look: the looks change, and he picks again. */
-async function backToStyleframes(film: Film): Promise<void> {
-  appendFileSync(join(film.dir, "looks/rose/look/look.css"), ".dot { background: #b8405c; }\n");
+/** The style frames once more, with another rose: the owner picks again, and it is amber. */
+async function backToStyleframes(film: Film, rose: string): Promise<void> {
+  appendFileSync(join(film.dir, "looks/rose/look/look.css"), `.dot { background: ${rose}; }\n`);
   film.edit<{ moments: { t: number }[] }>("styleframes/plan.json", ({ moments }) => {
     for (const moment of moments) moment.t = 1.5;
   });
@@ -345,7 +446,7 @@ async function backToStyleframes(film: Film): Promise<void> {
   assert.match(JSON.stringify(opened.misses), /--option/);
   await expectStep(film, "styleframes");
   assert.equal((await film.job("render", "styleframes")).status, "done");
-  looksDiffer(film, { amber: TOKENS.dot, rose: "#b8405c" });
+  looksDiffer(film, { amber: TOKENS.dot, rose });
   const gate = await film.gate("styleframes", ...LOOKS);
   await film.ok("gate", "decide", gate.id, "approve", "--pick", "amber");
 }
@@ -370,6 +471,25 @@ async function build(film: Film): Promise<void> {
   // The cue table was written again, so, as assemble would, the step asks for the render again.
   assert.equal((await film.job("render", "split")).status, "done");
   assert.equal((await film.ok("submit", "build")).ok, true);
+  await pickedOnceMore(film);
+}
+
+/**
+ * With every scene built the owner sees the looks once more. Each step that wears the pick comes
+ * back, the build too, though he keeps amber and nothing of the film changes.
+ */
+async function pickedOnceMore(film: Film): Promise<void> {
+  await backToStyleframes(film, "#8c2f46");
+  await askedAgain(film, "look");
+  await submitted(film, "look");
+  await expectStep(film, "beat");
+  const paint = read(film, PAINT);
+  await redo(film, "beat", 3, PAINT, uneven(paint), paint);
+  const gate = await film.gate("beat");
+  await film.ok("gate", "decide", gate.id, "approve");
+  assert.equal((await film.refused(3, "submit", "assemble")).error, "out_of_order");
+  await askedAgain(film, "build");
+  await submitted(film, "build");
 }
 
 async function assembled(film: Film, session: Session): Promise<void> {
@@ -423,11 +543,17 @@ async function critique(film: Film): Promise<void> {
   const half = await film.refused(4, "submit", "critique");
   assert.ok(JSON.stringify(half.misses).includes(String(report.at)));
   appendFileSync(judgement, `Report ${report.at}. Not judged: ${[...unjudged].join(", ")}.\n`);
+  const unscored = await film.refused(4, "submit", "critique");
+  assert.match(JSON.stringify(unscored.misses), /rounds\/film\/0\.json is missing/);
+  round(film, "film", 0, "split");
   assert.equal((await film.ok("submit", "critique")).ok, true);
 }
 
 async function finished(film: Film): Promise<void> {
   await expectStep(film, "film");
+  const split = "beats/split/move.js";
+  const move = read(film, split);
+  await redo(film, "film", 1, split, lower(move, 20), move);
   const gate = await film.gate("film");
   await film.ok("gate", "decide", gate.id, "approve");
   await expectStep(film, "package");
