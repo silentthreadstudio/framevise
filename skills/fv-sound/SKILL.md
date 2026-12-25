@@ -1,6 +1,6 @@
 ---
 name: fv-sound
-description: Makes picture and sound of a framevise film one event, with one list of times, sounds that follow speed, tuned effects, silence before the peak and music that gives way to a voice. Use when writing cues and effects for the grey film, or when sound feels late, flat or pasted on. Not for choosing or cloning a voice in detail.
+description: Makes picture and sound of a framevise film one event - one list of times, silence before the peak, two songs to choose from and how to measure them, effects made from the movement, a voice with real pauses. Use when writing cues, effects or a music prompt, when bringing in a song or a recording, or when sound feels late, flat or pasted on. Not for cloning a voice.
 license: Apache-2.0
 metadata:
   version: 0.2.0
@@ -8,102 +8,131 @@ metadata:
 
 # Picture and sound are one event
 
-Work on this while the film is grey. Sound changes the timing, so it cannot wait for the end.
+Work on sound while the film is grey. Sound changes the timing, and after the animatic is approved the
+lengths are locked.
 
-**Marks.** These rules come from one person's films. CONFIRMED: he said it. PROPOSED: films he
-approved do it, and the rule is our reading of why. TO TEST: no approved film proves it. *Craft*:
-use it for anyone. *Taste*: offer it, and let the user choose. Advice with no mark is ours and
-untested. A number is one case that worked, in a picture 1080 px wide: take the reason, and work out
-your own number.
+**You cannot hear.** You can measure, and the user can listen. Never say that a sound is good. Say what
+you measured and ask them to listen once.
+
+## Order of work
+
+1. Write the silences into the story: where, how long, what follows.
+2. The voice, if there is one, and its word times.
+3. Two songs, or two scores made in code. The user picks. Measure the winner and move the scenes to its hits.
+4. One list of times for picture and sound, then the effects.
+5. `mix`, `assemble`, measure the delivered video, and ask the user to listen.
 
 ## Rules
 
-1. **One list of events drives picture and sound.** PROPOSED, craft. If a landing moves, its sound
-   moves. Two lists drift apart with the first change, and a late hit takes away the weight. In
-   framevise the list is the scene's `cues`: `move.js` reads them, and each effect's `at` names the
-   same cue.
-2. **Every film gets its own music and its own sounds.** CONFIRMED, craft. The same sounds again
-   force each film to be the same film.
-3. **Tune the effects to the music's key.** PROPOSED, craft. Steps and counters can then be the
-   melody. Out of tune, they fight it. Worked: 47 steps of a climb, a knock for each, rising through
-   a five-note scale.
-4. **Use real silence before the peak.** PROPOSED, craft. Take the room noise down too, not only the
-   music, or it is only a quieter part. Worked: music gone 2.6 s before a click, the night noise
-   down to 16 %.
-5. **Continuous sounds follow speed.** PROPOSED, craft. Pen, wind, rolling: faster is louder and
-   brighter, still is silent. An even loop says that the movement is false.
-6. **The voice wins.** PROPOSED, craft. Lower everything else while it speaks. Worked: 6, 7 and 9 dB
-   in three films. In the 6 dB case it began 0.25 s before the voice and came back over 0.45 s;
-   later, the first word is masked. In framevise the dip is `sound.mix.duck` in `film.json`: depth,
-   and `downMs` and `upMs` for its ramps. Never bake one into the music. Silences go in
-   `sound.holds`: a hold cuts voice and music, and effects ring on.
-7. **One voice, and no questions about it.** CONFIRMED. Use the engine's default, Kokoro's Heart
-   (`af_heart`), without `--voice`. Another only when the user asks for one. Listen over the whole
-   film: a voice that was good in a short clip sounded dead over 90 s (PROPOSED).
+1. **Must: one list of times drives picture, voice and sound.** Two lists drift apart at the first
+   change. In framevise it is the scene's `cues`: `move.js` reads them through `times.js`, and each
+   effect's `at` names the same cue or word. Run `cues build` after any change of time.
+2. **Must: silence before what matters.** About **1 s before a hit** and **almost 3 s before a line the
+   viewer should feel**; less is not noticed as waiting. Keep the picture alive in it: a long black
+   reads as the end.
+3. **Must: no room noise under a drawn film.** No hum, air or hiss: viewers hear it as a fault.
+   Silence is true silence.
+4. **Must: new music and new sounds for each film.** The same ones again make every film the same.
+5. **Must: the voice wins.** The mix already sets music and effects under it. `sound.mix.duck` in
+   `film.json` changes the music's dip (`db`, `downMs`, `upMs`). Never bake a dip into a file.
+6. **Good: continuous sounds follow speed.** Faster is louder and brighter; still is silent.
+7. **Good: effects in the music's key**, so that a run of steps becomes a melody.
 
-**A sound has parts.** A key on a keyboard is touch, bottom, and release 0.075 to 0.125 s later.
-Each key keeps its own pitch; the large ones are deeper. One click for all keys sounds like a toy.
-**Many become one:** knocks that came faster and faster melted, between 45 and 300 a second, into
-one steady note. So a run can end in a tone, and its stop is then heard by everybody.
+A silence goes in `film.json`, in film seconds. It cuts voice and music; effects ring on, so put none
+inside it:
 
-**Loudness:** about −16 LUFS, peaks under −2 dBTP. `film.json` holds both.
-
-## What failed, and what cured it
-
-| Fault | What the viewer feels | Cure |
-|---|---|---|
-| Typing that sounded too simple | not real | the three parts above, on the exact typing times |
-| Stock voices asked to act | plain, no emotion | instructions were not enough: shorter, plainer lines, then question the idea |
-| A waltz under a dance in four | the steps look wrong | count the movement before you order or make music |
-
-The last line is our own finding, from counting; nobody complained of it.
-
-## Do this
-
-A drawer slides shut, a key turns twice, silence, and a lid drops. The picture draws `drawer(t)`;
-the sound listens to its speed. Everything is a function of time.
-
-```js
-import { writeFileSync } from "node:fs";
-const clamp = (v) => Math.min(1, Math.max(0, v));
-const note = (n) => 220 * 2 ** (n / 12);                       // the film's key: steps above one note
-const EVENTS = [                                               // the picture reads this list too
-  { at: 1.1, hz: note(-12), ring: 9, loud: 0.45 },             // the drawer stops
-  { at: 1.9, hz: note(12), ring: 40, loud: 0.12 }, { at: 2.25, hz: note(19), ring: 40, loud: 0.14 },
-  { at: 4.0, hz: note(-17), ring: 5, loud: 0.5 },              // the lid
-];
-const drawer = (t) => 600 * clamp(t / 1.1) ** 2;               // px; quickest as it hits its stop
-const speed = (t) => Math.abs(drawer(t + 0.004) - drawer(t - 0.004)) / 0.008 / 1100;      // 0 to 1
-const chance = (n) => { const s = Math.sin(n * 91.7) * 43758.5; return 2 * (s - Math.floor(s)) - 1; };
-const hiss = (t, hz) => { const n = Math.floor(t * hz), u = t * hz - n; return chance(n) * (1 - u) + chance(n + 1) * u; };
-const knock = (s, { hz, ring, loud }) => (s < 0 ? 0 : loud * [[1, 1, 1], [2.7, 0.4, 2], [5.1, 0.2, 4]]
-  .reduce((sum, [up, part, dies]) => sum + part * Math.exp(-ring * dies * s) * Math.sin(2 * Math.PI * hz * up * s), 0));
-const sound = (t) => EVENTS.reduce((sum, e) => sum + knock(t - e.at, e), 0)
-  + 0.16 * speed(t) * hiss(t, 1200 + 5000 * speed(t))          // the slide: louder and brighter with speed
-  + 0.03 * hiss(t, 300) * clamp((3.2 - t) / 0.4);              // the room, gone 0.8 s before the lid
-const RATE = 48000, data = Buffer.alloc(44 + 6 * RATE * 2);
-data.write("RIFF"); data.writeUInt32LE(data.length - 8, 4); data.write("WAVEfmt ", 8);
-[[16, 4], [RATE, 4], [RATE * 2, 4]].forEach(([v], i) => data.writeUInt32LE(v, [16, 24, 28][i]));
-[1, 1].forEach((v, i) => data.writeUInt16LE(v, 20 + 2 * i)); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34);
-data.write("data", 36); data.writeUInt32LE(6 * RATE * 2, 40);
-for (let i = 0; i < 6 * RATE; i += 1) data.writeInt16LE(Math.round(32767 * Math.max(-1, Math.min(1, sound(i / RATE)))), 44 + 2 * i);
-writeFileSync("drawer.wav", data);
+```json
+"sound": { "holds": [{ "from": 24.0, "to": 26.8 }] }
 ```
 
-Six seconds show the way; the list for a story runs over the whole film. Write yours: every contact,
-its material, its size. Small and hard is high and short; large and soft is low and long. Mark the
-one loudest event and the silence before it. Make the others quieter.
+## Music
 
-## How to notice that it went wrong
+Ask for **two songs that differ in instrument**, not in mood: the user tells instruments apart in a
+minute. A prompt has **five parts**:
 
-You cannot hear, so this is reasoning and measuring.
+1. instruments by name,
+2. the exact tempo and count (`96 BPM, 4/4`),
+3. what happens, second by second,
+4. room for the voice,
+5. a list of noes.
 
-- **Late hits:** compare the first loud sample with the frame of the contact. They belong in the
-  same frame.
-- **All equally loud:** list each event's peak. If they are alike, none matters.
-- **Is the silence silent?** Measure the level just before the peak.
-- **Music that never stops; a whoosh over every change.** Count both.
-- **Imagine it muted.** If nothing is lost, the sound was only decoration.
+**No music tool?** Make two scores in code from the picture's own times: for a short,
+drawn or counting film. How: [music](references/music.md).
 
-**Tell the user:** "I have not heard this. The hits are on their frames, and it is silent before the
-peak. Please listen once with your eyes closed. Which sound is wrong?"
+The music model does not keep your seconds. **Never plan a cut on the prompt: measure the take.** A full
+example, the measuring commands and how to move scenes to the hits: [music](references/music.md). Read
+it before you write a prompt.
+
+## Effects
+
+Make them from the movement: the speed of a thing gives its sound, a contact gives a knock. Small and
+hard is high and short; large and soft is low and long.
+
+- Quick: `{{profile.cli.name}} asset add --synth tick|knock|swish`.
+- Your own: copy [effects.mjs](scripts/effects.mjs) outside the scene folders, put in the function that
+  `move.js` moves the thing by, and run `node effects.mjs <folder>`. It writes a slide that follows
+  speed and three knocks. Add each file: `{{profile.cli.name}} asset add <folder>/slide.wav --id slide --capability sfx`.
+
+Then give each sound its entry in the scene's `sfx`. A contact takes `"align": "peak+1f"`, so its peak
+lands one frame after the picture. A sound that follows speed takes `"align": "start"`, on the cue
+where the movement starts.
+
+```json
+{ "id": "stop", "at": { "mark": "beat:open.cue:stops" }, "asset": "drawer-stop", "gainDb": -8,
+  "align": "peak+1f", "kind": "action", "what": "the drawer hits its stop" }
+```
+
+Make one sound clearly the loudest and the others quieter, or none matters. `gainDb` sets this. A bought
+or generated effect needs a prompt with material, gesture, room, length and what must not be there.
+
+**A sound has parts.** A key is touch, bottom, and release about 0.1 s later; give each key its own
+pitch. **Many become one:** knocks that come faster and faster (45 a second and up) melt into one note.
+
+## Voice
+
+- **Must:** use the default voice, Kokoro's Heart, without `--voice`, and ask nothing about it. Another
+  voice only when the user asks. Keep its natural speed.
+- **Must:** take the picture's times from the words of the take, never from a guess.
+- **Good:** write short pauses into the line with punctuation, and keep the pauses that the take has.
+  Actions play under them.
+- **A long silence inside one take:** cut the take between two words and place the second piece later.
+  `from` and `to` are take seconds, `at` is scene seconds:
+
+```json
+"plays": [{ "source": "voice", "segments": [
+  { "from": 0, "to": 4.2, "at": 0.4 },
+  { "from": 4.2, "to": 6.1, "at": 7.4 }] }]
+```
+
+**The user's own recording** comes in with `{{profile.cli.name}} asset add rec.wav --id take --capability voice`
+(`fv-beat-plan`, sound files, has the rest). Word times come from the tool or service that made them.
+With none, leave the word list `[]`, find where each phrase starts and cue by `{ "t": seconds }`:
+
+```sh
+ffmpeg -nostdin -hide_banner -nostats -i rec.wav -af silencedetect=noise=-35dB:d=0.25 -f null - 2>&1 | grep silence_
+```
+
+Each `silence_end` is the start of a phrase. Raise `-35dB` to `-30dB` if a noisy room shows no silence.
+
+## Check the delivered film
+
+Run on the video that `assemble` wrote, not on a stem:
+
+```sh
+node take.mjs film/renders/<film>-<format>.mp4
+ffmpeg -nostdin -hide_banner -nostats -i film/renders/<film>-<format>.mp4 -af ebur128=peak=true -f null - 2>&1 | tail -n 14
+```
+
+[take.mjs](scripts/take.mjs) is run from where you copied it. Aim at **I: about -16 LUFS** and **Peak:
+under -2 dBFS**; `film.json` holds both targets.
+
+| Ask | Read in the numbers |
+|---|---|
+| Is the silence there? | `holes` shows it, at the right second and length |
+| Are the hits on their frames? | each `hits` time against its contact |
+| Is one moment the biggest? | the level of each second; if all are alike, none matters |
+| Does anything never stop? | no hole anywhere, a whoosh on every change |
+| Does the picture need the sound? | imagine it muted; if nothing is lost, it is decoration |
+
+**Tell the user:** "I cannot hear this. I measured that the hits are on their frames and that it is
+silent before the peak. Please listen once, all through, with your eyes closed. Which sound is wrong?"
