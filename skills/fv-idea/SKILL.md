@@ -1,102 +1,126 @@
 ---
 name: fv-idea
-description: Finds the human feeling behind a framevise film's subject, then the one thing the film is about and what pulls it, and decides if that is a short moment or has to grow into a story. Use first on the concept step, before any look, or when a film explains well but feels like a form, a list or a slide show. Not for building the story's beats, pacing, movement or the look.
+description: Finds the idea of a framevise film and offers it so that the user can answer in a minute - three tiny told stories with feeling, colours, one thing that changes, an ending and a last line, one pick, one question - and hears a no or a lukewarm good rightly. Use first, before any storyboard or look, when the user brings one vague line, refuses an idea, or when a film explains well but feels like a list. Not for growing the chosen story into beats and seconds.
 license: Apache-2.0
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
-# Find the thing, and what pulls it
+# Offer a film that somebody wants
 
-Texts that take turns are not yet a film. A film is what happens to somebody or something that we
-care about.
+A yes comes when the person sees the whole film in one sentence: **one thing everybody knows, that
+changes, for somebody who wants something.** A subject or a look is not an idea, and good craft does
+not repair a random one.
 
-**Marks.** These rules come from one person's films. CONFIRMED: he said it. PROPOSED: films he
-approved do it, and the rule is our reading of why. TO TEST: no approved film proves it. *Craft*:
-use it for anyone. *Taste*: offer it, and let the user choose. Advice with no mark is ours and
-untested. A number is one case that worked, in a picture 1080 px wide: take the reason, and work out
-your own number.
+## 1. Which kind of film?
 
-## First, Pre: what do people feel here?
-
-The idea comes before the look, and it starts with the human thought behind the subject. CONFIRMED,
-craft. How, TO TEST: from the research, take one person who meets this subject, on one day. What do
-they feel, fear or want there, and would not say aloud? End with **one sentence of feeling**:
-"**(Somebody)** feels **(…)**, because **(…)**." No product in it.
-
-Quick, never hours (CONFIRMED): once through, twice at most. Hold the sketch and the look against
-that sentence later. [The steps, with an example](references/pre.md).
-
-## Rules
-
-1. **Understood at first sight.** CONFIRMED, craft. A stranger can say in one sentence what
-   happened; a story may need three. Simple to read beats impressive (CONFIRMED): a viewer who has
-   to work it out has left.
-2. **One object carries the film.** PROPOSED, craft. Each change then happens to something the
-   viewer knows. **And what happens must change it.** CONFIRMED, craft. An object that stays the
-   same is good for one join and dull for a film. Worked: a circle lost its corners, a pointer grew
-   afraid.
-3. **Give the object a want and an obstacle.** PROPOSED, craft. A want makes the viewer wait.
-   Without a pull, movement is decoration. Worked: a pointer that has to press a button and is
-   afraid of it. No enemy is needed: one act whose results keep growing pulls too, and suits a
-   product or good news.
-4. **The film's own world gives the answer.** PROPOSED, craft. An answer made from what was already
-   there feels earned; a helper from outside is a trick. Worked: the ink of the closing words ran
-   and became the way out.
-5. **Show a product as a thing that happens, not as a list of features.** PROPOSED, craft. A feature
-   asks for belief; an event is seen. **Let it happen to something people care about.** CONFIRMED,
-   craft. Worked: hidden bank fees as a pile of slips were a list; as cuts in a large amount of
-   money, they hurt. [Three such pairs](references/before-after.md).
-6. **A joke must work as one line of text before anything is built.** PROPOSED, craft. Drawing does
-   not make a weak joke funnier.
-7. **Technical truth can be the funny part.** CONFIRMED, taste. The real, odd detail often beats an
-   invented gag. Ask if the user wants it funny.
-
-## A moment or a story?
-
-One want, one obstacle, one answer is **a moment**. After about 10 s nothing is left to ask.
-PROPOSED, craft. Stretched to 40 s, it is only slow.
-
-- **Keep it a moment,** about 10 s, when the person asks for something that short, or for one fact
-  or one feeling, seen once.
-- **Let it grow** when they want 30 to 45 s, or give no length: that is framevise's normal film. Do
-  not add obstacles: take the thing to `fv-plot`.
-
-## What failed, and what cured it
-
-| Fault | What the viewer feels | Cure |
+| They ask for | What carries it | Offer |
 |---|---|---|
-| An idea that only its author understands | "What was that about?" | one plain story, told in order |
-| The product's kind is never shown | they cannot say what it is | start where people meet it |
-| A technical subject dressed in everyday comparisons | childish, not professional | show the real thing: real words, places and numbers, drawing themselves |
-| Boxes that stand for things | nothing to recognise | the real things. That they beat boxes is CONFIRMED |
-| A meme made to order | forced | **no cure found.** Offer another idea |
+| a product, a person, news, a feeling | somebody wants something, and it turns | three stories |
+| "explain", "how does it work", a lesson in code | the truth: a wrong belief becomes knowledge | three ways in: [the short path](../fv-plot/references/explain.md) |
+| numbers | true numbers that draw the picture, one surprise in them | three surprises |
+| motion, a loop, "surprise me" | a change nobody saw coming. No person, joke or product needed | three changes; at "surprise me" take the boldest and say it in one line |
+| "a cool video", no subject | not known yet | three stories of three **kinds** |
+| **their own idea:** a thing, and what it becomes | theirs, however obvious | that one only. Add who wants what, the turn, the last line; tell it back; ask the one open thing |
 
-## Do this
+## 2. First the feeling
 
-1. Do Pre. Then write what in the subject moves, breaks, grows, runs out or is at risk. Invent no
-   fact.
-2. Choose one thing from that list. Its pull: "**(thing)** wants **(…)**, but **(…)**", or "**(one
-   act)**, and because of it **(…)**". The first answer you think of is a moment.
-3. Cover every word in your idea. Write what is still seen to happen.
-4. Do this for three things that differ in what happens, not in colour. Mark the one that gives the
-   feeling of your sentence. Decide: moment or story.
-5. Write what is forbidden here, such as "no name card". An open plan gets the most common answer.
+Who meets this subject, on one day? What do they feel, fear or want there, and would not say aloud?
+"**(Somebody)** feels **(…)**, because **(…)**." No product in it. Minutes, never hours
+([the steps](references/pre.md)). It is for you: hold the film against it later.
 
-**Worked example.** The request: "The library closes at noon on Fridays."
-- *Pre:* somebody two pages from the end is sent home, and hopes that the book will wait.
-- *Weak:* "A clock appears, then the new hours slide in." Nothing wants anything.
-- *A good moment:* "A bookmark tries to reach the last page before the lights go out." A want, an
-  obstacle, and the lights are the closing itself. Ten seconds, then it is over.
-- *Not yet a story:* three rows of lamps only make it longer. What is true of a bookmark that we did
-  not think of? It knows where somebody stopped. There `fv-plot` begins.
+## 3. Write three
 
-## How to see that it went wrong
+Put your own first idea aside: everybody has it. Each story must have:
 
-- **Cover the text** in the grey film. You cannot say what the object wants: the idea is missing.
-- **Swap the subject.** Another product fits without a change: the idea is not about this one.
-- **Write one sentence for each second.** "Then another … appears" means that nothing happens.
+1. **One breath.** One sentence is enough, without knowing anything first.
+2. **One known thing, from first to last, and it changes.** If it looks the same in every scene, it
+   joins them and bores us.
+3. **Somebody who wants or fears something,** if only a coin. It goes wrong, then it turns. A product
+   is something that happens, never a list of features.
+4. **A turn that is a picture.** Best: what stood in the way becomes the way out.
+5. **Connection and feeling, both.** Only connected is cold; only feeling has nothing to see.
+6. **Its own world:** a name, three colours. You may invent a product or brand: say so, and put
+   `A fictional company` in the film. About their real one you may invent
+   a scene, and say so; never a fact.
+7. **An ending you can draw,** with the joke or the truth in it, and a last line of about four words.
+8. **Things that code draws well:** shapes, letters, paper, ink, objects, screens, data, a hand. No
+   real people, no acted daily life, no found clips.
 
-**Tell the user** the two or three ideas in the chat, two sentences each, and which one you would
-take. They are ideas for one film, not samples. Draw nothing yet: the chosen one is told beat by
-beat first, a moment too (`fv-plot`, "Tell it, then draw it").
+A joke must be funny as plain text; a true, odd detail is often the funniest thing you have. Memes
+made to order never worked. A weak picture: [two that got better](references/before-after.md).
+
+## 4. The offer
+
+In the chat, in their language, nothing drawn yet. Copy the form; the stories, their feelings and the
+pick are yours. The request was "I need a film for my portfolio, no idea what about".
+
+> Three ideas. The two brands are invented, the moon is true. Each has its own feeling, colours and
+> one thing that changes.
+>
+> **A. Tuppence: a jar for small change** (funny)
+> - **Colours:** copper, bottle green, cream
+> - **The one thing:** a one-cent coin
+> - **Story:** it wants to buy something, anything. The drinks machine spits it out. The parking
+>   meter spits it out. The baker pushes it back with one finger. It rolls off down the hill, and
+>   every other unwanted coin rolls after it, faster, side by side, in a ring, until they are the
+>   wheel of a new bicycle.
+> - **Ending:** the bicycle brakes at the same drinks machine. `Please insert 1 cent.`
+> - **Line:** "Keep the change."
+>
+> **B. Finch: a hearing aid** (tender)
+> - **Colours:** fog grey, butter yellow, robin red
+> - **The one thing:** a small bird on a kitchen window sill
+> - **Story:** its beak opens, and nothing comes. The kettle shakes without a whistle. An old hand
+>   goes up to an ear: "Say that again?" Each time the kitchen loses a colour, until all is grey.
+>   Something tiny clicks. Three seconds of nothing. Then one note, and red runs back into the bird,
+>   and out of it into the whole room.
+> - **Ending:** a child tells a terrible joke. He heard every word, and wants it once more.
+> - **Line:** "Say that again."
+>
+> **C. 3.8 centimetres: the moon is leaving** (awe, all true)
+> - **Colours:** black, bone, one coral
+> - **The one thing:** a thin white crescent
+> - **Story:** the moon, we think. Snip: it is a fingernail. The cut piece falls, turns in the dark,
+>   and is the moon after all. It leaves us about as fast as a nail grows. Snip, a year. Snip, a
+>   year. Then no more snips, only the distance.
+> - **Ending:** the first crescent again, a little smaller. Nobody cuts it.
+> - **Line:** "Look while it's close."
+>
+> I would take B, because its best moment is a silence, and everybody has somebody like him.
+> Which one: A, B or C?
+
+- **Three,** which differ in feeling **and** in what happens. Not eight. The ending is always told.
+- One pick, one reason. **One question, the last line.** Is only one thing open? Ask only that.
+- No word of our trade, and no request for examples. If the research speaks against their idea, say
+  so first, in one line.
+
+## 5. Hear the answer
+
+| They say | It means | You |
+|---|---|---|
+| a laugh, "go", a sentence that adds to it | a strong yes | tell that film second by second: `fv-plot`, "Tell it, then draw it" |
+| only a letter | yes, but weak proof | the same, and watch for the first real reaction |
+| "good", "looks good", "nice" | **not a yes** | ask "Do you want this film, or only like the idea?"; after a sketch, "…or only like this sketch?" |
+| "you choose" | an answer | take your pick |
+| an idea of their own | the best answer | drop yours; last row of the first table |
+| nothing | not a yes | start nothing |
+
+**A no.** In the same answer:
+
+1. Find **the one word** in it: *sad*, *generic*, *professional*, "like that other one". Two words:
+   obey both. Say it back in half a line. No excuses, no "what did you not like?".
+2. **Change what it is about, or the kind of film, not the clothes.** What they asked for stays (their
+   choir, their shop); your thing, its place and its hero are gone. New colours, a new name or a
+   happier end is the same idea again.
+3. **Three new ones, whole, each obeying the word,** with a pick and a question.
+
+What each word asks for, a worked no, and what to do after two:
+[after a no](references/after-a-no.md).
+
+## Check before you send
+
+- Read only the sentence of each. Do you see a film? Would it fit a neighbour's product as well?
+- For yourself, say what is seen, one thing after the other. "Then another … appears" means that nothing happens.
+- One want, one obstacle, one answer is **a moment:** good for about 10 s. The normal film, 30 to
+  45 s, has to grow: `fv-plot`.

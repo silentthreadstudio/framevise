@@ -34,7 +34,8 @@ describe("the research skill", () => {
   test("leaves no case of the questions unanswered", () =>
     says(
       "in their language",
-      "**Ask once.** Whatever comes back, send no second round",
+      "**Ask once.**",
+      "Whatever comes back, send no second round",
       "write `not said` under each question still open",
       "every question you asked",
       "has had its round",
@@ -43,6 +44,12 @@ describe("the research skill", () => {
       "unless they already told you to choose",
       "Chosen by the agent, not said by the owner",
     ));
+
+  test("offers stories where there is no subject yet, instead of asking for one", () =>
+    says("do not ask what they want: offer three stories now (`fv-idea`)"));
+
+  test("tells what it found with the ideas, what speaks against the idea too", () =>
+    says("Research has no stop of its own", "which must never be left out"));
 
   test("leaves no other leave to ask again", () => {
     assert.ok(!SKILL.includes("marked the same way"));
