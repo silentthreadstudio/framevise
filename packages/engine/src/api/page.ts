@@ -59,6 +59,18 @@ import { readSubmission } from "./room/submission.ts";
 import { refusalStatus } from "./status.ts";
 import type { Handler } from "./transport/index.ts";
 
+/** What the page asks of each step, in the words the user meets everywhere else. */
+const TITLES: Readonly<Record<string, string>> = {
+  research: "Approve the research",
+  concept: "Choose the storyboard",
+  script: "Approve the animatic",
+  look: "Approve the look",
+  styleframes: "Pick a look",
+  beat: "Approve the motion test",
+  film: "Approve the finished film",
+};
+const titled = (stage: string) => TITLES[stage] ?? `Review ${stage}`;
+
 export interface PageOptions {
   journal: Journal;
   films: Films;
@@ -150,9 +162,7 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
         throw new RefusalError({ error: "not_found", message: `no gate ${id}` });
       }
       const body = gateBody(view, { search: url.search, token, said, problem, late });
-      const title =
-        view.gate.stage === "research" ? "Approve the research" : `Review ${view.gate.stage}`;
-      return html(status, title, body);
+      return html(status, titled(view.gate.stage), body);
     };
     try {
       film = films.byGate(id);
@@ -948,7 +958,7 @@ function gateBody(view: View, ask: Ask): string {
   return `<a class="skip" href="#decision">Go to the decision</a>
 <header>
 <p class="meta">framevise · ${text(named(film))}${film.process.mode === "lab" ? " · lab" : ""}</p>
-<h1>${read ? "Approve the research" : `Review ${text(gate.stage)}`}</h1>
+<h1>${text(titled(gate.stage))}</h1>
 <p class="meta">${read ? standing(gate) : `Stage <b>${text(gate.stage)}</b>: ${gate.status}`}</p>
 <p class="folder${read ? " meta" : ""}"><span class="meta">Film folder</span> <code${read ? ' class="path"' : ""}>${read ? pathed(film.dir) : text(film.dir)}</code></p>
 </header>
