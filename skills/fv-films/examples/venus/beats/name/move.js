@@ -8,7 +8,11 @@ const { make, put, stroke } = fvPage();
 const WORD = "VENUS";
 const threads = [...WORD].map(() => stroke(2, "thread"));
 const star = stroke(3, "star");
-const [start, foot, tall] = sky.layout().word;
+const { word, middle: centre } = sky.layout();
+const [start, foot, tall] = word;
+// Where the word stands above the figure, a letter goes to its side first and then rises: so none
+// flies over one that has landed. Beside the figure it takes one curve.
+const above = foot < centre[1];
 let left = start;
 const letters = [...WORD].map((letter) => {
   const { d, middle, wide } = fvLetters.at(letter, left, foot, tall);
@@ -52,11 +56,10 @@ function drawStar(t, five) {
 /** A near place leaves its circle and becomes a letter on the way. */
 function fly(t, { node, become, middle }, i, from) {
   const at = cues.letter[i];
-  const u = travel(t, at, at + 1);
-  const [cx, cy] = [
-    mix(from[0], middle[0], u),
-    mix(from[1], middle[1], u) - 120 * Math.sin(Math.PI * u),
-  ];
+  const u = travel(t, at, at + (above ? 0.7 : 1));
+  const v = above ? travel(t, at + 0.4, at + 1) : u;
+  const cx = mix(from[0], middle[0], u);
+  const cy = mix(from[1], middle[1], v) - (above ? 0 : 120 * Math.sin(Math.PI * u));
   put(node, {
     d: become(travel(t, at + 0.2, at + 1)),
     transform: `translate(${cx.toFixed(2)} ${cy.toFixed(2)})`,
