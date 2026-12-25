@@ -26,19 +26,11 @@ paint: it stays in `look/`, and no box moves.
    to 36 when fastest, over half a frame. Too few, and a fast thing becomes copies.
 6. **Good: light can act.** A lamp comes on, a shaft finds one thing. In a film that worked the sky fell to
    8.5 % and one shaft stayed on the character left alone.
-7. **Good: one family of colours for one hour, and one large change of light at the turn of the story.**
+7. **Good: one family of colours for one hour, and one large change of light at the turn of the story.** Far
+   things are paler, nearer to the colour of the air. Night is not black: the look `night` in `fv-styleframes`.
 8. **Must: under 20 minutes for the final render of 30 to 45 s.** What each effect costs:
    `fv-styleframes`, its [looks](../fv-styleframes/references/looks.md). Never offer ray tracing or soft
    3D that needs a graphics card: the render has none.
-
-## Night, and far things
-
-Paint in this order: sky or ground first, its lower colour is the air; layers from far to near, the far
-ones paler and nearer to that colour; walls darker downwards, a thin pale edge where the sky falls on a
-roof; lights last, **added** (`lighter`), with a small spill, or the blue turns them grey. Then one texture.
-
-Night is not black: about 3 windows in 10 are lit, mostly warm, the others faint. A bright thing only
-looks bright beside a dark one, so few lights, small. Code to copy: the look `night` in `fv-styleframes`.
 
 ## People and hands
 
@@ -85,7 +77,6 @@ each: light and shadow, material, focus, blur, grain. Stop when the next one say
 
 ## How to see that it went wrong
 
-- **Glow on everything.** Count the things that glow: each must be a source of light.
 - **Blur over words that must be read.** Compare the same frame without it.
 - **Separate copies of a fast thing.** Look at the fastest frame at full size.
 - **A shadow that stays while its thing moves.** Look at a strip of 8 frames.

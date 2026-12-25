@@ -48,8 +48,7 @@ For another name change the folder, `beat.json` (twice) and `film.json`. For ano
 
 | Not | Instead |
 |---|---|
-| a realistic person, a shaded face, a hand with fingers | a figure in one flat material, or its trace: the print, the bent grass, the thing that is gone: `fv-light`, "People and hands" |
-| a feeling on a face | what it does to things: a light goes on, a cup is pushed away |
+| a realistic person, a face, a hand | `fv-light`, "People and hands" |
 | an animal or a body in motion | a thing with one joint or none: a kite, a bird of two wings that glides, a paper figure. Test it alone, moving, before the look |
 | growth by scaling | `stem`: only the tip is new, each leaf comes when the stem has passed its place |
 | the world cut open like a school book | a few things at one distance, on much empty ground |

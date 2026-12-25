@@ -35,7 +35,7 @@ is about each picture; how many a story needs is in `fv-plot`.
 picture, only 58 px.
 
 **In layers.** Far, middle, near: a place and not a surface. Each nearer step a little larger, its shadow
-wider; in cut paper 2.8 % and 16 px of blur. Far layers paler, nearer to the air's colour (`fv-light`).
+wider; in cut paper 2.8 % and 16 px of blur. Far layers paler, nearer to the air's colour.
 
 **What did not happen** can be shown: first the thing that was ready for it. Hold on the sign that should
 have changed and does not, in silence; then the ready thing is put away.
