@@ -3,7 +3,7 @@ name: fv-techniques
 description: Five ways to explain something true in a framevise film - drawing from the real data, building an idea piece by piece, following a signal, comparing fairly, making a number felt - and the traps of SVG drawing. Use when a beat has to explain, compare or count, and when a scene names one of these cards. Not for joins (fv-connect), movement (fv-motion), the camera (fv-camera), words on screen (fv-frame), sound (fv-sound) or the look.
 license: Apache-2.0
 metadata:
-  version: 0.2.0
+  version: 0.3.0
 ---
 
 # Techniques for explaining
@@ -19,8 +19,7 @@ cannot make a film out of facts in which nothing happens.
 3. Fill its "Write first" sentence. If you cannot, drop it.
 4. Name it in the scene's `techniques` in `film.json`, with the reason.
 
-"Start near" means a starting value: move it when the frame asks. The cards are not marked: they are
-common practice, and nobody whose films taught us has judged them.
+"Start near" means a starting value: move it when the frame asks. The cards are good common practice, no more.
 
 ## Index
 
@@ -51,5 +50,4 @@ common practice, and nobody whose films taught us has judged them.
 
 ## When drawing in SVG or WebGL
 
-Read [SVG and drawing traps](references/svg-traps.md) before you draw strokes, morph shapes or plan
-a fluid. It does not count toward the two cards.
+Read [the drawing traps](references/svg-traps.md) first. It does not count toward the two cards.
