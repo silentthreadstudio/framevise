@@ -8,9 +8,10 @@ metadata:
 
 # Finishing the film
 
-Do these three steps yourself, in the main session. Only viewers are called, a new one each time. Each step is the
-loop of `fv-directing`: ask `next`, follow its `brief`, then submit. **Load `fv-eye` now:** it holds the sheets, the
-scorecard and the round. Here stands what is special to the whole film.
+Do these three steps yourself, in the main session. Call viewers, a new one each time, and `fv-animator` only for a
+join or a movement that must be built anew. Each step is the loop of `fv-directing`: ask `next`, follow its `brief`,
+then submit. **Load `fv-eye` now:** it holds the sheets, the scorecard and the round. Here stands what is special to
+the whole film.
 
 ## `assemble`
 
