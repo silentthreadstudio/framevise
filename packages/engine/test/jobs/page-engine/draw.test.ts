@@ -209,9 +209,11 @@ describe("a page drawn twice", () => {
   );
 
   // The second browser finds another shade in a file of the page, as a chip may round it.
-  for (const [what, shade, trusted] of [
-    ["one a shade off in a corner, as nobody sees, is trusted", 102, true],
-    ["one that is seen to be off there is not", 120, false],
+  const corner = "left: 200px; top: 200px; width: 9px; height: 9px";
+  for (const [what, shade, where, trusted] of [
+    ["one a shade off in a corner, as nobody sees, is trusted", 102, corner, true],
+    ["one that is seen to be off there is not", 120, corner, false],
+    ["one a few shades off all over is not", 106, "inset: 0", false],
   ] as const) {
     test(what, real, (t) =>
       onGpu(t, async () => {
@@ -221,7 +223,7 @@ describe("a page drawn twice", () => {
   b.style.background = "rgb(" + shade + "," + shade + "," + shade + ")";
 };`,
           {
-            css: "#b { position: fixed; left: 200px; top: 200px; width: 9px; height: 9px }",
+            css: `#b { position: fixed; ${where} }`,
             body: '<div id="b"></div>',
           },
         );
