@@ -168,6 +168,12 @@ async function inBrowser(
     if (said.method === "Inspector.targetCrashed") {
       stop(`the page crashed the browser ${at}: it may need too much memory, so make it lighter`);
     }
+    if (said.method === "Page.javascriptDialogOpening") {
+      stop(
+        `the page opens a dialog (${said.params.type}) ${at}, and nobody is there to answer it: ` +
+          "take it out",
+      );
+    }
   };
   const lost = () => {
     const told = () => fail(new BrowserGone(`the connection to the browser broke off ${at}`));

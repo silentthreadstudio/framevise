@@ -375,6 +375,13 @@ window.draw = (t) => { if (t > 1.2) g.getExtension("WEBGL_lose_context").loseCon
     "window.draw = (t) => { if (t > 1.2) { location.href = 'other.html'; return new Promise(() => {}); } };",
     /^the page went to another address or loaded itself anew at second 1\.5: take out what does that$/,
   ],
+  ...["alert", "confirm", "prompt"].map((dialog): (typeof FAULTS)[number] => [
+    `a dialog, ${dialog}`,
+    `window.draw = (t) => { if (t > 1.2) ${dialog}("Go on?"); };`,
+    new RegExp(
+      `^the page opens a dialog \\(${dialog}\\) at second 1\\.5, and nobody is there to answer it: take it out$`,
+    ),
+  ]),
 ];
 
 /** The same, where nothing comes back: the limit ends it. */
