@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, before, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
-import { pageCopies } from "../../src/jobs/hyperframes.ts";
+import { pageCopies } from "../../src/jobs/page-copies.ts";
 import { filmBorder } from "../../src/jobs/page-copy.ts";
 import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";

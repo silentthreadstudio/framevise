@@ -8,6 +8,7 @@
  */
 import {
   closeSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -17,6 +18,7 @@ import {
   statSync,
   writeSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileFault, printable } from "../client/registry.ts";
 import { inside, openSource } from "../film/confine.ts";
@@ -232,4 +234,22 @@ function writeFrom(fd: number, to: string): void {
   } finally {
     closeSync(out);
   }
+}
+
+/**
+ * Where page copies are made: the scratch folder of the engine's runner, which every engine start
+ * empties, so a crash leaves a copy of the film no longer than until then.
+ */
+let pageScratch: string | undefined;
+
+/** Has page copies made in `dir` from now on. */
+export function makePagesIn(dir: string): void {
+  pageScratch = dir;
+}
+
+/** That folder while its engine home is there, else the system's temporary folder. */
+export function pageBase(): string {
+  if (!pageScratch || !existsSync(dirname(pageScratch))) return tmpdir();
+  mkdirSync(pageScratch, { recursive: true, mode: 0o700 });
+  return pageScratch;
 }

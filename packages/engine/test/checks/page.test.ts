@@ -19,12 +19,8 @@ import { join } from "node:path";
 import { after, describe } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { checkFloors } from "../../src/checks/floors.ts";
-import {
-  hyperframesRunner,
-  type PageCopies,
-  type PageCopy,
-  pageCopies,
-} from "../../src/jobs/hyperframes.ts";
+import { hyperframesRunner } from "../../src/jobs/hyperframes.ts";
+import { type PageCopies, type PageCopy, pageCopies } from "../../src/jobs/page-copies.ts";
 import { filmBorder } from "../../src/jobs/page-copy.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";

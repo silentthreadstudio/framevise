@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
-import type { PageCopies } from "../../src/jobs/hyperframes.ts";
+import type { PageCopies } from "../../src/jobs/page-copies.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { frames } from "../../src/media/measure.ts";
 import { type StillInput, saveStill } from "../../src/media/stills.ts";

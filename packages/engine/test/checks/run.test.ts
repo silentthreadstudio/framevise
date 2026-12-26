@@ -741,10 +741,11 @@ describe("runChecks over a film folder", () => {
       ...["checks/voice.ts", "checks/words.ts"],
       ...["cues/build.ts", "cues/sources.ts", "cues/voice.ts", "media/measure.ts", "media/mix.ts"],
       ...["film/made.ts", "film/picture.ts", "media/sound.ts", "jobs/hyperframes.ts"],
+      ...["jobs/page-copies.ts", "jobs/unpaint.ts"],
     ];
     assert.equal(
       hash(judging),
-      "698d1f8d5f5dbb66",
+      "40c554b5f39d0910",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

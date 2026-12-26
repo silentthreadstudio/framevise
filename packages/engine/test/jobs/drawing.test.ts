@@ -15,13 +15,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { type Limits, pageCopies } from "../../src/jobs/hyperframes.ts";
+import type { Limits } from "../../src/jobs/hyperframes.ts";
 import {
   createScheduler,
   frameFile,
   HYPERFRAMES_KIND,
   hyperframesRunner,
 } from "../../src/jobs/index.ts";
+import { pageCopies } from "../../src/jobs/page-copies.ts";
 import { filmBorder } from "../../src/jobs/page-copy.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { scratch } from "../media/fixtures.ts";

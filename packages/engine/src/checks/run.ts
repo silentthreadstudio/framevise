@@ -58,7 +58,7 @@ import {
 import type { Origin, SoundOrigin } from "../film/made.ts";
 import { beatRoots, parts, sources } from "../film/picture.ts";
 import { type FilmFolder, measureTakes, readFilm } from "../film/read.ts";
-import { type PageCopies, type PageFrame, pageCopies } from "../jobs/hyperframes.ts";
+import { type PageCopies, type PageFrame, pageCopies } from "../jobs/page-copies.ts";
 import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { MANIFEST, readManifest } from "../manifest/index.ts";
 import { type Exec, localExec, run as runProgram } from "../media/exec.ts";

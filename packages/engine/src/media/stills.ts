@@ -10,7 +10,7 @@ import type { Film, FormatId } from "@framevise/spec";
 import { checkFloors, PAGE_UNSEEN, SEEN_NOT_READ } from "../checks/floors.ts";
 import type { PlacedArea } from "../checks/reading.ts";
 import { filmPath } from "../film/confine.ts";
-import type { PageCopies } from "../jobs/hyperframes.ts";
+import type { PageCopies } from "../jobs/page-copies.ts";
 import { appendAssets, MANIFEST, readManifest } from "../manifest/index.ts";
 
 export interface StillInput {

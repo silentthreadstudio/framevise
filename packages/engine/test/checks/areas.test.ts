@@ -11,7 +11,7 @@ import { checkFloors } from "../../src/checks/floors.ts";
 import { type PlacedArea, placedAreas } from "../../src/checks/reading.ts";
 import { runChecks } from "../../src/checks/run.ts";
 import { readFilm } from "../../src/film/index.ts";
-import type { PageCopies, PageCopy } from "../../src/jobs/hyperframes.ts";
+import type { PageCopies, PageCopy } from "../../src/jobs/page-copies.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";

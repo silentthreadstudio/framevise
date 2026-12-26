@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { pageCopies } from "../../src/jobs/hyperframes.ts";
+import { pageCopies } from "../../src/jobs/page-copies.ts";
 import { copyProject, filmBorder } from "../../src/jobs/page-copy.ts";
 import { scratch } from "../media/fixtures.ts";
 

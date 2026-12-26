@@ -100,10 +100,10 @@ import {
   type HyperframesOptions,
   type HyperframesOutput,
   hyperframesRunner,
-  pageCopies,
 } from "../jobs/hyperframes.ts";
 import { type LocalVoiceOptions, localVoiceRunner } from "../jobs/local-voice.ts";
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
+import { pageCopies } from "../jobs/page-copies.ts";
 import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
