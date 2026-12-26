@@ -235,6 +235,7 @@ async function blankPage(talk: Protocol, w: number, h: number, at: () => string)
   const { sessionId } = await talk.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method: string, params?: object) => talk.send(method, params, sessionId);
   await Promise.all([
+    // This Chrome refuses downloads untold as well, so no test fails without this line.
     talk.send("Browser.setDownloadBehavior", { behavior: "deny" }),
     send("Page.enable"),
     send("Runtime.enable"),
