@@ -6,12 +6,13 @@ import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import { readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect, createServer as listener, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe } from "node:test";
 import { type DrawnPage, drawPage, PageStopped } from "../../../src/jobs/page-engine/draw.ts";
 import { type Exec, localExec, withoutSignal, withSignal } from "../../../src/media/exec.ts";
+import { frames } from "../../../src/media/measure.ts";
 import { test } from "../../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../../media/fixtures.ts";
 import {
@@ -153,6 +154,34 @@ window.draw = () => {
     }),
   );
 });
+
+test("a picture of many megabytes comes over whole", real, (t) =>
+  onGpu(t, async () => {
+    // Grain, the same in every browser, which no PNG makes small.
+    const html = page(
+      `const g = document.querySelector("canvas").getContext("2d");
+window.draw = () => {
+  const grain = g.createImageData(1080, 1920);
+  let dice = 1;
+  for (let i = 0; i < grain.data.length; i++) {
+    dice = (dice * 48271) % 2147483647;
+    grain.data[i] = i % 4 === 3 ? 255 : dice % 256;
+  }
+  g.putImageData(grain, 0, 0);
+};`,
+      { body: '<canvas width="1080" height="1920" style="position: fixed; inset: 0"></canvas>' },
+    );
+    const [drawn] = (await draw(tmp.dir, { "index.html": html }, { w: 1080, h: 1920 })) as [
+      DrawnPage,
+    ];
+    assert.ok(drawn.png.length > 5_000_000, `only ${drawn.png.length} bytes`);
+    const file = join(tmp.dir, "grain.png");
+    writeFileSync(file, drawn.png);
+    const picture = await frames(file, [0]);
+    assert.deepEqual([picture.w, picture.h], [1080, 1920]);
+    picture.close();
+  }),
+);
 
 describe("a page drawn twice", () => {
   test("gives the same picture each time it is asked", real, (t) =>
@@ -429,14 +458,14 @@ function killing(times: number, type: "browser" | "renderer") {
   return { exec, seen };
 }
 
-describe("a browser that ends", () => {
-  /** Long enough in its second picture to be found there. */
-  const slow = {
-    "index.html": page(
-      "window.draw = (t) => { a.textContent = t; if (t) return new Promise((r) => setTimeout(r, 2500)); };",
-    ),
-  };
+/** Long enough in its picture to be found there. */
+const slow = {
+  "index.html": page(
+    "window.draw = (t) => { a.textContent = t; if (t) return new Promise((r) => setTimeout(r, 2500)); };",
+  ),
+};
 
+describe("a browser that ends", () => {
   test("by itself is started once more", real, (t) =>
     onGpu(t, async () => {
       const { exec, seen } = killing(1, "browser");
@@ -494,6 +523,57 @@ describe("a browser that ends", () => {
     }),
   );
 });
+
+/**
+ * `localExec`, with a go-between to each browser that cuts the connection a while after it is made;
+ * the browser itself runs on.
+ */
+function cutting() {
+  const seen = { started: 0 };
+  const exec: Exec = async (argv, options) => {
+    if (argv[0] !== CHROME) return localExec(argv, options);
+    seen.started++;
+    const flag = "--user-data-dir=";
+    const asked = argv.find((a) => a.startsWith(flag))?.slice(flag.length) ?? "";
+    const own = join(asked, "own");
+    const running = localExec(
+      argv.map((a) => (a.startsWith(flag) ? flag + own : a)),
+      options,
+    );
+    let where: string[] = [];
+    while (where.length < 2) {
+      await new Promise((r) => setTimeout(r, 20));
+      try {
+        where = readFileSync(join(own, "DevToolsActivePort"), "utf8").split("\n");
+      } catch {}
+    }
+    const between = listener((from: Socket) => {
+      const to = connect(Number(where[0]), "127.0.0.1");
+      for (const end of [from, to]) end.on("error", () => {});
+      from.pipe(to).pipe(from);
+      setTimeout(() => from.destroy(), 1_500);
+    });
+    await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
+    const { port } = between.address() as AddressInfo;
+    writeFileSync(join(asked, "DevToolsActivePort"), `${port}\n${where[1]}`);
+    return running.finally(() => between.close());
+  };
+  return { exec, seen };
+}
+
+test("a connection to the browser that breaks off is told at once", real, (t) =>
+  onGpu(t, async () => {
+    const { exec, seen } = cutting();
+    const began = performance.now();
+    assert.match(
+      await stopped(draw(tmp.dir, slow, { exec })),
+      /^the connection to the browser broke off at second 1, twice: /,
+    );
+    assert.equal(seen.started, 2);
+    // Two browsers, and none waited for until the limit of 20 s.
+    assert.ok(performance.now() - began < 15_000);
+  }),
+);
 
 describe("a stranger's page", () => {
   const heard: string[] = [];

@@ -23,11 +23,14 @@ import { connect, type Protocol, type Said } from "./protocol.ts";
 /** Why a page was not drawn; its message is the sentence for a person. */
 export class PageStopped extends Error {}
 
-/** The browser ended with nothing said by the page: worth one more try. */
+/** The browser, or the connection to it, ended with nothing said by the page: worth one more try. */
 class BrowserGone extends Error {}
 
 /** How long the page may take to be ready, and then for each picture. */
 const PICTURE_MS = 60_000;
+
+/** How soon a browser that ended is known to have: only then is a lost connection itself the news. */
+const ENDED_MS = 2_000;
 
 export interface PageDrawing {
   /** The page's own copy of the project: the browser can read all of it and nothing else. */
@@ -166,10 +169,14 @@ async function inBrowser(
       stop(`the page crashed the browser ${at}: it may need too much memory, so make it lighter`);
     }
   };
+  const lost = () => {
+    const told = () => fail(new BrowserGone(`the connection to the browser broke off ${at}`));
+    setTimeout(told, ENDED_MS).unref();
+  };
   let close = () => {};
   try {
     const { send, ask } = await within(
-      connect(profile, ended.signal, heard).then((talk) => {
+      connect(profile, ended.signal, heard, lost).then((talk) => {
         // Some callers' way to run programs knows no stop: the browser is asked as well.
         close = () => void talk.send("Browser.close").catch(() => {});
         return blankPage(talk, w, h, () => at);
