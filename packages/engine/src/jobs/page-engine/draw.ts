@@ -115,7 +115,7 @@ async function drawnOnce(
   } catch (e) {
     if (!(e instanceof BrowserGone)) throw e;
     throw new PageStopped(
-      `${e.message}, twice: close other programs that need much memory, then try again`,
+      `${e.message}, twice: try again, and if it stays so, make the page lighter or close other programs`,
     );
   }
 }

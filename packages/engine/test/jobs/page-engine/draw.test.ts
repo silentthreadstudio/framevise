@@ -490,7 +490,7 @@ describe("a browser that ends", () => {
       const { exec, seen } = killing(9, "browser");
       assert.match(
         await stopped(draw(tmp.dir, slow, { exec })),
-        /^the browser closed by itself at second 1, twice: close other programs/,
+        /^the browser closed by itself at second 1, twice: try again/,
       );
       assert.equal(seen.started, 2);
     }),
