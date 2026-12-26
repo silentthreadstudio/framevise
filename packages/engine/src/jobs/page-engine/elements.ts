@@ -4,6 +4,10 @@
  * canvas and drawing (`media`), and the words of each block of reading together (`block`). A box is
  * what shows of it, as fractions of the frame.
  *
+ * Letters drawn on a canvas are pixels, so only the page can name them: its optional
+ * `window.texts(second)` gives `{ text, x, y, w, h }` for each line, in the page's pixels, and each
+ * is listed as `text` of a `canvas`.
+ *
  * Not taken from a box, so it may come out larger than what shows: a mask, a clip-path that is none
  * of `inset`, `polygon`, `circle` and `ellipse` or is not in px and %, and, as in that list, what an
  * element cuts off its own words by its `overflow`.
@@ -20,7 +24,7 @@ export interface PageElement {
 /** The most of a label that is given; a longer one ends in an ellipsis, as the checks know it. */
 const LABEL_MAX = 120;
 
-/** A function of the page that gives its `PageElement`s. */
+/** A function of the page that gives its `PageElement`s at a second. */
 export const LIST = String.raw`(() => {
   const SKIP = /^(script|style|template|noscript|meta|link)$/;
   const MEDIA = /^(img|video|canvas|svg)$/;
@@ -141,7 +145,17 @@ export const LIST = String.raw`(() => {
     }
     return tidy(words);
   };
-  return () => {
+  /** The lines the page says it draws on its canvases, with the box it gives each. */
+  const named = (second) => {
+    if (typeof window.texts !== "function") return [];
+    const lines = window.texts(second);
+    const whole = (l) => typeof l?.text === "string" && [l.x, l.y, l.w, l.h].every(Number.isFinite);
+    if (!Array.isArray(lines) || !lines.every(whole)) {
+      throw Error("window.texts has to give a list of { text, x, y, w, h }, the last four in pixels");
+    }
+    return lines.map(({ text, x, y, w, h }) => ({ words: tidy(text), rect: { l: x, t: y, r: x + w, b: y + h } }));
+  };
+  return (second) => {
     const list = [];
     const add = (kind, e, words, rects) => {
       if (!rects.length) return;
@@ -166,6 +180,7 @@ export const LIST = String.raw`(() => {
       if (MEDIA.test(e.localName)) add("media", e, null, shown(e, [flat(e.getBoundingClientRect())]));
     }
     for (const [block, { rects, owners }] of blocks) add("block", block, read(block, owners), rects);
+    for (const { words, rect } of named(second)) if (words) add("text", { localName: "canvas" }, words, [rect]);
     return list;
   };
 })()`;

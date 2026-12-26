@@ -7,6 +7,7 @@ import { createSocket } from "node:dgram";
 import { readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe } from "node:test";
 import { type DrawnPage, drawPage, PageStopped } from "../../../src/jobs/page-engine/draw.ts";
@@ -175,6 +176,99 @@ describe("a page drawn twice", () => {
       assert.equal(words(still), "still");
       assert.deepEqual(clock, { why: "it came out different when drawn a second time" });
       nothingLeft();
+    }),
+  );
+
+  // The second browser finds another shade in a file of the page, as a chip may round it.
+  for (const [what, shade, trusted] of [
+    ["one a shade off in a corner, as nobody sees, is trusted", 102, true],
+    ["one that is seen to be off there is not", 120, false],
+  ] as const) {
+    test(what, real, (t) =>
+      onGpu(t, async () => {
+        const html = page(
+          `window.draw = async () => {
+  const shade = await (await fetch("shade.txt")).text();
+  b.style.background = "rgb(" + shade + "," + shade + "," + shade + ")";
+};`,
+          {
+            css: "#b { position: fixed; left: 200px; top: 200px; width: 9px; height: 9px }",
+            body: '<div id="b"></div>',
+          },
+        );
+        const root = project(tmp.dir, { "index.html": html, "shade.txt": "100" });
+        let started = 0;
+        const exec: Exec = (argv, options) => {
+          if (argv[0] === CHROME && ++started === 2) {
+            writeFileSync(join(root, "shade.txt"), String(shade));
+          }
+          return localExec(argv, options);
+        };
+        const [drawn] = await draw(tmp.dir, {}, { root, exec });
+        assert.equal(started, 2);
+        assert.equal(words(drawn) === "start", trusted, JSON.stringify(words(drawn)));
+        if (trusted) {
+          assert.deepEqual(await colourAt(tmp.dir, drawn as DrawnPage, 204, 204), [100, 100, 100]);
+        }
+      }),
+    );
+  }
+});
+
+/** A page that is one canvas with two words on it, and what else its script sets. */
+const canvasPage = (script: string) =>
+  page(
+    `const g = document.querySelector("canvas").getContext("2d");
+a.remove();
+window.draw = (t) => {
+  g.clearRect(0, 0, 320, 240);
+  g.fillStyle = "#fff";
+  g.font = "40px Arial";
+  g.fillText("on canvas", 20, 100);
+};
+${script}`,
+    { body: '<canvas width="320" height="240" style="display: block"></canvas>' },
+  );
+
+describe("a page that draws its letters on a canvas", () => {
+  const listed = async (script: string, seconds = [1]) => {
+    const drawn = await draw(tmp.dir, { "index.html": canvasPage(script) }, { seconds });
+    return (drawn as DrawnPage[]).map(({ elements }) =>
+      elements.map(({ kind, tag, label, box }) => [kind, tag, label, ...box]),
+    );
+  };
+  const CANVAS = ["media", "canvas", null, 0, 0, 1, 1];
+
+  test("lists the lines it names, each second's own", real, (t) =>
+    onGpu(t, async () => {
+      const long = "x".repeat(130);
+      const script = `window.texts = (t) => t < 1
+  ? [{ text: " on\\n canvas ", x: 16, y: 60, w: 160, h: 48 }, { text: "outside", x: 400, y: 0, w: 9, h: 9 }]
+  : [{ text: "${long}", x: 160, y: 120, w: 320, h: 24 }];`;
+      const [first, second] = await listed(script, [0.5, 1.5]);
+      assert.deepEqual(first, [CANVAS, ["text", "canvas", "on canvas", 0.05, 0.25, 0.55, 0.45]]);
+      // Cut where every label is, and to what the frame holds of it.
+      const label = `${"x".repeat(119)}\u2026`;
+      assert.deepEqual(second, [CANVAS, ["text", "canvas", label, 0.5, 0.5, 1, 0.6]]);
+    }),
+  );
+
+  test("is only a canvas where it names none", real, (t) =>
+    onGpu(t, async () => {
+      assert.deepEqual(await listed(""), [[CANVAS]]);
+    }),
+  );
+
+  test("is told what it has to give where it gives something else", real, (t) =>
+    onGpu(t, async () => {
+      for (const given of ["undefined", '["words"]', "[{ text: 'a', x: 0, y: 0, w: 9 }]"]) {
+        assert.match(
+          await stopped(
+            draw(tmp.dir, { "index.html": canvasPage(`window.texts = () => ${given};`) }),
+          ),
+          /^the page's script failed at second 1: window\.texts has to give a list of \{ text, x, y, w, h \}, the last four in pixels\. Mend/,
+        );
+      }
     }),
   );
 });
@@ -466,6 +560,57 @@ describe("a stranger's page", () => {
 };`);
       assert.equal(words((await draw(tmp.dir, { "index.html": html }))[0]), "start");
       assert.deepEqual(heard.splice(0), []);
+    }),
+  );
+
+  test("has no name looked up, the browser's own included", real, (t) =>
+    onGpu(t, async () => {
+      const logs: string[] = [];
+      // Not killed but asked to close, which writes the browser's own record to its end.
+      const exec: Exec = (argv, options) => {
+        if (argv[0] !== CHROME) return localExec(argv, options);
+        const log = join(tmp.dir, `net-${logs.length}.json`);
+        logs.push(log);
+        return withoutSignal(() => localExec([...argv, `--log-net-log=${log}`], options));
+      };
+      const html = page('window.draw = () => fetch("http://looked-up.invalid/").catch(() => {});', {
+        body: '<link rel="dns-prefetch" href="//looked-up.invalid">',
+      });
+      assert.match(
+        await stopped(draw(tmp.dir, { "index.html": html }, { exec })),
+        /^the page asks for something at looked-up\.invalid at second 1,/,
+      );
+      assert.equal(logs.length, 1);
+      const { constants, events } = JSON.parse(readFileSync(logs[0] as string, "utf8"));
+      const request = constants.logEventTypes.HOST_RESOLVER_MANAGER_REQUEST;
+      const hosts = (events as { type: number; params?: { host?: string } }[]).flatMap((e) =>
+        e.type === request && e.params?.host ? [e.params.host] : [],
+      );
+      // Each name is turned into one that is never looked up.
+      assert.ok(hosts.length > 0, "the browser's record holds no name");
+      assert.deepEqual(new Set(hosts), new Set(["http://~notfound"]));
+    }),
+  );
+
+  test("saves no file", real, (t) =>
+    onGpu(t, async () => {
+      const name = `saved-by-a-page-${process.pid}.txt`;
+      const html = page(`window.draw = async () => {
+  for (const href of [URL.createObjectURL(new Blob(["mine"])), "notes.txt"]) {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = href;
+    link.download = "${name}";
+    link.click();
+  }
+  await new Promise((r) => setTimeout(r, 1000));
+};`);
+      const [drawn] = await draw(tmp.dir, { "index.html": html, "notes.txt": "the film's" });
+      assert.equal(words(drawn), "start");
+      const places = [tmp.dir, process.cwd(), homedir(), join(homedir(), "Downloads")];
+      const saved = places.flatMap((dir) =>
+        readdirSync(dir, { recursive: dir === tmp.dir }).filter((f) => String(f).includes(name)),
+      );
+      assert.deepEqual(saved, []);
     }),
   );
 

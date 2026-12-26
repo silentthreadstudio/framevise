@@ -199,7 +199,7 @@ async function inBrowser(
         await draw();
         // What the page only now asked for is not in what it drew, however soon it came.
         if (await requests.done()) await draw();
-        const elements: PageElement[] = await ask("__fvPage.list()");
+        const elements: PageElement[] = await ask(`__fvPage.list(${second})`);
         const { data } = await send("Page.captureScreenshot", {
           ...{ format: "png", captureBeyondViewport: false, optimizeForSpeed: true },
         });
