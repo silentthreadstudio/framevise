@@ -187,6 +187,7 @@ async function inBrowser(
       });
       await load;
       await askPage("__fvPage.ready()");
+      await requests.done();
     };
     await within(ready(), still("window.ready"));
 
@@ -196,7 +197,7 @@ async function inBrowser(
       const picture = async (): Promise<DrawnPage> => {
         const draw = () => askPage(`__fvPage.draw(${second}, ${unpaint !== "text"})`);
         await draw();
-        // What the page only now asked for, a background say, is not in what it drew.
+        // What the page only now asked for is not in what it drew, however soon it came.
         if (await requests.done()) await draw();
         const elements: PageElement[] = await ask("__fvPage.list()");
         const { data } = await send("Page.captureScreenshot", {
@@ -250,14 +251,20 @@ async function blankPage(talk: Protocol, w: number, h: number, at: () => string)
   };
 }
 
-/** The page's requests that have no answer yet. */
+/** What the page asks for, and which of it has no answer yet. */
 function openRequests() {
   const open = new Set<string>();
+  let asked = false;
   let answered = () => {};
   return {
     heard({ method, params }: Said) {
       // A clip keeps its request open for as long as it stands there, as a stream of events does.
-      if (method === "Network.requestWillBeSent" && !/^(Media|EventSource)$/.test(params.type)) {
+      if (
+        method === "Network.requestWillBeSent" &&
+        params.request.url.startsWith("http") &&
+        !/^(Media|EventSource)$/.test(params.type)
+      ) {
+        asked = true;
         open.add(params.requestId);
       }
       if (method === "Network.loadingFinished" || method === "Network.loadingFailed") {
@@ -265,13 +272,16 @@ function openRequests() {
         if (open.size === 0) answered();
       }
     },
-    /** Waits until there is none; whether there was one. */
+    /** Waits until all is answered; whether anything was asked for since the last call. */
     async done(): Promise<boolean> {
-      if (open.size === 0) return false;
-      await new Promise<void>((done) => {
-        answered = done;
-      });
-      return true;
+      while (open.size > 0) {
+        await new Promise<void>((done) => {
+          answered = done;
+        });
+      }
+      const since = asked;
+      asked = false;
+      return since;
     },
   };
 }

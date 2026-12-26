@@ -12,7 +12,7 @@ import { after, before, describe } from "node:test";
 import { type DrawnPage, drawPage, PageStopped } from "../../../src/jobs/page-engine/draw.ts";
 import { type Exec, localExec, withoutSignal, withSignal } from "../../../src/media/exec.ts";
 import { test } from "../../helpers/deadline.ts";
-import { scratch, video } from "../../media/fixtures.ts";
+import { ffmpeg, scratch } from "../../media/fixtures.ts";
 import {
   browsersOf,
   CHROME,
@@ -91,40 +91,64 @@ window.draw = (t) => {
     }),
   );
 
-  test("waits for a font, a background and a clip that come late", real, (t) =>
+  test("waits for a font and a background that come late", real, (t) =>
     onGpu(t, async () => {
-      const clip = await video(join(tmp.dir, "red.mp4"), {
-        ...{ w: 64, h: 64, fps: 30, frames: 60, color: "red" },
-      });
-      const square = (colour: string) =>
-        `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${colour}"/></svg>`;
-      const script = `window.draw = (t) => {
+      const script = `window.draw = () => {
   a.textContent = "iiii";
   a.style.fontFamily = "Late";
   b.style.background = "url(green.svg)";
-  c.src ||= "red.mp4";
-  c.currentTime = t;
 };`;
       const html = page(script, {
         css: `@font-face { font-family: Late; src: url(late.ttf) }
 #a { margin: 0; width: max-content }
-#b, #c { position: fixed; top: 100px; left: 0; width: 64px; height: 64px }
-#c { left: 100px }`,
-        body: '<div id="b"></div><video id="c" muted></video>',
+#b { position: fixed; top: 100px; left: 0; width: 64px; height: 64px }`,
+        body: '<div id="b"></div>',
       });
       const files = {
         "index.html": html,
-        "green.svg": square("#00ff00"),
-        "red.mp4": readFileSync(clip),
+        "green.svg":
+          '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path fill="#0f0" d="M0 0h8v8H0z"/></svg>',
         "late.ttf": readFileSync(FONT),
       };
       const [drawn] = (await draw(tmp.dir, files)) as [DrawnPage];
-      // Four letters of 0.6 em: this narrow only in the font that came late.
+      // Four letters of 0.6 em: this wide only in the font that came late.
       const [left = 0, , right = 0] = drawn.elements[0]?.box ?? [];
       assert.ok(Math.abs((right - left) * SIZE.w - 4 * 0.6 * 40) < 1, `${right - left}`);
       assert.deepEqual(await colourAt(tmp.dir, drawn, 32, 132), [0, 255, 0]);
-      const [r = 0, g = 255] = await colourAt(tmp.dir, drawn, 132, 132);
-      assert.ok(r > 200 && g < 80, `the clip shows ${r}, ${g}`);
+    }),
+  );
+
+  test("draws again what it drew without a file it had just asked for", real, (t) =>
+    onGpu(t, async () => {
+      const script = `let word;
+window.draw = () => {
+  a.textContent = word ?? "none";
+  if (!word) fetch("word.txt").then((r) => r.text()).then((read) => { word = read; });
+};`;
+      const [drawn] = await draw(tmp.dir, { "index.html": page(script), "word.txt": "late" });
+      assert.equal(words(drawn), "late");
+    }),
+  );
+
+  test("shows a clip at the second, however far that is into it", real, (t) =>
+    onGpu(t, async () => {
+      // Red but for its end, far from the one picture that is whole.
+      const clip = join(tmp.dir, "clip.mp4");
+      await ffmpeg([
+        ...["-f", "lavfi", "-i", "color=c=red:s=1920x1080:r=30:d=4"],
+        ...["-vf", "drawbox=color=blue:t=fill:enable='gte(t,3.85)'"],
+        ...["-c:v", "libx264", "-g", "999", "-pix_fmt", "yuv420p", clip],
+      ]);
+      const html = page("window.draw = (t) => { b.currentTime = t; };", {
+        css: "#b { position: fixed; inset: 0; width: 320px }",
+        body: '<video id="b" src="clip.mp4" muted></video>',
+      });
+      const files = { "index.html": html, "clip.mp4": readFileSync(clip) };
+      const seconds = [0.5, 3.95];
+      const [red, blue] = (await draw(tmp.dir, files, { seconds })) as [DrawnPage, DrawnPage];
+      const [r = 0, , noBlue = 255] = await colourAt(tmp.dir, red, 160, 90);
+      const [noRed = 255, , b = 0] = await colourAt(tmp.dir, blue, 160, 90);
+      assert.ok(r > 200 && noBlue < 80 && noRed < 80 && b > 200, `${[r, noBlue, noRed, b]}`);
     }),
   );
 });
@@ -173,8 +197,8 @@ const FAULTS: [name: string, script: string, says: RegExp][] = [
   ],
   [
     "an error in ready",
-    "window.ready = Promise.reject(Error('the model is broken')); window.draw = () => {};",
-    /^the page's script failed before its first picture \(index\.html, line 8\): the model is broken\./,
+    "window.ready = Promise.reject(Error(location.href + ' is broken')); window.draw = () => {};",
+    /^the page's script failed before its first picture \(index\.html, line 8\): index\.html is broken\./,
   ],
   [
     "a script that is no script",

@@ -42,8 +42,8 @@ export const IN_PAGE = `(() => {
       }
     }
     for (const v of doc.querySelectorAll("video")) {
-      // 3, no source, is also said for a moment before the first one is tried.
-      if (v.networkState === 3) await nextFrame();
+      // 3, no source, is also said for some frames before the first one is tried.
+      for (let i = 0; i < 10 && v.networkState === 3 && !v.error; i++) await nextFrame();
       while (!v.error && (v.seeking || (v.networkState === 2 && v.readyState < 2))) await nextFrame();
       if (v.error || v.networkState === 3) return { fault: "clip", name: nameOf(v.currentSrc) };
     }
