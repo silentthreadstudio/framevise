@@ -1,0 +1,123 @@
+/**
+ * The only way out of the browser a page is drawn in. It is the browser's proxy, so whatever the
+ * page asks for comes here, this Mac's own addresses included: the files of the page's copy are
+ * given, all else is refused and told.
+ */
+import { closeSync, createReadStream, realpathSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join } from "node:path";
+import { openSource } from "../../film/confine.ts";
+
+/** The name the copy is served under: a browser trusts it as it does https. */
+const HOST = "film.localhost";
+export const HOME = `http://${HOST}/`;
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".wasm": "application/wasm",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".avif": "image/avif",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+/** What the page asked for and did not get: a file the copy lacks, or an address outside it. */
+export type Denied = { missing: string } | { outside: string };
+
+export interface Gate {
+  port: number;
+  close(): void;
+}
+
+/** Opens the gate to the copy at `root`; `denied` is told of a thing before the page is. */
+export async function pageGate(root: string, denied: (what: Denied) => void): Promise<Gate> {
+  const real = realpathSync.native(root);
+  const server = createServer((request, response) => {
+    let url: URL;
+    try {
+      url = new URL(request.url ?? "");
+    } catch {
+      // Asked as a server and not as a proxy: not by the browser this gate is for.
+      response.writeHead(403).end();
+      return;
+    }
+    if (url.host !== HOST) {
+      denied({ outside: url.host });
+      response.writeHead(403).end();
+      return;
+    }
+    serve(real, url.pathname, request, response, denied);
+  });
+  server.on("connect", (request, socket) => {
+    denied({ outside: (request.url ?? "").replace(/:443$/, "") });
+    socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return {
+    port: (server.address() as AddressInfo).port,
+    close() {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
+function serve(
+  root: string,
+  path: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+  denied: (what: Denied) => void,
+): void {
+  let name = path.slice(1);
+  try {
+    name = decodeURIComponent(name);
+  } catch {}
+  // Judged on the descriptor it is then read from: a link in the copy opens nothing.
+  const file = name.includes("\0") ? { why: "is no name" } : openSource(root, join(root, name));
+  if ("why" in file) {
+    // The browser asks for this one by itself.
+    if (name !== "favicon.ico") denied({ missing: name });
+    response.writeHead(404).end();
+    return;
+  }
+  const { size } = file.stat;
+  const [, first, last] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "") ?? [];
+  const from = Number(first ?? 0);
+  const to = Math.min(last ? Number(last) : size - 1, size - 1);
+  const headers: Record<string, string | number> = {
+    "content-type": TYPES[extname(name).toLowerCase()] ?? "application/octet-stream",
+    "accept-ranges": "bytes",
+  };
+  if (from > to) {
+    closeSync(file.fd);
+    if (first === undefined) response.writeHead(200, { ...headers, "content-length": 0 }).end();
+    else response.writeHead(416, { "content-range": `bytes */${size}` }).end();
+    return;
+  }
+  if (first !== undefined) headers["content-range"] = `bytes ${from}-${to}/${size}`;
+  headers["content-length"] = to - from + 1;
+  response.writeHead(first === undefined ? 200 : 206, headers);
+  const bytes = createReadStream("", { fd: file.fd, start: from, end: to });
+  // A browser that has enough of a clip hangs up: the file is then closed as well.
+  response.on("close", () => bytes.destroy());
+  bytes.on("error", () => response.destroy()).pipe(response);
+}
