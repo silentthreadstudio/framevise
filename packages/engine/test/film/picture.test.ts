@@ -18,17 +18,17 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
-import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { DEFAULT_HYPERFRAMES_VERSION, type Film } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { createWork } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { filmState } from "../../src/film/fingerprint.ts";
-import { withoutAreas } from "../../src/film/picture.ts";
+import { contentHash, parts, pictureInputs, withoutAreas } from "../../src/film/picture.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { CLIP_FRAME_FORMAT } from "../../src/jobs/hyperframes.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { test } from "../helpers/deadline.ts";
-import { ffmpeg } from "../media/fixtures.ts";
+import { beatFilm, ffmpeg, smallFormat } from "../media/fixtures.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fv-picture-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -176,6 +176,34 @@ describe("the frame cache's hash", () => {
     const expected = createHash("sha256");
     for (const line of lines) expected.update(`${JSON.stringify(line)}\n`);
     assert.equal(readFileSync(at(".fv/frames/b1/9x16.inputs"), "utf8"), expected.digest("hex"));
+  });
+});
+
+describe("the picture by content", () => {
+  /** The content hash of the one beat of a film with these pins. */
+  async function printed(id: string, runners: Film["runners"]) {
+    const dir = join(tmp, id);
+    put(dir, "beats/b1/beat.json", '{"id":"b1"}');
+    put(dir, "beats/b1/index.html", "<p>a page</p>");
+    const formats = { "9x16": smallFormat(64, 96) };
+    const spec: Film = { ...beatFilm({ b1: 1 }, formats), runners };
+    const [part] = parts(spec);
+    assert.ok(part);
+    const drawn = { ...part, roots: { "9x16": "beats/b1/index.html" } };
+    return contentHash(pictureInputs(dir, spec, drawn, "9x16"), async () => false, new Map());
+  }
+
+  test("of a HyperFrames film is the one made before films could pin another kind", async () => {
+    assert.equal(
+      await printed("stored", { hyperframes: "0.10.52" }),
+      "069ffc583d5bf7c43b720538b52bfe28bfdd5abc20cd93d84edc73127ff734e2",
+    );
+  });
+
+  test("is another for another kind of page, and for another version of it", async () => {
+    const all = [{ hyperframes: "1.0.0" }, { page: "1.0.0" }, { page: "1.0.1" }];
+    const prints = await Promise.all(all.map((runners, i) => printed(`kind-${i}`, runners)));
+    assert.equal(new Set(prints).size, 3, prints.join());
   });
 });
 

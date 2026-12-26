@@ -97,7 +97,7 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
   });
 
   for (const name of ["valid/beat-film", "valid/windowed-film"]) {
-    test(`${name}: JSON Schema and Zod agree on the pinned HyperFrames version`, () => {
+    test(`${name}: JSON Schema and Zod agree on what draws the pages, and its version`, () => {
       const base = readJson(join(FIXTURES, name, "film.json")) as Record<string, unknown>;
       const cases: [unknown, boolean][] = [
         [{ hyperframes: "0.10.52" }, true],
@@ -117,6 +117,12 @@ describe("JSON Schema validates the same fixtures (AC8)", () => {
         [{ hyperframes: "\u0661.\u0662.\u0663" }, false],
         [{ hyperframes: "\uff11.\uff12.\uff13" }, false],
         [{ hyperframes: "0.10.52", remotion: "4.0.0" }, false],
+        // A film whose pages framevise draws; never both, as one film has one kind of page.
+        [{ page: "1.0.0" }, true],
+        [{ page: "1.0" }, false],
+        [{ page: "1.0.0\n" }, false],
+        [{ page: 1 }, false],
+        [{ page: "1.0.0", hyperframes: "0.10.52" }, false],
       ];
       for (const [runners, ok] of cases) {
         const candidate = { ...base, runners };

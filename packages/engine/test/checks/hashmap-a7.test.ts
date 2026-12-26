@@ -25,6 +25,7 @@ import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { HyperframesRunners, runnerOf } from "@framevise/spec";
 import {
   checkDeterminism,
   DETERMINISM_SECONDS,
@@ -196,7 +197,7 @@ describe("A7 on the hash map's masters (reported, local-only)", () => {
     const json = JSON.parse(readFileSync(path, "utf8"));
     json.runners.hyperframes = "0.10.99";
     writeFileSync(path, JSON.stringify(json));
-    assert.equal(hashmap(copy).film.runners.hyperframes, "0.10.99");
+    assert.equal(runnerOf(hashmap(copy).film.runners).version, "0.10.99");
   });
 
   test("determinism: 2 s rendered twice plus a cold start, two beats", {
@@ -232,7 +233,7 @@ describe("A7 on the hash map's masters (reported, local-only)", () => {
             project,
             composition: ROOTS[format],
             // The pin film.json gives (D44: the lab's 0.10.49 is the masters' version only).
-            runners: h.film.runners,
+            runners: HyperframesRunners.parse(h.film.runners),
             fps: h.film.fps,
           }),
           from,
@@ -434,7 +435,7 @@ describe("a film's HyperFrames pin", () => {
       const render = hyperframesFrames(scheduler, {
         film: read.id,
         project: dir,
-        runners: read.runners,
+        runners: HyperframesRunners.parse(read.runners),
         fps: read.fps,
       });
       await assert.rejects(render(0, 6, join(dir, "frames")), /hyperframes failed/);

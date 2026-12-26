@@ -742,10 +742,13 @@ describe("runChecks over a film folder", () => {
       ...["cues/build.ts", "cues/sources.ts", "cues/voice.ts", "media/measure.ts", "media/mix.ts"],
       ...["film/made.ts", "film/picture.ts", "media/sound.ts", "jobs/hyperframes.ts"],
       ...["jobs/page-copies.ts", "jobs/unpaint.ts"],
+      ...["chrome.ts", "draw.ts", "elements.ts", "gate.ts", "in-page.ts", "protocol.ts"].map(
+        (file) => `jobs/page-engine/${file}`,
+      ),
     ];
     assert.equal(
       hash(judging),
-      "40c554b5f39d0910",
+      "43f417974b991638",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

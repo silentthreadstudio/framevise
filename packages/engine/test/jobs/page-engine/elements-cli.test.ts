@@ -1,20 +1,23 @@
 /**
- * The list of a new page's elements held against the real one: HyperFrames' `snapshot --elements`,
- * at the pinned version, of a page that both ways can draw. Skipped where the browser is absent or
+ * What framevise's own drawing of a page tells, held against HyperFrames at the pinned version, on
+ * pages that both can draw: the list of elements against `snapshot --elements`, and the page copies
+ * of two films that differ only by their pin. Skipped where the browser is absent or
  * bunx cannot reach the CLI, so look that it ran. Run at each HyperFrames upgrade.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import { promisify } from "node:util";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { type PageCopy, pageCopiesOf, type Unpaint } from "../../../src/jobs/page-copies.ts";
+import { filmBorder } from "../../../src/jobs/page-copy.ts";
 import type { DrawnPage } from "../../../src/jobs/page-engine/draw.ts";
 import type { PageElement } from "../../../src/jobs/page-engine/elements.ts";
 import { test } from "../../helpers/deadline.ts";
-import { scratch } from "../../media/fixtures.ts";
-import { draw, onGpu, project, real } from "./helpers.ts";
+import { beatFilm, scratch, smallFormat } from "../../media/fixtures.ts";
+import { draw, onGpu, project, real, VERSION } from "./helpers.ts";
 
 const run = promisify(execFile);
 const CLI = `hyperframes@${DEFAULT_HYPERFRAMES_VERSION}`;
@@ -154,6 +157,90 @@ describe("the list of a new page's elements", () => {
       }
       const wiped = ours.map((p) => p.elements.find((e) => e.label === "wiped into view")?.box[2]);
       assert.ok((wiped[0] ?? 1) < (wiped[1] ?? 0), `${wiped}`);
+    }),
+  );
+});
+
+describe("the copies of a page", () => {
+  const SIDE = 400;
+  /** One mark of each kind, each in a row of its own, 100 px high. */
+  const MARKS = `<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: Own; src: url(own.ttf) }
+body { margin: 0; background: #101010; color: #fff }
+#root { position: relative; width: ${SIDE}px; height: ${SIDE}px; font: 40px Own }
+#root > * { position: absolute; left: 20px; margin: 0 }
+</style></head><body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="2" data-width="${SIDE}" data-height="${SIDE}">
+<p id="words" style="top: 20px"></p>
+<div style="top: 120px; width: 80px; height: 50px; background: #fff"></div>
+<canvas style="top: 220px" width="80" height="50"></canvas>
+<svg style="top: 320px" width="80" height="50"><path d="M0 0h80v50z" fill="#fff"/></svg>
+</div>
+<script>
+const g = document.querySelector("canvas").getContext("2d");
+g.fillStyle = "#fff";
+g.fillRect(10, 10, 60, 30);
+window.ready = Promise.resolve();
+window.draw = (t) => { words.textContent = "at " + t.toFixed(1); };
+draw(0);
+addEventListener("hf-seek", (e) => draw(e.detail.time));
+window.__timelines = window.__timelines || {};
+</script></body></html>`;
+  /** The rows, from the top, that keep their mark. */
+  const KEEPS: Record<Unpaint, string[]> = {
+    none: ["words", "box", "canvas", "path"],
+    text: ["box", "canvas", "path"],
+    shapes: ["words", "canvas", "path"],
+    pictures: ["words", "box", "path"],
+  };
+
+  /** The one copy of an answer, or a failure that says why there is none. */
+  const only = ([copy]: (PageCopy | { why: string })[]): PageCopy => {
+    if (!copy || "why" in copy) throw new Error(`no copy: ${copy?.why}`);
+    return copy;
+  };
+
+  /** The pale pixels of each row that has any. */
+  const pale = ({ rgb, w, h }: PageCopy) => {
+    const rows = new Map<string, number>();
+    for (let i = 0; i < w * h; i++) {
+      const row = KEEPS.none[Math.floor(i / w / 100)] as string;
+      if ((rgb[3 * i] ?? 0) > 128) rows.set(row, (rows.get(row) ?? 0) + 1);
+    }
+    return rows;
+  };
+
+  test("tell the same whichever of the two draws it", both, (t) =>
+    onGpu(t, async () => {
+      const root = project(tmp.dir, { "index.html": MARKS, "own.ttf": readFileSync(FONT) });
+      writeFileSync(join(tmp.dir, "outside.txt"), "not the film's");
+      symlinkSync(join(tmp.dir, "outside.txt"), join(root, "linked.txt"));
+      const border = filmBorder(root);
+      const film = beatFilm({ a: 2 }, { "1x1": smallFormat(SIDE, SIDE) });
+      const page = { film: border, project: root, composition: "index.html" };
+      const [ours, theirs] = [{ page: VERSION }, { hyperframes: DEFAULT_HYPERFRAMES_VERSION }].map(
+        (runners) => pageCopiesOf({ ...film, runners }, "1x1", (frame) => ({ ...page, frame })),
+      );
+      assert.ok(ours && theirs);
+      let whole = new Map<string, number>();
+      for (const unpaint of ["none", "text", "shapes", "pictures"] as const) {
+        const own = only(await ours(unpaint, [45]));
+        const other = only(await theirs(unpaint, [45]));
+        assert.deepEqual([own.w, own.h, other.w, other.h], [SIDE, SIDE, SIDE, SIDE]);
+        const left = pale(own);
+        if (unpaint === "none") whole = left;
+        // Its own mark is gone to the last pixel, and no other lost one.
+        assert.deepEqual(
+          left,
+          new Map(KEEPS[unpaint].map((row) => [row, whole.get(row)])),
+          `${unpaint}: ${JSON.stringify([...left])}`,
+        );
+        assert.deepEqual([...pale(other).keys()], KEEPS[unpaint], unpaint);
+        assert.deepEqual(lines(own.elements), lines(other.elements), unpaint);
+        assert.ok(own.elements.some((e) => e.label === "at 1.5"));
+        assert.match(own.leftOut ?? "", /^linked\.txt is a link that leads outside the film/);
+        assert.equal(own.leftOut, other.leftOut);
+      }
     }),
   );
 });

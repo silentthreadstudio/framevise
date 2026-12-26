@@ -6,3 +6,9 @@
 
 /** The HyperFrames version a new film pins (hyperframes 0.10.52, Apache-2.0). */
 export const DEFAULT_HYPERFRAMES_VERSION = "0.10.52";
+
+/**
+ * The version of framevise's own pages: what a page has to set, and the browser it is drawn in.
+ * No new film pins it yet.
+ */
+export const DEFAULT_PAGE_VERSION = "1.0.0";

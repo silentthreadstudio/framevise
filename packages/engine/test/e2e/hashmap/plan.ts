@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BeatFilm, BlackSpan, FormatId, Runners } from "@framevise/spec";
+import type { BeatFilm, BlackSpan, FormatId, HyperframesRunners } from "@framevise/spec";
 import type { PublishedJoin } from "../../../src/checks/index.ts";
 import { toFrame } from "../../../src/cues/index.ts";
 import { type HyperframesInput, MAX_CHUNK_FRAMES } from "../../../src/jobs/index.ts";
@@ -65,7 +65,7 @@ export interface RenderJob {
  */
 export function renderJobs(
   film: BeatFilm,
-  runners: Runners,
+  runners: HyperframesRunners,
   projects: (beat: string) => string,
   frames: (beat: string, format: FormatId) => string,
 ): RenderJob[] {
@@ -122,7 +122,7 @@ export function publishedJoins(edl: string): Record<LabFormat, PublishedJoin[]> 
  * The HyperFrames version the lab's beats pin (`hyperframes@x.y.z` in each beat's package.json):
  * the one its approved masters were rendered at. Refuses beats that disagree or pin none.
  */
-export function labPin(lab: string, beats: readonly string[]): Runners {
+export function labPin(lab: string, beats: readonly string[]): HyperframesRunners {
   const pins = new Set<string>();
   for (const beat of beats) {
     const text = readFileSync(join(lab, "beats", beat, "package.json"), "utf8");

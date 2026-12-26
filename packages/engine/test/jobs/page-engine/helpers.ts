@@ -3,13 +3,14 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import { DEFAULT_PAGE_VERSION } from "@framevise/spec";
 import { chromeFor } from "../../../src/jobs/page-engine/chrome.ts";
 import { type DrawnPage, drawPage, type PageDrawing } from "../../../src/jobs/page-engine/draw.ts";
 import { type Exec, localExec } from "../../../src/media/exec.ts";
 import { frames } from "../../../src/media/measure.ts";
 import { holdGpu } from "../../e2e/hashmap/gpu-lock.ts";
 
-export const VERSION = "1.0.0";
+export const VERSION = DEFAULT_PAGE_VERSION;
 const chrome = chromeFor(VERSION);
 export const CHROME = typeof chrome === "string" ? chrome : "";
 

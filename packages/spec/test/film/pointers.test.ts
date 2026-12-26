@@ -83,6 +83,17 @@ const shared: Case<Film>[] = [
     (f) => Object.assign(f.runners, { hyperframes: "1.0" }),
     "/runners/hyperframes",
   ],
+  [
+    "a two-part version of framevise's own pages",
+    (f) => Object.assign(f, { runners: { page: "1.0" } }),
+    "/runners/page",
+  ],
+  [
+    "both kinds of page",
+    (f) => Object.assign(f, { runners: { hyperframes: "0.10.52", page: "1.0.0" } }),
+    "/runners",
+  ],
+  ["no kind of page", (f) => Object.assign(f, { runners: {} }), "/runners"],
   ["an unknown top-level key", (f) => Object.assign(f, { extra: 1 }), ""],
   ["a missing title", (f) => Reflect.deleteProperty(f, "title"), "/title"],
   [

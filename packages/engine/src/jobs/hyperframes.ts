@@ -44,7 +44,12 @@ import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEFAULT_HYPERFRAMES_VERSION, Drew, type FormatId, Runners } from "@framevise/spec";
+import {
+  DEFAULT_HYPERFRAMES_VERSION,
+  Drew,
+  type FormatId,
+  HyperframesRunners,
+} from "@framevise/spec";
 import { filmPath, filmRelative } from "../film/confine.ts";
 import {
   type Drawing,
@@ -367,7 +372,7 @@ async function ffmpegVersion(signal: AbortSignal): Promise<string> {
 }
 
 /** Removes a folder a process may still be writing in; what is left is never read again. */
-function discard(path: string): void {
+export function discard(path: string): void {
   try {
     rmSync(path, { recursive: true, force: true, maxRetries: 10 });
   } catch {}
@@ -399,7 +404,7 @@ export interface HyperframesInput {
   /** A composition file inside it; the project's `index.html` when absent. */
   composition?: string;
   /** The film's pins (`film.runners`); renders at `hyperframes`, `MAJOR.MINOR.PATCH`. */
-  runners: Runners;
+  runners: HyperframesRunners;
   fps: number;
   /** Film frames `[from, to)` to render. */
   from: number;
@@ -1029,7 +1034,7 @@ function parseInput(input: unknown): HyperframesInput {
   const bad = [
     !path("project") && "project",
     i.composition !== undefined && !path("composition") && "composition",
-    !Runners.safeParse(i.runners).success &&
+    !HyperframesRunners.safeParse(i.runners).success &&
       "runners.hyperframes (MAJOR.MINOR.PATCH, the film's pin)",
     !(typeof i.fps === "number" && i.fps > 0) && "fps",
     !whole("from") && "from",

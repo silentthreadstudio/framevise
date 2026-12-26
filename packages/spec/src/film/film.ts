@@ -250,12 +250,29 @@ export const CaptionStyle = z.strictObject({
 });
 export type CaptionStyle = z.infer<typeof CaptionStyle>;
 
+/** The pin of a film whose pages HyperFrames draws. */
+export const HyperframesRunners = z.strictObject({ hyperframes: Version });
+export type HyperframesRunners = z.infer<typeof HyperframesRunners>;
+
+/** The pin of a film whose pages framevise draws: each sets `window.ready` and `window.draw`. */
+export const PageRunners = z.strictObject({ page: Version });
+export type PageRunners = z.infer<typeof PageRunners>;
+
 /**
- * The runner versions a film pins, so it renders the same on every machine (plan R6). The default
- * in release.json only seeds new films.
+ * What draws a film's pages, all of them, at the version the film pins, so it renders the same on
+ * every machine (plan R6). The default in release.json only seeds new films.
  */
-export const Runners = z.strictObject({ hyperframes: Version });
+export const Runners = z.union([HyperframesRunners, PageRunners], {
+  error: 'pin what draws the pages, one of "hyperframes" and "page", at a version such as "1.0.0"',
+});
 export type Runners = z.infer<typeof Runners>;
+
+/** Which of the two a film pins, and at which version. */
+export function runnerOf(runners: Runners): { kind: "hyperframes" | "page"; version: string } {
+  return "page" in runners
+    ? { kind: "page", version: runners.page }
+    : { kind: "hyperframes", version: runners.hyperframes };
+}
 
 /**
  * Who voices the film; `none` means the film has no voice. The user's own recording is never a

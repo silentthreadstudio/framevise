@@ -48,6 +48,7 @@ import { setImmediate as turn } from "node:timers/promises";
 import {
   type Film as FilmSpec,
   type FormatId,
+  type HyperframesRunners,
   type Miss,
   Path,
   RENDER_WAIT_MS,
@@ -103,7 +104,7 @@ import {
 } from "../jobs/hyperframes.ts";
 import { type LocalVoiceOptions, localVoiceRunner } from "../jobs/local-voice.ts";
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
-import { pageCopies } from "../jobs/page-copies.ts";
+import { pageCopiesOf } from "../jobs/page-copies.ts";
 import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
 import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
@@ -182,6 +183,8 @@ export interface Asked {
   prints: (unit: Unit) => Promise<{ hash: string; whole: string }>;
   /** The film folder as the command found it, which no page copy goes outside. */
   border: FilmBorder;
+  /** The film's pin: only a film HyperFrames draws is rendered. */
+  runners: HyperframesRunners;
 }
 
 /** A render running or finished but not yet answered. */
@@ -357,7 +360,7 @@ export function createWork({
     const input: HyperframesInput = {
       project,
       composition,
-      runners: spec.runners,
+      runners: asked.runners,
       fps: spec.fps,
       from: unit.from,
       to: unit.to,
@@ -423,11 +426,11 @@ export function createWork({
       frame: join(frames, frameFile(unit.from)),
       job: handle.id,
       seen: { frame: part.offset + unit.from, fps: spec.fps, areas: seen },
-      page: pageCopies(
+      page: pageCopiesOf(
+        spec,
+        format,
         () => ({ film: asked.border, project, composition, frame: unit.from, scene }),
-        { version: spec.runners.hyperframes, fps: spec.fps },
-        options.hyperframes?.cli,
-        options.hyperframes?.limits,
+        options.hyperframes,
       ),
     });
     render.outputs.push({
@@ -544,6 +547,10 @@ export function createWork({
       // Which folder the film is, before anything of it is drawn.
       const border = filmBorder(film.dir);
       const spec = readFilm(film.dir).film;
+      const { runners } = spec;
+      if ("page" in runners) {
+        throw refuse("framevise can check this film's pages but not make its video yet");
+      }
       let units: Unit[];
       if (sketch) {
         const found = sketchUnit(journal, film, spec, request);
@@ -584,7 +591,7 @@ export function createWork({
           if (r.film === film.slug && r.settled) renders.delete(other);
         }
         const picture = (unit: Unit) => pictures.get(unit) as string;
-        render = start(film, spec, units, { picture, now, prints, border }, motionTest);
+        render = start(film, spec, units, { picture, now, prints, border, runners }, motionTest);
         renders.set(key, render);
       }
       let timer: ReturnType<typeof setTimeout> | undefined;

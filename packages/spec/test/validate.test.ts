@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Beat, BeatFilm, type FilmInput, validateFilm, WindowedFilm } from "../src/index.ts";
+import {
+  Beat,
+  BeatFilm,
+  type FilmInput,
+  runnerOf,
+  validateFilm,
+  WindowedFilm,
+} from "../src/index.ts";
 import { loadFixture } from "./load-fixture.ts";
 
 const rules = (input: FilmInput) => validateFilm(input).map((i) => i.rule);
@@ -91,6 +98,19 @@ describe("invalid films (AC8)", () => {
       issues.map((i) => [i.rule, i.file]),
       [["shape", "film.json"]],
     );
+    // One sentence that names both, not the "Invalid input" of a union.
+    assert.match(
+      issues[0]?.message ?? "",
+      /^pin what draws the pages, one of "hyperframes" and "page"/,
+    );
+  });
+
+  test("a film's pin says which kind its pages are, and their version", () => {
+    assert.deepEqual(runnerOf({ hyperframes: "0.10.52" }), {
+      kind: "hyperframes",
+      version: "0.10.52",
+    });
+    assert.deepEqual(runnerOf({ page: "1.0.0" }), { kind: "page", version: "1.0.0" });
   });
 
   test("rejects a film with both beats and a composition, by shape", () => {

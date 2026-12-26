@@ -408,14 +408,14 @@ export function pictureInputs(
   const { project, composition } = sources(dir, part, format);
   const { w, h } = spec.formats[format] ?? { w: 0, h: 0 };
   const black = blackFrames(spec, part.offset);
+  const { runners } = spec;
+  // A version alone, as every frame kept before there was another kind of page is known by.
+  const pin = "page" in runners ? runners : runners.hyperframes;
   const served = relative(dir, project);
   return {
     /** Each scene's `beat.json`, by its path in the film. */
     beatFiles: "beats" in spec ? spec.beats.map((b) => posix.join(b.dir, "beat.json")) : [],
-    settings: [
-      ...[format, w, h, spec.fps, black, spec.runners.hyperframes, served, composition],
-      CLIP_FRAME_FORMAT,
-    ],
+    settings: [...[format, w, h, spec.fps, black, pin, served, composition], CLIP_FRAME_FORMAT],
     entries: projectEntries(dir, project, savedIn(spec), left),
   };
 }

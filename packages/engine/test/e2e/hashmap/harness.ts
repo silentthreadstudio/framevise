@@ -50,7 +50,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import type { BeatFilm, FormatId } from "@framevise/spec";
+import { type BeatFilm, type FormatId, HyperframesRunners } from "@framevise/spec";
 import {
   type CheckReport,
   checkBlank,
@@ -214,7 +214,12 @@ function jobsFor(target: Target): RenderJob[] {
   const { dir, film } = imported();
   const frames = (beat: string, format: FormatId) => framesDir(target, beat, format);
   if (target === "film") {
-    return renderJobs(film, film.runners, (beat) => join(dir, "beats", beat), frames);
+    return renderJobs(
+      film,
+      HyperframesRunners.parse(film.runners),
+      (beat) => join(dir, "beats", beat),
+      frames,
+    );
   }
   const pin = labPin(
     lab(),
