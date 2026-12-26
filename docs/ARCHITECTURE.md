@@ -58,6 +58,39 @@ and blue the agent, each beside a word; an error or a warning takes no hue, only
 colours that may be used together is listed in `tokens.test.ts`, which computes its contrast. The fonts are
 files in the app (`shared/ui/fonts/SOURCE.md`); nothing is fetched.
 
+## Two kinds of page
+
+A film says in `film.json` what draws its pages, all of them, and at which version. What a page holds is never
+asked, and a film never mixes the two:
+
+- **`"runners": { "hyperframes": "0.10.52" }`**: HyperFrames compositions, drawn by its CLI. Every film
+  framevise starts or imports is of this kind, and only these are rendered to video.
+- **`"runners": { "page": "1.0.0" }`**: pages framevise draws itself. framevise can check them, but does not make
+  their video yet: a render is refused. Until it does, no check asks such a page by itself, since a check asks
+  the page only of a video framevise made.
+
+A page of the second kind is plain HTML that sets:
+
+- **`window.ready`**: a promise, settled once the page can draw.
+- **`window.draw(second, { text })`**: draws that second, and may give a promise. With `text: false` it leaves out
+  the letters it draws on a canvas.
+- **`window.texts(second)`**, optional: the lines it draws on a canvas, each `{ text, x, y, w, h }` in the page's
+  pixels.
+
+Its version names this contract and the browser that draws it: `1.0.0` is Chrome 158.0.8127.107, which
+`bunx hyperframes@0.10.52 browser ensure` downloads. The page is drawn on the graphics chip, twice, in two
+browsers; where the two pictures differ, the check says that it could not tell. It reads the files of its film
+and reaches no address, and a file it asks for that is not there stops it.
+
+A check asks for a page's picture and for the list of what stands on it, and gets the same from both kinds
+(`engine/src/jobs/page-copies.ts` is the one place that chooses). What that list cannot tell:
+
+- **Letters on a canvas** are pixels. Small ones are a doubt, never a pass. A page that names them in
+  `window.texts` and leaves them out when asked has them judged as any other text; doing only one of the two
+  turns no fault into a pass.
+- **An element behind a mask, and text cut by its own `overflow`**, are listed with their whole box, as HyperFrames
+  lists them.
+
 ## Determinism
 
 Every frame is a pure function of time. Motion replays from time, never from per-frame deltas, and renders are
