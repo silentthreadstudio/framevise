@@ -192,6 +192,7 @@ const OPTIONS: Record<string, string> = {
   "render --format":
     "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's, and a sketch's first",
   "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
+  "--pages": "what draws the film's pages: own, framevise itself, or hyperframes; own without it",
   "--idea": "a file with your own words about the film, copied into idea.md",
   "--dir": "where to make the film folder <slug>; without it, this folder",
   "--beat": "only this beat; without it, the whole film",
