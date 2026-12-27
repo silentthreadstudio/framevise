@@ -1,0 +1,46 @@
+# Give it form
+
+For an idea that is only a beginning. A raw idea is normal, not a bad one. Never say it is thin; bring it further.
+
+## Is it raw?
+
+Try to finish these two sentences **with the user's own words**, not yours:
+
+1. **Who tells this:** "I am ___, and I am showing you ___." A teacher, a maker of tricks, a shop, a fan, somebody who is annoyed.
+2. **What people understand at the end:** one sentence they would say to a friend.
+
+Both work: the idea has form. Skip this page. One or both are your invention: it is raw. So it is when the user says it themselves: "it's just a simple idea", "help me with it", "I don't know yet".
+
+A long message can still be raw. Characters, jokes and effects say what happens on the screen, not what the video is about.
+
+## Three readings
+
+Bring three ways to understand **the same idea**. Not three looks and not three plots: three different answers to the two sentences above. Test them on each other: if a viewer would go home with the same sentence from two of them, you have two readings.
+
+For each, no more than this:
+
+- **who tells it,** and in what mood;
+- **what people understand at the end,** as the sentence they would say;
+- **what one mostly sees,** in one line and **one quick picture**.
+
+Keep everything the user said in at least one of them, and say in which one something of theirs falls away. Say which you would take and why. They pick, mix, or correct you, and the correction is often the best part: it is the first time they see what they meant.
+
+**The pictures** are three rough sketches made in minutes, all in the same plain grey, by the Art Director. They show who is in the frame, how big, and where the eye goes. No colours, no style: a pretty picture gets chosen for being pretty. Words alone are not enough here. People agree to a sentence and find out in front of the finished film that they had seen something else.
+
+## An example
+
+> "I want a video about why cheap umbrellas break, maybe with an umbrella that is a bit dramatic."
+
+| | Who tells it | They would say | One mostly sees |
+|---|---|---|---|
+| 1 | an engineer who loves small things | "It's one tiny hinge!" | the hinge, huge, bending slowly |
+| 2 | the umbrella, offended | "I bought the wrong one for years." | one umbrella on a stage, in the wind |
+| 3 | somebody who counts | "We throw away a mountain of them." | one bin after a storm, filling up |
+
+"I'd take 1 and let the umbrella be a little dramatic while it happens. In 3 your dramatic umbrella falls away."
+
+## Then
+
+Write the answer into the intent and send it back as usual. One round is normal. After a second one, stop asking and show something bigger.
+
+**Where it ends:** here you find out **what the video says and who says it**. How it is told, with which world, surprise and order, is for `fv-explore` and the plan.
