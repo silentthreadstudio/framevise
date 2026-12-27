@@ -23,6 +23,7 @@ import { type Film, openFilms } from "../../src/api/films.ts";
 import { createWork, type Work } from "../../src/api/work.ts";
 import { writeRegistry } from "../../src/client/index.ts";
 import { stageGraph } from "../../src/film/stages.ts";
+import { runtimeSpawn } from "../../src/jobs/proc/index.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { probe } from "../../src/media/measure.ts";
 import { approvalInputs } from "../../src/process/hashes.ts";
@@ -66,6 +67,8 @@ let nth = 0;
 let root: string;
 let journal: Journal;
 let doer: Work;
+/** The programs `doer` started. */
+let ran: string[][];
 let film: Film;
 let grey: string;
 
@@ -161,9 +164,14 @@ beforeEach(async () => {
   });
   write("concepts.md", "the ideas");
   concept();
+  ran = [];
   doer = createWork({
     journal,
     log: () => {},
+    spawn: (argv, options) => {
+      ran.push([...argv]);
+      return runtimeSpawn(argv, options);
+    },
     hyperframes: { cli: () => [process.execPath, join(root, "fake.mjs")] },
     headroom: { read: async () => ({ load: 0, freePct: 100 }) },
     totalMemGb: 16,
@@ -225,6 +233,13 @@ describe("render sketches/<idea>", () => {
     for (const name of ["9x16.html", "sketch.mp4", "strip.png", "sketch.json"]) {
       assert.ok(there(`.fv/sketches/r1/thread/${name}`), name);
     }
+    // Encoded from the frames of its own folder.
+    const encoded = ran.filter((argv) => argv.includes("libx264"));
+    const frames = ".fv/frames/.sketches/thread/9x16.noindex/frame_%06d.png";
+    assert.deepEqual(
+      encoded.map((argv) => argv.slice(0, 10).map((arg) => arg.replace(/^.*(?=\.fv\/)/, ""))),
+      [["ffmpeg", "-v", "error", "-y", "-framerate", "30", "-start_number", "0", "-i", frames]],
+    );
     // The same page again keeps the time it took.
     await render("sketches/thread");
     assert.equal(record("thread").seconds, said.seconds);
