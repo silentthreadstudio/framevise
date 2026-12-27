@@ -51,6 +51,13 @@ export {
   type MixRunnerOptions,
   mixRunner,
 } from "./mix.ts";
+export {
+  PAGE_FILM_KIND,
+  type PageFilmInput,
+  type PageFilmOptions,
+  type PageFilmOutput,
+  pageFilmRunner,
+} from "./page-film.ts";
 export { declared, PEAKS, type Peak } from "./peaks.ts";
 export { type PortPool, portPool } from "./ports.ts";
 export type { Exit, Proc, Spawn, SpawnOptions } from "./proc/index.ts";

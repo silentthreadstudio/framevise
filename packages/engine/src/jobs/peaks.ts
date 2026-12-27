@@ -27,6 +27,14 @@ export const PEAKS = {
       "(1080x1920, SVG filters) in software raster (--no-browser-gpu), HyperFrames 0.10.52 " +
       "with --workers 1 (2026-12-19); declared at 1 GB for heavier compositions",
   },
+  "page-film": {
+    memGb: 5,
+    gpu: "heavy",
+    source:
+      "4.8 GB, the most seen of all of Chrome's processes together while it drew and packed the " +
+      "brick film (1080x1350 at 60, many canvases) on the graphics chip; 2.4 GB for 6 s of it and " +
+      "0.8 GB for a page of HTML, a clip and 3D (2026-12-26)",
+  },
   assemble: {
     memGb: 1,
     gpu: "none",
