@@ -479,6 +479,15 @@ describe("what is watched", () => {
     expect(plain).not.toMatch(/look-told|Suggested/);
   });
 
+  test("what the Director doubts stands under each look, and not over all of them", () => {
+    const doubts = ["It may look cheap.", "The end blurs."];
+    const doubted = answers.map((one, i) => ({ ...one, weak: doubts[i] }));
+    const html = read(page("plan.looks", watched("looks", { say: "Two.", answers: doubted })));
+    expect(html).toContain("Dark, and then light. Not sure: It may look cheap.");
+    expect(html).toContain("We see it coming. Not sure: The end blurs.");
+    expect(html).not.toContain("The Director is not sure");
+  });
+
   test("the film offers the round before, and no word of how it is made", () => {
     const sheet = { say: "The whole film.", file: "film.mp4" };
     const asked = [

@@ -301,7 +301,6 @@ const longWords: Sheet = {
 const ways: Sheet = {
   say: "I looked at how bread is shown elsewhere: almost always hands, flour and golden light. **Nobody shows the waiting.** All three ways below start there. I would take the first one.",
   ask: "Which way do we tell it?",
-  weak: "The night street needs a real street. I have one photograph of it so far, and it is small.",
   answers: [
     {
       id: "clock",
@@ -312,6 +311,7 @@ const ways: Sheet = {
       id: "sleep",
       title: "Do not wake it",
       line: "A whole street whispers, because something is asleep in the bakery. The bus rolls by without its engine, a dog walks on its toes. We only learn on Sunday who was sleeping.",
+      weak: "I have one photograph of a real street, a small one.",
     },
     {
       id: "receipt",

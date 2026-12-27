@@ -52,6 +52,20 @@
   font-weight: 600;
 }
 
+.answer-weak {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.answer-weak b {
+  color: var(--agent);
+  font-weight: 600;
+}
+
 /* The versions by their names */
 
 .versions {
@@ -768,7 +782,7 @@
     font-size: 15px;
   }
 
-  .version-line {
+  :is(.version-line, .answer-weak) {
     font-size: 14px;
   }
 

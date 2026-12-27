@@ -62,10 +62,12 @@ A direction is not a style. It says what the video **is**, so that somebody who 
 
 On the sheet each one is an answer: the film in a `title` of one sentence, a short `line`, **one quick grey sketch** of what one mostly sees in `file`, and in `from` the finds it grew from. The Art Director draws the sketches in minutes, all in the same grey, so that none looks better than the others. No designed picture: the first one becomes the film, and the other directions are dead. The one you would take has `"suggested": true`. The user picks it themselves.
 
+**A doubt belongs to its direction:** `weak` in that answer, one short line, at most 60 letters. The app shows it under its words. `say` is one or two sentences, and no list of what is wrong with each.
+
 ```json
 { "say": "Each one grew from what you like.",
   "answers": [
-    { "id": "moon", "title": "The oven window is a moon, and it rises while we wait", "line": "Thirty hours behind one round glass.", "file": "tried/moon.png", "from": ["light", "light-on-dough"], "suggested": true },
+    { "id": "moon", "title": "The oven window is a moon, and it rises while we wait", "line": "Thirty hours behind one round glass.", "file": "tried/moon.png", "from": ["light", "light-on-dough"], "weak": "Nothing moves for the first three seconds.", "suggested": true },
     { "id": "street", "title": "A street sleeps, and one window stays lit", "file": "tried/street.png", "from": ["windows"] }] }
 ```
 

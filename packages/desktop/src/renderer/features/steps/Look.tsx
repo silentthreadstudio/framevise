@@ -7,7 +7,7 @@ import { type CSSProperties, useState } from "react";
 import type { Source } from "../../shared/review/Files.tsx";
 import { Button, Icon } from "../../shared/ui/index.ts";
 import { question } from "./model.ts";
-import { Doubt, type JudgeProps, Side, useShown, Versions } from "./Side.tsx";
+import { Doubt, type JudgeProps, Side, Unsure, useShown, Versions } from "./Side.tsx";
 import { TALL } from "./Stage.tsx";
 import { Track } from "./Track.tsx";
 import { itemsOf, ratioOf, useClips } from "./use-clips.tsx";
@@ -69,6 +69,7 @@ export function Look(props: JudgeProps) {
               <p className="judge-line" dir="auto">
                 {one.line}
               </p>
+              <Unsure of={one.weak} />
               {one.colours && (
                 <>
                   <h2>Colours</h2>

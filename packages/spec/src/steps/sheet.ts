@@ -31,6 +31,9 @@ const Words = z.string().max(8_000).regex(VISIBLE, "must have a visible characte
 /** A colour as a page writes it: #1f35f2. */
 const Colour = z.string().regex(/^#[0-9a-f]{6}$/i, "must be a colour such as #1f35f2");
 
+/** The longest doubt under an answer. */
+export const WEAK_MAX = 60;
+
 /** One of the answers the user picks from. */
 export const SheetAnswer = z.strictObject({
   id: Slug,
@@ -47,6 +50,8 @@ export const SheetAnswer = z.strictObject({
   /** Look: its colours, the most used first, and a picture of its letters. */
   colours: z.array(Colour).min(2).max(8).optional(),
   letters: FilePath.optional(),
+  /** Of a direction, a look or a big moment: what the Director doubts about this one. */
+  weak: TextLine.max(WEAK_MAX, `is one short line, at most ${WEAK_MAX} letters`).optional(),
   /** Of a direction: the finds it came from, by their ids. */
   from: z.array(Slug).min(1).max(4).optional(),
 });
