@@ -18,6 +18,7 @@ import {
   RoomFilmsResponse,
   RoomNoteRequest,
   STEP_IDS,
+  type StepId,
 } from "@framevise/spec";
 import { type Film, films } from "./film.ts";
 
@@ -31,6 +32,9 @@ const bySlug = (slug: string) => all.find((film) => film.slug === slug);
 const at = () => new Date().toISOString();
 const tell = new Set<(event: unknown) => void>();
 let seq = 0;
+const say = (event: object) => {
+  for (const one of tell) one({ ...event, seq: ++seq });
+};
 
 const summary = ({ slug, title, answer }: Film) => ({
   film: slug,
@@ -83,12 +87,16 @@ function media(film: Film, path: string, request: Request): Response | undefined
 async function answer(request: Request, path: string): Promise<Response | undefined> {
   const [head, ...rest] = path.split("/");
   if (head === "events") {
+    let hear = (_: unknown) => {};
     return new Response(
       new ReadableStream({
         start(stream) {
           stream.enqueue(": open\n\n");
-          tell.add((event) => stream.enqueue(`data: ${JSON.stringify(event)}\n\n`));
+          hear = (event) => stream.enqueue(`data: ${JSON.stringify(event)}\n\n`);
+          tell.add(hear);
         },
+        // The page was loaded again.
+        cancel: () => void tell.delete(hear),
       }),
       { headers: { "content-type": "text/event-stream" } },
     );
@@ -107,15 +115,36 @@ async function answer(request: Request, path: string): Promise<Response | undefi
     const to = bySlug(slug)?.answer;
     const step = to?.gates.find(({ gate }) => gate.stage === where.at?.step);
     const round = step?.submission?.shown?.round ?? 1;
+    const waits = to?.gates.some(({ gate }) => gate.status === "pending");
+    if (text.includes("refuse")) {
+      return Response.json({ error: "out_of_order", message: "nobody took this" }, { status: 409 });
+    }
     const note: Note = {
       id: `n-${++seq}`,
       kind: "text",
       where: { ...where, ...(where.at ? { at: { ...where.at, round } } : {}) },
       text,
       state: "open",
+      ...(waits ? {} : { to: "team" }),
     };
     to?.notes.push(note);
+    if (!waits) note.where.at ??= { step: to?.stage as StepId };
+    say({ type: "note", film: slug, note });
+    if (!waits && to?.work?.director !== "away") {
+      setTimeout(() => {
+        note.read = at();
+        say({ type: "note", film: slug, note });
+      }, 2_000);
+    }
     return Response.json(note);
+  }
+  // Not the engine's: the scenario says when the team has something to show.
+  if (head === "show" && film?.next && film.answer.stage) {
+    const { stage } = film.answer;
+    const gate_id = `${film.slug}.${stage}`;
+    film.answer.gates.push({ gate: { gate_id, stage, status: "pending" }, ...film.next });
+    say({ type: "gate", film: film.slug, gate: { gate_id, stage, status: "pending" } });
+    return Response.json({});
   }
   const gateId = rest[0] ?? "";
   const row = film?.answer.gates.find(({ gate }) => gate.gate_id === gateId);
@@ -125,9 +154,10 @@ async function answer(request: Request, path: string): Promise<Response | undefi
   const decision: Decision = { ...answer, at: at(), from: "app" };
   row.gate = { gate_id: gateId, stage: row.gate.stage, status: "decided", decision };
   film.answer.decisions.push({ gate_id: gateId, decision });
-  for (const say of tell) {
-    say({ type: "gate", seq: ++seq, film: film.slug, gate: row.gate });
+  if (answer.verdict === "approve") {
+    film.answer.stage = STEP_IDS[STEP_IDS.indexOf(row.gate.stage as StepId) + 1] ?? null;
   }
+  say({ type: "gate", film: film.slug, gate: row.gate });
   return Response.json({ gate_id: gateId, status: "decided", decision });
 }
 

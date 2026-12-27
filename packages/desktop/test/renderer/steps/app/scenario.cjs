@@ -47,11 +47,11 @@ module.exports = async ({ app, win }) => {
       passed.push(at);
       const hidden = await js(`(() => {
         const e = document.activeElement;
-        if (e === document.body || e.closest('.reply, .bar')) return false;
+        if (e === document.body || e.closest('.note-bar, .bar')) return false;
         const { top, bottom } = e.getBoundingClientRect();
-        const reply = document.querySelector('.reply')?.getBoundingClientRect().top ?? innerHeight;
+        const bar = document.querySelector('.note-bar')?.getBoundingClientRect().top ?? innerHeight;
         const ring = getComputedStyle(e).outlineStyle;
-        return bottom < 48 || top > reply || ring === 'none';
+        return bottom < 48 || top > bar || ring === 'none';
       })()`);
       if (hidden) throw new Error(`the keyboard is out of sight on "${at}"`);
       if (at === wanted) return passed;
@@ -107,29 +107,51 @@ module.exports = async ({ app, win }) => {
     await until("document.querySelector('.film-row')", "all films again");
   }
 
-  // Intent by keyboard: 2 picks, a note on the third, words, and yes.
+  // Intent by keyboard: 3 picks, the first letter opens the bar on it, and the pick then changes.
   await size(1200);
   await opened("three", "intent");
-  const yes = "document.querySelector('.reply-yes')";
+  const yes = "document.querySelector('.bar-yes')";
+  const field = "document.querySelector('.bar-text')";
+  const writing = `document.activeElement === ${field} && ${field} !== null`;
   await expect(`${yes}.disabled`, "no yes without a pick or words");
-  await key("2", "2");
-  await until("document.querySelector('#pick-dough[aria-pressed=true]')", "picked by its number");
-  await expect(`!${yes}.disabled`, "a pick can be sent");
-  await tabTo("note-street");
-  await shot("keyboard-1200", 1200, 800);
+  await key("3", "3");
+  await until("document.querySelector('#pick-street[aria-pressed=true]')", "picked by its number");
+  await expect(`${yes}.textContent === 'Yes, number 3'`, "a pick can be sent");
+  await key("T", "T");
+  await until(writing, "a letter opens the bar");
+  await expect(`${field}.value === 'T'`, "and is the first one in it");
+  await expect(
+    `!${yes} && document.querySelector('.bar-on').textContent === 'On The street'`,
+    "about his pick, and no yes over open words",
+  );
+  await type("he lit window should be in every reading.");
   await key("Enter");
-  await until("document.activeElement.matches('.pencil-note textarea')", "the pencil in the hand");
-  await type("The lit window should be in every reading.");
-  await tabTo("reply-words");
-  await type("The dough, and the baker has the last word.");
-  await pause(100);
+  await until(`${yes}?.textContent === 'Yes, number 3, with 1 note'`, "the note waits");
+  await key("2", "2");
+  await key("T", "T");
+  await type("he dough, and the baker has the last word.");
+  await js("document.querySelector('button.bar-on').click()");
+  await until(
+    `${writing} && document.querySelector('.bar-on').textContent === 'On the whole film'`,
+    "made to be about all of it",
+  );
   await shot("written-1200", 1200, 800);
   await size(480);
   await shot("written-480", 480, 900);
   await size(1200);
-  await tabTo("Yes, this one");
+  // Put away in the middle, and still there after a reload: the yes says that it takes it along.
+  await key("Escape");
+  await until("document.activeElement.matches('.bar-write')", "the bar keeps the keyboard");
+  win().webContents.reload();
+  await until(`${yes}?.textContent === 'Yes, number 2, with 2 notes'`, "kept over a reload");
+  await expect(
+    "document.querySelector('.bar-half').textContent.startsWith('The dough, and')",
+    "the open words too",
+  );
+  await tabTo("Yes, number 2, with 2 notes");
+  await shot("keyboard-1200", 1200, 800);
   await key("Enter");
-  await until("document.activeElement.id === 'said'", "what was sent, with the keyboard on it");
+  await until("document.querySelector('.bar-said')?.textContent === 'Sent'", "sent");
   same(
     sent(),
     [
@@ -154,35 +176,57 @@ module.exports = async ({ app, win }) => {
     "what the Director gets",
   );
   await expect(
-    `['You said yes in the app', 'You picked: The dough', 'The dough, and the baker has the last word.', 'The lit window should be in every reading.'].every((words) => document.querySelector('.reply').textContent.includes(words))`,
+    `['You said yes in the app', 'You picked: The dough', 'The dough, and the baker has the last word.', 'The lit window should be in every reading.'].every((words) => document.querySelector('#said').textContent.includes(words))`,
     "what was sent stays to be read",
   );
   await shot("sent-1200", 1200, 800);
   await size(480);
   await shot("sent-480", 480, 900);
 
-  // The plan with a pencil: a note on a row, kept over a visit elsewhere, and Change this.
+  // The plan: a note on a row, kept over a visit elsewhere, changed in the list, and Change this.
   await size(1200);
   await opened("plan", "plan");
-  const change = "document.querySelector('.reply-change')";
-  await js(`${change}.click()`);
-  await until(
-    "document.activeElement.id === 'reply-words' && document.querySelector('.reply-why').textContent.startsWith('Write what to change')",
-    "asked for words before a change",
-  );
   await js("document.querySelector('#row-7 .plan-cell p').click()");
-  await until("document.activeElement.id === 'note-7'", "a press on the row takes the pencil");
-  await type("One second less.");
+  await until(writing, "a press on the row opens the bar");
+  await type("Shorter.");
   await opened("ways", "explore");
   await opened("plan", "plan");
-  await expect("document.querySelector('#note-7').value === 'One second less.'", "the note kept");
-  await js("document.querySelector('#note-7').scrollIntoView({ block: 'center' })");
+  await js("document.querySelector('.bar-write').click()");
+  await until(`${writing} && ${field}.value === 'Shorter.'`, "the open words kept");
+  // Six lines, and what he writes on is still in view over the bar.
+  for (let i = 0; i < 6; i++) {
+    await key("Enter", "\r", true);
+    await type("And another line.");
+  }
+  await pause(200);
+  await expect(
+    `(() => {
+      const row = document.querySelector('#row-7').getBoundingClientRect();
+      const { top, height } = document.querySelector('.note-bar').getBoundingClientRect();
+      return row.bottom <= top && row.top >= 48 && height < 190;
+    })()`,
+    "the row over the bar, which stops growing",
+  );
+  await shot("plan-lines-1200", 1200, 800);
+  await key("Enter");
+  await until("document.querySelector('#row-7 .pencil-said')", "the note on its row");
+  await js("document.querySelector('.bar-count').click()");
+  await js("document.querySelector('.bar-list [aria-label^=Change]').click()");
+  await until(writing, "opened again from the list");
+  await js(`${field}.select()`);
+  await type("One second less.");
+  await key("Enter");
+  await js("document.querySelector('#note-9').click()");
+  await type("Gone again.");
+  await key("Enter");
+  await js("document.querySelector('.bar-count').click()");
   await shot("plan-note-1200", 1200, 800);
   await size(480);
-  await js("document.querySelector('#note-7').scrollIntoView({ block: 'center' })");
   await shot("plan-note-480", 480, 900);
   await size(1200);
-  await js(`${change}.click()`);
+  await js("document.querySelector('.bar-list li:last-child [aria-label^=Delete]').click()");
+  await until("document.querySelectorAll('.bar-list li').length === 1", "one deleted");
+  await js("document.querySelector('.bar-change').click()");
   await until("document.querySelector('#said')", "the change sent");
   same(
     sent().slice(2),
@@ -200,6 +244,58 @@ module.exports = async ({ app, win }) => {
     "document.querySelector('#row-7 .pencil-said').textContent.includes('One second less.')",
     "the note stays on its row",
   );
+
+  // The team works: a note goes at once, and is said to be read only when it is.
+  const news = () => js("document.querySelector('.bar-news').textContent");
+  await opened("making", "plan");
+  await expect("document.querySelector('.bar-write').textContent === 'Write to the team'", "team");
+  await key("r", "r");
+  await type("efuse this");
+  await key("Enter");
+  await until(
+    `document.querySelector('.bar-strip')?.textContent === 'Not sent. Nobody took this.' && ${field}.value === 'refuse this'`,
+    "his words stay with the reason",
+  );
+  await js(`${field}.select()`);
+  await type("Quiet at the end.");
+  await key("Enter");
+  await until("document.querySelector('.bar-said')", "taken");
+  same(await news(), "Sent", "not read yet");
+  await until("document.querySelector('.bar-said')?.textContent === 'The team has it'", "read");
+  same(sent().at(-1).body, { film: "making", text: "Quiet at the end." }, "a note to the team");
+  // With the conversation closed it says that nobody has it, and what makes them read it.
+  await opened("asked", "plan");
+  await key("S", "S");
+  await type("horter.");
+  await key("Enter");
+  await until(
+    "document.querySelector('.bar-said')?.textContent.startsWith('Sent. Nobody listens now')",
+    "nobody listens",
+  );
+  await opened("making", "plan");
+  // The step becomes ready while he writes: nothing moves, and his note waits for his answer.
+  await until("document.querySelector('.bar-write')", "small again");
+  await key("L", "L");
+  await type("ike a kitchen at night");
+  const { page } = JSON.parse(
+    readFileSync(join(process.env.FRAMEVISE_HOME, "engine.lock"), "utf8"),
+  );
+  await fetch(`http://127.0.0.1:${page}/room/v0/show/making`, { method: "POST", body: "{}" });
+  await until(
+    "document.querySelector('.bar-strip')?.textContent.startsWith('Film Plan is ready')",
+    "said",
+  );
+  await expect(`!document.querySelector('.plan-row') && ${writing}`, "nothing moved");
+  await shot("ready-writing-1200", 1200, 800);
+  await key("Enter");
+  await until(
+    `document.querySelector('.plan-row') && ${yes}?.textContent === 'Yes, with 1 note'`,
+    "in",
+  );
+  await opened("making", "intent");
+  await until("document.querySelector('.bar-send')?.textContent === 'Go there'", "led there");
+  await js("document.querySelector('.bar-send').click()");
+  await until("document.querySelector('.plan-row')", "there");
 
   // Songs one at a time, letters in their own font, and a source that leaves for the browser.
   await opened("ways", "explore");

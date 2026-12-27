@@ -6,21 +6,26 @@ import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts"
 import {
   answered,
   kindOf,
-  missing,
+  lacksPick,
   onYes,
   placeOf,
   sourceOf,
   spotOf,
+  standing,
+  wider,
+  yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
+  addNote,
+  begin,
+  bringBack,
   type Draft,
   type Mark,
   moveAside,
   settle,
   stampOf,
   writeMark,
-  writePin,
 } from "../../../src/renderer/shared/review/draft.ts";
 import { firstTable } from "../../../src/renderer/shared/review/Markdown.tsx";
 import { send } from "../../../src/renderer/shared/review/send.ts";
@@ -127,16 +132,16 @@ describe("a step on screen", () => {
     const html = page("three.intent");
     expect(html).toContain("Who tells it?</h1>");
     for (const title of ["The baker", "The dough", "The street"]) expect(html).toContain(title);
-    expect(html).toMatch(/<button[^>]*class="primary reply-yes"[^>]*disabled=""/);
-    expect(read(html)).toContain("Pick one, or say in your own words what you want.");
+    expect(html).toMatch(/<button[^>]*class="primary bar-yes"[^>]*disabled=""/);
+    expect(read(html)).toContain("Write a note Pick one, or write what you want");
   });
 
   test("with words alone it is a sheet to say yes to", () => {
     const html = page("words.intent");
     expect(html).toContain('class="paper"');
     expect(read(html)).toContain("Tall 9:16");
-    expect(html).not.toMatch(/<button[^>]*reply-yes[^>]*disabled=""/);
-    expect(read(html)).toContain("Yes goes on to Explore.");
+    expect(html).not.toMatch(/<button[^>]*bar-yes[^>]*disabled=""/);
+    expect(html).toContain('title="Yes goes on to Explore."');
   });
 
   test("what was sent stays, with where it was said and who understood what", () => {
@@ -164,6 +169,8 @@ describe("a step on screen", () => {
     const html = read(page("ways.plan"));
     expect(html).toContain("Film Plan is not here yet");
     expect(html).toContain("Other steps Intent Explore");
+    // Another step waits, so the bar leads there and takes no yes here.
+    expect(html).toContain("Explore is ready Go there Write a note");
   });
 
   test("no word of the trade is on any of them", () => {
@@ -175,29 +182,59 @@ describe("a step on screen", () => {
 });
 
 describe("the rules", () => {
+  const whole = (text: string): Mark => ({ key: text, at: { step: "intent" }, text });
+  const three: Sheet = {
+    say: "x",
+    answers: ["a", "b", "c"].map((id) => ({ id, title: `Way ${id}`, line: "x" })),
+  };
+
   test("a look or a clip is picked by its picture: words alone leave open which one", () => {
-    expect(missing(draft({ note: "Nice." }), 2, "looks").yes).toStartWith("Pick one");
-    expect(missing(draft({ pick: "a" }), 2, "moment").yes).toBeUndefined();
-    expect(missing(draft({ marks: [mark({})] }), 2, "moment").change).toBeUndefined();
+    const said = draft({ marks: [whole("Nice.")] });
+    expect(lacksPick("looks", three, said)).toBe("Pick one to say yes");
+    expect(lacksPick("moment", three, draft({ pick: "a" }))).toBeUndefined();
+    expect(lacksPick("intent", three, said)).toBeUndefined();
+    expect(lacksPick("intent", three, draft({ writing: whole("The first.") }))).toBeUndefined();
+    expect(lacksPick("intent", three, draft({ writing: whole(" ") }))).toBeDefined();
+    expect(lacksPick("intent", three, draft({ marks: [mark({})] }))).toBeDefined();
+  });
+
+  test("the yes says which one, and what goes with it", () => {
+    const yes = (more: Partial<Draft>, step: StepId = "intent") =>
+      yesWords(step, three, draft(more));
+    const marks = [whole("One."), whole("Two.")];
+    expect(yes({ pick: "b" })).toBe("Yes, number 2");
+    expect(yes({}, "explore")).toBe("Yes, plan the film");
+    expect(yes({ marks })).toBe("Yes, with 2 notes");
+    expect(yes({ marks, writing: whole("Three.") })).toBe("Yes, with 3 notes");
+    expect(yes({ marks, writing: { ...whole("Two again."), key: "Two." } })).toBe(
+      "Yes, with 2 notes",
+    );
+    expect(yes({ writing: whole("Only this.") })).toBe("Yes, with this note");
+  });
+
+  test("whose move it is: his here, his on another step, the team's, or a change at the end", () => {
+    const turn = (gateId: string, detail = detailOf(gateId.split(".")[0] ?? "")) =>
+      standing(detail, gateId);
+    expect(turn("plan.plan")).toMatchObject({ turn: "answer", gateId: "plan.plan" });
+    expect(turn("plan.intent")).toMatchObject({ turn: "elsewhere", gateId: "plan.plan" });
+    expect(turn("making.intent")).toMatchObject({ turn: "team", gateId: "making.plan" });
+    expect(turn("asked.plan")).toMatchObject({ turn: "team", gateId: "asked.plan" });
+    const over = { ...detailOf("plan"), stage: null };
+    expect(turn("plan.cut", over)?.turn).toBe("change");
+    expect(turn("plan.intent", over)).toBeUndefined();
+  });
+
+  test("what a note is on grows by a press: its second, its clip, all of it", () => {
+    const at = { step: "moment", answer: "a" } as const;
+    const clip = wider({ at, time: 2, on: "Way a, 0:02" }, three);
+    expect(clip).toEqual({ at, on: "Way a" });
+    expect(wider(clip, three)).toEqual({ at: { step: "moment" } });
   });
 
   test("a look that settles the big moment too says so, and goes on to the film", () => {
     expect(onYes("looks", { say: "x", alsoMoment: true })).toBe(
       "Yes settles the look and the big moment. The film comes next.",
     );
-  });
-
-  test("a yes needs a pick or words where there are answers; a change needs words or a note", () => {
-    const at = { step: "intent", answer: "a" } as const;
-    expect(missing(draft(), 0).yes).toBeUndefined();
-    expect(missing(draft(), 3).yes).toBeDefined();
-    expect(
-      missing(draft({ note: "The first with the end of the second." }), 3).yes,
-    ).toBeUndefined();
-    expect(missing(draft({ pick: "a" }), 3).yes).toBeUndefined();
-    expect(missing(draft({ pick: "a" }), 3).change).toBeDefined();
-    expect(missing(draft({ pins: [{ at, text: " " }] }), 3).change).toBeDefined();
-    expect(missing(draft({ pins: [{ at, text: "Older." }] }), 3).change).toBeUndefined();
   });
 
   test("a source opens only an address of the web, by its site's name", () => {
@@ -283,8 +320,12 @@ describe("notes at a second and on a place", () => {
       verdict: "changes",
       round: 2,
       draft: {
-        ...writePin(draft(), { step: "moment", answer: "cut" }, "All of it."),
-        marks: [mark({ time: 2.1, region }), mark({ key: "m2", text: " " })],
+        ...draft(),
+        marks: [
+          mark({ key: "m0", at: { step: "moment", answer: "cut" }, text: "All of it." }),
+          mark({ time: 2.1, region, on: "Like a sunrise, 0:02" }),
+          mark({ key: "m2", text: " " }),
+        ],
         on: stampOf(detail, "three.intent"),
       },
       sent: () => {},
@@ -312,6 +353,7 @@ function watched(step: StepId, sheet: Sheet, earlier = false): RoomFilmResponse 
     truncated: false,
     shown: { round, sheet, media },
   });
+  detail.stage = step;
   detail.gates.push({
     gate: { gate_id: `plan.${step}`, stage: step, status: "pending" },
     submission: submission(earlier ? 2 : 1),
@@ -335,6 +377,7 @@ describe("what is watched", () => {
     expect(html).toContain("Your pick settles two things: the look, and the big moment.");
     expect(html).toContain("No sound of Like a sunrise");
     expect(html).toContain("Note on At once");
+    expect(html).toContain("Pick one to say yes");
     expect(html).not.toMatch(trade);
   });
 
@@ -356,31 +399,53 @@ describe("what is watched", () => {
     detail.stage = null;
     const html = page("plan.cut", detail);
     expect(read(html)).toContain("The film is finished");
-    expect(read(html)).toMatch(/You said yes in the app .* Change this/);
-    expect(read(html)).toContain("Or drag on the picture to mark a place.");
-    expect(html).not.toContain("reply-yes");
+    expect(read(html)).toContain("You said yes in the app");
+    expect(read(html)).toContain("Drag on the picture to mark a place.");
+    expect(read(html)).toContain("Write a note");
+    expect(html).not.toContain("bar-yes");
   });
 });
 
-describe("notes on an answer or a row", () => {
-  const seven = { step: "plan", row: 7 } as const;
+describe("the note he writes", () => {
+  const seven = { at: { step: "plan", row: 7 }, on: "24-28, The child" } as const;
+  const all = { at: { step: "plan" } } as const;
+  const typed = (d: Draft, text: string): Draft =>
+    d.writing ? { ...d, writing: { ...d.writing, text } } : d;
 
-  test("there is one for each, and none once it is empty", () => {
-    const once = writePin(draft(), seven, "Shorter.");
-    const twice = writePin(once, seven, "Shorter, please.");
-    expect(twice.pins).toEqual([{ at: seven, text: "Shorter, please." }]);
-    expect(writePin(twice, seven, "").pins).toEqual([]);
+  test("words on nothing yet go to the thing he points at; those on another wait", () => {
+    const loose = typed(begin(draft(), all, true), "Shorter.");
+    const placed = begin(loose, seven, true);
+    expect(placed.writing).toMatchObject({ ...seven, text: "Shorter." });
+    const next = begin(placed, { at: { step: "plan", row: 2 } }, true);
+    expect(next.marks).toMatchObject([{ ...seven, text: "Shorter." }]);
+    expect(next.writing?.text).toBe("");
+    // To the team nothing waits: the words come along.
+    expect(begin(placed, all, false).writing?.text).toBe("Shorter.");
+    expect(begin(placed, all, false).marks).toBeUndefined();
   });
 
-  test("another round moves them aside, with what they were on", () => {
-    const written = writePin(draft({ on: "one", note: "Good." }), seven, "Shorter.");
-    const moved = moveAside(written, "two");
-    expect(moved.pins).toBeUndefined();
-    expect(moved.earlier.map(({ text, at }) => ({ text, at }))).toEqual([
-      { text: "Good.", at: undefined },
-      { text: "Shorter.", at: seven },
+  test("a note that is changed keeps its place, and without words it is gone", () => {
+    const one = addNote(typed(begin(draft(), seven, true), " Shorter. "));
+    const [mark] = one.marks as [Mark];
+    expect(mark.text).toBe("Shorter.");
+    expect(addNote({ ...one, writing: { ...mark, text: "Longer." } }).marks).toEqual([
+      { ...mark, text: "Longer." },
     ]);
-    expect(settle(written, "one").pins).toEqual(written.pins as NonNullable<Draft["pins"]>);
+    expect(addNote({ ...one, writing: { ...mark, text: " " } }).marks).toEqual([]);
+  });
+
+  test("another round keeps the open words open, and the others apart until he uses them", () => {
+    const one = addNote(typed(begin(draft({ on: "one" }), seven, true), "Shorter."));
+    const both = typed(begin(one, seven, true), "And lou");
+    const moved = moveAside(both, "two");
+    expect(moved.marks).toBeUndefined();
+    expect(moved.writing).toMatchObject({ ...all, text: "24-28, The child: And lou" });
+    expect(moved.writing?.on).toBeUndefined();
+    expect(moved.earlier).toMatchObject([{ ...seven, text: "Shorter." }]);
+    const again = bringBack(moved, moved.earlier[0]?.key ?? "");
+    expect(again.marks).toMatchObject([{ ...all, text: "24-28, The child: Shorter." }]);
+    expect(again.earlier).toEqual([]);
+    expect(settle(both, "one").writing).toEqual(both.writing as Mark);
   });
 
   test("the round is part of what was on screen", () => {
@@ -407,15 +472,20 @@ describe("notes on an answer or a row", () => {
       gateId: "three.intent",
       verdict: "approve",
       draft: {
-        ...writePin(draft({ pick: "dough", note: " Yes. " }), at, "Keep the window."),
+        ...draft({ pick: "dough" }),
+        marks: [
+          { key: "w1", at: { step: "intent" }, text: "Yes." },
+          { key: "s", at, text: "Keep the window." },
+          { key: "w2", at: { step: "intent" }, text: "And louder." },
+        ],
         on: stampOf(detail, "three.intent"),
       },
       sent: (key) => done.push(key),
     });
     expect(sent).toEqual([
       { film: "three", text: "Keep the window.", at },
-      ["three.intent", { verdict: "approve", note: "Yes.", pick: "dough" }],
+      ["three.intent", { verdict: "approve", note: "Yes.\nAnd louder.", pick: "dough" }],
     ]);
-    expect(done).toEqual(["intent.answer-street"]);
+    expect(done).toEqual(["s"]);
   });
 });

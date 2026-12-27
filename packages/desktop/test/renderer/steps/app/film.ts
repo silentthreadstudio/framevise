@@ -92,12 +92,26 @@ export interface Film {
   title: string;
   answer: RoomFilmResponse;
   files: Put;
+  /** What is made meanwhile: the room shows it when it is told to. */
+  next?: Pick<RoomGate, "submission" | "options">;
 }
 
 const at = "2026-12-20T19:42:10.000Z";
 
-function film(slug: string, title: string, steps: Step[]): Film {
+function film(slug: string, title: string, steps: Step[], next?: Step): Film {
   const files: Put = {};
+  if (next) {
+    const made = film(slug, title, [next]);
+    const rest = film(slug, title, steps);
+    const [gate] = made.answer.gates;
+    const { submission, options } = gate ?? {};
+    rest.answer.stage = next.step;
+    return {
+      ...rest,
+      files: { ...rest.files, ...made.files },
+      next: { ...(submission ? { submission } : {}), ...(options ? { options } : {}) },
+    };
+  }
   const gates = steps.map(({ step, sheet, files: own = {}, round = 1, decision, tall }) => {
     const folder = `shown/${step}/${round}/`;
     for (const [path, data] of Object.entries(own)) files[folder + path] = data;
@@ -155,6 +169,8 @@ function film(slug: string, title: string, steps: Step[]): Film {
     notes: steps.flatMap(({ notes = [] }) => notes),
     jobs: [],
     steps: true,
+    // Nobody listens to the one whose conversation was closed.
+    work: { director: slug === "asked" ? "away" : "working", helpers: [], files: [] },
   });
   return { slug, title, answer, files };
 }
@@ -413,6 +429,15 @@ export function films(sans: Uint8Array = new Uint8Array(1), mono = sans): Film[]
       { ...waysStep, decision: inChat },
       { step: "plan", sheet: plan, files: twelve },
     ]),
+    film(
+      "making",
+      "Thirty Hours",
+      [
+        { ...threeWide, decision: inApp },
+        { ...waysStep, decision: inChat },
+      ],
+      { step: "plan", sheet: plan, files: twelve },
+    ),
     film("again", "Thirty Hours", [
       {
         step: "intent",
