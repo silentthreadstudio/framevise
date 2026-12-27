@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { FilePath } from "../film/common.ts";
 import { JobId } from "../jobs/jobs.ts";
+import { KokoroVoice } from "../workers/voice.ts";
 
 /** The most seconds one strip shows. */
 export const STRIP_MAX = 24;
@@ -26,6 +27,25 @@ export const PictureRequest = Asked.extend({
 });
 export type PictureRequest = z.infer<typeof PictureRequest>;
 
+/** Seconds of a page as a video, for a test and for the whole film alike. */
+export const ClipRequest = Asked.extend({
+  page: z.string().min(1),
+  from: Second,
+  to: Second,
+  /** The sound of the page's whole clock: the clip begins to hear it at its own first second. */
+  sound: z.string().min(1).optional(),
+  /** Half the size, and quick. */
+  draft: z.boolean().optional(),
+});
+export type ClipRequest = z.infer<typeof ClipRequest>;
+
+/** A text spoken by the free English voice of this computer. */
+export const SayRequest = Asked.extend({
+  text: z.string().regex(/\p{L}|\d/u, "has no word to say"),
+  voice: KokoroVoice.optional(),
+});
+export type SayRequest = z.infer<typeof SayRequest>;
+
 export const MakeStarted = z.strictObject({ job: JobId });
 export type MakeStarted = z.infer<typeof MakeStarted>;
 
@@ -42,6 +62,7 @@ export const Made = z.strictObject({
   path: FilePath,
   w: z.int().positive().optional(),
   h: z.int().positive().optional(),
+  seconds: z.number().positive().optional(),
 });
 export type Made = z.infer<typeof Made>;
 

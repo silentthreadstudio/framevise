@@ -74,7 +74,8 @@ function progress() {
     reason?: string | undefined;
   }) => {
     const tenth = Math.floor(progress * 10) * 10;
-    const line = tenth > 0 ? `${tenth} % done` : reason ? `it waits: ${reason}` : "working";
+    const why = /^paused: load/.test(reason ?? "") ? "the computer is busy" : reason;
+    const line = tenth > 0 ? `${tenth} % done` : why ? `it waits: ${why}` : "working";
     if (line === last) return;
     last = line;
     process.stderr.write(`${escaped(line)}\n`);

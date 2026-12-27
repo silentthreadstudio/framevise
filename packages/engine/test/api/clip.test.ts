@@ -3,21 +3,31 @@
  * refuses and what is left of one that was stopped. Drawing is skipped where the browser is absent.
  */
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
-import type { MakeStarted } from "@framevise/spec";
-import { probe } from "../../src/media/index.ts";
+import type { ClipRequest, MakeStarted } from "@framevise/spec";
+import { frames, probe } from "../../src/media/index.ts";
 import { test } from "../helpers/deadline.ts";
 import { onGpu, page, real } from "../jobs/page-engine/helpers.ts";
 import { refusal, rig } from "../steps/rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
 beforeEach(async () => {
-  r = await rig();
+  // The stand-in for the audio tools: a tone of one second, and a word for each word.
+  const speaks = (argv: readonly string[]) => {
+    const settings = join(r.root, "voice.json");
+    writeFileSync(settings, "{}");
+    return [process.execPath, WORKER, settings, ...argv.slice(argv.indexOf("--project") + 2)];
+  };
+  r = await rig("lio", { work: { voice: { command: speaks } } });
   await r.begin();
 });
 afterEach(() => r.close());
+
+const ffmpeg = (args: string[]) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
+const WORKER = join(import.meta.dirname, "../helpers/voice-worker.ts");
 
 /** What the job a command started came to. */
 async function ended({ job }: MakeStarted) {
@@ -29,6 +39,16 @@ async function ended({ job }: MakeStarted) {
 const at = () => ({ film: r.dir, folder: r.dir });
 const picture = (out: string, seconds: number[], from = "tests/a/index.html") =>
   r.client.makePicture({ ...at(), page: from, out, seconds });
+
+const clip = (more: Partial<ClipRequest> = {}) =>
+  r.client.makeClip({
+    ...{ ...at(), page: "tests/a/index.html", out: "tests/a/clip.mp4", from: 1, to: 5, ...more },
+  });
+/** Opens the step in which the first clips are made. */
+const toLooks = async () => {
+  for (const step of ["intent", "explore", "plan"] as const) await r.through(step);
+};
+const inTests = () => readdirSync(join(r.dir, "tests/a")).sort();
 
 /** A page that says its second, with a script that lies beside its folder. */
 const PAGE = page("window.draw = (t) => { a.textContent = shown(t); };", {
@@ -51,11 +71,7 @@ test("a page gives a picture, and a strip of several seconds", real, (t) =>
     assert.match(strip.lines[0] ?? "", /strip of the seconds 3, 0, 1, 2/);
     const { video } = await probe(join(r.dir, "tests/a/strip.png"));
     assert.ok((video?.w ?? 0) > 1500 && (video?.w ?? 0) <= 1560, `${video?.w}`);
-    assert.deepEqual(readdirSync(join(r.dir, "tests/a")).sort(), [
-      "index.html",
-      "one.png",
-      "strip.png",
-    ]);
+    assert.deepEqual(inTests(), ["index.html", "one.png", "strip.png"]);
   }),
 );
 
@@ -81,4 +97,128 @@ test("files outside the video or of others are refused in a sentence", async () 
     await refusal(picture("x.png", [0], "tests/b.html")),
     /There is no page tests\/b\.html/,
   );
+});
+
+/** The seconds of `file` at which a sound begins. */
+function hits(file: string): number[] {
+  const raw = ffmpeg(["-i", file, "-ac", "1", "-ar", "8000", "-f", "f32le", "-"]);
+  const heard = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+  const out: number[] = [];
+  heard.forEach((v, i) => {
+    if (Math.abs(v) > 0.2 && i / 8000 > (out.at(-1) ?? -1) + 0.5) out.push(i / 8000);
+  });
+  return out;
+}
+
+test("a clip shows and sounds its seconds, at the end as at the start", real, (t) =>
+  onGpu(t, async () => {
+    await toLooks();
+    // White and a hit at the seconds 1.5 and 4.5 of the page's clock.
+    r.put(
+      "tests/a/index.html",
+      page(
+        "window.draw = (t) => { b.style.opacity = [1.5, 4.5].some((h) => t >= h - 1e-6 && t < h + 0.1) ? 1 : 0; };",
+        {
+          css: "#b { position: fixed; inset: 0; background: #fff }",
+          body: '<div id="b"></div>',
+        },
+      ),
+    );
+    const hit = "between(t,1.5,1.6)+between(t,4.5,4.6)";
+    const wav = join(r.dir, "tests/a/mix.wav");
+    ffmpeg(["-f", "lavfi", "-i", `aevalsrc='0.8*sin(2*PI*440*t)*(${hit})':d=4.8:s=48000`, wav]);
+
+    for (const draft of [false, true]) {
+      const made = await ended(
+        await clip({ sound: "tests/a/mix.wav", ...(draft ? { draft } : {}) }),
+      );
+      assert.ok(made.status === "done", JSON.stringify(made));
+      const file = join(r.dir, "tests/a/clip.mp4");
+      const size = draft ? [540, 540] : [1080, 1080];
+      const { video, duration } = await probe(file);
+      assert.deepEqual([video?.w, video?.h, video?.frames], [...size, 120]);
+      assert.ok(Math.abs(duration - 4) < 0.05, `${duration}`);
+      const said = made.lines.join("\n");
+      assert.match(said, /clip\.mp4: 4 s, second 1 to 5 of tests\/a\/index\.html/);
+      assert.match(said, /Sound: loudness -[\d.]+ LUFS/);
+      assert.match(said, /Sound: silent from second 0\.6 to 3\.5/);
+      assert.match(said, /mix\.wav ends at second 4\.8: the rest of the clip is silent/);
+      const [first = 0, last = 0, ...more] = hits(file);
+      assert.equal(more.length, 0);
+      const pictures = await frames(file, [14, 15, 104, 105]);
+      const light = [14, 15, 104, 105].map((n) => (pictures.read(n)[0] ?? 0) > 200);
+      pictures.close();
+      assert.deepEqual(light, [false, true, false, true]);
+      assert.ok(Math.abs(first - 0.5) < 0.02 && Math.abs(last - 3.5) < 0.02, `${first} ${last}`);
+    }
+  }),
+);
+
+test("a clip that is cancelled leaves nothing", real, (t) =>
+  onGpu(t, async () => {
+    await toLooks();
+    const slow = "window.draw = () => new Promise((r) => setTimeout(r, 70));";
+    r.put("tests/a/index.html", page(slow));
+    const { job } = await clip();
+    for (;;) {
+      const now = await r.client.makeWait({ film: r.dir, job, maxMs: 50 });
+      assert.equal(now.status, "pending");
+      if (now.status === "pending" && (now.progress ?? 0) > 0) break;
+    }
+    await r.client.jobCancel({ film: r.dir, id: job });
+    const { status } = await ended({ job });
+    assert.equal(status, "cancelled");
+    assert.deepEqual(inTests(), ["index.html"]);
+  }),
+);
+
+test("work begins only in a step that has it, and while no answer is awaited", async () => {
+  write();
+  assert.match(await refusal(clip()), /In Intent no clip is made yet, only: picture/);
+  await r.show("intent");
+  assert.match(
+    await refusal(picture("x.png", [0])),
+    /Intent was shown and waits for the user's answer/,
+  );
+  await r.decide("intent", { verdict: "approve", pick: "a" });
+  await r.through("explore");
+  assert.match(await refusal(picture("x.png", [0])), /Nothing is made in Film Plan/);
+});
+
+test("a text is spoken into the file that was asked for, and nothing else is left", async () => {
+  await toLooks();
+  const say = (out: string) => r.client.makeSay({ ...at(), text: "It rains again.", out });
+  const made = await ended(await say("tests/a/voice.wav"));
+  assert.ok(made.status === "done", JSON.stringify(made));
+  assert.deepEqual(made.made, { path: "tests/a/voice.wav", seconds: 1 });
+  assert.match(made.lines[1] ?? "", /It 0, rains 0\.33, again\. 0\.67/);
+  assert.ok(!existsSync(join(r.dir, "voice")));
+  assert.match(await refusal(say("tests/a/voice.mp3")), /has to end in \.wav/);
+});
+
+test("the big moment and the film are shown with what was measured, or refused", async () => {
+  await toLooks();
+  await r.through("looks");
+  r.sheet("moment");
+  const show = (step: "moment" | "cut") => r.client.stepShow({ film: r.dir, step });
+  r.put("tests/moment-a.mp4", "no clip");
+  assert.match(await refusal(show("moment")), /moment-a\.mp4 does not open as a clip/);
+  r.clip("tests/moment-a.mp4", false);
+  const { notes } = await show("moment");
+  assert.match(notes[0] ?? "", /moment-a\.mp4: there is nothing to hear/);
+  assert.match(notes[1] ?? "", /moment-b\.mp4: loudness -[\d.]+ LUFS/);
+  await r.decide("moment", { verdict: "approve", pick: "a" });
+
+  r.put("show/cut.json", JSON.stringify({ say: "The film.", file: "film/film.mp4" }));
+  assert.match(await refusal(show("cut")), /film\/film\.mp4 is not there/);
+  r.put("film/x", "");
+  const film = join(r.dir, "film/film.mp4");
+  const red = ["-f", "lavfi", "-i", "color=c=red:s=64x64:r=30:d=6"];
+  ffmpeg([...red, "-f", "lavfi", "-i", "anullsrc=d=6", "-c:a", "aac", film]);
+  assert.match(await refusal(show("cut")), /has no sound to hear/);
+  const tone = "aevalsrc='0.3*sin(2*PI*440*t)*(lt(t,1)+gt(t,4))':d=6";
+  ffmpeg([...red, "-f", "lavfi", "-i", tone, "-c:a", "aac", film]);
+  const said = (await show("cut")).notes.join("\n");
+  assert.match(said, /film\.mp4: silent from second 1 to 4/);
+  assert.match(said, /it is a draft/);
 });

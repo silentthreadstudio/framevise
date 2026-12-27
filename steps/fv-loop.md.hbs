@@ -15,9 +15,9 @@ in the folder of the video. The sound is one finished file beside it.
 | Command | Gives |
 |---|---|
 | `{{profile.cli.name}} picture <page> <out.png> <second> [second ...]` | the picture of a second; several seconds make a strip, side by side |
-| `{{profile.cli.name}} clip <page> <out.mp4> --from <second> --to <second> [--sound <a.wav>] [--draft]` | a clip, for a test and for the whole film alike; `--draft` is small and quick |
-| `{{profile.cli.name}} say "<text>" <out.wav>` | a free English voice |
-| `{{profile.cli.name}} python <script> [its words]` | runs a script, with numpy |
+| `{{profile.cli.name}} clip <page> <out.mp4> --from <second> --to <second> [--sound <a.wav>] [--draft]` | a clip, for a test and for the whole film alike; `--draft` is small and quick. `a.wav` is the sound of the page's whole clock: `--from 12` hears it from its second 12 |
+| `{{profile.cli.name}} say "<text>" <out.wav>` | a free English voice, with the second of each word |
+| `{{profile.cli.name}} python <script> [its words]` | runs a script of the video, or one a skill brings (`scripts/mix.py`), with numpy and scipy |
 
 The commands of the Director stand in the Director's own page. No maker uses them.
 
@@ -25,4 +25,5 @@ The commands of the Director stand in the Director's own page. No maker uses the
 - When something is refused, the reason says what is missing. Do that; do not look for a way round it.
 - framevise brings no library. What a page uses (such as three) is copied into the folder of the video, with its
   licence. Something new to install, and every paid service, needs the user's yes.
+- Size and rate are the film's own. A long clip takes minutes: run it in the background, it ends by itself.
 - One render at a time, and stop only what you started.

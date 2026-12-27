@@ -1,11 +1,22 @@
 /**
- * The makers' commands of a new film: a picture of a page. Each asks the lock first, starts one job
+ * The makers' commands of a new film: a picture of a page, a clip of it with its sound, and a
+ * spoken line. Each asks the lock first, starts one job
  * on the machine's one queue and answers its id; `wait` holds until it has ended and says what was
  * made, measured on the file. Size and rate come from `film.json`.
  */
-import { lstatSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { randomBytes } from "node:crypto";
 import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+} from "node:fs";
+import { dirname, extname, resolve, sep } from "node:path";
+import {
+  type ClipRequest,
   type Format,
   type Job,
   type Made,
@@ -15,19 +26,36 @@ import {
   type PageRunners,
   type PictureRequest,
   RENDER_WAIT_MS,
+  type SayRequest,
 } from "@framevise/spec";
+import { parseWords } from "../cues/index.ts";
 import { filmPath, filmRelative } from "../film/confine.ts";
-import { readFilm } from "../film/read.ts";
+import { readFilm, readFilmJson } from "../film/read.ts";
+import { clipJob } from "../jobs/clip.ts";
+import {
+  cannotSpeak,
+  installHelp,
+  type LocalVoiceInput,
+  type LocalVoiceOptions,
+  pendingRow,
+  takeFolder,
+  VOICE_KIND,
+} from "../jobs/local-voice.ts";
+import { AUDIO_WORKER } from "../jobs/mix.ts";
 import { filmBorder } from "../jobs/page-copy.ts";
+import type { PageFilmInput, PageFilmOutput } from "../jobs/page-film.ts";
 import { inRow, PICTURE_KIND, type PictureInput } from "../jobs/picture.ts";
 import type { JobHandle, Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { RefusalError } from "../process/index.ts";
+import { heard } from "../steps/heard.ts";
 import type { Film } from "./films.ts";
 
 export interface Makers {
   picture(film: Film, request: PictureRequest): MakeStarted;
+  clip(film: Film, request: ClipRequest): Promise<MakeStarted>;
+  say(film: Film, request: SayRequest): MakeStarted;
   /** Holds until the job has ended, at most as long as asked. */
   wait(film: Film, request: MakeWaitRequest): Promise<MakeWaitResponse>;
 }
@@ -102,9 +130,12 @@ interface Run {
 export function createMakers({
   journal,
   scheduler,
+  voice: speaking = {},
 }: {
   journal: Journal;
   scheduler: Scheduler;
+  /** How the local voice is run. */
+  voice?: LocalVoiceOptions | undefined;
 }): Makers {
   const runs = new Map<string, Run>();
 
@@ -124,13 +155,19 @@ export function createMakers({
     film: Film,
     handle: JobHandle,
     made: (output: unknown) => Promise<{ made: Made; lines: string[] }>,
+    /** Removes what the job worked with. */
+    clear: () => void = () => {},
+    /** Why it failed, in words for a maker. */
+    said: (reason: string | undefined) => string | undefined = (reason) => reason,
   ): MakeStarted => {
     const ended = handle.done.then(async ({ job, output }): Promise<MakeWaitResponse> => {
-      if (job.status !== "done") return unmade(job);
       try {
+        if (job.status !== "done") return unmade({ ...job, reason: said(job.reason) });
         return { status: "done", ...(await made(output)) };
       } catch (e) {
         return { status: "failed", message: messageOf(e) };
+      } finally {
+        clear();
       }
     });
     runs.set(handle.id, { film: film.slug, ended });
@@ -164,6 +201,94 @@ export function createMakers({
       });
     },
 
+    async clip(film, { folder, page: typed, out, from, to, sound: heardAt, draft }) {
+      open(film, "clip");
+      const page = pageOf(film, folder, typed);
+      const path = outOf(film, folder, out, ".mp4");
+      const sound = heardAt === undefined ? undefined : named(film, folder, heardAt);
+      if (sound && !lstatSync(resolve(film.dir, sound), { throwIfNoEntry: false })?.isFile()) {
+        throw refuse(
+          `There is no sound ${sound} in ${film.dir}. Make it first, or give its right name.`,
+        );
+      }
+      const size = sizeOf(film);
+      const { kind, input } = await clipJob({
+        ...{ film: filmBorder(film.dir), page, from, to, path, ...size },
+        ...(sound === undefined ? {} : { sound: { path: sound, from } }),
+        ...(draft ? { draft } : {}),
+      }).catch((e) => {
+        throw refuse(messageOf(e));
+      });
+      const length = sound && (await probe(filmPath(film.dir, sound))).duration;
+      // Asked again: the user may have been shown the step while the sound was looked at.
+      open(film, "clip");
+      const whole: PageFilmInput = { ...input, project: film.dir, composition: page };
+      const handle = scheduler.submit({ film: film.slug, kind, input: whole });
+      return follow(film, handle, async (output) => {
+        const { notes, fps } = output as PageFilmOutput;
+        const file = filmPath(film.dir, path);
+        const { video, audio, duration } = await probe(file);
+        const { silent, lines } = audio
+          ? await heard(file, duration)
+          : { silent: false, lines: [] };
+        const wide = video ? { w: video.w, h: video.h } : {};
+        return {
+          made: { path, ...wide, seconds: duration },
+          lines: [
+            `${path}: ${short(duration)} s, second ${short(from)} to ${short(to)} of ${page}, ` +
+              `${video?.w} x ${video?.h} at ${fps} pictures a second` +
+              `${draft ? ", a draft" : ""}${audio ? "" : ", without sound"}.`,
+            ...(silent ? [`Its sound is silent from start to end: look at ${sound}.`] : []),
+            ...lines.map((line) => `Sound: ${line}`),
+            ...(length && length < to - 1 / fps
+              ? [`${sound} ends at second ${short(length)}: the rest of the clip is silent.`]
+              : []),
+            ...notes,
+          ],
+        };
+      });
+    },
+
+    say(film, { folder, out, text, voice = "af_heart" }) {
+      open(film, "say");
+      const path = outOf(film, folder, out, ".wav");
+      const why = cannotSpeak(speaking);
+      if (why !== undefined) throw refuse(noVoice(why, speaking));
+      const take = `say-${randomBytes(4).toString("hex")}`;
+      const input: LocalVoiceInput = {
+        ...{ dir: film.dir, take, lines: [text], voice, speed: 1, settings: take },
+      };
+      const handle = scheduler.submit({ film: film.slug, kind: VOICE_KIND, input });
+      const own = takeFolder(take);
+      const clear = () => {
+        rmSync(filmPath(film.dir, own), { recursive: true, force: true });
+        rmSync(filmPath(film.dir, pendingRow(take)), { force: true });
+        const folder = filmPath(film.dir, dirname(own));
+        if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
+      };
+      return follow(
+        film,
+        handle,
+        async () => {
+          const words = parseWords(readFilmJson(film.dir, `${own}/words.json`));
+          mkdirSync(filmPath(film.dir, dirname(path)), { recursive: true });
+          renameSync(filmPath(film.dir, `${own}/take.wav`), filmPath(film.dir, path));
+          const { duration } = await probe(filmPath(film.dir, path));
+          const times = words.map((w) => `${w.text} ${short(w.start)}`).join(", ");
+          return {
+            made: { path, seconds: duration },
+            lines: [
+              `${path}: ${short(duration)} s, the voice ${voice}.`,
+              `Each word and its second: ${times}`,
+              "Nobody has heard it yet: let the user listen.",
+            ],
+          };
+        },
+        clear,
+        (reason) => reason && noVoice(reason, speaking),
+      );
+    },
+
     async wait(film, { job: id, maxMs }) {
       const run = runs.get(id);
       const job = journal.jobs(film.slug).find((j) => j.id === id);
@@ -195,8 +320,19 @@ export function createMakers({
   };
 }
 
+/** Why the voice cannot speak; one that is not installed needs the user, and says so. */
+function noVoice(why: string, { worker = AUDIO_WORKER }: LocalVoiceOptions): string {
+  if (!/not installed|install group|fetch-models/.test(why)) {
+    return why.replace("framevise job run voice", "framevise say");
+  }
+  return `The free English voice is not installed, and nothing was downloaded. Ask the user first; ${installHelp(worker)}`;
+}
+
 /** What is said of a job that made nothing. */
-function unmade({ status, reason }: Job): MakeWaitResponse {
+function unmade({
+  status,
+  reason,
+}: Pick<Job, "status"> & { reason?: string | undefined }): MakeWaitResponse {
   if (status === "cancelled") return { status, message: "It was stopped, and nothing was made." };
   return { status: "failed", message: reason ?? "It was not made, and no reason is known." };
 }

@@ -113,7 +113,7 @@ async function strip(
   for (const [i, png] of pictures.entries()) writeFileSync(join(scratch, `strip-${i}.png`), png);
   const across = inRow(pictures.length, size);
   const wide = Math.min(size.w, Math.floor((STRIP_WIDE - GAP * (across - 1)) / across));
-  const tile = `tile=${across}x${Math.ceil(pictures.length / across)}:padding=${GAP}:color=0x808080`;
+  const tile = `tile=${across}x${Math.ceil(pictures.length / across)}:padding=${GAP}:color=0x3070ff`;
   const out = join(scratch, "strip.png");
   await run(exec, [
     ...["ffmpeg", "-v", "error", "-y", "-i", join(scratch, "strip-%d.png")],

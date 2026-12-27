@@ -1,7 +1,7 @@
 # Mixing with ffmpeg
 *Tried with 9.1. It is a tool the user has or installs; look at the current documentation for filters that are not here.*
 
-`framevise python scripts/mix.py film.json out.wav` does all of this. Read on when it does not fit.
+`framevise python scripts/mix.py mix.json out.wav` does all of this. Read on when it does not fit.
 
 ## Loudness
 - Level of a sound: compare it with the song at that second, above 315 Hz, because a phone plays little below. An important one 13 to 15 dB over the song there, a normal one 10, a small one 7.
