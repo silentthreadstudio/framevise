@@ -465,7 +465,7 @@ export type RoomLane = z.infer<typeof RoomLane>;
 export const PICTURES_MAX = 120;
 
 /**
- * Small pictures of the video's full pictures, on one sheet: picture `i` is `w` by `h` at column
+ * Small pictures of the video, on one sheet: picture `i` is `w` by `h` at column
  * `i % columns` of row `floor(i / columns)`, and shows the video at `times[i]` seconds.
  */
 export const RoomPictures = z.strictObject({

@@ -196,7 +196,7 @@ describe("room timeline", () => {
     bench(async (b) => {
       await video(join(b.film, MP4), 0.5);
       const { pictures } = await b.made();
-      assert.equal(pictures?.times.length, 4);
+      assert.equal(pictures?.times.length, 40);
       const url = new URL(pictures?.url ?? "", "http://127.0.0.1/");
       assert.equal(url.pathname, `/room/v0/timeline/toy/${MP4}`);
       const version = url.searchParams.get("sheet") ?? "";

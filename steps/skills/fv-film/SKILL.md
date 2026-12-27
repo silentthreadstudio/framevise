@@ -41,7 +41,7 @@ Read the first cut for these five before anything else:
 
 ## What you send
 
-The film in full size, with a label: first cut or finished, how long, with sound or without, what to judge. Say what you like, what is weak with its seconds, and what you could not check yourself. One question.
+The film in full size. Beside it, in `say`, two short sentences, at most 160 letters: what it is, first cut or finished, and what to judge. `weak` is the one weakest place with its second. The rest belongs in the chat: how long it is, what you like, and what you could not check yourself. One question.
 
 ## What you save
 

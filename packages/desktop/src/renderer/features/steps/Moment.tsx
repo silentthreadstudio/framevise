@@ -19,9 +19,15 @@ export function Moment(props: JudgeProps) {
   const clips = useClips({
     ...{ step, round, items, source, pen, notes },
     inView: () => true,
+    first: pick,
     chosen: pick,
-    onPress: several && onPick ? ({ key }) => onPick(key) : undefined,
+    onPress: several && onPick ? ({ key }) => take(key) : undefined,
   });
+  /** The one he picks is the one he hears. */
+  const take = (id: string) => {
+    onPick?.(id);
+    clips.hear(id);
+  };
   return (
     <main className="step-page two">
       <Side page={props} of={of} heading={sheet.title ?? question(step, sheet)}>
@@ -29,7 +35,7 @@ export function Moment(props: JudgeProps) {
         <Versions
           answers={answers}
           picked={several ? pick : undefined}
-          onPick={several ? onPick : undefined}
+          onPick={several && onPick ? take : undefined}
         />
         <Doubt text={sheet.weak} />
       </Side>

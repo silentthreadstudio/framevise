@@ -97,18 +97,31 @@ describe("timeline small pictures", () => {
 
   test("are the full pictures, 160 px on the short side", () =>
     within(async (dir) => {
-      assert.deepEqual(await pictured(dir, "64x80", 90, 15), {
-        w: 160,
-        h: 200,
-        columns: 6,
-        times: [0, 0.5, 1, 1.5, 2, 2.5],
-      });
+      const { times, ...sheet } = await pictured(dir, "64x80", 600, 15);
+      assert.deepEqual(sheet, { w: 160, h: 200, columns: 11 });
+      assert.deepEqual([times.length, times[0], times[1], times.at(-1)], [40, 0, 0.5, 19.5]);
       assert.equal((await pictured(dir, "160x90", 30, 15))?.h, 160);
     }));
 
-  test("are one for a video with no full picture but its first", () =>
+  test("are of every kind where the full ones do not fill a line of time", () =>
     within(async (dir) => {
-      assert.deepEqual((await pictured(dir, "64x80", 90, 1000))?.times, [0]);
+      for (const [size, count] of [
+        ["36x64", 56],
+        ["64x64", 32],
+        ["160x90", 18],
+      ] as const) {
+        const { times } = await pictured(dir, size, 90, 1000);
+        assert.equal(times.length, count, size);
+        assert.equal(times[0], 0);
+        assert.ok((times.at(-1) ?? 0) > 2.9);
+        const steps = times.slice(1).map((at, i) => at - (times[i] as number));
+        assert.ok(Math.max(...steps) - Math.min(...steps) < 0.04, size);
+      }
+    }));
+
+  test("are the full ones alone in a video too long to decode whole", () =>
+    within(async (dir) => {
+      assert.deepEqual((await pictured(dir, "64x80", 3000, 3000))?.times, [0]);
     }));
 
   test("are at most 120, spread over the video", () =>
@@ -179,7 +192,7 @@ describe("timeline sound in its place", () => {
       assert.deepEqual(starts, [0.5, 3]);
       const info = await videoInfo(file);
       const found = await picturesOf(file, info.picture ?? { w: 0, h: 0 }, join(dir, "s.jpg"));
-      assert.deepEqual(found.times.slice(0, 3), [1, 1.5, 2]);
+      assert.deepEqual(found.times.slice(0, 3), [1, 1.1, 1.2]);
     }));
 });
 

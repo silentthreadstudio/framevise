@@ -320,6 +320,12 @@ const make: Record<string, () => Promise<unknown>> = {
     one.clip("film/film.mp4", { ...FILM, w: 1080, h: 1920, light: [8, 1] });
     await one.show("cut", cut({ credit: CREDIT }));
   },
+  "film-square": async () => {
+    const one = await upright("square-post", "Bread, square", 960, 960);
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.clip("film/film.mp4", { ...FILM, w: 1080, h: 1080, light: [8, 1] });
+    await one.show("cut", cut({ credit: CREDIT }));
+  },
   // What came of a change to the finished film, and then a second version of it.
   finish: async () => {
     const asked = [{ time: 1, what: "Lighter", done: true }];

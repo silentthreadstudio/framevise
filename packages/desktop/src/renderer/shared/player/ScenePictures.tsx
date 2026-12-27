@@ -4,7 +4,7 @@
  * when the room changes size, and never while the film plays.
  */
 import { memo, useEffect, useRef } from "react";
-import { placed, placeOf, type Sheet, tiles } from "./pictures.ts";
+import { cells, filling, placeOf, type Sheet, tiles } from "./pictures.ts";
 
 const decoded = new Map<Blob, { sheet: Promise<ImageBitmap>; users: number }>();
 
@@ -33,7 +33,7 @@ export const SceneStrip = memo(function SceneStrip({
   /** Seconds of the video. */
   from: number;
   dur: number;
-  /** Each picture once, where it is in the film: for a film of one piece. */
+  /** All of one film of one piece, with no gap between its pictures. */
   once?: boolean;
 }) {
   const strip = useRef<HTMLCanvasElement>(null);
@@ -51,9 +51,17 @@ export const SceneStrip = memo(function SceneStrip({
       if (!context) return;
       context.scale(sharp, sharp);
       const room = { width, height };
-      const found = once ? placed(sheet, dur, room) : tiles(sheet, { from, dur }, room);
+      const found = once ? cells(sheet, dur, room) : tiles(sheet, { from, dur }, room);
       for (const { index, x, w } of found) {
-        context.drawImage(bitmap, ...placeOf(sheet, index), x, 0, w, height);
+        const place = placeOf(sheet, index);
+        if (!once) {
+          context.drawImage(bitmap, ...place, x, 0, w, height);
+          continue;
+        }
+        // On whole pixels of the screen, or a dark hair shows between two.
+        const left = Math.round(x * sharp) / sharp;
+        const wide = Math.round((x + w) * sharp) / sharp - left;
+        context.drawImage(bitmap, ...filling(place, wide / height), left, 0, wide, height);
       }
       // The scene's name gives way to its pictures on a narrow screen, only once there are some.
       canvas.parentElement?.toggleAttribute("data-drawn", found.length > 0);
