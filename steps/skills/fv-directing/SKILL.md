@@ -85,6 +85,8 @@ One question at a time, with the answer you would give. If the answer does not f
 
 How to brief them, how many at once, how to judge what comes back and send it back: [with the team](references/team.md). Read it before the first brief of a video.
 
+**The strongest model is for you, not for them.** Where the call lets you name a model, give every helper a cheaper one than your own, unless the user said otherwise.
+
 ## Showing
 
 In the app, always. What a skill calls sending goes on the sheet; in the chat one line says that it is there, with the link. **What your team tried for real is shown, never only told.**
