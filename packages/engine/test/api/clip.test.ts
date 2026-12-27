@@ -199,7 +199,7 @@ test("work begins only in a step that has it, and while no answer is awaited", a
   );
   await r.decide("intent", { verdict: "approve", pick: "a" });
   await r.through("explore");
-  assert.match(await refusal(picture("x.png", [0])), /Nothing is made in Film Plan/);
+  assert.match(await refusal(clip()), /In Film Plan no clip is made yet, only: picture, say/);
 });
 
 test("a text is spoken into the file that was asked for, and nothing else is left", async () => {

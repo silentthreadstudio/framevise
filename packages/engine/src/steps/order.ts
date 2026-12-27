@@ -18,6 +18,8 @@ export interface StepOf {
 const PICTURE = ["picture"];
 /** Whether something can be made is seen in motion too, before a look is chosen. */
 const TRIES = ["picture", "clip"];
+/** The voice comes before the pictures: its lines, once spoken, set the seconds of a plan. */
+const HEARD = ["picture", "say"];
 const ALL_JOBS = ["picture", "clip", "say"];
 const MAKERS = ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-viewer"];
 const answer = (id: string, file: string) =>
@@ -58,7 +60,7 @@ export const STEPS: Record<StepId, StepOf> = {
     skill: "fv-plan",
     gets: "the whole film as quick grey sketches with their seconds, on the time of its song",
     who: ["fv-art-director", "fv-sound-maker"],
-    jobs: PICTURE,
+    jobs: HEARD,
     example:
       '{ "say": "The film in one sentence.", "rows": [{ "name": "Length", "value": "42 seconds" }], ' +
       `"moments": [${MOMENT}, …], "sound": "tried/song-cut.wav" }`,

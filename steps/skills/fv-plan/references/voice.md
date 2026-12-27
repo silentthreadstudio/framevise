@@ -16,4 +16,4 @@
 - Numbers, names and foreign words: write how they are pronounced.
 - One line that nobody expects is worth more than three correct ones.
 
-**The order:** make the lines first, measure them, then fix the seconds of the pictures. A voice that is squeezed to fit sounds squeezed. A person must listen before it is used.
+**The order:** make the lines first, measure them, then fix the seconds of the pictures. The free voice speaks already in the film plan: `framevise say "<line>" tried/voice-1.wav`. A voice that is squeezed to fit sounds squeezed. A person must listen before it is used.
