@@ -8,6 +8,7 @@ import {
   useResource,
 } from "../../shared/engine/index.ts";
 import { Notice } from "../../shared/ui/index.ts";
+import { stepName } from "../../shared/words.ts";
 
 export function Films({
   connection,
@@ -96,28 +97,54 @@ export function FilmList({
         {waiting > 0 ? `${waiting} waiting on you` : "Nothing waits on you"}
       </p>
       <ul className="film-list">
-        {sorted.map((film) => (
-          <li key={film.film} className={film.gate ? "film-row yours" : "film-row"}>
-            <div className="film-name">
-              <h2>{film.film}</h2>
-              <p className="muted">
-                {film.stage ? `Stage: ${film.stage}` : "Every stage is done"}
-                {film.mode === "lab" && " · lab"}
-              </p>
-            </div>
-            <p className="film-job">{film.job && describeJob(film.job)}</p>
-            {film.gate ? (
-              <button type="button" onClick={() => film.gate && onOpen(film.gate.gate_id)}>
-                Review {film.gate.stage}
-                <span className="sr-only"> of {film.film}</span>
-              </button>
-            ) : (
-              <p className="muted">Nothing waits on you</p>
-            )}
-          </li>
-        ))}
+        {sorted.map((film) =>
+          film.steps ? (
+            <StepsRow key={film.film} film={film} onOpen={onOpen} />
+          ) : (
+            <li key={film.film} className={film.gate ? "film-row yours" : "film-row"}>
+              <div className="film-name">
+                <h2>{film.film}</h2>
+                <p className="muted">
+                  {film.stage ? `Stage: ${film.stage}` : "Every stage is done"}
+                  {film.mode === "lab" && " · lab"}
+                </p>
+              </div>
+              <p className="film-job">{film.job && describeJob(film.job)}</p>
+              {film.gate ? (
+                <button type="button" onClick={() => film.gate && onOpen(film.gate.gate_id)}>
+                  Review {film.gate.stage}
+                  <span className="sr-only"> of {film.film}</span>
+                </button>
+              ) : (
+                <p className="muted">Nothing waits on you</p>
+              )}
+            </li>
+          ),
+        )}
       </ul>
     </>
+  );
+}
+
+/** A new film, by its name and its step. It can be opened while nothing waits, to look back. */
+function StepsRow({ film, onOpen }: { film: RoomFilmSummary; onOpen: (gateId: string) => void }) {
+  const { gate, stage, title, job } = film;
+  const step = stepName(gate?.stage ?? stage ?? "cut");
+  return (
+    <li className={gate ? "film-row yours" : "film-row"}>
+      <div className="film-name">
+        <h2 dir="auto">{title}</h2>
+        <p className="muted">{stage ? step : "Finished"}</p>
+      </div>
+      <p className="film-job">{job && "The Director's makers are working"}</p>
+      <button
+        type="button"
+        onClick={() => onOpen(gate?.gate_id ?? `${film.film}.${stage ?? "cut"}`)}
+      >
+        {gate ? `Look at ${step}` : "Open"}
+        <span className="sr-only"> of {title}</span>
+      </button>
+    </li>
   );
 }
 
