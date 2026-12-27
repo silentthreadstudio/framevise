@@ -23,7 +23,8 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, drag } = await hand(win(), pause);
+  const { key, type, drag, press, allInReach, home } = await hand(win(), pause);
+  await home();
   const size = async (width) => {
     win().setContentSize(width, HEIGHTS[width]);
     await until(`innerWidth === ${width}`, `${width} wide`);
@@ -34,10 +35,13 @@ module.exports = async ({ app, win }) => {
     await size(480);
     const over = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
     same(await js(over), 0, `${name} slides sideways at 480`);
+    await allInReach(name);
     await picture(`${name}-480`, 480);
     await size(1200);
     same(await js(over), 0, `${name} slides sideways at 1200`);
     await picture(`${name}-1200`, 1200);
+    await home();
+    await allInReach(name);
   };
   const opened = (film, step) =>
     go(
@@ -51,14 +55,8 @@ module.exports = async ({ app, win }) => {
     const { stdout } = await promisify(execFile)(BUN, args, { env: process.env, timeout: 20_000 });
     return stdout.trim().split("\n").slice(0, -1);
   };
-  const box = (selector, i = 0) =>
-    js(`(() => {
-      const r = document.querySelectorAll(${JSON.stringify(selector)})[${i}].getBoundingClientRect();
-      return { x: r.x, y: r.y, w: r.width, h: r.height };
-    })()`);
-  const spot = (at, x, y) => [at.x + at.w * x, at.y + at.h * y];
   const send = async (button) => {
-    await js(`document.querySelector('.bar-${button}').click()`);
+    await press(`.bar-${button}`);
     await until("document.querySelector('#said')", "the answer sent");
   };
 
@@ -69,13 +67,13 @@ module.exports = async ({ app, win }) => {
   await opened("words", "intent");
   const writing = "document.activeElement.matches('.bar-text')";
   await key("3", "3");
-  await js("document.querySelector('.bar-write').click()");
+  await press(".bar-write");
   await until(writing, "the bar on his pick");
   await type("The lit window should be in every reading, “always”.");
   await key("Enter");
   await key("2", "2");
-  await js("document.querySelector('.bar-write').click()");
-  await js("document.querySelector('button.bar-on').click()");
+  await press(".bar-write");
+  await press("button.bar-on");
   await type("The dough, and the baker has the last word.");
   await key("Escape");
   await send("yes");
@@ -92,7 +90,7 @@ module.exports = async ({ app, win }) => {
 
   // The plan in moments: what he writes on it goes to the Director.
   await opened("table", "plan");
-  await js("document.querySelector('.bar-write').click()");
+  await press(".bar-write");
   await until(writing, "the bar on the plan");
   await type("Leave the light on.");
   await key("Enter");
@@ -107,8 +105,7 @@ module.exports = async ({ app, win }) => {
   await make("looks");
   await opened("looks", "looks");
   await both("looks");
-  const still = await box(".frame");
-  await drag(spot(still, 0.25, 0.25), spot(still, 0.5, 0.75));
+  await drag(".frame", [0.25, 0.25], [0.5, 0.75]);
   await until("document.activeElement.matches('.bar-text')", "a note beside the place");
   await type("More flour in this light.");
   await key("Enter");

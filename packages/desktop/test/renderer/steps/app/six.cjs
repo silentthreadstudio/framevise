@@ -20,9 +20,9 @@ const probed = (path, entries, more = []) =>
   ).trim();
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, go, shot, pause } = lib({ app, win });
-  const { key, type, press, mouse } = await hand(win(), pause);
-  win().setContentSize(1440, 900);
+  const { until, expect, go, shot, pause } = lib({ app, win });
+  const { key, type, press, hover, tabTo, allInReach, home, size } = await hand(win(), pause);
+  await home();
   const same = (seen, wanted, what) => {
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) {
       throw new Error(`${what}: ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`);
@@ -96,7 +96,8 @@ module.exports = async ({ app, win }) => {
       `document.querySelector('.step')?.dataset.film === 'rain' && document.querySelector('.step').dataset.step === '${step}' && document.querySelector('.bar-yes, .bar-write')`,
     );
     await pause(500);
-    await shot(`six-${step}`, 1440, 900);
+    await allInReach(step);
+    await shot(`six-${step}`, ...size);
   };
   /** What the Director hears, without the line that names the next command. */
   const heard = async () => (await director("wait")).slice(0, -1);
@@ -110,10 +111,7 @@ module.exports = async ({ app, win }) => {
       ...(file ? { file: file(id) } : {}),
     }));
   const pick = (n) => key(String(n), String(n));
-  const yes = async () => {
-    await until("document.querySelector('.bar-yes:not(:disabled)')", "a yes can be given");
-    await js("document.querySelector('.bar-yes').click()");
-  };
+  const yes = () => press(".bar-yes");
 
   mkdirSync(WORK, { recursive: true });
   await director("new", "rain");
@@ -144,9 +142,9 @@ module.exports = async ({ app, win }) => {
   put("explore.md", "# We look for: what one drop can do\n");
   put("finds/lamp.json", JSON.stringify(kettle));
   await go("rain.explore", "document.querySelector('[data-thing=\"lamp\"] button')");
-  await js("document.querySelector('[data-thing=\"lamp\"] button').click()");
+  await press('[data-thing="lamp"] button');
   await until("document.querySelector('.bar-like')", "the find open");
-  await js("document.querySelector('.bar-like').click()");
+  await press(".bar-like");
   await until("document.querySelector('[data-thing=\"lamp\"]')", "the table again");
   const grown = answers(["a", "b"]).map((one, i) => (i === 0 ? { ...one, from: ["lamp"] } : one));
   await show("explore", { say: "Two films.", answers: grown });
@@ -221,7 +219,7 @@ module.exports = async ({ app, win }) => {
   page("film/index.html", "#28406b", slow);
   const making = clip("film/index.html", "film/film.mp4");
   await go("rain.cut", "document.querySelector('.seconds-ready')");
-  await shot("six-being-made", 1440, 900);
+  await shot("six-being-made", ...size);
   await making;
   const cut = { file: "film/film.mp4", credit: "One Tone, by nobody, CC0" };
   await show("cut", { say: "The whole film.", ...cut });
@@ -229,7 +227,7 @@ module.exports = async ({ app, win }) => {
   await type("oo dark.");
   await key("Enter");
   await expect("!document.querySelector('.bar-yes')", "no yes with a note");
-  await js("document.querySelector('.bar-change').click()");
+  await press(".bar-change");
   await until("document.querySelector('#said')", "the change sent");
   const changed = await heard();
   same(changed[0], "Film: change this, in the app.", "the change");
@@ -238,16 +236,16 @@ module.exports = async ({ app, win }) => {
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];
   await show("cut", { say: "The sky is lighter.", ...cut, asked });
-  await js("document.querySelector('.asked button').click()");
+  await press(".asked button");
   await until("document.querySelectorAll('.watch video').length === 2", "both rounds");
   await yes();
   same(await heard(), ["Film: yes, in the app."], "the last yes");
   await until("document.querySelector('.phone-copy video')?.readyState >= 2", "the phone copy");
   await pause(300);
-  await shot("six-done", 1440, 900);
+  await shot("six-done", ...size);
 
   // The steps in the bar lead back, by the keyboard and by the mouse, in a narrow window too.
-  await js("document.querySelector('.approvals button[title=Look]').focus()");
+  await tabTo(".approvals button[title=Look]");
   await key("Enter");
   await until("document.querySelector('.step').dataset.step === 'looks'", "Look again");
   for (const [width, height] of [
@@ -257,15 +255,11 @@ module.exports = async ({ app, win }) => {
   ]) {
     win().setContentSize(width, height);
     await until(`innerWidth === ${width}`, `${width} wide`);
-    const { x, y } = await js(`(() => {
-      const r = document.querySelector('.approvals button[title=Explore]').closest('li').getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    })()`);
-    await mouse("mouseMoved", x, y);
+    await hover(".approvals button[title=Explore]");
     await pause(250);
     await shot(`six-bar-${width}`, width, height);
     if (width !== 480) continue;
-    await press(x, y);
+    await press(".approvals button[title=Explore]");
     await until("document.querySelector('.step').dataset.step === 'explore'", "Explore again");
   }
 

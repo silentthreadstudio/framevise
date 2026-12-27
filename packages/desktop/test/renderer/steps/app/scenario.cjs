@@ -1,5 +1,5 @@
 /**
- * The first steps of a new film in the built app, at 480 and 1200 px, judged by keyboard. What the
+ * The first steps of a new film in the built app, at 480 px and in the window of the walks, judged by keyboard. What the
  * owner sends is read where it arrives.
  */
 const { readFileSync } = require("node:fs");
@@ -8,10 +8,13 @@ const lib = require("../../screening/app/lib.cjs");
 const hand = require("./hand.cjs");
 
 const { ROOT } = process.env;
-const HEIGHTS = { 480: 900, 1200: 800 };
 
 module.exports = async ({ app, win }) => {
   const { js, until, expect, go, shot, pause } = lib({ app, win });
+  const user = await hand(win(), pause);
+  const { key, type, selectAll, press, allInReach } = user;
+  const [WIDE, HIGH] = user.size;
+  const HEIGHTS = { 480: 900, [WIDE]: HIGH };
   const sent = () =>
     readFileSync(join(ROOT, "sent.jsonl"), "utf8")
       .trim()
@@ -32,7 +35,6 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type } = await hand(win(), pause);
   const focused = () =>
     js(`(() => {
       const e = document.activeElement;
@@ -89,7 +91,7 @@ module.exports = async ({ app, win }) => {
     ["long", "explore"],
     ["long", "plan"],
   ];
-  for (const width of [480, 1200]) {
+  for (const width of [480, WIDE]) {
     await size(width);
     await shot(`films-${width}`, width, HEIGHTS[width]);
     for (const [film, step] of pages) {
@@ -101,6 +103,7 @@ module.exports = async ({ app, win }) => {
       same(over, 0, `${film} ${step} slides sideways at ${width}`);
       const failed = await js("document.querySelector('.file-mark')?.textContent ?? null");
       same(failed, null, `${film} ${step}: a file`);
+      await allInReach(`${film} ${step}`);
       await shot(`${film}-${step}-${width}`, width, HEIGHTS[width]);
       const tall = await js("document.documentElement.scrollHeight");
       if (process.env.SHOTS && tall > HEIGHTS[width] + 40) {
@@ -108,12 +111,12 @@ module.exports = async ({ app, win }) => {
       }
       await size(width);
     }
-    await js("document.querySelector('.films-button').click()");
+    await press(".films-button");
     await until("document.querySelector('.film-row')", "all films again");
   }
 
   // Intent by keyboard: 3 picks, the first letter opens the bar on it, and the pick then changes.
-  await size(1200);
+  await size(WIDE);
   await opened("three", "intent");
   const yes = "document.querySelector('.bar-yes')";
   const field = "document.querySelector('.bar-text')";
@@ -135,15 +138,15 @@ module.exports = async ({ app, win }) => {
   await key("2", "2");
   await key("T", "T");
   await type("he dough, and the baker has the last word.");
-  await js("document.querySelector('button.bar-on').click()");
+  await press("button.bar-on");
   await until(
     `${writing} && document.querySelector('.bar-on').textContent === 'On the whole film'`,
     "made to be about all of it",
   );
-  await shot("written-1200", 1200, 800);
+  await shot("written-wide", WIDE, HIGH);
   await size(480);
   await shot("written-480", 480, 900);
-  await size(1200);
+  await size(WIDE);
   // Put away in the middle, and still there after a reload: the yes says that it takes it along.
   await key("Escape");
   await until("document.activeElement.matches('.bar-write')", "the bar keeps the keyboard");
@@ -154,7 +157,7 @@ module.exports = async ({ app, win }) => {
     "the open words too",
   );
   await tabTo("Yes, this one, with 2 notes");
-  await shot("keyboard-1200", 1200, 800);
+  await shot("keyboard-wide", WIDE, HIGH);
   await key("Enter");
   await until("document.querySelector('.bar-said')?.textContent === 'Sent'", "sent");
   same(
@@ -185,19 +188,19 @@ module.exports = async ({ app, win }) => {
     `['You said yes in the app', 'You picked: The dough', 'The dough, and the baker has the last word.', 'The lit window should be in every reading.'].every((words) => document.querySelector('#said').textContent.includes(words))`,
     "what was sent stays to be read",
   );
-  await shot("sent-1200", 1200, 800);
+  await shot("sent-wide", WIDE, HIGH);
   await size(480);
   await shot("sent-480", 480, 900);
 
   // The plan: a note on a row, kept over a visit elsewhere, changed in the list, and Change this.
-  await size(1200);
+  await size(WIDE);
   await opened("plan", "plan");
-  await js("document.querySelector('#row-7 .plan-cell p').click()");
+  await press("#row-7 .plan-cell p");
   await until(writing, "a press on the row opens the bar");
   await type("Shorter.");
   await opened("ways", "explore");
   await opened("plan", "plan");
-  await js("document.querySelector('.bar-write').click()");
+  await press(".bar-write");
   await until(`${writing} && ${field}.value === 'Shorter.'`, "the open words kept");
   // Six lines, and what he writes on is still in view over the bar.
   for (let i = 0; i < 6; i++) {
@@ -213,26 +216,26 @@ module.exports = async ({ app, win }) => {
     })()`,
     "the row over the bar, which stops growing",
   );
-  await shot("plan-lines-1200", 1200, 800);
+  await shot("plan-lines-wide", WIDE, HIGH);
   await key("Enter");
   await until("document.querySelector('#row-7 .pencil-said')", "the note on its row");
-  await js("document.querySelector('.bar-count').click()");
-  await js("document.querySelector('.bar-list [aria-label^=Change]').click()");
+  await press(".bar-count");
+  await press(".bar-list [aria-label^=Change]");
   await until(writing, "opened again from the list");
-  await js(`${field}.select()`);
+  await selectAll();
   await type("One second less.");
   await key("Enter");
-  await js("document.querySelector('#note-9').click()");
+  await press("#note-9");
   await type("Gone again.");
   await key("Enter");
-  await js("document.querySelector('.bar-count').click()");
-  await shot("plan-note-1200", 1200, 800);
+  await press(".bar-count");
+  await shot("plan-note-wide", WIDE, HIGH);
   await size(480);
   await shot("plan-note-480", 480, 900);
-  await size(1200);
-  await js("document.querySelector('.bar-list li:last-child [aria-label^=Delete]').click()");
+  await size(WIDE);
+  await press(".bar-list li:last-child [aria-label^=Delete]");
   await until("document.querySelectorAll('.bar-list li').length === 1", "one deleted");
-  await js("document.querySelector('.bar-change').click()");
+  await press(".bar-change");
   await until("document.querySelector('#said')", "the change sent");
   same(
     sent().slice(2),
@@ -245,7 +248,7 @@ module.exports = async ({ app, win }) => {
     ],
     "a change with a note on a row",
   );
-  await shot("changed-1200", 1200, 800);
+  await shot("changed-wide", WIDE, HIGH);
   await expect(
     "document.querySelector('#row-7 .pencil-said').textContent.includes('One second less.')",
     "the note stays on its row",
@@ -262,7 +265,7 @@ module.exports = async ({ app, win }) => {
     `document.querySelector('.bar-strip')?.textContent === 'Not sent. Nobody took this.' && ${field}.value === 'refuse this'`,
     "his words stay with the reason",
   );
-  await js(`${field}.select()`);
+  await selectAll();
   await type("Quiet at the end.");
   await key("Enter");
   await until("document.querySelector('.bar-said')", "taken");
@@ -292,7 +295,7 @@ module.exports = async ({ app, win }) => {
     "said",
   );
   await expect(`!document.querySelector('.plan-row') && ${writing}`, "nothing moved");
-  await shot("ready-writing-1200", 1200, 800);
+  await shot("ready-writing-wide", WIDE, HIGH);
   await key("Enter");
   await until(
     `document.querySelector('.plan-row') && ${yes}?.textContent === 'Yes, with 1 note'`,
@@ -300,7 +303,7 @@ module.exports = async ({ app, win }) => {
   );
   await opened("making", "intent");
   await until("document.querySelector('.bar-send')?.textContent === 'Go there'", "led there");
-  await js("document.querySelector('.bar-send').click()");
+  await press(".bar-send");
   await until("document.querySelector('.plan-row')", "there");
 
   // The table of Explore by keyboard: a thing opens and goes back to its place, and a like is sent.
@@ -314,17 +317,21 @@ module.exports = async ({ app, win }) => {
   await tabTo("thing-window");
   await key("Enter");
   await until("document.querySelector('.thing-page h1')?.textContent === 'One lit window'", "open");
-  await shot("looking-opened-1200", 1200, 800);
+  await shot("looking-opened-wide", WIDE, HIGH);
   await key("Escape");
   await until("document.activeElement.id === 'thing-window'", "back, with the keyboard on it");
   same(await js(place), lay, "where the table lies");
   await key("Enter");
   await until("document.querySelector('.bar-like')", "open again");
-  await js("document.querySelector('.bar-like').click()");
+  await press(".bar-like");
   await until(
     "document.querySelector('#thing-window') && !document.querySelector('.thing-page')",
     "back by itself",
   );
+  // In a small window the list is closed until he opens it.
+  if (await js("Boolean(document.querySelector('.side-key[aria-label=\"Show the list\"]'))")) {
+    await press(".side-key");
+  }
   await until(
     "document.querySelector('.side-groups [data-like] i')?.textContent === '1'",
     "counted",
@@ -332,26 +339,36 @@ module.exports = async ({ app, win }) => {
   same(sent().at(-1).body.at, { step: "explore", find: "window", mark: "like" }, "the like");
   // One song at a time, whichever key plays it.
   const songs = "[...document.querySelectorAll('.world audio')]";
-  await js("document.querySelectorAll('.world .play-key')[0].click()");
+  await press(".world .play-key");
   await until(`${songs}.some((song) => song.currentTime > 0.2)`, "the first song plays");
-  await js("document.querySelectorAll('.world .play-key')[1].click()");
+  await press(".world .play-key", { nth: 1 });
   await until(
     `${songs}.filter((song) => !song.paused).length === 1 && ${songs}[1].currentTime > 0.2`,
     "the second song alone",
   );
-  await js("document.querySelectorAll('.world .play-key')[1].click()");
+  await press(".world .play-key", { nth: 1 });
   await until(`${songs}.every((song) => song.paused)`, "it stops");
 
   // The films it could be: none is picked for him, and the table waits behind them.
   await opened("ways", "explore");
   await expect(`${yes}.disabled`, "no film is picked for him");
-  await js("document.querySelector('.side-back').click()");
+  await press(".side-back");
   await until("document.querySelector('.world .thing')", "the table again");
   await expect(`!${yes}`, "no yes to what he does not see");
 
   // Intent in two: a row is changed in its place with the keyboard, and goes with the yes.
   await opened("clear", "intent");
-  await js("document.querySelector('#row-2 .trait-key').focus()");
+  // With one row open, a press on the next one's button opens that one.
+  await press("#row-1 .trait-key");
+  await until("document.querySelector('#row-1[data-open]')", "a row opens");
+  await press("#row-2 .trait-key");
+  await until(
+    "document.querySelector('#row-2[data-open]') && !document.querySelector('#row-1[data-open]')",
+    "the next one instead",
+  );
+  await key("Escape");
+  await until("!document.querySelector('.trait[data-open]')", "all closed");
+  await user.tabTo("#row-2 .trait-key");
   await key("Enter");
   await until("document.activeElement.textContent === 'Wide'", "the row opens on what it is now");
   await key("Escape");
@@ -365,7 +382,7 @@ module.exports = async ({ app, win }) => {
   await key("Enter");
   await until(`${yes}?.textContent === 'Yes, with 1 change'`, "the change waits");
   await expect("document.querySelector('.sight-cut') !== null", "the picture is cut to it");
-  await js(`${yes}.click()`);
+  await press(".bar-yes");
   await until("document.querySelector('.said-block')", "answered");
   same(
     sent().at(-1).body,

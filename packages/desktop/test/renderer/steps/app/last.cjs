@@ -29,7 +29,8 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, drag, press } = await hand(win(), pause);
+  const { key, type, drag, press, tabTo, allInReach, home } = await hand(win(), pause);
+  await home();
   const both = async (name) => {
     for (const width of [1000, 1440]) {
       win().setContentSize(width, HEIGHTS[width]);
@@ -37,8 +38,11 @@ module.exports = async ({ app, win }) => {
       await pause(250);
       const over = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
       same(await js(over), 0, `${name} slides sideways at ${width}`);
+      await allInReach(name);
       await shot(`${name}-${width}`, width, HEIGHTS[width]);
     }
+    await home();
+    await allInReach(name);
   };
   const opened = (film, step) =>
     go(
@@ -52,17 +56,10 @@ module.exports = async ({ app, win }) => {
     const { stdout } = await promisify(execFile)(BUN, args, { env: process.env, timeout: 20_000 });
     return stdout.trim().split("\n").slice(0, -1);
   };
-  const box = (selector, i = 0) =>
-    js(`(() => {
-      const r = document.querySelectorAll(${JSON.stringify(selector)})[${i}].getBoundingClientRect();
-      return { x: r.x, y: r.y, w: r.width, h: r.height };
-    })()`);
   const text = (selector) =>
     js(`document.querySelector(${JSON.stringify(selector)}).textContent.trim()`);
-  const spot = (at, x, y) => [at.x + at.w * x, at.y + at.h * y];
   const send = async (button) => {
-    await until(`document.querySelector('.bar-${button}:not(:disabled)')`, `the ${button} key`);
-    await js(`document.querySelector('.bar-${button}').click()`);
+    await press(`.bar-${button}`);
     await until("document.querySelector('#said')", "the answer sent");
   };
   /** The numbers of the pictures that are on screen, read from the pictures themselves. */
@@ -117,7 +114,7 @@ module.exports = async ({ app, win }) => {
       "[...document.querySelectorAll('.watch video')].every((v) => v.currentTime > 0.5)",
       "all play",
     );
-    await press(...spot(await box(".looks .frame", 1), 0.5, 0.3));
+    await press(".looks .frame", { nth: 1, at: [0.5, 0.3] });
     await until("document.querySelectorAll('.looks > li')[1].matches('[data-picked]')", "picked");
     await expect(
       "[...document.querySelectorAll('.watch video')].every((v) => !v.paused)",
@@ -125,11 +122,11 @@ module.exports = async ({ app, win }) => {
     );
     await key(" ", " ");
     await both("look-tall-picked");
-    await js("document.querySelectorAll('.look-large')[1].click()");
+    await press(".look-large", { nth: 1 });
     await until("document.querySelector('.looks[data-large]')", "one large");
     await pause(300);
     await both("look-tall-large");
-    await js("document.querySelectorAll('.look-keys button')[1].click()");
+    await press(".look-keys button", { nth: 1 });
     await expect(
       "document.querySelector('[data-picked]').dataset.answer === 'grey'",
       "what is large is what a yes takes",
@@ -147,7 +144,7 @@ module.exports = async ({ app, win }) => {
     await opened("look-wide", "looks");
     await key("2", "2");
     await both("look-wide");
-    await js("document.querySelectorAll('.look-large')[1].click()");
+    await press(".look-large", { nth: 1 });
     await pause(300);
     await both("look-wide-large");
     // Without colours and letters their places are not there.
@@ -169,8 +166,15 @@ module.exports = async ({ app, win }) => {
       "both play",
     );
     await apart("two clips from the start");
-    await js("document.querySelectorAll('.hear')[1].click()");
+    await press(".hear", { nth: 1 });
     same(await js(sound), [false, true], "the other is heard");
+    // A press on the line of time jumps to its second.
+    const now = "Number(document.querySelector('.track-now').dataset.frame)";
+    await drag(".track .tl-lane .tl-track", [0.8, 0.5], [0.8, 0.5]);
+    await until(`${now} > 0`, "a press on the line jumps");
+    const there = Number(await js(now));
+    await drag(".track .tl-lane .tl-track", [0.3, 0.5], [0.3, 0.5]);
+    await until(`${now} > 0 && ${now} < ${there}`, "and back");
     // A jump holds them all on its picture; from there they go on together.
     await key("Home");
     await key("ArrowRight", undefined, true);
@@ -194,8 +198,7 @@ module.exports = async ({ app, win }) => {
     await frame(126);
     same(await numbers(), [63, 126], "the pictures themselves");
     // A drag marks the place, on the picture he saw.
-    const clip = await box(".frame", 1);
-    await drag(spot(clip, 0.25, 0.25), spot(clip, 0.5, 0.5));
+    await drag(".frame", [0.25, 0.25], [0.5, 0.5], { nth: 1 });
     await until("document.activeElement.matches('.bar-text')", "a note beside the place");
     await type("The light should start lower, here.");
     await both("moment-mark");
@@ -207,10 +210,10 @@ module.exports = async ({ app, win }) => {
     await key("T", "T");
     await type("oo still.");
     // Without the mouse: a place, moved to the right by an arrow key.
-    await js("document.querySelector('.bar-place').focus()");
+    await tabTo(".bar-place");
     await key("Enter");
     await key("ArrowRight");
-    await js("document.querySelector('.bar-text').focus()");
+    await tabTo(".bar-text", true);
     await key("Enter");
     await until("document.activeElement.matches('.watch')", "the keys are the player's again");
     await both("moment-noted");
@@ -229,9 +232,9 @@ module.exports = async ({ app, win }) => {
     await make("moment-one");
     await opened("moment-one", "moment");
     await both("moment-one");
-    await press(...spot(await box(".frame"), 0.5, 0.2));
+    await press(".frame", { at: [0.5, 0.2] });
     await until("!document.querySelector('.watch video').paused", "a press plays it");
-    await press(...spot(await box(".frame"), 0.5, 0.2));
+    await press(".frame", { at: [0.5, 0.2] });
     await until("document.querySelector('.watch video').paused", "a press stops it");
     await send("yes");
     same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
@@ -243,9 +246,8 @@ module.exports = async ({ app, win }) => {
     await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
     await both("film-first");
     // With a note, even a half-written one, the film cannot be ended by accident.
-    const picture = await box(".frame");
     await key("ArrowRight", undefined, true);
-    await drag(spot(picture, 0.25, 0.25), spot(picture, 0.75, 0.5));
+    await drag(".frame", [0.25, 0.25], [0.75, 0.5]);
     await until("document.activeElement.matches('.bar-text')", "a note on the film");
     await type("Too dark.");
     await expect("!document.querySelector('.bar-yes')", "no yes while he writes");
@@ -273,7 +275,7 @@ module.exports = async ({ app, win }) => {
     await opened("whole", "cut");
     await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
     await both("film-second");
-    await js("document.querySelectorAll('.asked button')[1].click()");
+    await press(".asked button", { nth: 1 });
     await until(
       "document.querySelectorAll('.watch video').length === 2 && [...document.querySelectorAll('.watch video')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
       "both rounds play from there",
@@ -292,8 +294,7 @@ module.exports = async ({ app, win }) => {
       "the same second",
     );
     await both("film-round");
-    const wide = await box(".looks > li:not([hidden]) .frame");
-    await drag(spot(wide, 0.5, 0.25), spot(wide, 0.75, 0.5));
+    await drag(".looks > li:not([hidden]) .frame", [0.5, 0.25], [0.75, 0.5]);
     await until("document.activeElement.matches('.bar-text')", "a note on this round");
     await type("Warmer, less white.");
     await key("Enter");
