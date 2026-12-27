@@ -60,6 +60,7 @@ export {
   pageFilmRunner,
 } from "./page-film.ts";
 export { declared, PEAKS, type Peak } from "./peaks.ts";
+export { inRow, PICTURE_KIND, type PictureInput, pictureRunner } from "./picture.ts";
 export { type PortPool, portPool } from "./ports.ts";
 export type { Exit, Proc, Spawn, SpawnOptions } from "./proc/index.ts";
 export type { RunContext, Runner, RunOptions, RunResult } from "./runner.ts";
