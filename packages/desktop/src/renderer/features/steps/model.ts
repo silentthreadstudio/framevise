@@ -11,6 +11,7 @@ import {
 } from "@framevise/spec";
 import type { Draft } from "../../shared/review/draft.ts";
 import { safeAddress } from "../../shared/review/Markdown.tsx";
+import { moment } from "../../shared/words.ts";
 
 /** The step of a new film that a gate id names; none for a film of the older steps. */
 export function stepOf(gateId: string): StepId | undefined {
@@ -63,23 +64,42 @@ export function sourceOf(written: string | undefined): { href: string; site: str
   return href ? { href, site: new URL(href).hostname.replace(/^www\./, "") } : undefined;
 }
 
-/** The step after this one, when there is one. */
-export const nextStep = (step: StepId): StepId | undefined => STEP_IDS[STEP_IDS.indexOf(step) + 1];
+/** The steps that are judged by eye and ear: pictures, clips and the film. */
+export const isWatched = (step: StepId) => step === "looks" || step === "moment" || step === "cut";
+
+/** The step after this one, when there is one. A look may settle the big moment with it. */
+export const nextStep = (step: StepId, sheet?: Sheet): StepId | undefined =>
+  STEP_IDS[STEP_IDS.indexOf(step) + (sheet?.alsoMoment ? 2 : 1)];
 
 /** What a yes does. The plan is also where one writes on the page. */
-export function onYes(step: StepId): string {
-  const next = nextStep(step);
+export function onYes(step: StepId, sheet?: Sheet): string {
+  const next = nextStep(step, sheet);
+  if (sheet?.alsoMoment) return "Yes settles the look and the big moment. The film comes next.";
   const goes = next ? `Yes goes on to ${STEP_NAMES[next]}.` : "Yes finishes the film.";
   return step === "plan" ? `Press a row to write on it. ${goes}` : goes;
 }
 
+/** How many notes go with the answer. */
+export const written = ({ pins = [], marks = [] }: Draft) =>
+  [...pins, ...marks].filter(({ text }) => text.trim()).length;
+
 /** Why a yes, or a change, cannot be sent yet. */
-export function missing(draft: Draft, choices: number): { yes?: string; change?: string } {
+export function missing(
+  draft: Draft,
+  choices: number,
+  step?: StepId,
+): { yes?: string; change?: string } {
   const said = draft.note.trim() !== "";
-  const noted = (draft.pins ?? []).some((pin) => pin.text.trim());
+  const noted = written(draft) > 0;
+  // What is seen side by side is chosen by its picture: words alone leave open which one.
+  const byPick = step === "looks" || step === "moment";
   return {
-    ...(choices > 0 && !draft.pick && !said
-      ? { yes: "Pick one, or say in your own words what you want." }
+    ...(choices > 0 && !draft.pick && (byPick || !said)
+      ? {
+          yes: byPick
+            ? "Pick one to say yes, or write what to change."
+            : "Pick one, or say in your own words what you want.",
+        }
       : {}),
     ...(said || noted ? {} : { change: "Write what to change, then press it again." }),
   };
@@ -92,7 +112,17 @@ export function answered({ verdict, from, brought }: Decision): string {
   return verdict === "approve" ? `You said yes${where}` : `You asked for a change${where}`;
 }
 
-/** What a note is on, as the owner sees it: an answer's title, a row's seconds and name. */
+/** Where a note is, as the owner sees it: what it is on, and its second. */
+export function spotOf(
+  { at, time }: { at?: NoteAt | undefined; time?: number | undefined },
+  sheet: Sheet,
+  rows: readonly string[][],
+): string | undefined {
+  const spots = [at && placeOf(at, sheet, rows), time === undefined ? undefined : moment(time)];
+  return spots.filter(Boolean).join(", ") || undefined;
+}
+
+/** What a note is on: an answer's title, a row's seconds and name. */
 export function placeOf(at: NoteAt, sheet: Sheet, rows: readonly string[][]): string | undefined {
   if (at.answer) return sheet.answers?.find(({ id }) => id === at.answer)?.title;
   if (at.row === undefined) return undefined;

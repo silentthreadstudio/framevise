@@ -3,7 +3,7 @@
  * picks it, and its line. Keys 1 to 3 pick too.
  */
 import type { SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 import { FileMedia, type Source } from "../../shared/review/Files.tsx";
 import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
 import { type Files, fileOf } from "./files.ts";
@@ -18,8 +18,12 @@ export function Choices(props: {
   /** Absent once the step is answered. */
   onPick?: ((id: string) => void) | undefined;
   pens: Pens;
+  /** What is watched is held by its player: its picture with the keys under it, and its notes. */
+  watched?: { picture(id: string): ReactNode; notes(id: string): ReactNode };
+  /** The one that has the page to itself. */
+  large?: string | undefined;
 }) {
-  const { step, answers, files, source, picked, onPick, pens } = props;
+  const { step, answers, files, source, picked, onPick, pens, watched, large } = props;
   const list = useRef<HTMLUListElement>(null);
   useNumberKeys(
     list,
@@ -27,15 +31,19 @@ export function Choices(props: {
     onPick,
   );
   const pictured = answers.some(({ file }) => file);
-  const tall = answers.every(({ file }) => {
-    const media = file && files.media.find(({ path }) => path === file);
-    return media && (media.h ?? 0) > (media.w ?? 0);
+  const ratios = answers.map(({ file }) => {
+    const { w = 0, h = 0 } = files.media.find(({ path }) => path === file) ?? {};
+    return w && h ? w / h : 2;
   });
+  const widest = Math.max(...ratios);
+  const shape = widest < 0.99 ? "tall" : widest < 1.2 ? "square" : "wide";
   return (
     <ul
       ref={list}
       className="choices"
-      data-pictures={pictured ? (tall ? "tall" : "wide") : undefined}
+      data-pictures={pictured ? shape : undefined}
+      data-watched={watched ? "" : undefined}
+      data-large={large === undefined ? undefined : ""}
       style={{ "--choices": answers.length } as CSSProperties}
     >
       {answers.map((answer, i) => {
@@ -49,15 +57,22 @@ export function Choices(props: {
             className="choice"
             data-picked={mine ? "" : undefined}
             data-open={onPick ? "" : undefined}
+            data-now={large === id ? "" : undefined}
             onClick={(event) => {
               const target = event.target as HTMLElement;
-              if (target.closest("button, textarea, a, video, audio, .pencil-note")) return;
+              if (
+                target.closest(
+                  "button, textarea, a, video, audio, .pencil-note, .frame, .clip-keys",
+                )
+              )
+                return;
               // Words being marked to copy are not a pick.
               if (!window.getSelection()?.isCollapsed) return;
               onPick?.(id);
             }}
           >
-            {pictured && (
+            {watched?.picture(id)}
+            {pictured && !watched && (
               <div className="choice-made" style={shapeOf(files.media, file)}>
                 {file && (
                   <FileMedia file={fileOf(files, file)} source={source} alt={`Picture: ${title}`} />
@@ -88,7 +103,11 @@ export function Choices(props: {
               {line}
             </p>
             <div className="choice-foot">
-              <Pencil at={{ step, answer: id }} on={title} pens={pens} />
+              {watched ? (
+                watched.notes(id)
+              ) : (
+                <Pencil at={{ step, answer: id }} on={title} pens={pens} />
+              )}
             </div>
           </li>
         );

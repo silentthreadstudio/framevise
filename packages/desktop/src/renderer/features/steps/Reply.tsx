@@ -2,12 +2,12 @@
  * The owner's answer, held at the bottom of the window: his words, and beside them the two ways to
  * send them. Once sent, the same place says what he sent and where he said it.
  */
-import { type Decision, type Note, ROOM_TEXT_MAX, type StepId } from "@framevise/spec";
+import { type Decision, type Note, ROOM_TEXT_MAX, type Sheet, type StepId } from "@framevise/spec";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Draft, putBack, type Update } from "../../shared/review/draft.ts";
 import { count } from "../../shared/review/model.ts";
 import { Button, Notice } from "../../shared/ui/index.ts";
-import { answered, missing, onYes } from "./model.ts";
+import { answered, missing, onYes, written } from "./model.ts";
 
 export const REPLY_ID = "reply";
 const WORDS_ID = "reply-words";
@@ -15,20 +15,22 @@ export const SAID_ID = "said";
 
 export function Reply(props: {
   step: StepId;
+  sheet: Sheet;
   draft: Draft;
   onDraft: Update;
   choices: number;
   picked: string | undefined;
   /** What a kept note is on, for a reader and for words put back. */
-  place(at: NonNullable<Draft["earlier"][number]["at"]>): string | undefined;
+  place(word: Draft["earlier"][number]): string | undefined;
   online: boolean;
   sending: boolean;
   error: string | undefined;
   onSend(verdict: "approve" | "changes"): void;
 }) {
-  const { step, draft, onDraft, choices, picked, place, online, sending, error, onSend } = props;
-  const lacks = missing(draft, choices);
-  const notes = (draft.pins ?? []).filter((pin) => pin.text.trim()).length;
+  const { step, sheet, draft, onDraft, choices, picked, place, online, sending, error, onSend } =
+    props;
+  const lacks = missing(draft, choices, step);
+  const notes = written(draft);
   const off = !online || sending;
   /** He pressed Change this with nothing written. */
   const [wordless, setWordless] = useState(false);
@@ -45,7 +47,7 @@ export function Reply(props: {
       : ((wordless ? lacks.change : undefined) ??
         lacks.yes ??
         (notes === 0
-          ? onYes(step)
+          ? onYes(step, sheet)
           : `Your ${notes === 1 ? "note goes" : `${notes} notes go`} with your answer.`));
   return (
     <form
@@ -65,7 +67,7 @@ export function Reply(props: {
             <summary>{count(draft.earlier.length, "thing")} you wrote and did not send</summary>
             <ul className="reply-list">
               {draft.earlier.map((word) => {
-                const on = word.at && place(word.at);
+                const on = place(word);
                 return (
                   <li key={word.key}>
                     <p className="said-before" dir="auto">

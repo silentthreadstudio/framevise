@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Decision, RoomFilmResponse } from "@framevise/spec";
+import type { Decision, RoomFilmResponse, RoomGate, Sheet, StepId } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FilmList } from "../../../src/renderer/features/films/index.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
@@ -7,15 +7,19 @@ import {
   answered,
   kindOf,
   missing,
+  onYes,
   placeOf,
   sourceOf,
+  spotOf,
 } from "../../../src/renderer/features/steps/model.ts";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
   type Draft,
+  type Mark,
   moveAside,
   settle,
   stampOf,
+  writeMark,
   writePin,
 } from "../../../src/renderer/shared/review/draft.ts";
 import { firstTable } from "../../../src/renderer/shared/review/Markdown.tsx";
@@ -140,6 +144,18 @@ describe("a step on screen", () => {
 });
 
 describe("the rules", () => {
+  test("a look or a clip is picked by its picture: words alone leave open which one", () => {
+    expect(missing(draft({ note: "Nice." }), 2, "looks").yes).toStartWith("Pick one");
+    expect(missing(draft({ pick: "a" }), 2, "moment").yes).toBeUndefined();
+    expect(missing(draft({ marks: [mark({})] }), 2, "moment").change).toBeUndefined();
+  });
+
+  test("a look that settles the big moment too says so, and goes on to the film", () => {
+    expect(onYes("looks", { say: "x", alsoMoment: true })).toBe(
+      "Yes settles the look and the big moment. The film comes next.",
+    );
+  });
+
   test("a yes needs a pick or words where there are answers; a change needs words or a note", () => {
     const at = { step: "intent", answer: "a" } as const;
     expect(missing(draft(), 0).yes).toBeUndefined();
@@ -188,6 +204,115 @@ describe("the rules", () => {
     expect([table?.before.trim(), table?.after.trim()]).toEqual(["# Plan", "End"]);
     expect(placeOf({ step: "plan", row: 2 }, { say: "x" }, table?.rows ?? [])).toBe("3-6, Three");
     expect(firstTable("| no | table |")).toBeUndefined();
+  });
+});
+
+const mark = (more: Partial<Mark>): Mark => ({
+  ...{ key: "m1", at: { step: "moment", answer: "slow" }, text: "Lower." },
+  ...more,
+});
+
+describe("notes at a second and on a place", () => {
+  test("a note is there from its first letter to its last", () => {
+    const once = writeMark(draft(), mark({ text: "L" }));
+    const twice = writeMark(writeMark(once, mark({})), mark({ key: "m2" }));
+    expect(twice.marks?.map(({ key, text }) => [key, text])).toEqual([
+      ["m1", "Lower."],
+      ["m2", "Lower."],
+    ]);
+    expect(writeMark(twice, mark({ text: "" })).marks?.map(({ key }) => key)).toEqual(["m2"]);
+  });
+
+  test("another round keeps the words and the second, and not a place in a picture that is gone", () => {
+    const region = { x: 1, y: 2, w: 3, h: 4 };
+    const { earlier } = moveAside(draft({ marks: [mark({ time: 2.1, region })] }), "two");
+    expect(earlier).toEqual([
+      { key: "m1", at: { step: "moment", answer: "slow" }, text: "Lower.", time: 2.1 },
+    ]);
+    const sheet: Sheet = {
+      say: "x",
+      answers: [{ id: "slow", title: "Like a sunrise", line: "Slow." }],
+    };
+    expect(spotOf(earlier[0] ?? {}, sheet, [])).toBe("Like a sunrise, 0:02.10");
+  });
+
+  test("they are sent with the round he saw, before the answer with the same round", async () => {
+    const detail = detailOf("three");
+    const sent: unknown[] = [];
+    const room = {
+      film: async () => detail,
+      note: async (note: unknown) => sent.push(note),
+      decide: async (_: string, decision: unknown) => sent.push(decision),
+    } as unknown as RoomClient;
+    const region = { x: 420, y: 100, w: 440, h: 400 };
+    await send({
+      client: room,
+      film: "three",
+      gateId: "three.intent",
+      verdict: "changes",
+      round: 2,
+      draft: {
+        ...writePin(draft(), { step: "moment", answer: "cut" }, "All of it."),
+        marks: [mark({ time: 2.1, region }), mark({ key: "m2", text: " " })],
+        on: stampOf(detail, "three.intent"),
+      },
+      sent: () => {},
+    });
+    expect(sent).toEqual([
+      { film: "three", text: "All of it.", at: { step: "moment", answer: "cut", round: 2 } },
+      {
+        ...{ film: "three", text: "Lower.", time: 2.1, region },
+        at: { step: "moment", answer: "slow", round: 2 },
+      },
+      { verdict: "changes", round: 2 },
+    ]);
+  });
+});
+
+/** `plan` with one more step waiting, shown twice when `earlier` is there. */
+function watched(step: StepId, sheet: Sheet, earlier = false): RoomFilmResponse {
+  const detail = structuredClone(detailOf("plan"));
+  const media = ["a.mp4", "b.mp4", "film.mp4"].map((path) => ({
+    ...{ path, w: 1280, h: 720, seconds: 3 },
+    sound: path !== "b.mp4",
+  }));
+  const submission = (round: number) => ({
+    files: media.map(({ path }) => ({ path, kind: "video" as const, bytes: 9 })),
+    truncated: false,
+    shown: { round, sheet, media },
+  });
+  detail.gates.push({
+    gate: { gate_id: `plan.${step}`, stage: step, status: "pending" },
+    submission: submission(earlier ? 2 : 1),
+    ...(earlier ? { earlier: [submission(1)] } : {}),
+  } satisfies RoomGate);
+  return detail;
+}
+
+describe("what is watched", () => {
+  const answers = [
+    { id: "a", title: "At once", line: "Dark, and then light.", file: "a.mp4" },
+    { id: "b", title: "Like a sunrise", line: "We see it coming.", file: "b.mp4" },
+  ];
+  const trade =
+    /\b(scenes?|takes?|sketch(es)?|animatic|styleframes?|beat|gate|stage|submission)\b/i;
+
+  test("clips stand side by side, each with its sound, a pencil and its pick", () => {
+    const html = read(
+      page("plan.looks", watched("looks", { say: "Two.", answers, alsoMoment: true })),
+    );
+    expect(html).toContain("Your pick settles two things: the look, and the big moment.");
+    expect(html).toContain("No sound of Like a sunrise");
+    expect(html).toContain("Note on At once");
+    expect(html).not.toMatch(trade);
+  });
+
+  test("the film offers the round before, and no word of how it is made", () => {
+    const sheet = { say: "The whole film.", file: "film.mp4" };
+    const html = read(page("plan.cut", watched("cut", sheet, true)));
+    expect(html).toContain("Round 1 Round 2");
+    expect(html).not.toMatch(trade);
+    expect(read(page("plan.cut", watched("cut", sheet)))).not.toContain("Round 1");
   });
 });
 
