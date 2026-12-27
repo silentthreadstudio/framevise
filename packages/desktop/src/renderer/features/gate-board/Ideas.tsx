@@ -7,12 +7,12 @@ import type { GateOption, RoomFile, RoomSubmission } from "@framevise/spec";
 import { type CSSProperties, useEffect, useRef } from "react";
 import { FileMedia, type Source, TextBody, useText } from "../../shared/review/Files.tsx";
 import { CONCEPT_FILE, type Idea, ideaPictures, readIdeas } from "../../shared/review/ideas.ts";
+import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
 import { Button, Notice } from "../../shared/ui/index.ts";
 import { doubt, ideaTitle } from "../../shared/words.ts";
 import { recordPath, SketchState, type Told } from "./Sketches.tsx";
 
 const ideaId = (id: string) => `idea-${id}`;
-const pickId = (id: string) => `pick-${id}`;
 
 export const IDEAS_UNREAD =
   "concept.json could not be read as ideas, so it is shown as written, with no critic's word.";
@@ -54,29 +54,8 @@ export function Ideas(props: IdeasProps) {
   const judged = Boolean(submission?.critics);
 
   const list = useRef<HTMLDivElement>(null);
-  const keys = useRef({ cards, onPick });
-  keys.current = { cards, onPick };
-  useEffect(() => {
-    const press = (event: KeyboardEvent) => {
-      const { cards, onPick } = keys.current;
-      const card = cards[Number(event.key) - 1];
-      if (!onPick || !card || event.metaKey || event.ctrlKey || event.altKey || event.repeat)
-        return;
-      const target = event.target as HTMLElement;
-      // A digit typed into a note is a digit; a screen that is shut takes no keys.
-      if (
-        target.closest("textarea, input:not([type=range]), select") ||
-        list.current?.closest("[inert]")
-      )
-        return;
-      event.preventDefault();
-      onPick(card.id);
-      // Focus goes with the pick, so the card is brought into view and read out with its doubts.
-      document.getElementById(pickId(card.id))?.focus();
-    };
-    window.addEventListener("keydown", press);
-    return () => window.removeEventListener("keydown", press);
-  }, []);
+  const ids = cards.map((card) => card.id);
+  useNumberKeys(list, ids, onPick);
 
   return (
     <>
