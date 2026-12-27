@@ -304,7 +304,7 @@ describe("the host's question", () => {
     await r.decide("intent", { verdict: "approve", pick: "a" });
     assert.match(await r.host.go("fv-scout"), /Open the skill fv-explore first/);
     await r.through("explore");
-    assert.match(await r.host.go("fv-scout"), /nobody else works/);
+    assert.match(await r.host.go("fv-scout"), /fv-scout has no work in Film Plan/);
   });
 
   test("lets the animator work once the look is open, and the film cannot be shown yet", async () => {

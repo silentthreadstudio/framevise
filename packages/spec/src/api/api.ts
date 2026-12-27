@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Box, FilePath, FormatId, Path, Slug, TextLine, VISIBLE } from "../film/common.ts";
 import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
+import { MomentOrder } from "../steps/plan.ts";
 import { NoteAt, RowChange, Shown } from "../steps/sheet.ts";
 
 export const PROTOCOL = 0;
@@ -179,6 +180,8 @@ export const Decision = z.strictObject({
   brought: z.literal(true).optional(),
   /** Of a new film's step: the rows of its sheet that he changed. */
   changes: z.array(RowChange).min(1).optional(),
+  /** Of the film plan: its moments in the order he wants, where that is another one. */
+  moments: MomentOrder.optional(),
 });
 export type Decision = z.infer<typeof Decision>;
 

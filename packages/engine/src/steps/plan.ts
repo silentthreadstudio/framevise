@@ -1,0 +1,256 @@
+/**
+ * The film plan between the Director, the user and the makers: what of it can be read while it is
+ * written, the user's own order put into the sheet, and `plan.md`, the one page that whoever makes a
+ * part of the film reads.
+ */
+import { randomBytes } from "node:crypto";
+import { lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { extname } from "node:path";
+import {
+  addedTitle,
+  FilePath,
+  inSeconds,
+  lengthOf,
+  MOMENTS_MAX,
+  type MomentOrder,
+  momentsNow,
+  type PlanDraft,
+  type RoomDecideRequest,
+  rowKind,
+  type Sheet,
+  SheetMoment,
+  SheetRow,
+  type ShownMedia,
+  stamp,
+} from "@framevise/spec";
+import { filmPath } from "../film/confine.ts";
+import { readFilmFile } from "../film/read.ts";
+import { probe } from "../media/index.ts";
+import { KINDS } from "./shown.ts";
+
+const SHEET = "show/plan.json";
+const PAGE = "plan.md";
+/** By this line framevise knows the page as its own. */
+const OURS =
+  "<!-- framevise wrote this page from show/plan.json, with the user's yes. What is decided later goes below. -->";
+
+type Json = Record<string, unknown>;
+
+function written(dir: string): Json | undefined {
+  try {
+    const raw: unknown = JSON.parse(readFilmFile(dir, SHEET, 256 * 1024).toString("utf8"));
+    return typeof raw === "object" && raw !== null && !Array.isArray(raw)
+      ? (raw as Json)
+      : undefined;
+  } catch {
+    // Not there yet, or half written.
+    return undefined;
+  }
+}
+
+function put(dir: string, path: string, text: string): void {
+  const beside = filmPath(dir, `${path}.${randomBytes(4).toString("hex")}`);
+  writeFileSync(beside, text, { flag: "wx" });
+  renameSync(beside, filmPath(dir, path));
+}
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+export interface Drafts {
+  /** What of the plan can be read already; undefined before its first moment. */
+  read(): Promise<PlanDraft | undefined>;
+  /** The moments of it, without a look at their files. */
+  moments(): SheetMoment[];
+}
+
+export function openDrafts(dir: string): Drafts {
+  /** What was measured of a file, by its path and its last change. */
+  const known = new Map<string, ShownMedia | undefined>();
+  const measured = async (path: string): Promise<ShownMedia | undefined> => {
+    const kind = KINDS[extname(path).toLowerCase()];
+    if (kind !== "picture" && kind !== "sound") return undefined;
+    let key: string;
+    try {
+      const { mtimeMs, size } = lstatSync(filmPath(dir, path));
+      if (size === 0) return undefined;
+      key = `${path} ${mtimeMs} ${size}`;
+    } catch {
+      return undefined;
+    }
+    if (known.has(key)) return known.get(key);
+    let of: ShownMedia | undefined;
+    try {
+      const { video, duration } = await probe(filmPath(dir, path));
+      if (kind === "sound") of = duration > 0 ? { path, seconds: duration } : undefined;
+      else if (video?.w && video.h) of = { path, w: video.w, h: video.h };
+    } catch {
+      // It may still be on its way.
+      return undefined;
+    }
+    if (known.size > 200) known.clear();
+    known.set(key, of);
+    return of;
+  };
+  const momentsIn = (raw: Json | undefined) =>
+    list(raw?.moments)
+      .flatMap((one) => SheetMoment.safeParse(one).data ?? [])
+      .slice(0, MOMENTS_MAX);
+  return {
+    moments: () => momentsIn(written(dir)),
+    read: async () => {
+      const raw = written(dir);
+      const moments = momentsIn(raw);
+      if (moments.length === 0) return undefined;
+      const rows = list(raw?.rows)
+        .flatMap((row) => SheetRow.safeParse(row).data ?? [])
+        .slice(0, 6);
+      const sound = FilePath.safeParse(raw?.sound).data;
+      const say = typeof raw?.say === "string" && /\S/.test(raw.say) ? raw.say.trim() : undefined;
+      const files = new Set([
+        ...moments.map(({ file }) => file),
+        ...rows.flatMap((row) => [row.file, ...(row.others ?? []).map(({ file }) => file)]),
+        sound,
+      ]);
+      const media: ShownMedia[] = [];
+      for (const file of files) {
+        const one = file && (await measured(file));
+        if (one) media.push(one);
+      }
+      return {
+        ...(say ? { say: say.slice(0, 8_000) } : {}),
+        ...(rows.length > 0 ? { rows } : {}),
+        ...(sound ? { sound } : {}),
+        moments,
+        media,
+      };
+    },
+  };
+}
+
+/** `value` with the film's new length in place of the old number, as it is written. */
+const withLength = (value: string, seconds: number) =>
+  value.replace(/\d+(?:[.,]\d+)?/, String(seconds));
+
+/**
+ * Puts into the Director's own sheet what the user changed of the round `shown`, so that nobody has
+ * to copy it by hand. False where the sheet is not that round any more.
+ */
+export function applyOrder(
+  dir: string,
+  shown: Sheet,
+  order: MomentOrder | undefined,
+  changes: NonNullable<RoomDecideRequest["changes"]>,
+): boolean {
+  const raw = written(dir);
+  const moments = list(raw?.moments) as Json[];
+  const same =
+    raw !== undefined &&
+    moments.length === shown.moments?.length &&
+    moments.every((one, i) => one?.title === shown.moments?.[i]?.title);
+  if (!raw || !same) return false;
+  const next: Json = { ...raw };
+  const rows = (list(raw.rows) as Json[]).map((row) => ({ ...row }));
+  if (order) {
+    let added = 0;
+    next.moments = order.map((one) => {
+      if ("of" in one) {
+        const own = moments[one.of - 1] ?? {};
+        return one.seconds === undefined ? own : { ...own, seconds: one.seconds };
+      }
+      added++;
+      const see = one.see ?? "The user wants a moment here, and did not say what happens in it.";
+      return { title: addedTitle(one.see), seconds: one.seconds, file: free(dir, added), see };
+    });
+    const at = shown.rows?.findIndex((row) => rowKind(row) === "length") ?? -1;
+    const length = rows[at];
+    if (length) length.value = withLength(String(length.value), lengthOf(next.moments as never));
+  }
+  for (const { row, value } of changes) {
+    const own = rows[row - 1];
+    if (!own || own.value === value) continue;
+    const others = list(own.others) as Json[];
+    const taken = others.find((other) => other.value === value);
+    const was = { value: own.value, ...(own.file ? { file: own.file } : {}) };
+    own.value = value;
+    delete own.file;
+    if (taken?.file) own.file = taken.file;
+    if (taken) own.others = others.map((other) => (other === taken ? was : other));
+  }
+  if (rows.length > 0) next.rows = rows;
+  put(dir, SHEET, `${JSON.stringify(next, null, 2)}\n`);
+  return true;
+}
+
+/** A name for a sketch that nobody has drawn yet. */
+function free(dir: string, n: number): string {
+  for (let i = n; ; i++) {
+    const path = `tried/plan-new-${i}.png`;
+    if (!lstatSync(filmPath(dir, path), { throwIfNoEntry: false })) return path;
+  }
+}
+
+const cell = (text: string | undefined) => (text ?? "").replace(/\s+/g, " ").replaceAll("|", "\\|");
+
+/**
+ * Writes the plan with the user's yes for the makers. A page that somebody wrote by hand is kept
+ * beside it, as `plan-before.md`.
+ */
+export function writePage(
+  dir: string,
+  of: {
+    title: string | undefined;
+    /** The round he said yes to, and the files it was made from, where these can be told. */
+    sheet: Sheet;
+    order: MomentOrder | undefined;
+    /** The rows as he changed them, by name. */
+    rows: ReadonlyMap<string, string>;
+    /** What else he said: his answer to the question, his notes. */
+    said: readonly string[];
+  },
+): void {
+  const { title, sheet, order, rows, said } = of;
+  const { moments = [], weak, sound } = sheet;
+  const own = written(dir);
+  const now = momentsNow(moments, order ?? moments.map((_, i) => ({ of: i + 1 })));
+  const length = sheet.rows?.find((row) => rowKind(row) === "length");
+  const lines = [
+    OURS,
+    `# ${title ?? "The film"}: the plan`,
+    "",
+    sheet.say,
+    "",
+    ...(sheet.rows ?? []).map((row) => {
+      const value =
+        rows.get(row.name) ??
+        (row === length && order ? withLength(row.value, lengthOf(now)) : row.value);
+      return `- ${row.name}: ${value}`;
+    }),
+    "",
+    "| Seconds | Moment | We see | We hear | It becomes | Sketch |",
+    "|---|---|---|---|---|---|",
+    ...now.map(({ title: name, see, seconds, at, moment }) => {
+      const words = [cell(see ?? "not said yet"), cell(moment?.hear), cell(moment?.becomes)];
+      const big = moment?.big ? " (the big moment)" : "";
+      return `| ${stamp(at)} to ${stamp(at + seconds)}, ${inSeconds(seconds)} | ${cell(name)}${big} | ${words.join(" | ")} | ${moment?.file ?? "none yet"} |`;
+    }),
+    "",
+    ...(sound
+      ? [
+          `Its sound: ${typeof own?.sound === "string" ? own.sound : sound}, from the film's first second.${
+            order ? " **The user changed the moments since: it is not cut to them yet.**" : ""
+          }`,
+          "",
+        ]
+      : []),
+    ...(weak ? [`Not sure yet: ${weak}`, ""] : []),
+    ...(said.length > 0 ? ["What the user said to it:", ...said.map((one) => `- ${one}`), ""] : []),
+  ];
+  let there: string | undefined;
+  try {
+    there = readFileSync(filmPath(dir, PAGE), "utf8");
+  } catch {
+    // The first one.
+  }
+  if (there !== undefined && !there.startsWith(OURS)) put(dir, "plan-before.md", there);
+  put(dir, PAGE, lines.join("\n"));
+}

@@ -4,6 +4,8 @@
  */
 import {
   FormatId,
+  inSeconds,
+  lengthOf,
   type Miss,
   rowKind,
   Sheet,
@@ -13,7 +15,7 @@ import {
 } from "@framevise/spec";
 import { readFilmFile } from "../film/read.ts";
 import { RefusalError } from "../process/refusal.ts";
-import { STEPS } from "./order.ts";
+import { MOMENT, STEPS } from "./order.ts";
 
 /** The most a sheet may hold, in bytes. */
 const SHEET_MAX = 256 * 1024;
@@ -24,10 +26,12 @@ type Json = Record<string, unknown>;
 const FIELDS = Object.keys(Sheet.shape) as Field[];
 /** The fields of one step alone; the others belong to every step. */
 const OWN: Partial<Record<Field, readonly StepId[]>> = {
-  answers: ["intent", "explore", "looks", "moment"],
+  answers: ["intent", "explore", "plan", "looks", "moment"],
   found: ["explore"],
   pictures: ["intent"],
-  rows: ["intent"],
+  rows: ["intent", "plan"],
+  moments: ["plan"],
+  sound: ["plan"],
   title: ["intent"],
   format: ["intent"],
   page: ["plan"],
@@ -63,6 +67,24 @@ const MEANT: Record<string, string> = {
   values: "others",
   sound: "file",
   name: "title",
+  shots: "moments",
+  scenes: "moments",
+  beats: "moments",
+  frames: "moments",
+  sketch: "file",
+  duration: "seconds",
+  length: "seconds",
+  secs: "seconds",
+  wesee: "see",
+  shows: "see",
+  what: "see",
+  wehear: "hear",
+  itbecomes: "becomes",
+  turnsinto: "becomes",
+  next: "becomes",
+  song: "sound",
+  music: "sound",
+  audio: "sound",
 };
 
 const short = (value: unknown) => {
@@ -175,6 +197,7 @@ const INSIDE: Record<string, readonly string[]> = {
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
   others: ["value", "file"],
+  moments: ["title", "seconds", "file", "see", "hear", "becomes", "big"],
 };
 
 /** The field that `key` was meant for. */
@@ -202,7 +225,11 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return plain || "a";
     }
     case "title":
-      return text ? oneLine(text).slice(0, 200) : inside ? "A short name" : "The film's name";
+      return text
+        ? oneLine(text).slice(0, inside ? 40 : 200)
+        : inside
+          ? "A short name"
+          : "The film's name";
     case "line":
       return text ? oneLine(text) : "One sentence.";
     case "ask":
@@ -235,7 +262,17 @@ function better(field: string, value: unknown, inside: boolean): unknown {
     case "from":
       return typeof value === "string" ? [value] : ["ball"];
     case "suggested":
+    case "big":
       return true;
+    case "seconds":
+      return Number.parseFloat(String(value)) > 0 ? Number.parseFloat(String(value)) : 4;
+    case "see":
+      return text ? oneLine(text).slice(0, 300) : "What a camera would see.";
+    case "hear":
+    case "becomes":
+      return text ? oneLine(text).slice(0, 300) : "In a few words.";
+    case "sound":
+      return "tried/song-cut.wav";
     case "rows":
       return Array.isArray(value) && value.length > 0
         ? value.slice(0, 6)
@@ -332,6 +369,77 @@ function intentFaults(sheet: Sheet): Miss[] {
 const example = (id: string, file: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file ? `, "file": "${file}"` : ""} }`;
 
+/** The longest sentence that is read as a headline. */
+const HEADLINE = 160;
+
+/** What keeps the plan from being the film in moments. */
+function planFaults(sheet: Sheet): Miss[] {
+  const { say, moments, rows = [], answers = [], ask, page } = sheet;
+  if (!moments) {
+    return [
+      write(
+        "The film plan is the film in moments, each with a quick grey sketch.",
+        `"moments": [${MOMENT}, …]`,
+      ),
+      ...(page ? [{ message: 'Take "page" out: framevise writes plan.md from the moments.' }] : []),
+    ];
+  }
+  const misses: Miss[] = [];
+  if (page) {
+    misses.push({ message: 'Take "page" out: framevise writes plan.md from the moments.' });
+  }
+  if (oneLine(say).length > HEADLINE) {
+    misses.push({
+      message: `"say" is the film in one sentence, at most ${HEADLINE} letters, and it has ${oneLine(say).length}. What happens in a moment goes into its "see".`,
+    });
+  }
+  const big = moments.filter((one) => one.big).length;
+  if (big !== 1) {
+    misses.push({
+      message: `One of the moments is the big one and has "big": true; here ${big === 0 ? "none has" : `${big} have`} it.`,
+    });
+  }
+  const files = moments.map(({ file }) => file);
+  for (const [i, file] of files.entries()) {
+    if (files.indexOf(file) === i) continue;
+    misses.push({
+      message: `The moments ${files.indexOf(file) + 1} and ${i + 1} have the same sketch, ${file}. Each has its own.`,
+    });
+  }
+  const all = lengthOf(moments);
+  const row = rows.find((one) => rowKind(one) === "length");
+  const said = Number(/\d+(?:[.,]\d+)?/.exec(row?.value ?? "")?.[0]?.replace(",", "."));
+  if (!row) {
+    misses.push(
+      write(
+        "The film's length is missing in the rows.",
+        `"rows": [{ "name": "Length", "value": "${inSeconds(all)}" }, …]`,
+      ),
+    );
+  } else if (said !== all) {
+    misses.push(
+      write(
+        `The moments last ${inSeconds(all)} together, and "${row.name}" says ${row.value}.`,
+        line("value", row.value.replace(/\d+(?:[.,]\d+)?/, String(all))),
+      ),
+    );
+  }
+  if (answers.some((a) => a.file)) {
+    misses.push({
+      message: 'The answers on the film plan are words. Take "file" out of them.',
+    });
+  }
+  if (answers.length > 0 && answers.filter((a) => a.suggested).length !== 1) {
+    misses.push({ message: 'One of the answers has "suggested": true, the one you would take.' });
+  }
+  if (answers.length === 1 || (answers.length > 0 && ask === undefined)) {
+    misses.push({
+      message: 'A question has "ask" and two or three "answers"; else it has neither.',
+    });
+  }
+  return misses;
+}
+
 /** How many answers a step takes, and what else it cannot be shown without. */
 function counts(sheet: Sheet, step: StepId): Miss[] {
   const { answers = [] } = sheet;
@@ -363,7 +471,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
   }
   const ways = step === "intent" && answers.length > 1 && answers.some((a) => a.file);
   for (const [i, a] of answers.entries()) {
-    if (step !== "intent" && step !== "explore" && a.suggested) {
+    if (!["intent", "explore", "plan"].includes(step) && a.suggested) {
       misses.push({
         message: `In "answers", number ${i + 1}: "suggested" belongs to Intent's question. Take it out.`,
       });
@@ -373,7 +481,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
         message: `In "answers", number ${i + 1}: "from" belongs to Explore. Take it out.`,
       });
     }
-    if (a.line === undefined && (step !== "intent" || ways)) {
+    if (a.line === undefined && step !== "plan" && (step !== "intent" || ways)) {
       misses.push(
         write(`In "answers", number ${i + 1}: "line" is missing.`, line("line", "One sentence.")),
       );
@@ -391,9 +499,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       ),
     );
   }
-  if (step === "plan" && sheet.page !== "plan.md") {
-    misses.push(write("The film plan is one page, plan.md.", line("page", "plan.md")));
-  }
+  if (step === "plan") misses.push(...planFaults(sheet));
   if (step === "cut" && sheet.file === undefined) {
     misses.push(write("The film itself is missing.", line("file", "film/film.mp4")));
   }
@@ -426,38 +532,4 @@ export function tableRows(text: string): { head: string[]; rows: string[][]; at:
     rows.push(cells(l));
   }
   return { head: cells(all[rule - 1] ?? ""), rows, at: rule + 2 };
-}
-
-const COLUMNS = ["Seconds", "Moment", "We see", "Why it happens, and what it becomes", "We hear"];
-
-/** What keeps the plan's page from being read as a film in rows. */
-export function planFaults(text: string): Miss[] {
-  const { head, rows, at } = tableRows(text);
-  const table = `| ${COLUMNS.join(" | ")} |`;
-  if (rows.length === 0) {
-    return [
-      write("plan.md has no table with the film in rows.", `${table}\n|---|---|---|---|---|`),
-    ];
-  }
-  if (head.length !== COLUMNS.length) {
-    return [write(`The table in plan.md has ${head.length} columns, not five.`, table)];
-  }
-  const misses: Miss[] = [];
-  if (rows.length < 3 || rows.length > 12) {
-    const is = rows.length === 1 ? "is one row" : `are ${rows.length} rows`;
-    misses.push({
-      message: `The film plan has 3 to 12 rows, one for each thing that happens; here ${is}.`,
-    });
-  }
-  for (const [i, row] of rows.entries()) {
-    if (row.length === COLUMNS.length) continue;
-    const five = COLUMNS.map((_, c) => row[c] || "…");
-    misses.push(
-      write(
-        `Row ${i + 1} of the table (line ${at + i} of plan.md) has ${row.length} columns, not five.`,
-        `| ${five.join(" | ")} |`,
-      ),
-    );
-  }
-  return misses;
 }

@@ -26,7 +26,7 @@ import { filmPath } from "../film/confine.ts";
 import { probe } from "../media/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { heard } from "./heard.ts";
-import { PAGES, planFaults } from "./sheet.ts";
+import { PAGES } from "./sheet.ts";
 
 export type Kind = "picture" | "clip" | "sound" | "font" | "page";
 
@@ -109,6 +109,13 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
           : [],
       ),
     ),
+    ...(sheet.moments ?? []).map(({ file, title }, i) => ({
+      ...{ file, as: `moment-${i + 1}`, kinds: ["picture"] as const },
+      of: `The moment ${i + 1}, "${title}"`,
+    })),
+    ...(sheet.sound
+      ? [{ file: sheet.sound, as: "sound", kinds: ["sound"] as const, of: "The song or voice" }]
+      : []),
     ...(sheet.found ?? []).flatMap((f, i) =>
       f.file
         ? [
@@ -230,7 +237,6 @@ export async function copyShown(
       if (kind === "page") {
         const text = readFileSync(to, "utf8");
         if (!/\S/.test(text)) misses.push({ message: `${file} is empty. Write it first.` });
-        else if (step === "plan" && !options.brought) misses.push(...planFaults(text));
       }
       chmodSync(to, 0o444);
       copies.set(file, path);
@@ -271,6 +277,8 @@ function named(sheet: Sheet, copies: ReadonlyMap<string, string>): Sheet {
     ...(sheet.answers ? { answers: sheet.answers.map(copied) } : {}),
     ...(sheet.found ? { found: sheet.found.map(copied) } : {}),
     ...(sheet.pictures ? { pictures: sheet.pictures.map(copied) } : {}),
+    ...(sheet.moments ? { moments: sheet.moments.map(copied) } : {}),
+    ...(sheet.sound ? { sound: copies.get(sheet.sound) ?? sheet.sound } : {}),
     ...(sheet.rows
       ? {
           rows: sheet.rows.map((row) => ({

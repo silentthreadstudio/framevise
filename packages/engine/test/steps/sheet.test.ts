@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe } from "node:test";
 import type { RoomFilmResponse } from "@framevise/spec";
 import { test } from "../helpers/spawning.ts";
-import { PLAN, png, refusal, rig } from "./rig.ts";
+import { png, refusal, rig } from "./rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
 beforeEach(async () => {
@@ -73,16 +73,16 @@ test("a pick and notes from the app come back from wait word for word", async ()
   ]);
 
   await r.show("plan");
-  const row = (n: number) => ({ film: "lio", text: "Too long", at: { step: "plan", row: n } });
-  assert.match(String((await r.app("notes", row(4))).body.message), /3 rows, and no row 4/);
-  assert.equal((await r.app("notes", row(2))).status, 200);
+  const on = (n: number) => ({ film: "lio", text: "Too long", at: { step: "plan", moment: n } });
+  assert.match(String((await r.app("notes", on(4))).body.message), /has no moment 4/);
+  assert.equal((await r.app("notes", { ...on(2), time: 2 })).status, 200);
   await r.decide("plan", { verdict: "changes" });
   const second = await r.client.stepWait({ film: r.dir });
   assert.ok(second.status === "answered");
   assert.equal(second.answer.verdict, "changes");
   assert.deepEqual(second.answer.lines, [
     "Film Plan: change this, in the app.",
-    "Note on row 2 (The run): Too long",
+    "Note on moment 2 (The run), at second 2: Too long",
   ]);
 });
 
@@ -130,17 +130,6 @@ describe("a sheet that cannot be shown", () => {
       assert.match(await refused("intent", text), new RegExp(corrected));
     });
   }
-
-  test("with a plan that is no film in rows names the row", async () => {
-    await r.through("intent");
-    await r.through("explore");
-    r.sheet("plan");
-    r.put("plan.md", PLAN.replace(" | drops |", " |"));
-    const film = { film: r.dir, step: "plan" } as const;
-    assert.match(await refusal(r.client.stepShow(film)), /Row 1 .* has 4 columns, not five/);
-    r.put("plan.md", "Just words.");
-    assert.match(await refusal(r.client.stepShow(film)), /no table with the film in rows/);
-  });
 });
 
 test("the film is shown in full size and with its sound, or with the user's own words for none", async () => {

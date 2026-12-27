@@ -26,6 +26,12 @@ const sheet = (rest: string) => `{ "say": "What the user should read, in plain w
 const two = (ext: string) =>
   `"answers": [${answer("a", `tests/a.${ext}`)}, ${answer("b", `tests/b.${ext}`)}], "ask": "Which one?"`;
 
+/** One moment of the film plan. */
+export const MOMENT =
+  '{ "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.png", ' +
+  '"see": "Pieces of a page fall into a heap.", "hear": "A quiet start.", ' +
+  '"becomes": "The heap falls away." }';
+
 export const STEPS: Record<StepId, StepOf> = {
   intent: {
     skill: "fv-intent",
@@ -49,10 +55,12 @@ export const STEPS: Record<StepId, StepOf> = {
   },
   plan: {
     skill: "fv-plan",
-    gets: "the film in rows, on one page",
-    who: [],
-    jobs: [],
-    example: sheet('"page": "plan.md", "ask": "Do I make it like this?"'),
+    gets: "the whole film as quick grey sketches with their seconds, on the time of its song",
+    who: ["fv-art-director", "fv-sound-maker"],
+    jobs: PICTURE,
+    example:
+      '{ "say": "The film in one sentence.", "rows": [{ "name": "Length", "value": "42 seconds" }], ' +
+      `"moments": [${MOMENT}, …], "sound": "tried/song-cut.wav" }`,
   },
   looks: {
     skill: "fv-tests",

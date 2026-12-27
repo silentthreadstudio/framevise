@@ -10,7 +10,8 @@ import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
 import { FindKind, RoomTable } from "../steps/finds.ts";
-import { NoteAt, Shown } from "../steps/sheet.ts";
+import { MomentOrder } from "../steps/plan.ts";
+import { NoteAt, PlanDraft, Shown } from "../steps/sheet.ts";
 import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
 
 /** The one cross-origin caller the room routes answer: the desktop app's own scheme (T25). */
@@ -344,6 +345,8 @@ export const RoomFilmResponse = z.strictObject({
   work: RoomWork.optional(),
   /** On a new film: what the team found in Explore. */
   table: RoomTable.optional(),
+  /** On a new film whose plan is being written. */
+  draft: PlanDraft.optional(),
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 
@@ -369,6 +372,8 @@ export const RoomDecideRequest = z.strictObject({
     .min(1)
     .max(6)
     .optional(),
+  /** On the film plan: all its moments as he wants them, where he changed any. */
+  moments: MomentOrder.optional(),
 });
 export type RoomDecideRequest = z.infer<typeof RoomDecideRequest>;
 

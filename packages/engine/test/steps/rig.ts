@@ -42,16 +42,13 @@ export function png(shade = 128, w = 16, h = 9): Buffer {
   ]);
 }
 
-export const PLAN = [
-  "# Lío",
-  "",
-  "| Seconds | Moment | We see | Why it happens, and what it becomes | We hear |",
-  "|---|---|---|---|---|",
-  "| 0-2 | The rain | an umbrella | it rains, so he runs | drops |",
-  "| 2-5 | The run | a street | he runs, so it breaks | steps |",
-  "| 5-9 | The gift | two hands | it is broken, so she shares | a song |",
-  "",
-].join("\n");
+/** A film plan in three moments, nine seconds long. */
+export const MOMENTS = [
+  { title: "The rain", seconds: 2, see: "An umbrella.", becomes: "It rains, so he runs." },
+  { title: "The run", seconds: 3, see: "A street.", hear: "Steps." },
+  { title: "The gift", seconds: 4, see: "Two hands.", hear: "A song.", big: true },
+].map((one, i) => ({ ...one, file: `tried/plan-${i + 1}.png` }));
+const PLAN = { rows: [{ name: "Length", value: "9 seconds" }], moments: MOMENTS };
 
 const answers = (step: string, ids: string[], ext?: string) =>
   ids.map((id) => ({
@@ -120,7 +117,7 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     const sheets: Record<StepId, Json> = {
       intent: { title: "Lío", format: "1x1", answers: three },
       explore: { answers: answers(step, ["a", "b"]) },
-      plan: { page: "plan.md" },
+      plan: PLAN,
       looks: { answers: answers(step, ["a", "b"], "png") },
       moment: { answers: answers(step, ["a", "b"], "mp4") },
       cut: { file: "film/film.mp4" },
@@ -130,7 +127,7 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
       if (file?.endsWith(".png")) put(file, png());
       if (file?.endsWith(".mp4")) clip(file);
     }
-    if (step === "plan") put("plan.md", PLAN);
+    for (const { file } of (made.moments ?? []) as { file: string }[]) put(file, png());
     if (step === "cut") clip("film/film.mp4", true, 1080);
     put(`show/${step}.json`, JSON.stringify(made));
   };
