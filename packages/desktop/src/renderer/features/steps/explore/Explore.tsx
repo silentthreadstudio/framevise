@@ -8,7 +8,7 @@ import { flushSync } from "react-dom";
 import type { Draft, Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
-import { LookBack, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
+import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
 import type { Files } from "../files.ts";
 import { Quote, SkipToAnswer } from "../Intent.tsx";
 import { askedFor, placeOf, question } from "../model.ts";
@@ -49,7 +49,7 @@ export interface ExploreProps extends StepViewProps {
 
 export function Explore(props: ExploreProps) {
   const { gateId, step, title, detail, client, online, version, row, things, onMark } = props;
-  const { aside, onAside, opened, onOpened, onOpen, draft, update, pen } = props;
+  const { aside, onAside, opened, onOpened, draft, update, pen } = props;
   const { film } = detail;
   const [first] = useState(() => readKept(film));
   const only = useRef<Only>(undefined);
@@ -284,7 +284,6 @@ export function Explore(props: ExploreProps) {
                 Back to the table
               </Button>
             )}
-            <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
           </div>
           <Directions
             {...{ answers, things, files }}
@@ -314,7 +313,6 @@ export function Explore(props: ExploreProps) {
             </Quote>
           )}
           <ToTheTeam notes={detail.notes} step={step} />
-          <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
         </Side>
       )}
       <Canvas

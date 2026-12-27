@@ -4,7 +4,13 @@ import type { RoomFilmSummary } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bar } from "../../src/renderer/app/Bar.tsx";
 import { NotRunning } from "../../src/renderer/app/NotRunning.tsx";
-import { agentLine, filmLine, filmsLine, nextWaiting } from "../../src/renderer/app/words.ts";
+import {
+  agentLine,
+  approvalName,
+  filmLine,
+  filmsLine,
+  nextWaiting,
+} from "../../src/renderer/app/words.ts";
 
 const GATES = ["research", "concept", "look", "styleframes", "beat", "film"];
 
@@ -38,7 +44,13 @@ const rendering = (progress?: number, status: "running" | "queued" = "running") 
 
 const bar = (films: RoomFilmSummary[] | undefined, gateId: string | null, status = "online") =>
   renderToStaticMarkup(
-    <Bar status={status as "online"} films={films} gateId={gateId} onFilms={() => {}} />,
+    <Bar
+      status={status as "online"}
+      films={films}
+      gateId={gateId}
+      onFilms={() => {}}
+      onOpen={() => {}}
+    />,
   );
 
 describe("the bar's words", () => {
@@ -97,10 +109,17 @@ describe("the bar", () => {
     expect(html).toContain("Approve the motion test");
     expect(html).toContain('class="count" aria-hidden="true">2</span>');
     expect(html).toContain('aria-label="Approvals, 4 of 6 given"');
-    expect(html).toContain('aria-current="step"><span>Motion test</span>');
+    expect(html).toContain('aria-current="step"><span class="approval-name">Motion test</span>');
     expect(html).toContain(">5 of 6</p>");
     // Read as a list, not pressed: the films button is the bar's only one.
     expect(html.match(/<button/g)).toHaveLength(1);
+  });
+
+  test("leads to the steps of a new film that are there, not to the one on screen", () => {
+    const html = bar([film("kite", 3, { steps: true })], "kite.concept");
+    const pressed = [...html.matchAll(/<button type="button" title="([^"]+)"/g)].map(([, t]) => t);
+    expect(pressed).toEqual([GATES[0], GATES[2], GATES[3]].map((id) => approvalName(id as string)));
+    expect(html).toContain('class="given" data-here=""');
   });
 
   test("marks the current approval as the agent's when no gate waits", () => {

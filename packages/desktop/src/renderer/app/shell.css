@@ -95,6 +95,7 @@
 }
 
 .approvals li {
+  position: relative;
   display: flex;
   flex: 0 1 86px;
   flex-direction: column;
@@ -111,7 +112,8 @@
   background: var(--lit);
 }
 
-.approvals li > span:first-child {
+.approval-name {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -144,6 +146,51 @@
   background: var(--agent);
 }
 
+/* The step on screen, when it is not the current one. */
+.approvals li.given[data-here] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.approvals button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+/* All of its place in the bar takes the press, its mark too. */
+.approvals button::after {
+  content: "";
+  position: absolute;
+  inset: -9px -1px;
+  border-radius: 6px;
+}
+
+.approvals button:is(:hover, :active, :focus-visible):not(:disabled) {
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+}
+
+.approvals button:hover::after {
+  background: var(--lip);
+}
+
+.approvals li:has(button:hover)::before {
+  background: var(--text);
+}
+
+.approvals button:focus-visible::after {
+  outline: 2px solid var(--focus);
+}
+
 .approvals-count {
   display: none;
   flex: none;
@@ -164,7 +211,13 @@
     width: 18px;
   }
 
-  .approvals li > span:first-child {
+  /* A mark that is pressed is as wide as a finger of the mouse needs. */
+  .approvals:has(button) li {
+    flex-basis: 24px;
+    width: 24px;
+  }
+
+  .approval-name {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -230,7 +283,10 @@
   white-space: nowrap;
 }
 
-/* Under 720 px the approvals are "5 of 7" and the agent is its mark, both still read out whole. */
+/*
+ * Under 720 px the approvals are "5 of 7" and the agent is its mark, both still read out whole. The
+ * steps that can be gone to keep their marks.
+ */
 @media (max-width: 719px) {
   .bar {
     gap: var(--space-2);
@@ -242,12 +298,16 @@
     max-width: none;
   }
 
-  .bar-middle {
+  .bar-middle:has(button) {
+    flex: 0 0 210px;
+  }
+
+  .bar-middle:not(:has(button)) {
     flex: none;
     container-type: normal;
   }
 
-  .approvals {
+  .approvals:not(:has(button)) {
     position: absolute;
     width: 1px;
     height: 1px;

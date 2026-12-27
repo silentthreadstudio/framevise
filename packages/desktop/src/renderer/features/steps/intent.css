@@ -88,11 +88,6 @@
   margin-top: var(--space-4);
 }
 
-.pane .look-back {
-  margin-top: var(--space-6);
-  font-size: var(--type-body);
-}
-
 .pane .said-block {
   margin-bottom: var(--space-5);
   font-size: 15px;

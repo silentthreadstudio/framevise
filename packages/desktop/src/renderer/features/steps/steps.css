@@ -59,7 +59,7 @@
 }
 
 /* A sheet alone: its question stands over it, at its own edge. */
-.step-page[data-sheet] :is(.step-head, .look-back) {
+.step-page[data-sheet] .step-head {
   justify-self: center;
   width: 100%;
   max-width: 680px;
@@ -665,13 +665,6 @@ button.pencil-said:is(:hover, :active):not(:disabled) {
 
 .letters.file-mark {
   display: block;
-}
-
-.look-back {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 /* What is watched: its frame, the keys under it, and his notes on it */

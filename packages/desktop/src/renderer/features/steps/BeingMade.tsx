@@ -8,7 +8,7 @@ import type { CSSProperties } from "react";
 import type { Source } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
-import { LookBack, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
+import { type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { filmItem } from "./Film.tsx";
 import { SkipToAnswer } from "./Intent.tsx";
 import { spotOf } from "./model.ts";
@@ -66,7 +66,6 @@ export function BeingMade(props: StepViewProps & { pen: Pen }) {
           />
         )}
         <ToTheTeam notes={detail.notes} step={step} />
-        <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
       </div>
       {seen && (
         <section className="watch judged" tabIndex={-1} aria-label={seen.title}>

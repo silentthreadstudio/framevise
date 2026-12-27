@@ -23,7 +23,7 @@ export function Done(props: {
         <section className="card">
           <h2 dir="auto">{finished.film.path.split("/").at(-1)}</h2>
           <p>{whereIt(finished)}</p>
-          <Reveal page={page} what="film" />
+          <Reveal page={page} what="film" path={pathOf(finished, finished.film)} />
         </section>
       )}
       {finished && small && <PhoneCopy page={page} of={finished} />}
@@ -33,15 +33,11 @@ export function Done(props: {
   );
 }
 
-/** How long it is and where it lies. */
-export function whereIt({ film: { seconds }, folder }: RoomFinished): string {
-  const long =
-    seconds === undefined
-      ? []
-      : [seconds < 90 ? `${Math.round(seconds)} seconds` : `${clock(seconds)} minutes`];
-  const at = folder.startsWith("~/Movies/") ? "in your Movies folder" : `in ${folder}`;
-  const text = [...long, at].join(", ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
+/** How long it is and where it lies; the whole path is the tooltip of "Show in Finder". */
+function whereIt({ film: { seconds } }: RoomFinished): string {
+  if (seconds === undefined) return "In the folder of the film";
+  const long = seconds < 90 ? `${Math.round(seconds)} seconds` : `${clock(seconds)} minutes`;
+  return `${long}, in the folder of the film`;
 }
 
 /** What the small copy weighs; the usual messengers take 16 MB. */
@@ -74,18 +70,23 @@ export function PhoneCopy({ page, of }: { page: StepViewProps; of: RoomFinished 
             ? "It is being made."
             : "It could not be made. Ask the Director in the chat for one."}
       </p>
-      {there && <Reveal page={page} what="phone" />}
+      {there && <Reveal page={page} what="phone" path={pathOf(of, there)} />}
     </section>
   );
 }
 
-function Reveal({ page, what }: { page: StepViewProps; what: "film" | "phone" }) {
+const pathOf = ({ folder }: RoomFinished, { path }: { path: string }) =>
+  `${folder}/${path.split("/").at(-1)}`;
+
+function Reveal(props: { page: StepViewProps; what: "film" | "phone"; path: string }) {
+  const { page, what, path } = props;
   const { client, detail, online } = page;
   const [failed, setFailed] = useState("");
   return (
     <>
       <Button
         className="card-key"
+        title={path}
         disabled={!online}
         onClick={() => {
           setFailed("");

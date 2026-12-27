@@ -18,12 +18,14 @@ export function Bar({
   films,
   gateId,
   onFilms,
+  onOpen,
 }: {
   status: Status;
   films: readonly RoomFilmSummary[] | undefined;
   /** The gate on screen, or null on the films. */
   gateId: string | null;
   onFilms: () => void;
+  onOpen: (gateId: string) => void;
 }) {
   // With no engine there is no film to speak of: the screen under the bar says why.
   const gone = status === "offline" || status === "silent";
@@ -61,7 +63,15 @@ export function Bar({
         <p>{line}</p>
       </div>
       <div className="bar-middle">
-        {film && <Approvals approvals={film.approvals} waits={film.gate !== null} />}
+        {film && (
+          <Approvals
+            approvals={film.approvals}
+            waits={film.gate !== null}
+            here={gateId?.slice(film.film.length + 1)}
+            // A film of the six steps is gone through here, back and forth.
+            onStep={film.steps ? (step) => onOpen(`${film.film}.${step}`) : undefined}
+          />
+        )}
       </div>
       <Agent line={agentLine(status, onScreen)} />
     </header>
@@ -70,14 +80,19 @@ export function Bar({
 
 /**
  * The approvals as one list, with the current one marked: yellow when it waits for the owner, the
- * agent's blue while the agent has it. They are read, not pressed.
+ * agent's blue while the agent has it. With `onStep` those that are there to be seen are pressed.
  */
 function Approvals({
   approvals: { done, of, now, steps },
   waits,
+  here,
+  onStep,
 }: {
   approvals: RoomApprovals;
   waits: boolean;
+  /** The one on screen. */
+  here: string | undefined;
+  onStep: ((step: string) => void) | undefined;
 }) {
   if (of === 0) return null;
   const at = steps.findIndex((step) => step.id === now);
@@ -86,13 +101,10 @@ function Approvals({
       <ol className="approvals" aria-label={`Approvals, ${done} of ${of} given`}>
         {steps.map((step) => {
           const current = step.id === now;
-          return (
-            <li
-              key={step.id}
-              className={current ? (waits ? "now" : "theirs") : step.approved ? "given" : undefined}
-              aria-current={current ? "step" : undefined}
-            >
-              <span>{approvalName(step.id)}</span>
+          const name = approvalName(step.id);
+          const words = (
+            <>
+              <span className="approval-name">{name}</span>
               <span className="sr-only">
                 {current
                   ? waits
@@ -102,6 +114,22 @@ function Approvals({
                     ? ", approved"
                     : ", not approved"}
               </span>
+            </>
+          );
+          return (
+            <li
+              key={step.id}
+              className={current ? (waits ? "now" : "theirs") : step.approved ? "given" : undefined}
+              aria-current={current ? "step" : undefined}
+              data-here={onStep && step.id === here ? "" : undefined}
+            >
+              {onStep && step.id !== here && (current || step.approved) ? (
+                <button type="button" title={name} onClick={() => onStep(step.id)}>
+                  {words}
+                </button>
+              ) : (
+                words
+              )}
             </li>
           );
         })}

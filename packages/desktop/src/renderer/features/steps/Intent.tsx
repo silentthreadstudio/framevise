@@ -19,7 +19,7 @@ import type { Source } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
 import { named } from "../../shared/review/model.ts";
 import { fileTitle } from "../../shared/words.ts";
-import { LookBack, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
+import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { Ask } from "./Ask.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { areWays, askedFor, pickOf, question, spotOf } from "./model.ts";
@@ -38,7 +38,7 @@ const ratioOf = (format: FormatId = "16x9") => {
 export function Intent(
   props: StepViewProps & { row: RoomGate; draft: Draft; update: Update; pen: Pen },
 ) {
-  const { gateId, step, detail, client, online, version, row, draft, pen, onOpen } = props;
+  const { gateId, step, detail, client, online, version, row, draft, pen } = props;
   const { gate, submission } = row;
   const shown = submission?.shown;
   const sheet: Sheet = shown?.sheet ?? { say: "" };
@@ -127,7 +127,6 @@ export function Intent(
             still={open !== undefined}
           />
         )}
-        <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
       </div>
       {ways ? (
         <Ways
@@ -228,7 +227,7 @@ const HEADLINE = 90;
 
 /** While the Director works: his idea, what happens now, and each sketch as soon as it is saved. */
 export function Making(props: StepViewProps) {
-  const { gateId, step, detail, client, online, version, onOpen } = props;
+  const { step, detail, client, online, version } = props;
   const { work, notes, film } = detail;
   const heading = useHeading(undefined);
   const idea = work?.idea;
@@ -265,7 +264,6 @@ export function Making(props: StepViewProps) {
             : `The Director is ${items.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
         </p>
         <ToTheTeam notes={notes} step={step} />
-        <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
       </div>
       <Stage
         items={places.slice(0, Math.max(3, items.length))}

@@ -8,7 +8,7 @@ import type { Draft, Update } from "../../shared/review/draft.ts";
 import type { Source } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
 import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
-import { LookBack, Onward, type StepViewProps, Told, useHeading } from "./Around.tsx";
+import { Onward, type StepViewProps, Told, useHeading } from "./Around.tsx";
 import type { Files } from "./files.ts";
 import { Asked, SkipToAnswer } from "./Intent.tsx";
 import { askedFor, pickOf, spotOf } from "./model.ts";
@@ -70,7 +70,7 @@ export function Side(props: {
 }) {
   const { page, of, heading, instead, children } = props;
   const { sheet, round, decision, picked, notes, asked } = of;
-  const { gateId, detail, online, onOpen } = page;
+  const { online } = page;
   const title = useHeading(round);
   const inRound = (at: number): Note[] =>
     notes.filter(({ where }) => (where.at?.round ?? round) === at);
@@ -100,7 +100,6 @@ export function Side(props: {
           {children}
         </>
       )}
-      <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
     </div>
   );
 }

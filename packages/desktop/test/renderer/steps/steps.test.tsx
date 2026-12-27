@@ -206,10 +206,9 @@ describe("a step on screen", () => {
     expect(html).toContain("The Director: Four seconds now, it was six.");
   });
 
-  test("a step that is not there says so, and leads to those that are", () => {
+  test("a step that is not there says so", () => {
     const html = read(page("ways.plan"));
     expect(html).toContain("Film Plan is not here yet");
-    expect(html).toContain("Other steps Intent Explore");
     // Another step waits, so the bar leads there and takes no yes here.
     expect(html).toContain("Explore is ready Go there Write a note");
   });
@@ -527,7 +526,8 @@ describe("what is watched", () => {
     };
     const html = page("plan.cut", detail);
     expect(read(html)).toContain("Your film is done You can still ask for one more change.");
-    expect(read(html)).toContain("Bread.mp4 42 seconds, in your Movies folder Show in Finder");
+    expect(read(html)).toContain("Bread.mp4 42 seconds, in the folder of the film Show in Finder");
+    expect(html).toContain('title="~/Movies/bread/finished/Bread.mp4"');
     expect(read(html)).toContain("Small copy for the phone 8 MB, easy to send Show in Finder");
     expect(read(html)).toContain("You said yes in the app");
     expect(read(html)).toContain("Ask for one more change");

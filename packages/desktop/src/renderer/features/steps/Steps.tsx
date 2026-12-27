@@ -18,15 +18,7 @@ import { filmOf } from "../../shared/review/model.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Paper } from "../../shared/ui/index.ts";
 import { formatName, words } from "../../shared/words.ts";
-import {
-  Before,
-  LookBack,
-  Onward,
-  type StepViewProps,
-  Told,
-  ToTheTeam,
-  useHeading,
-} from "./Around.tsx";
+import { Before, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { BeingMade } from "./BeingMade.tsx";
 import { Choices } from "./Choices.tsx";
 import { Explore } from "./explore/Explore.tsx";
@@ -238,7 +230,6 @@ export function StepView(props: StepViewProps) {
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
           <p>It is being made, and opens here by itself once there is something to see.</p>
           <ToTheTeam notes={detail.notes} step={step} />
-          <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
         </Waiting>
       )}
       <div className="step-foot" ref={foot}>
@@ -269,7 +260,7 @@ function Step(
     pen: Pen;
   },
 ) {
-  const { gateId, step, detail, client, online, version, row, onOpen, onRetry } = props;
+  const { gateId, step, detail, client, online, version, row, onRetry } = props;
   const { draft, update, pen } = props;
   const { film } = detail;
   const { gate, submission } = row;
@@ -378,7 +369,6 @@ function Step(
       {/* What he brought along was not shown: its page is here to be read. */}
       {!shown &&
         files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
-      <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
     </main>
   );
 }
