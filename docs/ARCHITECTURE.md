@@ -63,24 +63,40 @@ files in the app (`shared/ui/fonts/SOURCE.md`); nothing is fetched.
 A film says in `film.json` what draws its pages, all of them, and at which version. What a page holds is never
 asked, and a film never mixes the two:
 
-- **`"runners": { "hyperframes": "0.10.52" }`**: HyperFrames compositions, drawn by its CLI. Every film
-  framevise starts or imports is of this kind, and only these are rendered to video.
-- **`"runners": { "page": "1.0.0" }`**: pages framevise draws itself. framevise can check them, but does not make
-  their video yet: a render is refused. Until it does, no check asks such a page by itself, since a check asks
-  the page only of a video framevise made.
+- **`"runners": { "page": "1.0.0" }`**: pages framevise draws itself. `framevise new` starts every film so
+  (`PAGES` in `engine/src/api/new.ts` is the one place that chooses).
+- **`"runners": { "hyperframes": "0.10.52" }`**: HyperFrames compositions, drawn by its CLI. Films that began so
+  stay so, an imported film is one, and `framevise new --pages hyperframes` starts one.
 
 A page of the second kind is plain HTML that sets:
 
 - **`window.ready`**: a promise, settled once the page can draw.
-- **`window.draw(second, { text })`**: draws that second, and may give a promise. With `text: false` it leaves out
-  the letters it draws on a canvas.
+- **`window.draw(second, { text, draft })`**: draws that second, and may give a promise. With `text: false` it
+  leaves out the letters it draws on a canvas. `draft` is true for a quick look, where it may draw more roughly.
 - **`window.texts(second)`**, optional: the lines it draws on a canvas, each `{ text, x, y, w, h }` in the page's
   pixels.
+- **`window.film = { before: 2 }`**, optional: for a page that remembers what it drew, the seconds that have to be
+  drawn before any that counts. A page without it draws each second from the second alone.
+
+A sketch says its length by `data-duration` on an element.
 
 Its version names this contract and the browser that draws it: `1.0.0` is Chrome 158.0.8127.107, which
 `bunx hyperframes@0.10.52 browser ensure` downloads. The page is drawn on the graphics chip, twice, in two
 browsers; where the two pictures differ, the check says that it could not tell. It reads the files of its film
 and reaches no address, and a file it asks for that is not there stops it.
+
+**Its video** is the job `page-film`. The page stands in a canvas of framevise's own page, and the video chip packs
+each picture nearly without loss; the film is packed once more, by ffmpeg, when it is finished. One picture of
+each video is held against the browser's own screenshot, since the way a page is painted into a canvas is young.
+A page at fault stops the job in one sentence that names the second. A browser or a chip that gave up is started
+once more, and that is always said.
+
+- **A clip** (`engine/src/jobs/clip.ts`) is one page from one second to another with a finished sound file, as a
+  finished video. As a draft it is half the size, has at most 30 pictures a second and is packed once.
+- **A scene** is kept as `.fv/frames/<scene>/<format>.noindex/scene.mp4` until its page changes, and `assemble` joins
+  the scenes. A page in its scene's folder counts the scene's seconds. One in a folder of its own, that several
+  scenes name, counts the film's: a change in it makes all of them again, and `cues build` writes the film's
+  times beside it as `times.js`.
 
 A check asks for a page's picture and for the list of what stands on it, and gets the same from both kinds
 (`engine/src/jobs/page-copies.ts` is the one place that chooses). What that list cannot tell:
