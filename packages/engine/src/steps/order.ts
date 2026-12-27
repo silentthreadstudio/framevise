@@ -16,6 +16,8 @@ export interface StepOf {
 }
 
 const PICTURE = ["picture"];
+/** Whether something can be made is seen in motion too, before a look is chosen. */
+const TRIES = ["picture", "clip"];
 const ALL_JOBS = ["picture", "clip", "say"];
 const MAKERS = ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-viewer"];
 const answer = (id: string, file: string) =>
@@ -38,7 +40,7 @@ export const STEPS: Record<StepId, StepOf> = {
     skill: "fv-explore",
     gets: "what was found, with its sources, and two or three ways to tell it",
     who: ["fv-researcher", "fv-scout", "fv-art-director"],
-    jobs: PICTURE,
+    jobs: TRIES,
     example: sheet(`"answers": [${answer("a", "")}, ${answer("b", "")}], "ask": "Which one?"`),
   },
   plan: {
