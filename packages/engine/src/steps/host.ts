@@ -22,7 +22,7 @@ import { inside, realTarget } from "../film/confine.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
-import { broughtBy, readFind } from "./finds.ts";
+import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
@@ -316,7 +316,11 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       if (film && path !== undefined && /^(?:show|shown)$/.test(within(film, path)[0] ?? "")) {
         return "The Director writes what the user is shown. Hand back your work, and say where its files are.";
       }
-      return film && path !== undefined ? wrongFind(film, path, input) : undefined;
+      if (film && path !== undefined) return wrongFind(film, path, input);
+      // Beside the film it would never come to the table, and nobody would know.
+      return path !== undefined && led?.steps.now().step === "explore" && IS_FIND.test(path)
+        ? `A find is saved in the folder of the video: ${join(led.dir, "finds", basename(path))}`
+        : undefined;
     }
     if (HELPERS.has(tool)) {
       const said = text(input.prompt) || text(input.message);
@@ -354,7 +358,9 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       return undefined;
     }
     const { find, faults } = readFind(content);
-    return find ? undefined : `finds/${name} was not saved: ${faults.join(" ")}`;
+    const said = faults.join(" ");
+    const example = said.includes(EXAMPLE) ? "" : ` For example: ${EXAMPLE}`;
+    return find ? undefined : `finds/${name} was not saved: ${said}${example}`;
   };
 
   /** Writes down that the Director called a helper, or wrote to one that goes on. */
@@ -526,6 +532,8 @@ function pathOf(input: Record<string, unknown>, cwd: string): string | undefined
 function within(film: NewFilm, path: string): string[] {
   return inside(film.dir, path) ? relative(film.dir, path).split(sep) : [];
 }
+
+const IS_FIND = /[\\/]finds[\\/][^\\/]+\.json$/;
 
 /** How the film at `dir` is named from `cwd`. */
 const flag = (cwd: string, dir: string) => (dirname(dir) === real(cwd) ? basename(dir) : dir);

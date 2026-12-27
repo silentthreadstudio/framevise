@@ -93,7 +93,11 @@ test("a find that cannot be read is refused as it is written, or told with the n
     const helper = { who: "helper", agent: "fv-scout" };
     const write = (content: string) =>
       r.host.may("Write", { file_path: join(r.dir, "finds/a.json"), content }, helper);
-    assert.match(await write('{ "title": "No kind" }'), /was not saved: "kind" is missing/);
+    const refused = await write('{ "title": "No kind" }');
+    assert.match(refused, /was not saved: "kind" is missing.*For example: \{ "kind"/);
+    const beside = { file_path: join(r.folder, "finds/a.json"), content: "{}" };
+    const where = await r.host.may("Write", beside, helper);
+    assert.ok(where.endsWith(`the folder of the video: ${join(r.dir, "finds/a.json")}`), where);
     assert.equal(await write('{ "kind": "song", "title": "Slow" }'), "");
     save(r, "a", 1, { kind: "song", title: "Slow", file: "material/slow.mp3", from: "b" });
     await tableOf(r);

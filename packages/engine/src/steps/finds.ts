@@ -128,7 +128,8 @@ export function readFind(text: string): { find?: Find; faults: string[] } {
   return { faults };
 }
 
-const EXAMPLE =
+/** One find, as a file of it is written. */
+export const EXAMPLE =
   '{ "kind": "inspiration", "title": "What it shows", "file": "research/it.mp4", "by": "Its maker", "source": "https://…" }';
 
 type FindRow = Extract<HostRow, { what: "find" }>;
