@@ -39,7 +39,7 @@ Send them at the same time when they do not need each other. Two or three at onc
 
 The app shows a table that fills while your team works. Everything found lies there as soon as it is saved: nobody waits for a report, and you run no `show` for it.
 
-- **First of all write one line into `explore.md`: what you look for.** `# How one thing becomes another`. It stands beside the table all the time.
+- **First of all write one line into `explore.md`: what you look for.** `# <what has to be found for this very video, in a few words>`. The user reads it beside the table all the time.
 - **One find is one small file,** `finds/<name>.json`, written by whoever found it, at once and one by one. What is in it: [a find](references/finds.md). Tell every helper to save this way.
 - **The second line of every brief says what it brings:** `Brings: song`, or `Brings: test from <find>` when it is because of something on the table. The app then shows who works on what, and where it will lie.
 - **A like or a no reaches you by itself.** A like is a wish for more: send somebody at once to try it on the user's own subject, or to look for one more like it. What comes of it has `"from": "<find>"`, and the app draws the line. After a no, look elsewhere. It is not a yes to the step.
