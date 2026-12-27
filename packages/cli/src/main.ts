@@ -113,6 +113,10 @@ export const COMMANDS: Record<string, Listed> = {
     () => import("./commands/note/index.ts"),
   ),
   open: command("open the approval that is waiting", () => import("./commands/open/index.ts")),
+  picture: command(
+    "make a picture of a page at a second, or a strip of several",
+    () => import("./commands/picture/index.ts"),
+  ),
   render: command(
     "render one beat, every beat or the styleframes",
     () => import("./commands/render/index.ts"),

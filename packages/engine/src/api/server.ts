@@ -21,12 +21,14 @@ import {
   ImportRequest,
   type ImportResponse,
   JobCancelRequest,
+  MakeWaitRequest,
   MixRequest,
   NewFilmRequest,
   type NewFilmResponse,
   NextRequest,
   type Note,
   NoteReadyRequest,
+  PictureRequest,
   RenderRequest,
   StatusRequest,
   type StatusResponse,
@@ -45,6 +47,7 @@ import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Host } from "../steps/host.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
+import { createMakers } from "./clip.ts";
 import { buildCueFile } from "./cues.ts";
 import type { Film, Films } from "./films.ts";
 import { importFilm } from "./import.ts";
@@ -228,6 +231,15 @@ export function createApi(options: ApiOptions): Handler {
   }
 
   if (work) {
+    const makers = createMakers({ journal, scheduler: work.scheduler });
+    routes["make/picture"] = (body) => {
+      const request = parseRecord(PictureRequest, body, "request");
+      return makers.picture(films.byDir(request.film), request);
+    };
+    routes["make/wait"] = (body) => {
+      const request = parseRecord(MakeWaitRequest, body, "request");
+      return makers.wait(films.byDir(request.film), request);
+    };
     routes.render = (body) => {
       const request = parseRecord(RenderRequest, body, "request");
       return work.render(films.byDir(request.film), request);
