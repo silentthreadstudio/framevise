@@ -219,6 +219,8 @@ const OPTIONS: Record<string, string> = {
   "--no-stop-hook": "leave the Stop hook out, as by default",
   "--model": "the model the host's agents use",
   "--no-model": "drop the saved model",
+  "--new":
+    "install the agents and skills for the six steps, with the Director as the one who answers",
 };
 
 /** One command's line and how to call it; a group lists each of its subcommands. */
