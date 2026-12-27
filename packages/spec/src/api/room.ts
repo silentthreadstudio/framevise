@@ -325,8 +325,38 @@ export const RoomWork = z.strictObject({
    * judges is a gate's `submission`.
    */
   files: z.array(RoomFile.extend({ at: z.iso.datetime({ offset: true }) })).max(WORK_FILES_MAX),
+  /** While the whole film is being made: how many of its seconds are drawn, `of` how many. */
+  making: z
+    .strictObject({
+      seconds: z.number().nonnegative(),
+      of: z.number().positive(),
+      /** The seconds that are left, from the measured speed; none while it is not steady. */
+      left: z.number().nonnegative().optional(),
+    })
+    .optional(),
 });
 export type RoomWork = z.infer<typeof RoomWork>;
+
+/** The files of a new film that has its last yes. */
+export const RoomFinished = z.strictObject({
+  /** Their folder as a person reads it: `~/Movies/lio/finished`. */
+  folder: z.string().min(1),
+  film: z.strictObject({
+    path: FilePath,
+    bytes: z.int().positive(),
+    seconds: z.number().positive().optional(),
+  }),
+  /** The small copy for the phone. */
+  phone: z.union([
+    z.strictObject({ path: FilePath, bytes: z.int().positive() }),
+    z.enum(["making", "failed"]),
+  ]),
+});
+export type RoomFinished = z.infer<typeof RoomFinished>;
+
+/** `POST /room/v0/films/<id>/reveal`: shows one of a finished film's files in the Finder. */
+export const RoomRevealRequest = z.strictObject({ what: z.enum(["film", "phone"]) });
+export type RoomRevealRequest = z.infer<typeof RoomRevealRequest>;
 
 /** `GET /room/v0/films/<id>`, where the id is the film's slug. */
 export const RoomFilmResponse = z.strictObject({
@@ -343,6 +373,8 @@ export const RoomFilmResponse = z.strictObject({
   after: Slug.optional(),
   /** On a new film that is not finished. */
   work: RoomWork.optional(),
+  /** On a new film that has its last yes, once its files are there. */
+  finished: RoomFinished.optional(),
   /** On a new film: what the team found in Explore. */
   table: RoomTable.optional(),
   /** On a new film whose plan is being written. */

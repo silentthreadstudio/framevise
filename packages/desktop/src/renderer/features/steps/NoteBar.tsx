@@ -35,7 +35,16 @@ import {
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
 import { looksOf, oneOf, type Thing } from "./explore/things.ts";
-import { counted, lacksPick, onYes, struck, waiting, wider, yesWords } from "./model.ts";
+import {
+  changeWords,
+  counted,
+  lacksPick,
+  onYes,
+  struck,
+  waiting,
+  wider,
+  yesWords,
+} from "./model.ts";
 import { brief, onNow, orderOf, reorder, undo } from "./plan/order.ts";
 import type { BarState } from "./use-pen.ts";
 
@@ -129,7 +138,7 @@ export function NoteBar(props: {
       const on = event.target as Element;
       if (!latest.current.bar.open || box.current?.contains(on)) return;
       // He may play and look around with words in the bar. A press beside it all puts it away.
-      const uses = on.closest("button, a, input, .frame, .deck, [data-open]");
+      const uses = on.closest("button, a, input, .frame, .deck, .track, [data-open]");
       if (!uses || !latest.current.half) latest.current.bar.close();
     };
     addEventListener("keydown", type);
@@ -250,7 +259,7 @@ export function NoteBar(props: {
   const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
   const lacks = shown && lacksPick(step, shown.sheet, draft);
   const answers = turn === "answer" || turn === "change";
-  const news = turn === "elsewhere" || bar.news;
+  const news = turn === "elsewhere" || (turn === "answer" && bar.news);
   const plain = draft.earlier.length + waitingNow === 0;
   // Before the first thing is shown he adds to his idea.
   const first = team && step === "intent" && !shown;
@@ -258,9 +267,14 @@ export function NoteBar(props: {
     ? "Add something"
     : team && !thing
       ? "Write to the team"
-      : plain && !thing
-        ? "Write a note"
-        : "Write";
+      : turn === "change" && plain && !thing
+        ? "Ask for one more change"
+        : plain && !thing
+          ? "Write a note"
+          : "Write";
+  /** The film ends with a yes, so with notes that wait only the change is offered. */
+  const film = step === "cut";
+  const owed = film ? waiting(draft) : waitingNow;
   const send = (verdict: Verdict) => () => {
     setListed(false);
     bar.answer(verdict);
@@ -364,12 +378,17 @@ export function NoteBar(props: {
             </button>
           )}
           {list && <span className="bar-gap" />}
-          {answers && !thing && !aside && waitingNow > 0 && (
-            <Button className="bar-change" disabled={off} onClick={send("changes")}>
-              Change this
+          {answers && !thing && !aside && owed > 0 && (
+            <Button
+              {...(film ? { variant: "decide" } : {})}
+              className="bar-change"
+              disabled={off}
+              onClick={send("changes")}
+            >
+              {film ? changeWords(owed) : "Change this"}
             </Button>
           )}
-          {turn === "answer" && shown && !thing && !aside && (
+          {turn === "answer" && shown && !thing && !aside && !(film && owed > 0) && (
             <Button
               variant="decide"
               className="bar-yes"

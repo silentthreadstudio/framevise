@@ -1,0 +1,322 @@
+/**
+ * What is judged by eye and ear, playing as one (group.ts): a second is the same second in each clip
+ * on screen, and his notes lie on the picture where he marked it. The steps say where each stands.
+ */
+import type { Box, Note, SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Clip, createGroup, type Group } from "../../shared/player/group.ts";
+import { command } from "../../shared/player/keys.ts";
+import { Screen, type Seen } from "../../shared/player/Screen.tsx";
+import type { Pin } from "../../shared/player/Timeline.tsx";
+import { useStanding } from "../../shared/player/use-transport.ts";
+import type { About, Mark } from "../../shared/review/draft.ts";
+import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
+import { Frame, type Marked } from "./Frame.tsx";
+import { type Files, fileOf } from "./files.ts";
+import { nameOf } from "./model.ts";
+import type { Pen } from "./use-pen.ts";
+
+/** One picture or clip on screen. */
+export interface Item {
+  key: string;
+  /** The answer it stands for; the film stands for none. */
+  answer?: string;
+  title: string;
+  path: string;
+  files: Files;
+  media: ShownMedia | undefined;
+  round: number;
+}
+
+export const held = (files: Files, path: string) => ({
+  path,
+  files,
+  media: files.media.find((one) => one.path === path),
+});
+
+export const itemsOf = (answers: readonly SheetAnswer[], files: Files, round: number): Item[] =>
+  answers.flatMap(({ id, title, file }) =>
+    file ? [{ key: id, answer: id, title, ...held(files, file), round }] : [],
+  );
+
+export const isClip = ({ path, files }: Item) => fileOf(files, path).kind === "video";
+const sizeOf = ({ media }: Item) => ({ w: media?.w ?? 1920, h: media?.h ?? 1080 });
+export const ratioOf = (item: Item | undefined) => {
+  const { w, h } = item ? sizeOf(item) : { w: 16, h: 9 };
+  return w / h;
+};
+
+export interface Clips {
+  group: Group;
+  /** Whether there is anything that plays, and whether it can by now. */
+  moving: boolean;
+  ready: boolean;
+  checking: boolean;
+  /** Every clip can be gone through picture by picture. */
+  numbered: boolean;
+  rate: number;
+  /** The clip he hears; none while it is quiet. */
+  heard: Item | undefined;
+  /** Hears this one, or nothing when it is the one he hears. */
+  onHear(item: Item): void;
+  /** Its picture or clip, with his marks. */
+  picture(item: Item, over?: ReactNode): ReactNode;
+  pins: readonly Pin[];
+  onPin(pin: Pin): void;
+  /** The note that is open in the bar. */
+  selected: string | undefined;
+}
+
+export function useClips(props: {
+  step: StepId;
+  round: number;
+  items: readonly Item[];
+  source: Source;
+  pen: Pen;
+  /** His notes on this step that the engine has, of every round. */
+  notes: readonly Note[];
+  inView(item: Item): boolean;
+  /** The one he hears until he asks for another. */
+  first?: string | undefined;
+  /** What he writes on when he just starts to write. */
+  chosen: string | undefined;
+  /** A press on a picture does this; without it, it plays and stops. */
+  onPress?: ((item: Item) => void) | undefined;
+  /** Brings one that is out of sight. */
+  onSeek?: ((item: Item) => void) | undefined;
+  /** Keys of the step itself; true when it took one. */
+  onKey?: ((event: KeyboardEvent) => boolean) | undefined;
+}): Clips {
+  const { step, round, items, source, pen, inView, chosen, onPress, onSeek } = props;
+  const { client, revision, loads, report, film: slug } = source;
+  const clips = items.filter(isClip);
+
+  const group = useMemo(() => createGroup(), []);
+  const [seen, setSeen] = useState<ReadonlyMap<string, Seen>>(new Map());
+  const onSeen = useCallback((path: string, of: string, part: Seen) => {
+    const key = `${of} ${path}`;
+    setSeen((last) => new Map(last).set(key, { ...last.get(key), ...part }));
+  }, []);
+  const [elements, setElements] = useState<ReadonlyMap<string, HTMLVideoElement>>(new Map());
+  const onElement = useCallback((path: string, element: HTMLVideoElement | null) => {
+    setElements((last) => {
+      const next = new Map(last);
+      if (element) next.set(path, element);
+      else next.delete(path);
+      return next;
+    });
+  }, []);
+  const factsOf = ({ path }: Item) => seen.get(`${revision} ${path}`)?.facts;
+  const settled = (item: Item) => Boolean(factsOf(item) || loads.get(item.path));
+  const broken = ({ path }: Item) => ["failed", "unshown"].includes(loads.get(path) ?? "");
+  const checking = clips.some((item) => !settled(item));
+  const playable = checking ? [] : clips.filter((item) => !broken(item));
+  const ready = new Map<string, Clip>(
+    playable.flatMap((item): [string, Clip][] => {
+      const video = elements.get(item.path);
+      const facts = factsOf(item);
+      const rate = facts?.rate ?? 30;
+      const frames = facts?.frames ?? Math.round((item.media?.seconds ?? 0) * rate);
+      return video && frames > 0 ? [[item.key, { video, rate, frames }]] : [];
+    }),
+  );
+  // It compares what it is given with what it has: the same clips are no change.
+  useEffect(() => group.set(ready));
+  useEffect(() => () => group.set(new Map()), [group]);
+  const rate = Math.max(1, ...[...ready.values()].map((clip) => clip.rate));
+  const numbered = ready.size > 0 && playable.every((item) => factsOf(item)?.exact);
+
+  const [asked, setAsked] = useState<string>();
+  const [quiet, setQuiet] = useState(false);
+  const sounding = clips.filter((item) => item.media?.sound !== false && inView(item));
+  const leads = sounding.find(({ key }) => key === (asked ?? props.first)) ?? sounding[0];
+  useEffect(() => group.lead(leads?.key), [group, leads?.key]);
+  const heard = quiet ? undefined : leads;
+
+  /** The note in the bar, when it is on what is watched here. */
+  const open = pen.open?.at.step === step ? pen.open : undefined;
+  const openKey = open?.key;
+  const own = pen.marks.filter(({ key, at }) => at.step === step && key !== openKey);
+  const all = [
+    ...[...own, ...(open ? [open] : [])].map((mark) => ({ mark, round })),
+    ...props.notes.map((note) => ({
+      mark: { key: note.id, text: note.text, ...note.where, at: note.where.at ?? { step } },
+      round: note.where.at?.round ?? round,
+    })),
+  ];
+  const lies = (item: Item) =>
+    all.filter((one) => one.round === item.round && one.mark.at.answer === item.answer);
+  // Counted in the order one meets them: by their second, over all that is on screen.
+  const order = items
+    .flatMap((item) => lies(item).map((one) => ({ ...one, item })))
+    .sort((a, b) => (a.mark.time ?? -1) - (b.mark.time ?? -1));
+  const numberOf = new Map(order.map(({ mark }, i) => [mark.key, i + 1]));
+  /** Those whose second is on screen, as one word, so that playing draws nothing anew. */
+  const near = useStanding(group, ({ wanted }) =>
+    order
+      .filter(({ mark: { time } }) => {
+        const past = time === undefined ? 0 : wanted / group.rate() - time;
+        return past > -0.04 && past < 0.6;
+      })
+      .map(({ mark }) => mark.key)
+      .join(" "),
+  ).split(" ");
+
+  const go = (mark: Mark, item: Item) => {
+    if (!inView(item)) onSeek?.(item);
+    if (mark.time !== undefined) group.go(Math.floor(mark.time * group.rate() + 1e-3));
+    else group.pause();
+  };
+  /** All of a picture or clip, or the second it stands on: at its very start nothing says which. */
+  const aboutIt = (item: Item, region?: Box): About => {
+    const second = isClip(item) && ready.has(item.key) ? group.seconds(item.key) : undefined;
+    const time = second !== undefined && (region || second > 0) ? second : undefined;
+    return {
+      at: item.answer ? { step, answer: item.answer } : { step },
+      ...(time === undefined ? {} : { time }),
+      ...(region ? { region } : {}),
+      on: nameOf(item.answer && item.title, time),
+    };
+  };
+  // He just starts to write: on the film, on the one that is large, or on his pick.
+  pen.chosen.current = () => {
+    // On a second with nothing picked, it is the one he hears.
+    const item =
+      items.find(({ key }) => key === chosen) ?? (group.current().wanted > 0 ? leads : undefined);
+    if (item?.round !== round) return undefined;
+    group.pause();
+    return aboutIt(item);
+  };
+  // A note opened from the bar brings its picture and its second with it.
+  const follow = useRef<() => void>(() => {});
+  follow.current = () => {
+    const item = open && items.find((one) => one.round === round && one.answer === open.at.answer);
+    if (!item || open.time === undefined) return;
+    if (Math.abs(group.seconds(item.key) - open.time) > 0.02) go(open, item);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each note
+  useEffect(() => follow.current(), [openKey]);
+
+  const run = useRef<(event: KeyboardEvent) => void>(() => {});
+  run.current = (event) => {
+    const at = document.activeElement;
+    const tag = at?.tagName.toLowerCase() ?? "body";
+    const chord = event.ctrlKey || event.metaKey || event.altKey;
+    if (event.defaultPrevented || chord || tag === "textarea") return;
+    // Letters are his notes, so that he can just start to write.
+    if (/^\p{L}$/u.test(event.key) || props.onKey?.(event) || clips.length === 0) return;
+    const type = at instanceof HTMLInputElement ? { type: at.type } : {};
+    const told = command({ key: event.key, shift: event.shiftKey, chord, tag, ...type });
+    if (!told) return;
+    if (told.do === "toggle" && !event.repeat) group.toggle();
+    else if (told.do === "step") group.step(told.by * (told.second ? Math.round(rate) : 1));
+    else if (told.do === "first") group.go(0);
+    else if (told.do === "last") group.go(group.current().frames - 1);
+    else return;
+    event.preventDefault();
+  };
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => run.current(event);
+    addEventListener("keydown", listen);
+    return () => removeEventListener("keydown", listen);
+  }, []);
+
+  /** The picture he pressed on: a drag from there marks that one, however the clip went on. */
+  const pressed = useRef(0);
+  const picture = (item: Item, over?: ReactNode) => {
+    const { key, path, title, media } = item;
+    const clip = isClip(item);
+    const file = fileOf(item.files, path);
+    const marks = lies(item).flatMap(({ mark }): Marked[] =>
+      mark.region && (near.includes(mark.key) || mark.key === openKey)
+        ? [
+            {
+              key: mark.key,
+              number: numberOf.get(mark.key) ?? 1,
+              region: mark.region,
+              text: mark.text,
+              open: mark.key === openKey,
+            },
+          ]
+        : [],
+    );
+    return (
+      <Frame
+        key={key}
+        size={sizeOf(item)}
+        marks={marks}
+        onHold={() => {
+          const { playing, wanted } = group.current();
+          pressed.current = wanted;
+          // Where a press takes one of several, the others go on.
+          if (playing && !onPress) group.pause();
+          return playing;
+        }}
+        onPress={(wasPlaying) => {
+          if (onPress) onPress(item);
+          else if (!wasPlaying && clip) group.toggle();
+        }}
+        onPlace={
+          pen.write && item.round === round
+            ? (box) => {
+                group.go(pressed.current);
+                pen.write?.(aboutIt(item, box));
+              }
+            : undefined
+        }
+        onMark={(id) => {
+          const mark = lies(item).find((one) => one.mark.key === id)?.mark;
+          if (!mark) return;
+          go(mark, item);
+          if (own.some((one) => one.key === mark.key)) pen.edit(mark);
+        }}
+      >
+        {clip ? (
+          <>
+            <Screen
+              key={client.mediaUrl(slug, path, revision)}
+              client={client}
+              film={slug}
+              file={file}
+              label={item.answer ? `Clip: ${title}` : `The film, ${title}`}
+              revision={revision}
+              active={inView(item)}
+              muted={heard?.key !== key}
+              report={report}
+              onSeen={onSeen}
+              onElement={onElement}
+            />
+            <FileNotice load={loads.get(path)} />
+          </>
+        ) : (
+          <FileMedia file={file} source={source} alt={`Picture: ${title}`} />
+        )}
+        {media?.sound === false && clip && <span className="sr-only">This clip has no sound.</span>}
+        {over}
+      </Frame>
+    );
+  };
+
+  const pins = order.flatMap(({ mark, item }): Pin[] => {
+    if (mark.time === undefined || !inView(item) || !mark.text.trim()) return [];
+    const { key: id, text, time } = mark;
+    const note: Note = { id, kind: "frame", where: { time }, text, state: "open" };
+    return [{ note, number: numberOf.get(id) ?? 1, from: time }];
+  });
+
+  return {
+    ...{ group, checking, numbered, rate, heard, picture, pins, selected: openKey },
+    moving: clips.length > 0,
+    ready: ready.size > 0,
+    onHear: ({ key }) => {
+      setQuiet(heard?.key === key);
+      setAsked(key);
+    },
+    onPin: ({ note }) => {
+      const at = order.find(({ mark }) => mark.key === note.id);
+      if (!at) return;
+      go(at.mark, at.item);
+      if (own.some(({ key }) => key === note.id)) pen.edit(at.mark);
+    },
+  };
+}

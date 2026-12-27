@@ -113,7 +113,11 @@ export function createTransport(film: number): Transport {
       handle = next.requestVideoFrameCallback(onFrame);
       time = mediaTime;
       const shown = Math.max(0, Math.round(mediaTime * fps));
-      if (!next.paused) return set({ shown, wanted: clamp(shown), playing: true });
+      if (!next.paused) {
+        // A file that is ready only once it plays sought its place again: no seek outlives that.
+        pending = undefined;
+        return set({ shown, wanted: clamp(shown), playing: true });
+      }
       // A frame from before the seek under way: it is on screen, and the seek is still to land.
       if (pending !== undefined && shown !== pending && next.seeking) return set({ shown });
       clearTimeout(late);

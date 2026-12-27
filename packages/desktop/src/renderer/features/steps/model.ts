@@ -30,7 +30,7 @@ const ASKS: Record<StepId, string> = {
   intent: "Is this the film you mean?",
   explore: "Which film do we make?",
   plan: "Is this the film?",
-  looks: "Which look is it?",
+  looks: "How should it look?",
   moment: "Which one is the big moment?",
   cut: "Is it done?",
 };
@@ -134,19 +134,22 @@ export const saysElse = (draft: Draft) =>
 
 /**
  * What a yes takes: his pick, or what the Director suggests until he answers otherwise. Which film
- * it is, and which way it is told, he picks himself.
+ * it is, and what he judges by eye, he picks himself, unless there is only one.
  */
-export const pickOf = (step: StepId, sheet: Sheet, draft: Draft): string | undefined =>
-  draft.pick ??
-  (step === "explore" || areWays(sheet) || saysElse(draft)
-    ? undefined
-    : sheet.answers?.find(({ suggested }) => suggested)?.id);
+export function pickOf(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
+  const { answers = [] } = sheet;
+  if (draft.pick || saysElse(draft)) return draft.pick;
+  if (areWays(sheet)) return answers.length === 1 ? answers[0]?.id : undefined;
+  return step === "explore" ? undefined : answers.find(({ suggested }) => suggested)?.id;
+}
 
 /** Why a yes cannot be given yet: what he sees in its place. */
 export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
+  // Notes on an earlier round were never sent: a yes would lose them.
+  if (step === "cut" && draft.earlier.length > 0) return "Use or delete your notes first";
   if (!sheet.answers || pickOf(step, sheet, draft) || saysElse(draft)) return undefined;
   // What is seen side by side is chosen by its picture: words alone leave open which one.
-  if (step === "looks" || step === "moment") return "Pick one to say yes";
+  if (step === "looks" || step === "moment") return "Pick one first";
   if (written(draft).some(isWhole)) return undefined;
   return step === "intent" ? "Pick one first" : "Pick one, or write what you want";
 }
@@ -170,9 +173,13 @@ export const askedFor = ({ decisions }: RoomFilmResponse, gateId: string): Decis
   decisions.findLast((one) => one.gate_id === gateId && one.decision.verdict === "changes")
     ?.decision;
 
+/** The words on the one button of the film while notes wait. */
+export const changeWords = (n: number) =>
+  n === 1 ? "Make this change" : `Make these ${n} changes`;
+
 /** The words on the yes: which one, and what goes with it. */
 export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
-  const at = sheet.answers?.findIndex(({ id }) => id === draft.pick) ?? -1;
+  const at = sheet.answers?.findIndex(({ id }) => id === pickOf(step, sheet, draft)) ?? -1;
   const { changes } = counted(draft);
   const notes = waiting(draft) - changes;
   const half = notes === 1 && Boolean(draft.writing?.text.trim());
@@ -181,17 +188,15 @@ export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
     ...(half ? ["this note"] : notes ? [count(notes, "note")] : []),
   ];
   const intent = step === "intent" || step === "plan";
-  // Here the picture beside it says which one, and the question is not what the yes is about.
-  const which =
-    step === "explore" || (intent && areWays(sheet))
-      ? "this one"
-      : intent
-        ? undefined
-        : `number ${at + 1}`;
+  // Where he picks by eye it is seen which one, and these questions are not what the yes is about.
+  const byEye = intent || step === "explore" || isWatched(step);
+  const seen = step === "explore" || areWays(sheet);
+  const which = !byEye ? `number ${at + 1}` : seen ? "this one" : undefined;
   const parts = [
     ...(at < 0 || !which ? [] : [which]),
     ...(along.length > 0 ? [`with ${along.join(" and ")}`] : []),
   ];
+  if (step === "cut") return "Yes, it is done";
   if (parts.length === 0) {
     // The first yes that sets the team to making something.
     if (step === "explore") parts.push("plan the film");

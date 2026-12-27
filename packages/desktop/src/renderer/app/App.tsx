@@ -69,6 +69,7 @@ export function App({
         films={films}
         gateId={gateId}
         onFilms={() => route.open(null)}
+        onOpen={route.open}
       />
       <div className="screens" inert={offline}>
         {gateId === null ? (

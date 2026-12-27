@@ -18,21 +18,17 @@ import { filmOf } from "../../shared/review/model.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Paper } from "../../shared/ui/index.ts";
 import { formatName, words } from "../../shared/words.ts";
-import {
-  Before,
-  LookBack,
-  Onward,
-  type StepViewProps,
-  Told,
-  ToTheTeam,
-  useHeading,
-} from "./Around.tsx";
+import { Before, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
+import { BeingMade } from "./BeingMade.tsx";
 import { Choices } from "./Choices.tsx";
 import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
+import { Film } from "./Film.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
+import { Look } from "./Look.tsx";
+import { Moment } from "./Moment.tsx";
 import {
   answered,
   askedFor,
@@ -50,7 +46,6 @@ import { Plan } from "./plan/Plan.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import { type Pen, usePen } from "./use-pen.ts";
-import { type Before as BeforeRound, Watch } from "./Watch.tsx";
 
 /** How often what the team saves is looked for. */
 const LOOK_MS = 3_000;
@@ -153,13 +148,19 @@ export function StepView(props: StepViewProps) {
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
+  const Judged = { looks: Look, moment: Moment, cut: Film }[step as string];
   const open = detail.stage === step;
+  /** The film is not yet shown, or was sent back. */
+  const making = step === "cut" && open && (!sheet || row?.gate.status === "decided");
   const table = step === "explore" && (here ? open || Boolean(sheet?.answers) : open);
   /** The film in moments; a plan of an earlier framevise is a page, and is read as one. */
   const plan =
     step === "plan" &&
     (sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
-  const two = table || plan || (step === "intent" && (here ? sheet && isPaned(sheet) : open));
+  const two =
+    table ||
+    plan ||
+    (step === "intent" ? (here ? sheet && isPaned(sheet) : open) : Boolean(Judged && sheet));
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
   const { things, mark } = useMarks(all, own);
@@ -196,8 +197,6 @@ export function StepView(props: StepViewProps) {
     size.observe(at);
     return () => size.disconnect();
   }, []);
-  /** Where the player stands, over the bar. */
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   pen.chosen.current = undefined;
   return (
     <div
@@ -205,7 +204,7 @@ export function StepView(props: StepViewProps) {
       className="step"
       data-step={step}
       data-film={detail.film}
-      data-two={two ? "" : undefined}
+      data-two={two || making ? "" : undefined}
     >
       {table ? (
         <Explore
@@ -219,31 +218,29 @@ export function StepView(props: StepViewProps) {
         />
       ) : plan ? (
         <Plan key={detail.film} {...props} {...{ detail, row: here, draft, update, pen }} />
+      ) : making ? (
+        <BeingMade {...props} detail={detail} pen={pen} />
       ) : two ? (
-        here ? (
+        here && Judged ? (
+          <Judged
+            key={here.submission?.shown?.round}
+            {...props}
+            {...{ detail, row: here, draft, update, pen }}
+          />
+        ) : here ? (
           <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
         ) : (
           <Making {...props} detail={detail} />
         )
       ) : here ? (
-        <Step
-          {...props}
-          detail={detail}
-          row={here}
-          draft={draft}
-          update={update}
-          pen={pen}
-          slot={slot}
-        />
+        <Step {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
       ) : (
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
           <p>It is being made, and opens here by itself once there is something to see.</p>
           <ToTheTeam notes={detail.notes} step={step} />
-          <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
         </Waiting>
       )}
       <div className="step-foot" ref={foot}>
-        <div ref={setSlot} />
         {bar && (
           <NoteBar
             bar={bar}
@@ -269,11 +266,10 @@ function Step(
     draft: Draft;
     update: Update;
     pen: Pen;
-    slot: HTMLElement | null;
   },
 ) {
-  const { gateId, step, detail, client, online, version, row, onOpen, onRetry } = props;
-  const { draft, update, pen, slot } = props;
+  const { gateId, step, detail, client, online, version, row, onRetry } = props;
+  const { draft, update, pen } = props;
   const { film } = detail;
   const { gate, submission } = row;
   const shown = submission?.shown;
@@ -289,8 +285,6 @@ function Step(
   const table = read.text === undefined ? undefined : firstTable(read.text);
   const rows = table?.rows ?? [];
 
-  /** The film has its last yes. A change still opens it again, until something new is shown. */
-  const finished = step === "cut" && detail.stage === null && decision?.verdict === "approve";
   const round = shown?.round;
   // A new version of the step: its question is where reading starts again.
   const heading = useHeading(round);
@@ -310,13 +304,6 @@ function Step(
   const before = mine.filter(({ where }) => (where.at?.round ?? round) === (round ?? 1) - 1);
   /** With no picture and no page, his words are what was made: they are read on paper. */
   const paper = !shown || (answers.length === 0 && !page && !sheet.file);
-  const watched = shown && isWatched(step);
-  const earlier = (step === "cut" ? (row.earlier ?? []) : []).flatMap(
-    ({ files: list, shown: was }): BeforeRound[] =>
-      was?.sheet.file
-        ? [{ round: was.round, path: was.sheet.file, files: { files: list, media: was.media } }]
-        : [],
-  );
   const failed = [...loads.values()].some((load) => load !== "ready" && load !== "unchecked");
 
   return (
@@ -332,13 +319,7 @@ function Step(
       <header className="step-head">
         {round !== undefined && round > 1 && <p className="step-round">Round {round}</p>}
         <h1 ref={heading} tabIndex={-1} dir="auto">
-          {finished
-            ? "The film is finished"
-            : shown
-              ? question(step, sheet)
-              : decision
-                ? answered(decision)
-                : STEP_NAMES[step]}
+          {shown ? question(step, sheet) : decision ? answered(decision) : STEP_NAMES[step]}
         </h1>
         {decision && (
           <Said decision={decision} picked={picked} notes={now} place={(note) => place(note.where)}>
@@ -361,7 +342,6 @@ function Step(
             <strong>The Director is not sure:</strong> {sheet.weak}
           </p>
         )}
-        {sheet.alsoMoment && <p>Your pick settles two things: the look, and the big moment.</p>}
       </header>
       {shown && paper && (
         <Paper>
@@ -379,25 +359,7 @@ function Step(
           <Markdown text={sheet.say} rich />
         </Paper>
       )}
-      {watched && (
-        <Watch
-          // Another round is another set of clips, seen from its start.
-          key={round}
-          step={step}
-          round={shown.round}
-          answers={answers}
-          film={sheet.file}
-          files={files}
-          source={source}
-          earlier={earlier}
-          picked={pick}
-          onPick={onPick}
-          pen={pen}
-          notes={mine}
-          foot={slot}
-        />
-      )}
-      {answers.length > 0 && !watched && (
+      {answers.length > 0 && (
         <Choices
           step={step}
           answers={answers}
@@ -415,7 +377,6 @@ function Step(
       {/* What he brought along was not shown: its page is here to be read. */}
       {!shown &&
         files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
-      <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
     </main>
   );
 }

@@ -8,6 +8,7 @@ import {
   type RoomFilmSummary,
   RoomFilmsResponse,
   type RoomNoteRequest,
+  type RoomRevealRequest,
   RoomTimelineResponse,
 } from "@framevise/spec";
 import type { RoomHandover } from "../../../preload/bridge.ts";
@@ -47,6 +48,8 @@ export interface RoomClient {
   timeline(film: string, path: string): Promise<RoomTimelineResponse>;
   decide(gateId: string, request: RoomDecideRequest): Promise<GateDecideResponse>;
   note(request: RoomNoteRequest): Promise<Note>;
+  /** Shows one of a finished film's files in the Finder. */
+  reveal(film: string, what: RoomRevealRequest["what"]): Promise<void>;
   eventsUrl(): string;
 }
 
@@ -133,6 +136,9 @@ export function createRoomClient(
     decide: async (gateId, request) =>
       GateDecideResponse.parse(await post(`gates/${encodeURIComponent(gateId)}/decide`, request)),
     note: async (request) => Note.parse(await post("notes", request)),
+    reveal: async (film, what) => {
+      await post(`films/${encodeURIComponent(film)}/reveal`, { what });
+    },
     eventsUrl: () => at("events"),
   };
 }

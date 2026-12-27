@@ -23,8 +23,9 @@ const MAKERS = ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "
 const answer = (id: string, file: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file && `, "file": "${file}"`} }`;
 const sheet = (rest: string) => `{ "say": "What the user should read, in plain words.", ${rest} }`;
-const two = (ext: string) =>
-  `"answers": [${answer("a", `tests/a.${ext}`)}, ${answer("b", `tests/b.${ext}`)}], "ask": "Which one?"`;
+const look = (id: string) =>
+  `{ "id": "${id}", "title": "A short name", "line": "One line.", "file": "tests/${id}.mp4", ` +
+  `"colours": ["#1f35f2", "#fbf0dc"], "letters": "tests/${id}-letters.png" }`;
 
 /** One moment of the film plan. */
 export const MOMENT =
@@ -64,17 +65,20 @@ export const STEPS: Record<StepId, StepOf> = {
   },
   looks: {
     skill: "fv-tests",
-    gets: "two or three looks side by side, to choose from",
+    gets: "the same seconds in two or three looks, playing together, each with its colours and letters",
     who: MAKERS,
     jobs: ALL_JOBS,
-    example: sheet(two("png")),
+    example: sheet(`"answers": [${look("a")}, ${look("b")}]`),
   },
   moment: {
     skill: "fv-tests",
-    gets: "the big moment in two or three clips side by side, to choose from",
+    gets: "the big moment in one or two clips, playing together",
     who: [...MAKERS, "fv-sound-maker"],
     jobs: ALL_JOBS,
-    example: sheet(two("mp4")),
+    example:
+      '{ "say": "What one should feel there, in one line.", "title": "The name of the moment", ' +
+      `"answers": [${answer("a", "tests/a.mp4")}, ${answer("b", "tests/b.mp4")}], ` +
+      '"weak": "What you are not sure of." }',
   },
   cut: {
     skill: "fv-film",

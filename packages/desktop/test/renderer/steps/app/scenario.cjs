@@ -180,7 +180,8 @@ module.exports = async ({ app, win }) => {
     ],
     "what the Director gets",
   );
-  await expect(
+  // The bar knows of it first; the words come with the next reading of the film.
+  await until(
     `['You said yes in the app', 'You picked: The dough', 'The dough, and the baker has the last word.', 'The lit window should be in every reading.'].every((words) => document.querySelector('#said').textContent.includes(words))`,
     "what was sent stays to be read",
   );

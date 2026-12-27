@@ -32,12 +32,14 @@ const OWN: Partial<Record<Field, readonly StepId[]>> = {
   rows: ["intent", "plan"],
   moments: ["plan"],
   sound: ["plan"],
-  title: ["intent"],
+  title: ["intent", "moment"],
   format: ["intent"],
   page: ["plan"],
   alsoMoment: ["looks"],
   file: ["cut"],
   silent: ["cut"],
+  asked: ["cut"],
+  credit: ["cut"],
 };
 
 /** What agents write in place of a field, and the field. */
@@ -67,6 +69,18 @@ const MEANT: Record<string, string> = {
   values: "others",
   sound: "file",
   name: "title",
+  colors: "colours",
+  palette: "colours",
+  font: "letters",
+  fonts: "letters",
+  type: "letters",
+  credits: "credit",
+  requests: "asked",
+  wishes: "asked",
+  at: "time",
+  second: "time",
+  wish: "what",
+  reason: "why",
   shots: "moments",
   scenes: "moments",
   beats: "moments",
@@ -192,11 +206,12 @@ function faults(raw: Json, issue: Issue): Miss[] {
 
 /** What one thing in a list may hold. */
 const INSIDE: Record<string, readonly string[]> = {
-  answers: ["id", "title", "line", "file", "suggested", "from"],
+  answers: ["id", "title", "line", "file", "suggested", "colours", "letters", "from"],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
   others: ["value", "file"],
+  asked: ["time", "what", "done", "why"],
   moments: ["title", "seconds", "file", "see", "hear", "becomes", "big"],
 };
 
@@ -264,6 +279,12 @@ function better(field: string, value: unknown, inside: boolean): unknown {
     case "suggested":
     case "big":
       return true;
+    case "colours": {
+      const found = JSON.stringify(value ?? "").match(/#[0-9a-f]{6}\b/gi) ?? [];
+      return found.length > 1 ? found.slice(0, 8) : ["#1f35f2", "#fbf0dc"];
+    }
+    case "letters":
+      return "tests/letters-a.png";
     case "seconds":
       return Number.parseFloat(String(value)) > 0 ? Number.parseFloat(String(value)) : 4;
     case "see":
@@ -291,12 +312,30 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return "What the user should read, in plain words.";
     case "weak":
       return "Second 4 is slow.";
+    case "asked":
+      return ASKED;
+    case "what":
+      return text ? oneLine(text).slice(0, 120) : "Less to read";
+    case "why":
+      return text ? oneLine(text).slice(0, 200) : "Lighter looked like plastic.";
+    case "time":
+      return Number.parseFloat(text ?? "") || 26;
+    case "done":
+      return false;
+    case "credit":
+      return text ? oneLine(text).slice(0, 300) : "Its song, who made it, its licence";
     case "silent":
       return "the user's own words that ask for no sound";
     default:
       return [];
   }
 }
+
+/** What the sheet says of each thing the user asked for. */
+export const ASKED = [
+  { time: 14, what: "Lighter honey", done: false, why: "Lighter looked like plastic." },
+  { time: 26, what: "Less to read", done: true },
+];
 
 export const oneLine = (text: string) =>
   text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
@@ -449,10 +488,17 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
   const misses: Miss[] = [];
   const said = answers.length === 1 ? "one answer" : `${answers.length || "no"} answers`;
   if (step === "intent") misses.push(...intentFaults(sheet));
-  const several = step === "explore" || step === "looks" || step === "moment";
+  if (step === "moment" && (answers.length < 1 || answers.length > 2)) {
+    misses.push(
+      write(
+        `The big moment is shown in one or two versions; here are ${said}.`,
+        `"answers": [${["a", "b"].map((id) => example(id, `tests/${id}.mp4`)).join(", ")}]`,
+      ),
+    );
+  }
+  const several = step === "explore" || step === "looks";
   if (several && answers.length < 2) {
-    const ext = step === "moment" ? "mp4" : "png";
-    const file = (id: string) => (step === "explore" ? "" : `tests/${id}.${ext}`);
+    const file = (id: string) => (step === "explore" ? "" : `tests/${id}.png`);
     misses.push(
       write(
         `${STEP_NAMES[step]} shows two or three answers to choose from; here ${answers.length === 1 ? "is" : "are"} ${said}.`,
@@ -473,10 +519,17 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     }
   }
   const ways = step === "intent" && answers.length > 1 && answers.some((a) => a.file);
+  const byEye = step === "looks" || step === "moment";
+  if (byEye && answers.filter((a) => a.suggested).length > 1) {
+    misses.push({
+      message: 'Only one answer has "suggested": the one you would take. Take the others out.',
+    });
+  }
   for (const [i, a] of answers.entries()) {
-    if (!["intent", "explore", "plan"].includes(step) && a.suggested) {
+    for (const field of ["colours", "letters"] as const) {
+      if (step === "looks" || a[field] === undefined) continue;
       misses.push({
-        message: `In "answers", number ${i + 1}: "suggested" belongs to Intent's question. Take it out.`,
+        message: `In "answers", number ${i + 1}: "${field}" belongs to Look, not to ${STEP_NAMES[step]}: take it out.`,
       });
     }
     if (step !== "explore" && a.from) {
@@ -490,7 +543,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       );
     }
   }
-  const needsFile = ways || step === "looks" || step === "moment";
+  const needsFile = ways || byEye;
   for (const [i, a] of needsFile ? answers.entries() : []) {
     if (a.file !== undefined) continue;
     const ext = step === "moment" ? "mp4" : "png";

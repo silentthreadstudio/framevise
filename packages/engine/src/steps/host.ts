@@ -76,7 +76,12 @@ export const openMemory = (): HostMemory => ({
 });
 
 /** The work at hand in `film`; none when it is finished, or goes the earlier steps. */
-export function workIn(journal: Journal, memory: HostMemory, film: Film): RoomWork | undefined {
+export function workIn(
+  journal: Journal,
+  memory: HostMemory,
+  film: Film,
+  making?: RoomWork["making"],
+): RoomWork | undefined {
   const step = film.steps?.now().step;
   if (!step) return undefined;
   const director = memory.team.director(film.slug);
@@ -86,6 +91,7 @@ export function workIn(journal: Journal, memory: HostMemory, film: Film): RoomWo
     director,
     ...(idea?.what === "idea" ? { idea: idea.text } : {}),
     ...workOf(rows, step, film.dir, memory.seen),
+    ...(making ? { making } : {}),
   };
 }
 

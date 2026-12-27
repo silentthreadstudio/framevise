@@ -47,7 +47,6 @@ test.skipIf(!runnable)(
     const { output, stopped } = await runScenario(electron, runner, env, "real", limits);
     if (stopped !== undefined) throw new Error(`real: ${stopped}\n${output}`);
     if (!output.includes("SCENARIO done")) throw new Error(output);
-    console.log(output.match(/APART .*/)?.[0]);
   },
   300_000,
 );

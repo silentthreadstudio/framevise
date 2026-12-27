@@ -22,7 +22,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { About, Draft, Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
-import { LookBack, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
+import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
 import { Ask } from "../Ask.tsx";
 import { useWave } from "../explore/media.ts";
 import { Asked, ratioOf, SkipToAnswer } from "../Intent.tsx";
@@ -47,7 +47,7 @@ const NONE: SheetMoment[] = [];
 export function Plan(
   props: StepViewProps & { row: RoomGate | undefined; draft: Draft; update: Update; pen: Pen },
 ) {
-  const { gateId, step, detail, client, online, version, row, draft, pen, onOpen } = props;
+  const { gateId, step, detail, client, online, version, row, draft, pen } = props;
   const { film, work, draft: writing } = detail;
   const shown = row?.submission?.shown;
   const last = shown?.sheet.moments ? shown : undefined;
@@ -300,7 +300,6 @@ export function Plan(
               />
             )}
             <ToTheTeam notes={detail.notes} step={step} />
-            <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
           </>
         )}
       </div>

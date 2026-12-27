@@ -23,6 +23,7 @@ import {
   type RoomFilmSummary,
   type RoomFilmsResponse,
   RoomNoteRequest,
+  RoomRevealRequest,
   type RoomSubmission,
   type RoomUnopenedFilm,
   type RoomWork,
@@ -35,6 +36,7 @@ import { readFilmJson } from "../../film/index.ts";
 import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
 import { excusedIn } from "../../process/submitted.ts";
+import type { Finished } from "../../steps/finished.ts";
 import type { Film, Films } from "../films.ts";
 import { loopbackHosts, readBody, tokenCheck } from "../page.ts";
 import { refusalStatus } from "../status.ts";
@@ -62,10 +64,12 @@ export interface RoomOptions {
   log: (message: string) => void;
   /** What the team does in a new film. */
   work?: (film: Film) => RoomWork | undefined;
+  /** The files of a new film that has its last yes. */
+  finished?: Finished;
 }
 
 export function createRoom(options: RoomOptions): Handler {
-  const { journal, films, events, home, token, port, maxBody, log, work } = options;
+  const { journal, films, events, home, token, port, maxBody, log, work, finished } = options;
   const allowed = tokenCheck(token);
   const timeline = createTimeline({ home, journal, log });
 
@@ -147,9 +151,13 @@ export function createRoom(options: RoomOptions): Handler {
     };
     if (film.steps) {
       const atHand = work?.(film);
+      // One that was finished before framevise made them gets its files now.
+      finished?.make(film);
+      const done = finished?.of(film);
       return {
         ...answer,
         ...(atHand ? { work: atHand } : {}),
+        ...(done ? { finished: done } : {}),
         ...(table ? { table } : {}),
         ...(draft ? { draft } : {}),
         gates: gates.map(({ gate, latest, options }) => {
@@ -244,6 +252,13 @@ export function createRoom(options: RoomOptions): Handler {
       }
     }
     if (request.method === "POST") {
+      if (head === "films" && rest.length === 2 && rest[1] === "reveal" && finished) {
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        const { what } = parseRecord(RoomRevealRequest, parseJson(body), "request");
+        await finished.reveal(bySlug(decoded(rest[0])), what);
+        return json(200, {});
+      }
       if (head === "gates" && rest.length === 2 && rest[1] === "decide") {
         const body = await readBody(request, maxBody);
         if (body === undefined) return tooLarge(maxBody);

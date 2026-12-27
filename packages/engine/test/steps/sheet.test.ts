@@ -86,6 +86,23 @@ test("a pick and notes from the app come back from wait word for word", async ()
   ]);
 });
 
+test("the big moment has a name, and one version or two", async () => {
+  for (const step of ["intent", "explore", "plan", "looks"] as const) await r.through(step);
+  const versions = (...ids: string[]) =>
+    JSON.stringify({
+      ...{ title: "The honey lands", say: "You should want to touch it." },
+      answers: ids.map((id) => ({ id, title: id, line: "l", file: `tests/${id}.mp4` })),
+    });
+  for (const id of ["a", "b", "c"]) r.clip(`tests/${id}.mp4`);
+  r.put("show/moment.json", versions("a", "b", "c"));
+  assert.match(
+    await refusal(r.client.stepShow({ film: r.dir, step: "moment" })),
+    /shown in one or two versions; here are 3/,
+  );
+  r.put("show/moment.json", versions("a"));
+  assert.equal((await r.client.stepShow({ film: r.dir, step: "moment" })).shown.round, 1);
+});
+
 describe("a sheet that cannot be shown", () => {
   const refused = async (step: "intent" | "explore", text: string) => {
     r.put(`show/${step}.json`, text);
@@ -188,4 +205,23 @@ test("what was tried in Explore is made there, shown beside the words, and misse
       ["shown/explore/2/found-1.mp4", 1],
     ],
   );
+});
+
+test("a look has its colours and a picture of its letters, and one of them is suggested", async () => {
+  for (const step of ["intent", "explore", "plan"] as const) await r.through(step);
+  const look = (id: string, more = {}) => ({
+    ...{ id, title: `Look ${id}`, line: "One line.", file: `tests/${id}.png` },
+    ...more,
+  });
+  r.put("tests/letters.png", png(40));
+  const a = { colours: ["#1f35f2", "#fbf0dc"], letters: "tests/letters.png", suggested: true };
+  const { shown } = await r.show("looks", { answers: [look("a", a), look("b")] });
+  const [first, second] = shown.sheet.answers ?? [];
+  assert.deepEqual([first?.colours, first?.suggested], [a.colours, true]);
+  assert.equal(first?.letters, "shown/looks/1/a-letters.png");
+  assert.ok(shown.media.some(({ path }) => path === first?.letters));
+  assert.equal(second?.colours, undefined);
+  const wrong = [look("a", { ...a, colors: a.colours }), look("b", a)];
+  const said = await refusal(r.show("looks", { answers: wrong }));
+  assert.match(said, /no "colors"\. Write: "colours": \["#1f35f2","#fbf0dc"\]/);
 });

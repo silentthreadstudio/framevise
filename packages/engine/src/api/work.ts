@@ -118,6 +118,7 @@ import {
   pageFilmRunner,
 } from "../jobs/page-film.ts";
 import { PEAKS } from "../jobs/peaks.ts";
+import { phoneRunner } from "../jobs/phone-copy.ts";
 import { pictureRunner } from "../jobs/picture.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
 import { sceneVideo } from "../jobs/scene-video.ts";
@@ -250,6 +251,7 @@ export function createWork({
       pictureRunner(),
       mixRunner(options.mix),
       assembleRunner(),
+      phoneRunner(),
       localVoiceRunner(options.voice),
     ],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.

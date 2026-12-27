@@ -3,7 +3,6 @@ import {
   type Note,
   type RoomFilmResponse,
   type Sheet,
-  STEP_IDS,
   STEP_NAMES,
   type StepId,
   type Verdict,
@@ -131,24 +130,5 @@ export function Onward(props: {
         </Button>
       )}
     </>
-  );
-}
-
-/** The other steps that were shown, to read again. */
-export function LookBack(props: { gateId: string; detail: RoomFilmResponse; onOpen: Open }) {
-  const { gateId, detail, onOpen } = props;
-  const others = STEP_IDS.filter((id) =>
-    detail.gates.some(({ gate }) => gate.stage === id && gate.gate_id !== gateId),
-  );
-  if (others.length === 0) return null;
-  return (
-    <nav className="look-back" aria-label="The other steps">
-      <span className="muted">Other steps</span>
-      {others.map((id) => (
-        <Button key={id} variant="quiet" onClick={() => onOpen(`${detail.film}.${id}`)}>
-          {STEP_NAMES[id]}
-        </Button>
-      ))}
-    </nav>
   );
 }

@@ -29,7 +29,7 @@ const sheetOf = (
   const row = one?.answer.gates.find(({ gate }) => gate.stage === step);
   if (!one || !row?.submission?.shown) throw new Error(`no ${film} ${step}`);
   // Where the Director has them, not where the engine keeps its copies.
-  const own = (text: string) => text.replaceAll(`shown/${step}/1/`, step === "plan" ? "" : "made/");
+  const own = (text: string) => text.replaceAll(`shown/${step}/1/`, "made/");
   return {
     sheet: JSON.parse(own(JSON.stringify(row.submission.shown.sheet))),
     files: Object.fromEntries(
@@ -38,6 +38,24 @@ const sheetOf = (
         .map(([path, data]) => [own(path), data]),
     ),
   };
+};
+
+const SKETCH =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><circle cx="80" cy="45" r="30"/></svg>';
+const MOMENTS = [
+  { title: "The street", see: "One lit window in a dark street.", seconds: 10 },
+  { title: "It sleeps", see: "The dough under a cloth, and nothing moves.", seconds: 20 },
+  {
+    title: "The crust opens",
+    see: "The oven window, full of light.",
+    seconds: 12,
+    big: true as const,
+  },
+].map((one, i) => ({ ...one, file: `tried/plan-${i + 1}.svg` }));
+const PLAN: Sheet = {
+  say: "A street waits two nights for a loaf, and the crust opens in silence.",
+  rows: [{ name: "Length", value: "42 seconds" }],
+  moments: MOMENTS,
 };
 
 function film(slug: string) {
@@ -71,10 +89,12 @@ function film(slug: string) {
     await decide("intent", { verdict: "approve", pick: "dough" });
     await invent("explore");
     await decide("explore", { verdict: "approve", pick: "clock" });
-    await invent("plan");
+    for (const { file } of MOMENTS) put(file, SKETCH);
+    await show("plan", PLAN);
   };
   return {
     dir,
+    put,
     note: (body: Omit<RoomNoteRequest, "film">) => send("notes", { film: slug, ...body }),
     show,
     decide,
@@ -113,8 +133,9 @@ const looks = (ext: string, more: Partial<Sheet> = {}): Sheet => ({
   ...more,
 });
 const moment = (more: Partial<Sheet> = {}): Sheet => ({
-  say: "Second 31 of the film: the crust opens. In the first the light comes at once and the song stops with it. In the second it takes its time.",
-  ask: "How does the crust open?",
+  title: "The crust opens",
+  say: "You should smell the bread.",
+  weak: "Is the light too white in the second one?",
   answers: [
     answer(
       "cut",
@@ -138,6 +159,40 @@ const cut = (more: Partial<Sheet> = {}): Sheet => ({
   ...more,
 });
 
+const COLOURS = [
+  ["#1d1410", "#ff9a3c", "#f5dcc0"],
+  ["#0d1522", "#7fa8d8", "#e8eef5", "#ff9a3c"],
+  ["#161616", "#7d7d7d", "#f2f2f2"],
+];
+const FONTS = ["Georgia", "Helvetica", "Courier"];
+/** Three looks with their letters and colours, still to be chosen. */
+async function told(slug: string, title: string, w: number, h: number) {
+  const one = film(slug);
+  await one.begin();
+  await one.toLooks(title, w > h ? "16x9" : "9x16");
+  for (const [i, [id, tint]] of LIGHTS.entries()) {
+    const light: Clip["light"] = [1.5, 0.4];
+    const notes = i === 0 ? { notes: [110, 165] as [number, number] } : {};
+    one.clip(`tests/${id}.mp4`, { w, h, seconds: 6, light, tint, ...notes });
+    const [ground, , ink] = COLOURS[i] as string[];
+    one.put(
+      `tests/${id}-letters.svg`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="${ground}"/>` +
+        `<text x="400" y="255" font-family="${FONTS[i]}" font-size="150" text-anchor="middle" fill="${ink}">Bread</text></svg>`,
+    );
+  }
+  const { answers = [] } = looks("mp4");
+  await one.show("looks", {
+    say: "The same seconds, three ways. Click the one you like.",
+    answers: answers.map((answer, i) => ({
+      ...answer,
+      colours: COLOURS[i],
+      letters: `tests/${answer.id}-letters.svg`,
+      ...(i === 1 ? { suggested: true as const } : {}),
+    })),
+  });
+}
+
 /** Two looks and the big moment in one, still to be chosen. */
 async function upright(slug: string, title: string, w: number, h: number) {
   const one = film(slug);
@@ -159,6 +214,13 @@ async function upright(slug: string, title: string, w: number, h: number) {
 }
 
 const FILM = { seconds: 12, tint: WARM, notes: [110, 165] as [number, number], full: 24 };
+
+const ASKED = [
+  { time: 2, what: "Show the street longer", done: true },
+  { time: 8.1, what: "Softer light on the crust", done: true },
+  { time: 10, what: "A louder ending", done: false, why: "Louder sounded like an alarm." },
+];
+const CREDIT = "A Night at the Oven, an invented song, CC BY 4.0";
 
 const make: Record<string, () => Promise<unknown>> = {
   // A film whose first step waits, and one at its table.
@@ -200,6 +262,19 @@ const make: Record<string, () => Promise<unknown>> = {
     });
     await one.show("moment", moment());
   },
+  "moment-one": async () => {
+    const one = await upright("moment-one", "Bread", 720, 1280);
+    await one.decide("looks", { verdict: "changes", note: "The moment by itself, please." });
+    await one.show("looks", looks("mp4", { answers: looks("mp4").answers?.slice(0, 2) }));
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    const { answers = [] } = moment();
+    await one.show(
+      "moment",
+      moment({ answers: [{ ...answers[0], file: "tests/warm.mp4" }] as never }),
+    );
+  },
+  "look-tall": () => told("look-tall", "Bread", 720, 1280),
+  "look-wide": () => told("look-wide", "Bread", 1280, 720),
   tall: () => upright("tall", "Thirty Hours, upright", 720, 1280),
   square: () => upright("square", "Thirty Hours, square", 960, 960),
   // The whole film: shown, sent back with two notes, and shown again.
@@ -216,18 +291,42 @@ const make: Record<string, () => Promise<unknown>> = {
     });
     await one.decide("cut", { verdict: "changes", note: "Almost. The crust needs more time." });
     one.clip("film/film.mp4", { ...FILM, w: 1920, h: 1080, light: [8, 1.5] });
-    await one.show("cut", cut({ say: "The crust now takes a second and a half to light up." }));
+    await one.show("cut", cut({ say: "The crust takes more time now.", asked: ASKED }));
+  },
+  // Its third round, which takes the yes.
+  "film-last": async () => {
+    const asked = [{ time: 8.1, what: "Warmer, less white", done: true }];
+    await film("whole").show("cut", cut({ say: "The light is warmer.", asked, credit: CREDIT }));
+  },
+  // A film whose pictures are still being drawn, slowly, by a real page.
+  wait: async () => {
+    const one = await upright("wait", "Bread", 720, 1280);
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.put(
+      "film/index.html",
+      '<body style="margin:0;background:#1d1410"><script>window.ready = true; window.draw = (t) => {' +
+        " const from = performance.now(); while (performance.now() - from < 120);" +
+        " document.body.style.background = 'hsl(' + t * 8 + ' 60% 20%)'; };</script></body>",
+    );
+    await engine.makeClip({
+      ...{ film: one.dir, folder: one.dir, page: "film/index.html", out: "film/film.mp4" },
+      ...{ from: 0, to: 42 },
+    });
   },
   // An upright film that is finished, and its second version.
   versions: async () => {
     const one = await upright("post", "Bread, the post", 720, 1280);
     await one.decide("looks", { verdict: "approve", pick: "warm" });
     one.clip("film/film.mp4", { ...FILM, w: 1080, h: 1920, light: [8, 1] });
-    await one.show("cut", cut());
+    await one.show("cut", cut({ credit: CREDIT }));
   },
   // What came of a change to the finished film, and then a second version of it.
   finish: async () => {
-    await film("post").show("cut", cut({ say: "The first second is lighter now." }));
+    const asked = [{ time: 1, what: "Lighter", done: true }];
+    await film("post").show(
+      "cut",
+      cut({ say: "The first second is lighter now.", asked, credit: CREDIT }),
+    );
   },
   "second-version": () => film("post-2").begin("post"),
 };

@@ -49,7 +49,7 @@ import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
-import { PAGES, readSheet, tableRows } from "./sheet.ts";
+import { ASKED, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
@@ -180,7 +180,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   /** The two ways on from a film that has its last yes. */
   const finished = () => [
-    `Video ${slug}. Every step has its yes: the film is done.`,
+    `Video ${slug}. Every step has its yes: the film is done. framevise puts it into finished/, with a small copy for the phone.`,
     "If the user wants it to look, move or sound different, it opens again with their exact words: " +
       "framevise change cut '<their words>'",
     `If the video should say something else, that is a new version, at Intent: ${newVersion()}`,
@@ -226,6 +226,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (state === "changes") {
         const last = latest(step);
         if (last) lines.push(...last.lines, `Change that, then show ${name} again.`);
+        if (last && step === "cut") {
+          lines.push(
+            `Its sheet says what came of each thing they asked for, and why where it was not done: "asked": ${JSON.stringify(ASKED)}`,
+          );
+        }
       }
       lines.push(
         `Open the skill ${skill} now, before anything else in this step.`,
@@ -377,6 +382,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
         throw refuse(
           'The user never wrote the words in "silent". A film without sound needs their own words; ' +
             "without them, add the sound.",
+        );
+      }
+      if (step === "cut" && current()?.state === "changes" && sheet.asked === undefined) {
+        throw refuse(
+          'The user asked for changes, and the sheet does not say what came of them. Write each one, with why where it was not done: "asked": ' +
+            JSON.stringify(ASKED),
         );
       }
       if (step === "explore") await checkFrom(sheet);

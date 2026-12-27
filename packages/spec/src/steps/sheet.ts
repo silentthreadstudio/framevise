@@ -28,6 +28,9 @@ export const inSteps = (stages: readonly string[]): boolean => stages.join() ===
 /** Words over several lines with something on them to read. */
 const Words = z.string().max(8_000).regex(VISIBLE, "must have a visible character");
 
+/** A colour as a page writes it: #1f35f2. */
+const Colour = z.string().regex(/^#[0-9a-f]{6}$/i, "must be a colour such as #1f35f2");
+
 /** One of the answers the user picks from. */
 export const SheetAnswer = z.strictObject({
   id: Slug,
@@ -37,10 +40,13 @@ export const SheetAnswer = z.strictObject({
   /** Its picture or clip. */
   file: FilePath.optional(),
   /**
-   * The one the Director would take. On Intent's question it is chosen until he takes another; on a
-   * direction of Explore it only says so.
+   * The one the Director would take. On Intent's question it is chosen until he takes another;
+   * elsewhere it only says so.
    */
   suggested: z.literal(true).optional(),
+  /** Look: its colours, the most used first, and a picture of its letters. */
+  colours: z.array(Colour).min(2).max(8).optional(),
+  letters: FilePath.optional(),
   /** Of a direction: the finds it came from, by their ids. */
   from: z.array(Slug).min(1).max(4).optional(),
 });
@@ -85,6 +91,23 @@ export const SheetRow = SheetValue.extend({
 });
 export type SheetRow = z.infer<typeof SheetRow>;
 
+/** One thing the user asked for after the last round of the film, and what came of it. */
+export const SheetAsked = z
+  .strictObject({
+    /** The second of the film it is about. */
+    time: z.number().nonnegative().optional(),
+    /** What he asked for, in a few words. */
+    what: TextLine.max(120),
+    done: z.boolean(),
+    /** Why it was not done. */
+    why: TextLine.max(200).optional(),
+  })
+  .refine(({ done, why }) => done || why !== undefined, {
+    path: ["why"],
+    message: "is missing: say why it was not done",
+  });
+export type SheetAsked = z.infer<typeof SheetAsked>;
+
 export const MOMENTS_MAX = 20;
 export const MomentSeconds = z.number().positive().max(600);
 
@@ -115,7 +138,10 @@ export const Sheet = z.strictObject({
   weak: Words.optional(),
   /** The one question. */
   ask: TextLine.optional(),
-  /** Intent: the film's title and the shape of its picture. */
+  /**
+   * Intent: the film's title, and the shape of its picture. Big moment: the name of the moment, over
+   * `say`, which is what one should feel there.
+   */
   title: TextLine.max(200).optional(),
   format: FormatId.optional(),
   /** Film Plan: the film from its first second to its last. */
@@ -130,6 +156,10 @@ export const Sheet = z.strictObject({
   file: FilePath.optional(),
   /** Film: the user's own words that ask for a film without sound. */
   silent: Words.optional(),
+  /** Film, from its second round: what the user asked for, and what came of each. */
+  asked: z.array(SheetAsked).min(1).max(20).optional(),
+  /** Film: the line that has to stand beside the film where it is posted, such as its song's. */
+  credit: TextLine.max(300).optional(),
 });
 export type Sheet = z.infer<typeof Sheet>;
 
