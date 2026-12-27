@@ -31,3 +31,14 @@ export function holds(said: string, words: string): boolean {
   if (UNSPACED.test(quoted)) return whole.includes(quoted);
   return ` ${whole} `.includes(` ${quoted} `);
 }
+
+/** How long a message is that can hold a script or a plan itself, and not only ask for a film. */
+const WHOLE_TEXT = 200;
+
+/**
+ * Whether the user can have brought a step with `text`: it names a file or a page of the web, or is
+ * long enough to be the script itself. "A film about a snail" brings nothing.
+ */
+export const brings = (text: string): boolean =>
+  text.trim().length >= WHOLE_TEXT ||
+  /https?:\/\/\S|\[Pasted text|[\p{L}\p{N}_)-]\.[a-z][a-z0-9]{1,4}(?![\p{L}\p{N}])/iu.test(text);

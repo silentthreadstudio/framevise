@@ -5,7 +5,8 @@
  * the step was shown: the order of the journal says so, and no clock.
  */
 import { randomBytes } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import {
   type Decision,
   type GateDecideResponse,
@@ -35,7 +36,7 @@ import { RefusalError } from "../process/refusal.ts";
 import { STEPS } from "./order.ts";
 import { PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown } from "./shown.ts";
-import { holds } from "./words.ts";
+import { brings, holds } from "./words.ts";
 
 /** One thing the user wrote, by its place in the journal. */
 export interface Said {
@@ -128,7 +129,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const newVersion = () => {
     const [, stem = slug, n = "1"] = /^(.*?)(?:-(\d+))?$/.exec(slug) ?? [];
-    return `framevise new ${stem}-${Number(n) + 1} --after ${slug}`;
+    let next = Number(n) + 1;
+    const taken = (name: string) =>
+      journal.lastSeq(name) > 0 || existsSync(join(dirname(dir), name));
+    while (taken(`${stem}-${next}`)) next++;
+    return `framevise new ${stem}-${next} --after ${slug}`;
   };
 
   /** The two ways on from a film that has its last yes. */
@@ -188,8 +193,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
       );
       if (PAGES[step]) {
         lines.push(
-          `If the user brought this step along: save it as ${PAGES[step]} and run framevise yes ` +
-            `${step} '<their words>' --brought`,
+          `If the user brought this step along, as a file or a text of theirs: save it as ${PAGES[step]} and run framevise yes ` +
+            `${step} '<their words with it>' --brought`,
         );
       }
     }
@@ -356,6 +361,28 @@ export function openStepsFilm(options: StepsFilmOptions): {
     );
   };
 
+  /** The message with which the user brought `step`: each brings one, and an idea brings none. */
+  const broughtWith = (step: StepId, words: string): string => {
+    inTheirWords(step, words, -1);
+    const all = heard().filter((s) => holds(s.text, words));
+    const instead = `Show ${STEP_NAMES[step]} to the user and wait for the yes: framevise show ${step}`;
+    const bringing = all.filter((s) => brings(s.text));
+    if (bringing.length === 0) {
+      throw refuse(
+        `With these words the user brought no ${PAGES[step]}: they name no file and hold no text of it. ${instead}`,
+      );
+    }
+    const used = journal.decisions(slug).filter((d) => d.decision.brought);
+    const times = (text: string) => used.filter((d) => d.decision.note === text).length;
+    const free = bringing.find(
+      (s) => bringing.filter((other) => other.text === s.text).length > times(s.text),
+    );
+    if (free) return free.text;
+    throw refuse(
+      `This message brought another step already, and one message brings one. ${instead}`,
+    );
+  };
+
   /** The step, shown and waiting; else what is missing. */
   const waiting = (step: StepId) => {
     const { state } = only(step);
@@ -369,7 +396,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return last;
   };
 
-  /** Refuses a yes that leaves open which answer it means, or names one that was not shown. */
+  /**
+   * Refuses a yes that leaves open which answer it means, or names one that was not shown. `words`
+   * are those that may stand for a pick, where the step lets them.
+   */
   const checkPick = (
     step: StepId,
     sheet: Sheet,
@@ -385,8 +415,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           : `${STEP_NAMES[step]} showed no answers to pick from.`,
       );
     }
-    const chosen = step === "looks" || step === "moment";
-    if (pick === undefined && ids.length > 0 && (chosen || !words)) throw refuse(say(listed(ids)));
+    if (pick === undefined && ids.length > 0 && !words) throw refuse(say(listed(ids)));
   };
 
   /** Writes the decision down, and with it the big moment where the look's clips settle both. */
@@ -436,7 +465,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           `${STEP_NAMES[step]} was shown already: write the user's answer without --brought.`,
         );
       }
-      const note = inTheirWords(step, words, -1);
+      const note = broughtWith(step, words);
       const { shown } = await inTurn(() => copied(step, sheet, true));
       only(step);
       ask(step, shown);
@@ -449,7 +478,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       step,
       shown.sheet,
       pick,
-      words,
+      undefined,
       (ids) =>
         `Say which answer the user picked: --pick with ${ids}. If it is not clear, ask them.`,
     );
@@ -507,7 +536,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
       throw early(`${name} was shown again since you opened it. Look at it, then answer.`);
     }
     if (verdict === "approve") {
-      checkPick(step, shown.sheet, pick, note, () => "Pick one first.");
+      // The app takes his words for a pick, until one of the answers is what the film is made from.
+      const words = step === "looks" || step === "moment" ? undefined : note;
+      checkPick(step, shown.sheet, pick, words, () => "Pick one first.");
     } else if (!note && notesOn(step, shown.round).length === 0) {
       throw refuse("Say what to change, in a few words or in a note.");
     }

@@ -34,7 +34,7 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 - `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
 - `framevise show <id>` puts the step in front of the user, in the app. It reads the sheet you wrote, and prints a link to give them.
 - `framevise wait` ends when they answer in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`.** A yes given there is written down already.
-- `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
+- `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took, and is needed wherever there were answers. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
 
 Every brief, and every message to your team, begins with the line `Video: <name>`. An agent whose step is not open does not start.
@@ -65,7 +65,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 
 ## Where to begin
 
-Begin at the first thing that is missing. One line of an idea: at Intent. If they bring a script, a plan or a chosen look, that step is **brought**: `framevise yes <id> "<their words>" --brought`, with its `.md` page in the folder, and tell them in one line what you skip. The look, the big moment and the film are never brought: show them once more and hear the yes.
+Begin at the first thing that is missing. One line of an idea: at Intent. If they bring a script, a plan or a chosen look, that step is **brought**: `framevise yes <id> "<their words>" --brought`, with its `.md` page in the folder, and tell them in one line what you skip. The words are from the message that brought it: the one that names the file or holds the text. One message brings one step. The look, the big moment and the film are never brought: show them once more and hear the yes.
 
 **Notes on a finished film** are of two kinds:
 
