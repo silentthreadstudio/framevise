@@ -42,6 +42,8 @@ export type Answer = Outcome & {
   said?: Said;
   /** Plain lines in place of the JSON, unless `--json` asks for it; none at all prints nothing. */
   text?: string[];
+  /** All was said by the program it ran. */
+  quiet?: boolean;
 };
 
 /** A command, or a group of subcommands (`gate open|wait|decide`). */
@@ -52,6 +54,8 @@ export type Command =
       options?: ParseArgsOptionsConfig;
       /** Its last word is what the user wrote, line breaks and all. */
       quotes?: boolean;
+      /** All that follows it is another program's: no flag in it is read here, `--json` neither. */
+      passes?: boolean;
       run(input: Input): Promise<Answer>;
     }
   | { subcommands: Record<string, Command> };
@@ -121,6 +125,10 @@ export const COMMANDS: Record<string, Listed> = {
     "make a picture of a page at a second, or a strip of several",
     () => import("./commands/picture/index.ts"),
   ),
+  python: command(
+    "run a script of the video or of a skill, with numpy",
+    () => import("./commands/python/index.ts"),
+  ),
   render: command(
     "render one beat, every beat or the styleframes",
     () => import("./commands/render/index.ts"),
@@ -165,6 +173,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   } catch (e) {
     outcome = { ...failure(e), ...(e instanceof CopyError ? { plain: e.plain } : {}) };
   }
+  if (outcome.quiet) return outcome.exit ?? 0;
   const json = argv.includes("--json");
   if (!json && outcome.text) {
     process.stdout.write(asLines(outcome.text.flatMap((text) => text.split("\n"))));
@@ -315,6 +324,11 @@ async function dispatch(argv: string[]): Promise<Answer> {
     command = group[sub] as Command;
     args = more;
     path.push(sub);
+  }
+  if (command.passes) {
+    const own = argv.slice(argv.indexOf(name) + 1);
+    if (HELP.has(own[0] ?? "")) return commandHelp(path, command);
+    return command.run({ positionals: own, values: {} });
   }
   let input: Input;
   try {
