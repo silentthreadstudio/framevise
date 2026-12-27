@@ -37,6 +37,8 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 - `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took, and is needed wherever there were answers. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
 
+While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." When it takes much longer than you said, say so.
+
 Every brief, and every message to your team, begins with the line `Video: <name>`. An agent whose step is not open does not start.
 
 ## The sheet
