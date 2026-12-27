@@ -11,6 +11,7 @@ import {
   type SheetRow,
   type StepId,
   shapeOf,
+  withShape,
 } from "@framevise/spec";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { type About, type Mark, type Update, writeMark } from "../../shared/review/draft.ts";
@@ -49,7 +50,10 @@ export function Rows(props: {
     | undefined;
 }) {
   const { step, own } = props;
-  const { sheet, rows, heard, before, pen, update, open, onOpen } = props;
+  // One that was shown before the engine named the shape has it as the Director wrote it.
+  const sheet = withShape({ ...props.sheet, rows: [...props.rows] });
+  const { rows = [] } = sheet;
+  const { heard, before, pen, update, open, onOpen } = props;
   const list = useRef<HTMLUListElement>(null);
   const shut = useRef(() => {});
   shut.current = () => {

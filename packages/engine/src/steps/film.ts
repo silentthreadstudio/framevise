@@ -9,6 +9,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type Decision,
+  FormatId,
   type GateDecideResponse,
   holdsOrder,
   inSeconds,
@@ -37,6 +38,7 @@ import {
   type StepYesRequest,
   type Submission,
   shapeOf,
+  withShape,
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import { readFilmJson } from "../film/read.ts";
@@ -367,7 +369,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     inTurn(async () => {
       only(step);
       const read = readSheet(dir, step);
-      const sheet = read.moments ? { ...read, moments: sketched(dir, read.moments) } : read;
+      const sheet = withShape(
+        read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
+        shape(),
+      );
       if ((sheet.moments?.length ?? FEWEST) < FEWEST && !planAnswer()?.moments) {
         throw refuse(
           "The film plan has three moments or more. Fewer only where the user took them out.",
@@ -541,13 +546,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
     ];
   };
 
+  const formats = () =>
+    (readFilmJson(dir, "film.json") as { formats?: Record<string, { w?: number }> }).formats ?? {};
   /** How wide the film's own picture is. */
-  const wide = () => {
-    const { formats = {} } = readFilmJson(dir, "film.json") as {
-      formats?: Record<string, { w?: number }>;
-    };
-    return Object.values(formats)[0]?.w ?? 0;
-  };
+  const wide = () => Object.values(formats())[0]?.w ?? 0;
+  /** The film's shape. */
+  const shape = () => FormatId.safeParse(Object.keys(formats())[0]).data;
 
   /** The film's title and shape, which the user reads with the intent. */
   const nameFilm = ({ title, format }: Pick<Sheet, "title" | "format">) => {
@@ -1100,7 +1104,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const cur = current();
     if (cur?.step !== "plan" || cur.state === "waiting") return undefined;
     const now = await drafts.read();
-    return now && isUncut(now.sound) ? { ...now, uncut: true } : now;
+    const told = now?.rows && { ...now, rows: withShape({ rows: now.rows }, shape()).rows };
+    return now && { ...now, ...told, ...(isUncut(now.sound) ? { uncut: true } : {}) };
   };
   return {
     steps: {

@@ -1,5 +1,5 @@
 /** The rows of a sheet: what each of them could be instead, for the app that offers it and the engine that takes it. */
-import type { FormatId } from "../film/common.ts";
+import { FormatId } from "../film/common.ts";
 import { RowKind, type Sheet, type SheetRow, type SheetValue } from "./sheet.ts";
 
 /** The shapes a row offers, by the format they stand for. */
@@ -12,6 +12,31 @@ export const SHAPE_NAMES: Record<FormatId, string> = {
 const SHAPES: readonly FormatId[] = ["16x9", "9x16", "1x1"];
 
 const LENGTHS = [15, 30, 60, 90, 120, 180];
+
+/** The format that `value` tells of, by its name or its numbers: `16:9`, `1080x1920`, `Tall`. */
+function formatIn(value: string): FormatId | undefined {
+  const [, w, h] = /(\d+)\s*[x×:/]\s*(\d+)/i.exec(value) ?? [];
+  const ratioOf = (id: FormatId) => Number(id.split("x")[0]) / Number(id.split("x")[1]);
+  return FormatId.options.find((id) =>
+    w && h
+      ? Math.abs(Number(w) / Number(h) / ratioOf(id) - 1) < 0.02
+      : value.trim().toLowerCase().startsWith(SHAPE_NAMES[id].toLowerCase()),
+  );
+}
+
+/**
+ * `sheet` with its shape said in the app's own word, whatever was written there. The shape is that
+ * of the sheet, else the one the row tells of, else `film`, the film's own.
+ */
+export function withShape<T extends Pick<Sheet, "rows" | "format">>(sheet: T, film?: FormatId): T {
+  const at = sheet.rows?.find((row) => rowKind(row) === "shape");
+  const format = at && (sheet.format ?? formatIn(at.value) ?? film);
+  if (!format) return sheet;
+  const rows = sheet.rows?.map((row) =>
+    row === at ? { ...row, value: SHAPE_NAMES[format] } : row,
+  );
+  return { ...sheet, rows, format };
+}
 
 /** One thing a row can be; `format` where it is a shape. */
 export interface RowValue extends SheetValue {
