@@ -118,11 +118,12 @@ export function usePen(props: {
   });
   useEffect(() => {
     if (!news) return;
+    // After the press, not while the mouse is down: the bar gets narrower, and its buttons move.
     const done = () => setNews(false);
-    addEventListener("pointerdown", done);
+    addEventListener("click", done);
     addEventListener("keydown", done);
     return () => {
-      removeEventListener("pointerdown", done);
+      removeEventListener("click", done);
       removeEventListener("keydown", done);
     };
   }, [news]);
