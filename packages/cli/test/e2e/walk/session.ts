@@ -17,6 +17,8 @@ import { MARK } from "./reaper.ts";
 export type Json = Record<string, unknown>;
 
 const FIXTURE = join(import.meta.dirname, "film");
+/** The engine whose new films keep the order this walk goes through. */
+const EARLIER = join(import.meta.dirname, "../../../../engine/test/helpers/earlier.ts");
 /** A command answers within 45 s; this many answers of `pending` is longer than any step here. */
 const PENDING_MAX = 12;
 
@@ -26,6 +28,8 @@ export interface Session {
   films: string;
   /** The most the folder held, in KiB, looked at every two seconds. */
   peakKb(): number;
+  /** Starts the engine that makes films in the earlier order; the CLI finds it running. */
+  engine(): Promise<void>;
   /** Closes the reaper's stdin and waits until it has removed everything. */
   close(): Promise<void>;
 }
@@ -76,6 +80,18 @@ export function openSession(): Session {
     home,
     films,
     peakKb: () => peak,
+    engine: () =>
+      new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [EARLIER, "serve"], {
+          env: { ...process.env, FRAMEVISE_HOME: home },
+          stdio: ["ignore", "pipe", "inherit"],
+        });
+        const ended = child as unknown as { once(event: string, listener: () => void): void };
+        for (const event of ["error", "exit"]) {
+          ended.once(event, () => reject(new Error("the engine of the walk did not start")));
+        }
+        child.stdout.once("data", () => resolve());
+      }),
     close: async () => {
       clearInterval(look);
       reaper.stdin?.end();

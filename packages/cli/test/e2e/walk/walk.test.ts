@@ -61,6 +61,7 @@ test("a new film is walked from new to the approved film", {
   const started = Date.now();
   const session = openSession();
   try {
+    await session.engine();
     const film = await newFilm(session, "walk");
     await research(film);
     await concept(film);

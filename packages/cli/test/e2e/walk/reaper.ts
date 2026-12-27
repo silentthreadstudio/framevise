@@ -47,7 +47,8 @@ function tmpInside(root: string, command: string): boolean {
   return tmp !== undefined && bare(tmp).startsWith(`${bare(root)}/`);
 }
 
-export const isEngine = ({ command }: Own) => /\/engine\/src\/main\.ts serve( |$)/.test(command);
+export const isEngine = ({ command }: Own) =>
+  /\/engine\/(?:src\/main|test\/helpers\/earlier)\.ts serve( |$)/.test(command);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
