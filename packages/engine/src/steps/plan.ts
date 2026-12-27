@@ -22,6 +22,7 @@ import {
   SheetRow,
   type ShownMedia,
   stamp,
+  withLength,
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import { readFilmFile } from "../film/read.ts";
@@ -53,6 +54,12 @@ function put(dir: string, path: string, text: string): void {
   writeFileSync(beside, text, { flag: "wx" });
   renameSync(beside, filmPath(dir, path));
 }
+
+/** Whether `file` was made before `at`; not where it is not there. */
+export const madeBefore = (dir: string, file: string, at: string): boolean => {
+  const made = lstatSync(filmPath(dir, file), { throwIfNoEntry: false })?.mtimeMs;
+  return made !== undefined && made <= Date.parse(at);
+};
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
@@ -139,10 +146,6 @@ export function openDrafts(dir: string): Drafts {
 /** `moments` with the sketches that are there, however these were saved. */
 export const sketched = (dir: string, moments: readonly SheetMoment[]): SheetMoment[] =>
   moments.map((one) => ({ ...one, file: pictureThere(dir, one.file) }));
-
-/** `value` with the film's new length in place of the old number, as it is written. */
-const withLength = (value: string, seconds: number) =>
-  value.replace(/\d+(?:[.,]\d+)?/, String(seconds));
 
 /**
  * Puts into the Director's own sheet what the user changed of the round `shown`, so that nobody has

@@ -19,8 +19,10 @@ export interface RowValue extends SheetValue {
 }
 
 /** What a row is about: as it says, else by its name. */
-export const rowKind = ({ kind, name }: SheetRow): RowKind | undefined =>
-  kind ?? RowKind.safeParse(name.toLowerCase()).data;
+export const rowKind = ({ kind, name }: SheetRow): RowKind | undefined => {
+  const own = name.toLowerCase();
+  return kind ?? (own === "format" ? "shape" : RowKind.safeParse(own).data);
+};
 
 /** All a row can be, what it is now among them. */
 export function rowValues(sheet: Sheet, row: SheetRow): RowValue[] {

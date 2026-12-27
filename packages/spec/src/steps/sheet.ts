@@ -119,7 +119,7 @@ export const Sheet = z.strictObject({
   title: TextLine.max(200).optional(),
   format: FormatId.optional(),
   /** Film Plan: the film from its first second to its last. */
-  moments: z.array(SheetMoment).min(3).max(MOMENTS_MAX).optional(),
+  moments: z.array(SheetMoment).min(1).max(MOMENTS_MAX).optional(),
   /** Film Plan: the song or the voice, cut to the moments: it begins with the film. */
   sound: FilePath.optional(),
   /** Film Plan: the page of a plan that the user brought, or of an earlier framevise. */
@@ -152,6 +152,8 @@ export const PlanDraft = z.strictObject({
   rows: z.array(SheetRow).max(6).optional(),
   moments: z.array(SheetMoment).max(MOMENTS_MAX),
   sound: FilePath.optional(),
+  /** The user changed the moments since, and the sound is still cut to the old ones. */
+  uncut: z.literal(true).optional(),
   /** Those of its files that are there. */
   media: z.array(ShownMedia),
 });

@@ -432,9 +432,12 @@ function planFaults(sheet: Sheet): Miss[] {
   if (answers.length > 0 && answers.filter((a) => a.suggested).length !== 1) {
     misses.push({ message: 'One of the answers has "suggested": true, the one you would take.' });
   }
-  if (answers.length === 1 || (answers.length > 0 && ask === undefined)) {
+  if ((ask !== undefined || answers.length > 0) && (ask === undefined || answers.length < 2)) {
     misses.push({
-      message: 'A question has "ask" and two or three "answers"; else it has neither.',
+      message:
+        'A question has "ask" and two or three "answers"; else it has neither. For example: ' +
+        '"ask": "What are the last words?", "answers": [{ "id": "a", "title": "Bring your mess.", ' +
+        '"line": "It invites.", "suggested": true }, { "id": "b", "title": "None", "line": "Only the logo." }]',
     });
   }
   return misses;

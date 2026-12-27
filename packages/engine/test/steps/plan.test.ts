@@ -1,9 +1,10 @@
 /** The film plan in moments: what is refused, what is there while it is written, and his own order. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { momentChanges, putMoment, type SheetMoment } from "@framevise/spec";
+import { momentChanges, type PlanDraft, putMoment, type SheetMoment } from "@framevise/spec";
 import { MOMENTS, png, refusal, rig } from "./rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -128,7 +129,10 @@ describe("the film plan", () => {
   });
 
   test("sent back with his order is written on by the Director as he left it", async () => {
-    await r.show("plan");
+    r.put("tried/song.wav", "");
+    const song = ["-f", "lavfi", "-i", "sine=d=9", join(r.dir, "tried/song.wav")];
+    execFileSync("ffmpeg", ["-v", "error", "-y", ...song]);
+    await r.show("plan", { sound: "tried/song.wav" });
     r.put("plan.md", "By hand.");
     await r.decide("plan", { verdict: "changes", moments: [{ of: 1 }, { of: 3 }] });
     assert.deepEqual(
@@ -136,8 +140,14 @@ describe("the film plan", () => {
       ["The rain", "The gift"],
     );
     assert.equal(page("plan.md"), "By hand.");
-    const { draft } = (await r.app("films/lio")).body as { draft: { moments: unknown[] } };
-    assert.equal(draft.moments.length, 2);
+    const read = async () => ((await r.app("films/lio")).body as { draft: PlanDraft }).draft;
+    assert.equal((await read()).moments.length, 2);
+    // The song is of the old order until somebody cuts it again.
+    assert.equal((await read()).uncut, true);
+    assert.match(await refusal(r.client.stepShow(plan())), /song\.wav is still cut to the moments/);
+    const later = new Date(Date.now() + 2_000);
+    utimesSync(join(r.dir, "tried/song.wav"), later, later);
+    assert.equal((await read()).uncut, undefined);
   });
 });
 
