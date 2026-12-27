@@ -4,7 +4,16 @@
  * elements, and returns what to record. install, update and uninstall all go through here;
  * `drift` is the read-only twin behind `install --check`.
  */
-import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { diff } from "node:util";
 import {
@@ -165,6 +174,16 @@ const recordOf = (w: FileWrite & { kind: "file" }): InstalledFile => ({
   asset: w.asset,
   version: w.version,
 });
+
+/** Every version of a file that waits for the owner under `host`, whoever wrote the file itself. */
+export function pendingOf(lay: Layout, host: Host): string[] {
+  const folder = pendingFile(lay, host, lay.scope === "project" ? `.${host}` : ".");
+  guardFile(lay.base, join(folder, "x"));
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => join(entry.parentPath, entry.name));
+}
 
 /** Whether a recorded pointer names a list's element, or a single value. */
 const inList = (pointer: string) => plannedPointer(pointer) !== pointer;

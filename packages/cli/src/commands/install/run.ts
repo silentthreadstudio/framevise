@@ -34,6 +34,7 @@ import {
   drift,
   type Outcome,
   type Prepared,
+  pendingOf,
   prepare,
   removeAt,
 } from "./sync.ts";
@@ -376,6 +377,8 @@ export async function uninstall(ctx: Context, scope: InstallScope, only?: Host) 
     (h) => only === undefined || h === only,
   );
   const prepared = hosts.map((host) => prepare(lay, host, record.hosts[host], []));
+  // Nothing of it was recorded where the user's own file of the same name stayed.
+  const waiting = hosts.flatMap((host) => pendingOf(lay, host));
   const left = { ...record.hosts };
   const answers = { ...saved?.hosts };
   for (const one of prepared) {
@@ -383,6 +386,7 @@ export async function uninstall(ctx: Context, scope: InstallScope, only?: Host) 
     delete left[one.host];
     delete answers[one.host];
   }
+  for (const file of waiting) removeAt(file, lay.base);
   if (Object.keys(left).length === 0) {
     removeAt(join(lay.fv, PROFILE), lay.base);
     removeAt(join(lay.fv, RECORD), lay.base);

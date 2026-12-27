@@ -533,6 +533,17 @@ test("--new leaves the user's agent and hooks as they are, says so, and uninstal
     assert.deepEqual(snapshot(project), before);
   }));
 
+test("uninstall takes away what waited beside the user's own skill of the same name", () =>
+  withRig(async ({ ctx, project }) => {
+    mkdirSync(join(project, ".claude/skills/fv-film"), { recursive: true });
+    writeFileSync(join(project, ".claude/skills/fv-film/SKILL.md"), "mine");
+    const before = snapshot(project);
+    await install(ctx, steps);
+    assert.ok(existsSync(join(project, ".fv/pending/.claude/skills/fv-film/SKILL.md")));
+    await uninstall(ctx, "project");
+    assert.deepEqual(snapshot(project), before);
+  }));
+
 test("an agent the user sets after --new stays through update and uninstall", () =>
   withRig(async ({ ctx, project }) => {
     await install(ctx, steps);
