@@ -1,10 +1,10 @@
-"""Puts a song, a voice and effects together and measures the result. framevise python mix.py film.json out.wav
-film.json: {"seconds": 42, "song": {"file": "song.wav", "from": 0, "db": -2}, "voice": {"file": "voice.wav", "at": 0},
+"""Puts a song, a voice and effects together and measures the result. framevise python mix.py mix.json out.wav
+mix.json: {"seconds": 42, "song": {"file": "song.wav", "from": 0, "db": -2}, "voice": {"file": "voice.wav", "at": 0},
  "holds": [[27.5, 30]],  silences: the song stops there, effects go on
  "sounds": [{"file": "click.wav", "at": 1.2, "over": 10, "pan": 0, "key": true}]}
 Without a song, over compares the effects with each other: the same numbers, one fixed level.
 over = how many dB louder than the song at that second (14 important, 10 normal, 7 small). key = the song steps aside. pan -1 to 1.
-Needs ffmpeg and numpy. Paths are read from the folder of film.json."""
+Needs ffmpeg and numpy. Paths are read from the folder of mix.json."""
 import json, os, re, subprocess as sp, sys
 import numpy as np
 R = 48000
