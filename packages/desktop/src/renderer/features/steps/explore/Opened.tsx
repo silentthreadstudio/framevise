@@ -1,5 +1,5 @@
 /** One thing of the table, over all of the window: large, with where it is from. */
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
 import { clock } from "../../../shared/words.ts";
@@ -27,7 +27,7 @@ export interface OpenedProps {
 
 export function Opened(props: OpenedProps & { above: React.ReactNode }) {
   const { thing, parent, onOpen, onBack } = props;
-  const { title, line, by, licence, who, kind, failed } = thing;
+  const { title, line, by, licence, kind, failed } = thing;
   const heading = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another thing is seen from its top
   useEffect(() => {
@@ -64,11 +64,6 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
         )}
         {failed && <p dir="auto">It did not open. {failed}</p>}
         {line && !inWords(thing) && <p dir="auto">{line}</p>}
-        {thing.text && (
-          <p dir="auto" className="thing-text">
-            {thing.text}
-          </p>
-        )}
         {(by || (page && !thing.elsewhere)) && (
           <>
             <h2 className="side-name">Where it is from</h2>
@@ -88,6 +83,38 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
             <p dir="auto">{licence}</p>
           </>
         )}
+        <More key={thing.id} {...{ thing, parent, onOpen }} />
+      </div>
+      <Large {...props} />
+    </>
+  );
+}
+
+/** What the helper wrote down for the team, who it was, and what sent him: there for who asks. */
+function More({ thing, parent, onOpen }: Pick<OpenedProps, "thing" | "parent" | "onOpen">) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const { text, who, kind } = thing;
+  if (!text && !who && !parent) return null;
+  return (
+    <>
+      <Button
+        variant="quiet"
+        className="thing-more"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Less" : "More"}
+        <span className="sr-only"> about {thing.title}</span>
+        <Icon name={open ? "up" : "down"} />
+      </Button>
+      <div id={id} hidden={!open}>
+        {text && (
+          <p dir="auto" className="thing-text">
+            {text}
+          </p>
+        )}
         {who && (
           <>
             <h2 className="side-name">{kind === "test" ? "Who made it" : "Who found it"}</h2>
@@ -105,7 +132,6 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
           </>
         )}
       </div>
-      <Large {...props} />
     </>
   );
 }

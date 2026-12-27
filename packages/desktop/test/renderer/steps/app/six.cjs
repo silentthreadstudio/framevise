@@ -159,13 +159,22 @@ module.exports = async ({ app, win }) => {
 
   await step();
   // Explore: a find lies on the table without a show; he likes it, and a film grows from it.
-  const kettle = { kind: "inspiration", title: "A yellow lamp in the rain", file: "tried/b.png" };
+  const kettle = {
+    ...{ kind: "inspiration", title: "A yellow lamp in the rain", file: "tried/b.png" },
+    text: "Watched: it goes out once.",
+  };
   put("explore.md", "# We look for: what one drop can do\n");
   put("finds/lamp.json", JSON.stringify(kettle));
   await led("explore", "The team is looking");
   await until("document.querySelector('[data-thing=\"lamp\"] button')", "the find on the table");
   await js("document.querySelector('[data-thing=\"lamp\"] button').click()");
   await until("document.querySelector('.bar-like')", "the find open");
+  // The helper's own notes are there for who asks.
+  await expect("!document.querySelector('.thing-text').checkVisibility()", "notes put away");
+  // Nothing takes the mouse while the table turns into the find.
+  await pause(600);
+  await hit(".thing-more");
+  await until("document.querySelector('.thing-text').checkVisibility()", "the notes");
   await js("document.querySelector('.bar-like').click()");
   await until("document.querySelector('[data-thing=\"lamp\"]')", "the table again");
   const grown = answers(["a", "b"]).map((one, i) => (i === 0 ? { ...one, from: ["lamp"] } : one));
