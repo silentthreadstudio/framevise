@@ -33,7 +33,14 @@ const ASKS: Record<StepId, string> = {
 
 /** The one question: the Director's own, else the step's. */
 export const question = (step: StepId, sheet: Sheet) =>
-  sheet.ask ?? (step === "intent" && sheet.answers ? "Which one do you mean?" : ASKS[step]);
+  sheet.ask ?? (step === "intent" && sheet.answers ? "Which video is it?" : ASKS[step]);
+
+/** Whether Intent stands in two panes: a sheet in words alone is read on paper. */
+export const isPaned = ({ answers, rows, pictures }: Sheet) =>
+  Boolean(answers?.length || rows || pictures);
+
+/** Intent's answers are ways to choose by their pictures; without pictures, they answer a question. */
+export const areWays = ({ answers = [] }: Sheet) => answers.some(({ file }) => file);
 
 export type Kind = "sound" | "font" | "picture" | "clip" | "word";
 
@@ -50,6 +57,16 @@ export function kindOf({ file }: SheetFound, files: readonly RoomFile[]): Kind {
       : kind === "video"
         ? "clip"
         : "word";
+}
+
+/** What of `from` is no longer so in `to`: `60` of `60 seconds` beside `30 seconds`. */
+export function struck(from: string, to: string): string {
+  const [old, now] = [from.split(" "), to.split(" ")];
+  let same = 0;
+  while (same < Math.min(old.length, now.length) - 1 && old.at(-1 - same) === now.at(-1 - same)) {
+    same++;
+  }
+  return old.slice(0, old.length - same).join(" ");
 }
 
 /** What was found, in the order it is looked through: what is quickest to judge comes first. */
@@ -113,29 +130,66 @@ export function standing(detail: RoomFilmResponse, gateId: string): Standing | u
 export const waiting = ({ marks = [], writing }: Draft) =>
   marks.filter(({ key }) => key !== writing?.key).length + (writing?.text.trim() ? 1 : 0);
 
+const written = ({ marks = [], writing }: Draft) =>
+  [...marks.filter(({ was }) => was === undefined), ...(writing ? [writing] : [])].filter((mark) =>
+    mark.text.trim(),
+  );
+
+/** Whether he answered the question in his own words. */
+export const saysElse = (draft: Draft) =>
+  !draft.pick && written(draft).some(({ at }) => at.ask !== undefined);
+
+/** What a yes takes: his pick, or what the Director suggests until he answers otherwise. */
+export const pickOf = (sheet: Sheet, draft: Draft): string | undefined =>
+  draft.pick ??
+  (saysElse(draft) ? undefined : sheet.answers?.find(({ suggested }) => suggested)?.id);
+
 /** Why a yes cannot be given yet: what he sees in its place. */
 export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
-  if (!sheet.answers || draft.pick) return undefined;
+  if (!sheet.answers || pickOf(sheet, draft) || saysElse(draft)) return undefined;
   // What is seen side by side is chosen by its picture: words alone leave open which one.
   if (step === "looks" || step === "moment") return "Pick one to say yes";
-  const { marks = [], writing } = draft;
-  const said = [...marks, ...(writing ? [writing] : [])];
-  return said.some((mark) => isWhole(mark) && mark.text.trim())
-    ? undefined
-    : "Pick one, or write what you want";
+  if (written(draft).some(isWhole)) return undefined;
+  return step === "intent" ? "Pick one first" : "Pick one, or write what you want";
 }
+
+/** What waits, by its name: rows he changed, notes, or both. */
+export function counted({ marks = [], writing }: Pick<Draft, "marks" | "writing">): {
+  changes: number;
+  notes: number;
+} {
+  const own = marks.filter(({ key }) => key !== writing?.key);
+  const changes = own.filter(({ was }) => was !== undefined).length;
+  return { changes, notes: own.length - changes };
+}
+
+/** What he asked for last time, when what is on screen was made for it. */
+export const askedFor = ({ decisions }: RoomFilmResponse, gateId: string): Decision | undefined =>
+  decisions.findLast((one) => one.gate_id === gateId && one.decision.verdict === "changes")
+    ?.decision;
 
 /** The words on the yes: which one, and what goes with it. */
 export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
   const at = sheet.answers?.findIndex(({ id }) => id === draft.pick) ?? -1;
-  const notes = waiting(draft);
+  const { changes } = counted(draft);
+  const notes = waiting(draft) - changes;
   const half = notes === 1 && Boolean(draft.writing?.text.trim());
-  const parts = [
-    ...(at < 0 ? [] : [`number ${at + 1}`]),
-    ...(half ? ["with this note"] : notes ? [`with ${count(notes, "note")}`] : []),
-    // The first yes that sets the team to making something.
-    ...(at < 0 && !notes && step === "explore" ? ["plan the film"] : []),
+  const along = [
+    ...(changes ? [count(changes, "change")] : []),
+    ...(half ? ["this note"] : notes ? [count(notes, "note")] : []),
   ];
+  const intent = step === "intent";
+  // On Intent the picture beside it says which one, and the question is not what the yes is about.
+  const which = !intent ? `number ${at + 1}` : areWays(sheet) ? "this one" : undefined;
+  const parts = [
+    ...(at < 0 || !which ? [] : [which]),
+    ...(along.length > 0 ? [`with ${along.join(" and ")}`] : []),
+  ];
+  if (parts.length === 0) {
+    // The first yes that sets the team to making something.
+    if (step === "explore") parts.push("plan the film");
+    if (intent) parts.push("go on");
+  }
   return ["Yes", ...parts].join(", ");
 }
 
@@ -170,6 +224,8 @@ export function spotOf(
 
 /** What a note is on: an answer's title, a row's seconds and name. */
 export function placeOf(at: NoteAt, sheet: Sheet, rows: readonly string[][]): string | undefined {
+  if (at.ask) return "The question";
+  if (at.row !== undefined && sheet.rows) return sheet.rows[at.row - 1]?.name;
   if (at.answer) return sheet.answers?.find(({ id }) => id === at.answer)?.title;
   if (at.row === undefined) return undefined;
   const [when, name] = rows[at.row - 1] ?? [];

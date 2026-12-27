@@ -23,7 +23,7 @@ import type { RoomClient } from "../../shared/engine/index.ts";
 import { type About, bringBack, isWhole, type Mark, writeMark } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
-import { lacksPick, onYes, waiting, wider, yesWords } from "./model.ts";
+import { counted, lacksPick, onYes, struck, waiting, wider, yesWords } from "./model.ts";
 import type { BarState } from "./use-pen.ts";
 
 /** How long "Sent" is there to be read. */
@@ -51,6 +51,8 @@ export function NoteBar(props: {
   const [listed, setListed] = useState(false);
   const { writing, marks = [], earlier } = draft;
   const half = writing?.text.trim() ? writing : undefined;
+  const { changes, notes } = counted({ marks });
+  const waits = changes > 0 && notes === 0 ? "change" : "note";
   const list = listed && !open && marks.length + earlier.length > 0;
   const hint = useId();
   const off = !online || sending;
@@ -181,6 +183,7 @@ export function NoteBar(props: {
         {marks.length > 0 && (
           <Count
             n={marks.length}
+            of={waits}
             open={false}
             onPress={() => {
               bar.close();
@@ -214,7 +217,15 @@ export function NoteBar(props: {
   const answers = turn === "answer" || turn === "change";
   const news = turn === "elsewhere" || bar.news;
   const plain = draft.earlier.length + marks.length === 0;
-  const says = team ? "Write to the team" : plain ? "Write a note" : "Write";
+  // Before the first thing is shown he adds to his idea.
+  const first = team && step === "intent" && !shown;
+  const says = first
+    ? "Add something"
+    : team
+      ? "Write to the team"
+      : plain
+        ? "Write a note"
+        : "Write";
   const send = (verdict: Verdict) => () => {
     setListed(false);
     bar.answer(verdict);
@@ -242,7 +253,7 @@ export function NoteBar(props: {
             marks={marks}
             earlier={earlier}
             about={about}
-            onWhat={onWhat}
+            onWhat={(mark) => (mark.was === undefined ? onWhat(mark) : (mark.on ?? ""))}
             onEdit={bar.edit}
             onDelete={(mark) => update((d) => writeMark(d, { ...mark, text: "" }))}
             onAgain={(at) => update((d) => bringBack(d, at))}
@@ -278,6 +289,7 @@ export function NoteBar(props: {
           {!plain && (
             <Count
               n={marks.length}
+              of={waits}
               before={earlier.length}
               open={list}
               onPress={() => setListed(!list)}
@@ -381,12 +393,12 @@ function useSaid(bar: BarState, { notes, work }: RoomFilmResponse) {
   };
 }
 
-function Count(props: { n: number; before?: number; open: boolean; onPress(): void }) {
-  const { n, before = 0, open, onPress } = props;
+function Count(props: { n: number; of: string; before?: number; open: boolean; onPress(): void }) {
+  const { n, of, before = 0, open, onPress } = props;
   return (
     <button type="button" className="bar-count" aria-expanded={open} onClick={onPress}>
       <b>{n || before}</b>
-      {(n || before) === 1 ? "note" : "notes"}
+      {(n || before) === 1 ? of : `${of}s`}
       {n === 0 && " from before"}
       <Icon name={open ? "down" : "up"} />
     </button>
@@ -530,7 +542,7 @@ function List(props: {
   marks: readonly Mark[];
   earlier: BarState["draft"]["earlier"];
   about(mark: Mark): ReactNode;
-  onWhat(mark: About): string;
+  onWhat(mark: Mark): string;
   onEdit(mark: Mark): void;
   onDelete(mark: Mark): void;
   onAgain(key: string): void;
@@ -540,33 +552,55 @@ function List(props: {
   return (
     <div className="bar-list">
       <ul aria-label="Your notes">
-        {marks.map((mark) => (
-          <li key={mark.key}>
-            <span className="bar-on">
-              {about(mark)}
-              <span dir="auto">{onWhat(mark)}</span>
-            </span>
-            <p dir="auto">{mark.text}</p>
-            <button
-              type="button"
-              className="bar-square"
-              aria-label={`Change your note ${onWhat(mark)}`}
-              title="Change"
-              onClick={() => props.onEdit(mark)}
-            >
-              <Icon name="pencil" />
-            </button>
-            <button
-              type="button"
-              className="bar-square"
-              aria-label={`Delete your note ${onWhat(mark)}`}
-              title="Delete"
-              onClick={() => props.onDelete(mark)}
-            >
-              <Icon name="bin" />
-            </button>
-          </li>
-        ))}
+        {marks.map((mark) =>
+          mark.was !== undefined ? (
+            <li key={mark.key} data-change="">
+              <span className="bar-on">
+                <span dir="auto">{onWhat(mark)}</span>
+              </span>
+              <p dir="auto">
+                <s>
+                  <span className="sr-only">not </span>
+                  {struck(mark.was, mark.text)}
+                </s>{" "}
+                {mark.text}
+              </p>
+              <Button
+                className="bar-again"
+                aria-label={`Undo: ${onWhat(mark)} is ${mark.was} again`}
+                onClick={() => props.onDelete(mark)}
+              >
+                Undo
+              </Button>
+            </li>
+          ) : (
+            <li key={mark.key}>
+              <span className="bar-on">
+                {about(mark)}
+                <span dir="auto">{onWhat(mark)}</span>
+              </span>
+              <p dir="auto">{mark.text}</p>
+              <button
+                type="button"
+                className="bar-square"
+                aria-label={`Change your note ${onWhat(mark)}`}
+                title="Change"
+                onClick={() => props.onEdit(mark)}
+              >
+                <Icon name="pencil" />
+              </button>
+              <button
+                type="button"
+                className="bar-square"
+                aria-label={`Delete your note ${onWhat(mark)}`}
+                title="Delete"
+                onClick={() => props.onDelete(mark)}
+              >
+                <Icon name="bin" />
+              </button>
+            </li>
+          ),
+        )}
         {/* Words on what is no longer there are not sent unless he says so. */}
         {earlier.map(({ key, on, text }) => (
           <li key={key} data-before="">

@@ -19,7 +19,7 @@ import {
   useDraft,
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
-import { type Standing, standing, stepOf } from "./model.ts";
+import { pickOf, type Standing, standing, stepOf } from "./model.ts";
 
 /** What the things of a step need, to be written on. */
 export interface Pen {
@@ -197,11 +197,12 @@ export function usePen(props: {
   const answer = (verdict: Verdict) =>
     void once(async () => {
       if (!at) return;
-      const full = addNote(draft);
+      const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
+      const pick = shown && pickOf(shown.sheet, draft);
+      const full = { ...addNote(draft), ...(pick ? { pick } : {}) };
       update(addNote);
       const keys = new Set(full.marks?.map(({ key }) => key));
-      const round = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown
-        ?.round;
+      const round = shown?.round;
       await send({
         client,
         film,

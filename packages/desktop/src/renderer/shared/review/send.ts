@@ -41,7 +41,12 @@ export async function send({
   // Words on the whole of it are his answer's own; what is on a thing is a note there.
   let words = draft.note.trim();
   const placed: Mark[] = [];
+  const changes: { row: number; value: string }[] = [];
   for (const mark of draft.marks ?? []) {
+    if (mark.was !== undefined && mark.at.row) {
+      changes.push({ row: mark.at.row, value: mark.text });
+      continue;
+    }
     const more = [words, mark.text.trim()].filter(Boolean).join("\n");
     if (isWhole(mark) && more.length <= ROOM_TEXT_MAX) words = more;
     else if (mark.text.trim()) placed.push(mark);
@@ -56,6 +61,7 @@ export async function send({
     verdict,
     ...(words ? { note: words } : {}),
     ...(pick ? { pick } : {}),
+    ...(changes.length > 0 ? { changes } : {}),
     ...(round === undefined ? {} : { round }),
   });
 }

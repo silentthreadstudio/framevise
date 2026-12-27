@@ -40,13 +40,15 @@ export interface Mark {
   /** In the picture's own pixels. */
   region?: Box | undefined;
   text: string;
+  /** Of a row he changed: what it was. `text` is the value he took instead, and no words of his. */
+  was?: string | undefined;
 }
 
-export type About = Omit<Mark, "key" | "text">;
+export type About = Omit<Mark, "key" | "text" | "was">;
 
 /** On nothing in particular: words about the whole of it. */
 export const isWhole = ({ at, time, region }: About) =>
-  !at.answer && !at.row && !at.file && time === undefined && !region;
+  !at.answer && !at.row && !at.ask && !at.file && time === undefined && !region;
 
 /** Words written about an earlier version. A region is not carried: it marked another picture. */
 export interface Earlier {
@@ -89,14 +91,19 @@ export function stampOf(detail: RoomFilmResponse, gateId: string): string {
     row?.options,
     submission?.moments,
     submission?.truncated,
-    submission?.files.filter((f) => !aside.has(f.path)).map((f) => [f.path, f.bytes]),
+    // What a round showed never changes; a picture that was missing may still come into its place.
+    submission?.shown
+      ? []
+      : submission?.files.filter((f) => !aside.has(f.path)).map((f) => [f.path, f.bytes]),
     // Added only when there is something to add, so other gates keep their stamps.
     ...(submission?.critics || submission?.criticsUnreadable
       ? [submission.critics ?? "unreadable"]
       : []),
     // What counts and is not listed; an engine that says none reads as before.
     ...(submission?.material ? [{ material: submission.material }] : []),
-    ...(submission?.shown ? [{ shown: submission.shown }] : []),
+    ...(submission?.shown
+      ? [{ round: submission.shown.round, sheet: submission.shown.sheet }]
+      : []),
   ]);
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;

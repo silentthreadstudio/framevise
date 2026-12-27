@@ -2,21 +2,11 @@
  * One step of a new film: the question, what was made for it, and the owner's answer. What is on
  * screen is the engine's copy of what was shown, so it stays while the makers go on.
  */
-import {
-  type Note,
-  type RoomFilmResponse,
-  type RoomGate,
-  type Sheet,
-  STEP_IDS,
-  STEP_NAMES,
-  type StepId,
-  type Verdict,
-} from "@framevise/spec";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type Note, type RoomGate, STEP_NAMES } from "@framevise/spec";
+import { useEffect, useRef, useState } from "react";
 import {
   type Connection,
   NO_ANSWER,
-  type RoomClient,
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
@@ -25,21 +15,32 @@ import { type Source, SubmittedFile, useText } from "../../shared/review/Files.t
 import { useLoads } from "../../shared/review/loads.ts";
 import { firstTable, Markdown } from "../../shared/review/Markdown.tsx";
 import { filmOf } from "../../shared/review/model.ts";
-import type { Waiter } from "../../shared/review/NextUp.tsx";
-import { LoadAgain } from "../../shared/review/Notices.tsx";
 import { Waiting } from "../../shared/review/Waiting.tsx";
-import { Button, Notice, Paper } from "../../shared/ui/index.ts";
-import { formatName, stepName, words } from "../../shared/words.ts";
+import { Paper } from "../../shared/ui/index.ts";
+import { formatName, words } from "../../shared/words.ts";
+import {
+  Before,
+  LookBack,
+  Onward,
+  type StepViewProps,
+  Told,
+  ToTheTeam,
+  useHeading,
+} from "./Around.tsx";
 import { Choices } from "./Choices.tsx";
 import { Found } from "./Found.tsx";
 import { type Files, fileOf } from "./files.ts";
-import { answered, isWatched, nextStep, question, spotOf, stepOf } from "./model.ts";
+import { Intent, Making } from "./Intent.tsx";
+import { answered, askedFor, isPaned, isWatched, question, spotOf, stepOf } from "./model.ts";
 import { NoteBar } from "./NoteBar.tsx";
 import { PlanPage } from "./PlanPage.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import { type Pen, usePen } from "./use-pen.ts";
 import { type Before as BeforeRound, Watch } from "./Watch.tsx";
+
+/** How often the first sketches are looked for. */
+const LOOK_MS = 3_000;
 
 type Open = (gateId: string | null) => void;
 
@@ -61,6 +62,14 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
     (engine) => engine.film(film),
     (event) => event.film === film,
   );
+  // A sketch that is saved tells nobody: while he waits for the first ones, they are looked for.
+  const { reload } = detail;
+  const waits = step === "intent" && detail.data?.stage === step && detail.data.gates.length === 0;
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setInterval(reload, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [waits, reload]);
   const films = useResource(
     connection,
     "films",
@@ -117,23 +126,6 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
   );
 }
 
-export interface StepViewProps {
-  gateId: string;
-  step: StepId;
-  /** The film's own name. */
-  title: string;
-  detail: RoomFilmResponse;
-  client: RoomClient;
-  online: boolean;
-  /** Changes when the files must be loaded again. */
-  version: string;
-  /** What else waits for the owner, once the films are listed. */
-  waiting?: readonly Waiter[] | undefined;
-  onOpen: Open;
-  onRetry?: () => void;
-  stale?: string;
-}
-
 export function StepView(props: StepViewProps) {
   const { gateId, step, title, client, online, version, onOpen, onRetry } = props;
   const { detail, draft, update, pen, bar } = usePen({
@@ -142,6 +134,9 @@ export function StepView(props: StepViewProps) {
   });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
+  const sheet = here?.submission?.shown?.sheet;
+  /** Words on one side, pictures on the other: Intent, and the wait for it. */
+  const two = step === "intent" && (here ? sheet && isPaned(sheet) : detail.stage === step);
   // Read at the top, whatever film or step was on screen before.
   useEffect(() => {
     scrollTo(0, 0);
@@ -176,8 +171,20 @@ export function StepView(props: StepViewProps) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   pen.chosen.current = undefined;
   return (
-    <div ref={whole} className="step" data-step={step} data-film={detail.film}>
-      {here ? (
+    <div
+      ref={whole}
+      className="step"
+      data-step={step}
+      data-film={detail.film}
+      data-two={two ? "" : undefined}
+    >
+      {two ? (
+        here ? (
+          <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
+        ) : (
+          <Making {...props} detail={detail} />
+        )
+      ) : here ? (
         <Step
           {...props}
           detail={detail}
@@ -211,22 +218,6 @@ export function StepView(props: StepViewProps) {
   );
 }
 
-/** What he wrote while the team works, and which of it they have. */
-function ToTheTeam({ notes, step }: { notes: readonly Note[]; step: StepId }) {
-  const mine = notes.filter(({ to, where }) => to === "team" && where.at?.step === step);
-  if (mine.length === 0) return null;
-  return (
-    <ul className="to-team" aria-label="Your notes to the team">
-      {mine.map(({ id, text, read }) => (
-        <li key={id}>
-          <p dir="auto">{text}</p>
-          <span data-heard={read ? "" : undefined}>{read ? "The team has it" : "Sent"}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Step(
   props: StepViewProps & {
     row: RoomGate;
@@ -255,17 +246,9 @@ function Step(
 
   /** The film has its last yes. A change still opens it again, until something new is shown. */
   const finished = step === "cut" && detail.stage === null && decision?.verdict === "approve";
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  // A new version of the step: its question is where reading starts again.
   const round = shown?.round;
-  const seen = useRef(round);
-  useEffect(() => {
-    if (seen.current === round) return;
-    seen.current = round;
-    scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, [round]);
+  // A new version of the step: its question is where reading starts again.
+  const heading = useHeading(round);
 
   const mine = detail.notes.filter(({ where, to }) => where.at?.step === step && to !== "team");
   /** Those of the round on screen; a note that names no round is of the last one. */
@@ -278,11 +261,7 @@ function Step(
   // He just starts to write: on his pick, when he has one.
   pen.chosen.current = () =>
     pick && picked ? { at: { step, answer: pick }, on: picked } : undefined;
-  const asked = pending
-    ? detail.decisions
-        .filter((one) => one.gate_id === gateId && one.decision.verdict === "changes")
-        .at(-1)?.decision
-    : undefined;
+  const asked = pending ? askedFor(detail, gateId) : undefined;
   const before = mine.filter(({ where }) => (where.at?.round ?? round) === (round ?? 1) - 1);
   /** With no picture and no page, his words are what was made: they are read on paper. */
   const paper = !shown || (answers.length === 0 && !page && !sheet.file);
@@ -394,84 +373,5 @@ function Step(
         files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
       <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
     </main>
-  );
-}
-
-/** What goes wrong around the page. It is there before it has words, so that they are read out. */
-function Told(props: {
-  online: boolean;
-  stale: string | undefined;
-  failed: boolean;
-  onRetry: (() => void) | undefined;
-}) {
-  const { online, stale, failed, onRetry } = props;
-  return (
-    <div className="notices" role="status">
-      {!online && (
-        <Notice tone="bad">framevise stopped. This page goes on by itself once it is back.</Notice>
-      )}
-      {online && (stale || failed) && onRetry && (
-        <Notice as="div" tone="bad">
-          <p>{stale ? "The page could not be read again." : "Something here did not load."}</p>
-          <LoadAgain busy={false} onPress={onRetry} />
-        </Notice>
-      )}
-    </div>
-  );
-}
-
-/** What he asked for last time, to hold the new version against. */
-function Before({ note, children }: { note: string | undefined; children: ReactNode[] }) {
-  if (!note && children.length === 0) return null;
-  return (
-    <Notice as="div" className="yours before">
-      <p>
-        <strong>You asked:</strong> {note}
-      </p>
-      {children.length > 0 && <ul>{children}</ul>}
-    </Notice>
-  );
-}
-
-/** What comes after an answer. */
-function Onward(props: StepViewProps & { verdict: Verdict; sheet: Sheet }) {
-  const { detail, step, sheet, waiting = [], verdict, onOpen } = props;
-  const after = nextStep(step, sheet);
-  // The bar leads to the next step of this film; another film is said here.
-  const here = waiting.some(({ film }) => film === detail.film);
-  const other = here ? undefined : waiting[0];
-  return (
-    <>
-      {verdict === "changes" && detail.stage === step && (
-        <p>The Director is changing it. The new version opens here.</p>
-      )}
-      {verdict === "approve" && after && [step, after].includes(detail.stage as StepId) && (
-        <p>The Director goes on with {STEP_NAMES[after]}.</p>
-      )}
-      {other && (
-        <Button onClick={() => onOpen(other.gateId)}>
-          Next: {stepName(other.stage)}, {other.title}
-        </Button>
-      )}
-    </>
-  );
-}
-
-/** The other steps that were shown, to read again. */
-function LookBack(props: { gateId: string; detail: RoomFilmResponse; onOpen: Open }) {
-  const { gateId, detail, onOpen } = props;
-  const others = STEP_IDS.filter((id) =>
-    detail.gates.some(({ gate }) => gate.stage === id && gate.gate_id !== gateId),
-  );
-  if (others.length === 0) return null;
-  return (
-    <nav className="look-back" aria-label="The other steps">
-      <span className="muted">Other steps</span>
-      {others.map((id) => (
-        <Button key={id} variant="quiet" onClick={() => onOpen(`${detail.film}.${id}`)}>
-          {STEP_NAMES[id]}
-        </Button>
-      ))}
-    </nav>
   );
 }

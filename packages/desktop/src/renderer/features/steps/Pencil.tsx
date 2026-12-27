@@ -4,7 +4,7 @@ import { Button, Icon } from "../../shared/ui/index.ts";
 import type { Pen } from "./use-pen.ts";
 
 const same = (a: NoteAt, b: NoteAt | undefined) =>
-  a.step === b?.step && a.answer === b.answer && a.row === b.row;
+  a.step === b?.step && a.answer === b.answer && a.row === b.row && a.ask === b.ask;
 
 export const noteId = ({ answer, row }: NoteAt) => `note-${answer ?? row}`;
 
@@ -30,7 +30,7 @@ export function Notes(props: {
   return (
     <>
       {pen.marks
-        .filter((mark) => same(at, mark.at))
+        .filter((mark) => mark.was === undefined && same(at, mark.at))
         .map((mark) => (
           <button
             key={mark.key}
