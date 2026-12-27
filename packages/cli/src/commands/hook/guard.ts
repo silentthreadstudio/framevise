@@ -16,6 +16,17 @@ import type { Command } from "../../main.ts";
 type Json = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
+/**
+ * What the user answered in Claude Code's question box, one answer in a line: an option they pressed
+ * counts as their words, as what they typed does. No message of theirs is sent for it. A box that
+ * closed by itself, because nobody was there, holds no answer of theirs.
+ */
+function boxed(response: unknown): string {
+  const { answers, response: typed, afkTimeoutMs } = (response ?? {}) as Json;
+  if (afkTimeoutMs !== undefined && afkTimeoutMs !== null) return "";
+  return [...Object.values(answers ?? {}).flat(), typed].map(text).filter(Boolean).join("\n");
+}
+
 /** Claude Code's hook input as the engine takes it; undefined for an event that is not asked. */
 function fromClaude(input: Json): HostEvent | undefined {
   const asked = {
@@ -32,6 +43,11 @@ function fromClaude(input: Json): HostEvent | undefined {
     case "PreToolUse":
       return HostEvent.safeParse({ ...asked, kind: "may", tool, input: given }).data;
     case "PostToolUse":
+      if (tool === "AskUserQuestion") {
+        const answer = boxed(input.tool_response);
+        if (answer === "") return undefined;
+        return HostEvent.safeParse({ ...asked, kind: "said", text: answer }).data;
+      }
       if (tool !== "Skill") return undefined;
       return HostEvent.safeParse({ ...asked, kind: "opened", skill: text(given.skill) }).data;
     default:
