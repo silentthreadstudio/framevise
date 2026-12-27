@@ -14,6 +14,7 @@ import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
+import { heardIn, openHost, openMemory } from "../steps/host.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
@@ -49,6 +50,11 @@ export interface ServeOptions {
   work?: WorkOptions;
   /** How the engine looks for its socket and lock; the real pace and clock when absent. */
   watch?: WatchOptions;
+  /**
+   * Makes new films in the order before the six steps, whose rules films that began with it still
+   * keep: only a test asks for it.
+   */
+  earlierFilms?: boolean;
 }
 
 export interface Engine {
@@ -165,8 +171,10 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
     files.token = place(tokenFile, paths.token);
 
+    const memory = openMemory();
     const films = openFilms({
       journal,
+      heard: (film) => heardIn(journal, memory, film),
       registry: paths.registry,
       onProjectionError: (e) =>
         log(
@@ -210,6 +218,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       films,
       work,
       home: paths.home,
+      host: openHost({ journal, films, home: paths.home, memory }),
+      earlierFilms: options.earlierFilms,
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,
     });

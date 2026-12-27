@@ -16,6 +16,8 @@ import {
   GateOpenRequest,
   type GateOpenResponse,
   GateWaitRequest,
+  type HostAnswer,
+  HostEvent,
   ImportRequest,
   type ImportResponse,
   JobCancelRequest,
@@ -28,12 +30,19 @@ import {
   RenderRequest,
   StatusRequest,
   type StatusResponse,
+  StepChangeRequest,
+  StepShowRequest,
+  StepWaitRequest,
+  StepWhichRequest,
+  type StepWhichResponse,
+  StepYesRequest,
   SubmitRequest,
   VoiceJobRequest,
 } from "@framevise/spec";
 import { measureTakes } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import type { Host } from "../steps/host.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
 import { buildCueFile } from "./cues.ts";
@@ -61,20 +70,39 @@ export interface ApiOptions {
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
   page: { origin: string; token: string };
   log: (message: string) => void;
+  /** Answers the hooks of a host; without it there is no `host` route. */
+  host?: Host;
+  /** New films go through the order before the six steps (`NewFilmOptions`). */
+  earlierFilms?: boolean | undefined;
 }
 
 export function createApi(options: ApiOptions): Handler {
-  const { info, journal, films, work, home, page, log } = options;
+  const { info, journal, films, work, home, page, log, host, earlierFilms } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
     link: `framevise://gate/${gateId}`,
     url: pageUrl(page.origin, gateId, page.token),
   });
+  /** The door of a new film; an earlier one has steps of its own names. */
+  const stepsOf = (film: string) => {
+    const { slug, steps } = films.byDir(film);
+    if (steps) return steps;
+    throw new RefusalError({
+      error: "bad_request",
+      message: `${slug} was begun with an earlier framevise and keeps its own steps: run framevise next`,
+    });
+  };
+  /** The page's address holds the key that approves, so a new film's is never told. */
+  const placesOf = (film: Film, gateId: string) => {
+    const { link, url } = places(gateId);
+    return film.steps ? { link } : { link, url };
+  };
   const routes: Record<string, (body: unknown) => unknown> = {
     next: (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
-      return films.byDir(film).process.next();
+      const { steps, process } = films.byDir(film);
+      return steps ? steps.now() : process.next();
     },
     submit: (body) => {
       const { film, step, options } = parseRecord(SubmitRequest, body, "request");
@@ -89,13 +117,15 @@ export function createApi(options: ApiOptions): Handler {
       const request = parseRecord(GateLinkRequest, body, "request");
       if ("gate_id" in request) {
         const { gate_id } = request;
-        const { slug } = films.byGate(gate_id);
+        const film = films.byGate(gate_id);
+        const { slug } = film;
         if (!journal.gates(slug).some((g) => g.gate_id === gate_id)) {
           throw new RefusalError({ error: "not_found", message: `no gate ${gate_id} in ${slug}` });
         }
-        return { gate_id, ...places(gate_id) };
+        return { gate_id, ...placesOf(film, gate_id) };
       }
-      const { slug } = films.byDir(request.film);
+      const film = films.byDir(request.film);
+      const { slug } = film;
       const waiting = journal.gates(slug).find((g) => g.status === "pending");
       if (!waiting) {
         throw new RefusalError({
@@ -103,7 +133,7 @@ export function createApi(options: ApiOptions): Handler {
           message: `nothing of ${slug} waits on the owner: no gate is open`,
         });
       }
-      return { gate_id: waiting.gate_id, ...places(waiting.gate_id) };
+      return { gate_id: waiting.gate_id, ...placesOf(film, waiting.gate_id) };
     },
     "note/ready": (body): Note => {
       const request = parseRecord(NoteReadyRequest, body, "request");
@@ -120,7 +150,29 @@ export function createApi(options: ApiOptions): Handler {
     import: (body): Promise<ImportResponse> =>
       importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
     "films/new": (body): NewFilmResponse =>
-      newFilm(parseRecord(NewFilmRequest, body, "request"), { journal, films, home, log }),
+      newFilm(parseRecord(NewFilmRequest, body, "request"), {
+        journal,
+        films,
+        home,
+        log,
+        earlier: earlierFilms,
+      }),
+    "steps/show": (body) => {
+      const { film, step } = parseRecord(StepShowRequest, body, "request");
+      return stepsOf(film).show(step);
+    },
+    "steps/yes": (body) => {
+      const { film, ...request } = parseRecord(StepYesRequest, body, "request");
+      return stepsOf(film).yes(request);
+    },
+    "steps/change": (body) => {
+      const { film, step, words } = parseRecord(StepChangeRequest, body, "request");
+      return stepsOf(film).change(step, words);
+    },
+    "steps/wait": (body) => {
+      const { film, maxMs } = parseRecord(StepWaitRequest, body, "request");
+      return stepsOf(film).wait(maxMs);
+    },
     "asset/add": (body) => {
       const request = parseRecord(AssetAddRequest, body, "request");
       return addToFilm(films.byDir(request.film), request, home);
@@ -161,6 +213,19 @@ export function createApi(options: ApiOptions): Handler {
       };
     },
   };
+
+  if (host) {
+    routes.host = (body): HostAnswer => host.answer(parseRecord(HostEvent, body, "request"));
+    routes["steps/which"] = (body): StepWhichResponse => {
+      const { folder } = parseRecord(StepWhichRequest, body, "request");
+      const film = host.which(folder);
+      if (film) return { film: film.dir };
+      throw new RefusalError({
+        error: "not_found",
+        message: `there is no film in ${folder}. Start one: framevise new <name>`,
+      });
+    };
+  }
 
   if (work) {
     routes.render = (body) => {

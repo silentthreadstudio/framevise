@@ -1405,13 +1405,18 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
   });
 });
 
-describe("a film framevise new made", () => {
+describe("a film framevise new made before the six steps", () => {
   test("walks to assemble through the real steps", { timeout: 300_000 }, async () => {
     const root = mkdtempSync(join(tmpdir(), "fv-new-walk-"));
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
     writeFileSync(join(tmp, "walked.mjs"), FAKE);
-    const engine = await serve({ home, log: () => {}, work: standIn("walked") });
+    const engine = await serve({
+      home,
+      log: () => {},
+      work: standIn("walked"),
+      earlierFilms: true,
+    });
     const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
     delete env.FRAMEVISE_ENGINE;
     const dir = join(root, "walked");

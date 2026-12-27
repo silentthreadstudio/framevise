@@ -27,6 +27,8 @@ import {
   GateOpenResponse,
   type GateWaitRequest,
   GateWaitResponse,
+  HostAnswer,
+  type HostEvent,
   type ImportRequest,
   ImportResponse,
   type JobCancelRequest,
@@ -44,6 +46,16 @@ import {
   type StatusRequest,
   StatusResponse,
   Step,
+  type StepChangeRequest,
+  StepNow,
+  type StepShowRequest,
+  StepShowResponse,
+  type StepWaitRequest,
+  StepWaitResponse,
+  type StepWhichRequest,
+  StepWhichResponse,
+  StepWritten,
+  type StepYesRequest,
   type SubmitRequest,
   SubmitResponse,
   type VoiceJobRequest,
@@ -145,8 +157,19 @@ export interface ConnectOptions {
 export interface EngineClient {
   readonly paths: EnginePaths;
   info(): Promise<EngineInfo>;
-  /** The step to do now, or null once every stage is done. */
-  next(request: NextRequest): Promise<Step | null>;
+  /** Where a new film stands; of an earlier one the step to do now, or null once all are done. */
+  next(request: NextRequest): Promise<Step | StepNow | null>;
+  /** Checks and copies a step's sheet and shows it to the user. */
+  stepShow(request: StepShowRequest): Promise<StepShowResponse>;
+  /** The user's yes from the chat, in his words. */
+  stepYes(request: StepYesRequest): Promise<StepWritten>;
+  stepChange(request: StepChangeRequest): Promise<StepWritten>;
+  /** Holds until the user answers what was shown; `pending` means ask again. */
+  stepWait(request: StepWaitRequest): Promise<StepWaitResponse>;
+  /** The new film meant in a folder. */
+  stepWhich(request: StepWhichRequest): Promise<StepWhichResponse>;
+  /** What a host's hook or plugin asks. */
+  host(event: HostEvent): Promise<HostAnswer>;
   submit(request: SubmitRequest): Promise<SubmitResponse>;
   gateOpen(request: GateOpenRequest): Promise<GateOpenResponse>;
   /** Where the named gate, or the one waiting on a film, is read. It opens nothing. */
@@ -282,8 +305,15 @@ export function clientOn(paths: EnginePaths): EngineClient {
     },
     next: async (request) => {
       const body = await post("next", request);
-      return body === null ? null : Step.parse(body);
+      if (body === null) return null;
+      return StepNow.safeParse(body).data ?? Step.parse(body);
     },
+    stepShow: async (request) => StepShowResponse.parse(await added("steps/show", request)),
+    stepYes: async (request) => StepWritten.parse(await added("steps/yes", request)),
+    stepChange: async (request) => StepWritten.parse(await added("steps/change", request)),
+    stepWait: async (request) => StepWaitResponse.parse(await added("steps/wait", request)),
+    stepWhich: async (request) => StepWhichResponse.parse(await added("steps/which", request)),
+    host: async (event) => HostAnswer.parse(await added("host", event)),
     submit: async (request) => SubmitResponse.parse(await post("submit", request)),
     gateOpen: async (request) => {
       const body = await post("gate/open", request);

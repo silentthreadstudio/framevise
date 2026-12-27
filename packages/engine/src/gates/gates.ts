@@ -57,6 +57,9 @@ export interface Choice {
   verdict: Verdict;
   note?: string | undefined;
   pick?: string | undefined;
+  /** Of a new film's step: where the words were written, and that the user brought the step. */
+  from?: Decision["from"];
+  brought?: boolean | undefined;
 }
 
 export interface Gates {
@@ -143,7 +146,7 @@ export function openGates(
     append: (gate) => {
       journal.appendGate(film, parseRecord(Gate, gate, "gate"));
     },
-    decide: (id, { verdict, note, pick }, follow) => {
+    decide: (id, { verdict, note, pick, from, brought }, follow) => {
       const gate = found(id);
       if (gate.status !== "pending") {
         throw new RefusalError({
@@ -170,6 +173,8 @@ export function openGates(
           at: new Date().toISOString(),
           ...(options === undefined ? {} : { options }),
           ...(pick === undefined ? {} : { pick }),
+          ...(from === undefined ? {} : { from }),
+          ...(brought ? { brought } : {}),
         },
         "decision",
       );

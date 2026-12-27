@@ -1,6 +1,6 @@
 /**
- * `POST /v0/films/new`: the engine makes a film folder with a `film.json` skeleton and `idea.md`
- * and registers it in film mode, so the registry keeps its one writer.
+ * `POST /v0/films/new`: the engine makes a film folder with a `film.json` skeleton, and `idea.md`
+ * when an idea came along, and registers it in film mode, so the registry keeps its one writer.
  *
  * The film folder is `<root>/<slug>`: the root may lie anywhere, and nothing is written outside it,
  * so a symlink at the film's name is refused. The slug must be new to the registry, the journal and
@@ -12,20 +12,20 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  DEFAULT_HYPERFRAMES_VERSION,
-  type Format,
-  type FormatId,
+  inSteps,
   type NewFilmRequest,
   type NewFilmResponse,
-  type WindowedFilm,
+  type ProcessDefinition,
 } from "@framevise/spec";
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
 import { codeOf, filmPath, realTarget } from "../film/confine.ts";
 import { discardImport, inside, readFilm, readFilmJson } from "../film/index.ts";
+import { skeleton } from "../film/skeleton.ts";
 import { stageGraph } from "../film/stages.ts";
 import { gateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/index.ts";
+import { stepsGraph } from "../steps/order.ts";
 import type { Films } from "./films.ts";
 
 export interface NewFilmOptions {
@@ -35,16 +35,19 @@ export interface NewFilmOptions {
   /** The engine home, whose registry the film joins. */
   home: string;
   log: (message: string) => void;
+  /** Makes films in the order before the six steps, whose own rules are still tested. */
+  earlier?: boolean | undefined;
 }
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function newFilm(
-  { slug, root, idea, format = "9x16" }: NewFilmRequest,
-  { journal, films, home, log }: NewFilmOptions,
+  { slug, root, idea, format = "9x16", after }: NewFilmRequest,
+  { journal, films, home, log, earlier }: NewFilmOptions,
 ): NewFilmResponse {
-  refuseLongSlug(slug);
-  const dir = filmFolder(slug, root);
+  const definition = earlier ? stageGraph() : stepsGraph();
+  refuseLongSlug(slug, definition);
+  const dir = filmFolder(slug, after === undefined ? root : besideOf(after, films));
   refuseTaken(slug, dir, { journal, films, home });
 
   // A link put at the film's name since the check above is refused before anything is made.
@@ -56,11 +59,11 @@ export function newFilm(
     throw refuse(`${dir} cannot be made (${String(codeOf(e))})`);
   }
   try {
-    write(dir, "film.json", `${JSON.stringify(skeleton(slug, format), null, 2)}\n`);
-    write(dir, "idea.md", idea ?? "");
+    write(dir, "film.json", `${JSON.stringify(skeleton(slug, format, after), null, 2)}\n`);
+    if (earlier || idea) write(dir, "idea.md", idea ?? "");
     readFilm(dir);
     try {
-      registerFilm({ dir, definition: stageGraph() }, home);
+      registerFilm({ dir, definition }, home);
     } catch (e) {
       throw refuse(e instanceof Error ? e.message : String(e));
     }
@@ -73,7 +76,20 @@ export function newFilm(
     }
     throw e;
   }
+  // The film worked on last is the one meant where a folder holds several.
+  if (inSteps(definition.stages.map((s) => s.id))) {
+    journal.appendHost(slug, { session: "", what: "began" });
+  }
   return { film: slug, dir };
+}
+
+/** The folder that holds the film `after` names. */
+function besideOf(after: string, films: Films): string {
+  const old = loadedAt(films, after);
+  if (old === undefined) {
+    throw refuse(`there is no film ${after} to make a new version of: write its folder's name`);
+  }
+  return dirname(old);
 }
 
 /** The real path of `<root>/<slug>`, which must be new or an empty folder. */
@@ -105,8 +121,8 @@ function listed(folder: string): string[] {
  * Refuses a slug whose gate ids would be too long, naming it: the film would be registered and
  * never load. It also keeps the folder's name within what a volume takes.
  */
-function refuseLongSlug(slug: string): void {
-  for (const { gate } of stageGraph().stages) {
+function refuseLongSlug(slug: string, { stages }: ProcessDefinition): void {
+  for (const { gate } of stages) {
     if (!gate) continue;
     try {
       gateId(slug, gate);
@@ -195,98 +211,4 @@ function write(dir: string, name: string, text: string): void {
   } catch (e) {
     throw refuse(`${join(dir, name)} cannot be written (${String(codeOf(e))})`);
   }
-}
-
-/**
- * What a new film declares for its format, and the file its composition goes in.
- *
- * Margins are 7 % of each side in the older formats. 4:5 takes the sides' 75.6 px (7 % of 1080)
- * on all four: a feed post's name and caption sit outside the picture, though a player may lay a
- * small control over a corner. Chosen for now, until the safe areas are measured on the apps; so
- * is leaving out `decorationBelowY`. Its captions box ends where the title box does and holds two
- * lines. It has no `camera.minScale`: nothing reads it, and no 4:5 film has given a value.
- *
- * Text floors are cap heights (D89: 40 px at 1080). 9:16 is 54 and 1:1 is 50 because both are
- * watched at phone width, and 1:1 also in desktop feeds. 4:5 is 1080 wide, so a phone shows it at
- * the scale of the other two, and it is a feed post like 1:1: 50.
- */
-const NEW_FORMATS: Record<FormatId, { root: string; format: Format }> = {
-  "16x9": {
-    root: "index.html",
-    format: {
-      w: 1920,
-      h: 1080,
-      safe: {
-        title: { x: 134.4, y: 75.6, w: 1651.2, h: 928.8 },
-        action: { x: 0, y: 0, w: 1920, h: 1080 },
-        captions: { x: 134.4, y: 864, w: 1651.2, h: 140.4 },
-      },
-      floors: { textPx: 40, labelCapPx: 40 },
-      camera: { minScale: 0.55 },
-    },
-  },
-  "9x16": {
-    root: "vertical.html",
-    format: {
-      w: 1080,
-      h: 1920,
-      safe: {
-        title: { x: 75.6, y: 134.4, w: 928.8, h: 1651.2 },
-        action: { x: 0, y: 0, w: 1080, h: 1920 },
-        captions: { x: 75.6, y: 1536, w: 928.8, h: 249.6 },
-        decorationBelowY: 1330,
-      },
-      floors: { textPx: 54, labelCapPx: 54 },
-      camera: { minScale: 0.62 },
-    },
-  },
-  "1x1": {
-    root: "square.html",
-    format: {
-      w: 1080,
-      h: 1080,
-      safe: {
-        title: { x: 75.6, y: 75.6, w: 928.8, h: 928.8 },
-        action: { x: 0, y: 0, w: 1080, h: 1080 },
-        captions: { x: 75.6, y: 864, w: 928.8, h: 140.4 },
-      },
-      floors: { textPx: 50, labelCapPx: 50 },
-      camera: { minScale: 0.5 },
-    },
-  },
-  "4x5": {
-    root: "portrait.html",
-    format: {
-      w: 1080,
-      h: 1350,
-      safe: {
-        title: { x: 75.6, y: 75.6, w: 928.8, h: 1198.8 },
-        action: { x: 0, y: 0, w: 1080, h: 1350 },
-        captions: { x: 75.6, y: 1074.4, w: 928.8, h: 200 },
-      },
-      floors: { textPx: 50, labelCapPx: 50 },
-    },
-  },
-};
-
-/**
- * The `film.json` a new film starts from, designed in one format; others are added on request. The
- * schema needs a beat or a window, so it has one placeholder window. It lists no source yet.
- */
-function skeleton(slug: string, id: FormatId): WindowedFilm {
-  const { root, format } = NEW_FORMATS[id];
-  return {
-    $schema: "film.v0.json",
-    specVersion: 0,
-    id: slug,
-    title: slug,
-    fps: 30,
-    runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
-    formats: { [id]: format },
-    world: { seed: 0, tokens: {}, text: {} },
-    composition: { roots: { [id]: root }, windows: [{ id: "film", from: 0, to: 1 }] },
-    sound: {
-      mix: { targetLufs: { film: -16, share: -16, short: -14 }, maxDbtp: -2, bed: false },
-    },
-  };
 }

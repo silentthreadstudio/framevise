@@ -9,6 +9,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import {
   type FilmLock,
+  inSteps,
   type Miss,
   ProcessDefinition,
   Slug,
@@ -44,6 +45,7 @@ import { approvalInputs } from "../process/hashes.ts";
 import { openProcess, type Process, parseRecord, RefusalError } from "../process/index.ts";
 import { approvalsOf, type Inputs, picksItsLook, recordedInputs } from "../process/inputs.ts";
 import { checkOutputs } from "../process/outputs.ts";
+import { openStepsFilm, type Said, type StepsFilm } from "../steps/film.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
@@ -57,6 +59,8 @@ export interface Film {
   dir: string;
   definition: ProcessDefinition;
   process: FilmProcess;
+  /** The door of a new film, which goes through the six steps; an earlier film has none. */
+  steps?: StepsFilm;
 }
 
 /**
@@ -96,10 +100,12 @@ export interface FilmsOptions {
   log: (message: string) => void;
   /** Told after each hash a submit reads; a test moves the film there. */
   onStillRead?: () => void;
+  /** What the user wrote in the conversations that lead a new film; nothing without a host. */
+  heard?: (film: string) => Said[];
 }
 
 export function openFilms(options: FilmsOptions): Films {
-  const { journal, registry, onProjectionError, log, onStillRead } = options;
+  const { journal, registry, onProjectionError, log, onStillRead, heard } = options;
   const byDir = new Map<string, Film>();
   const bySlug = new Map<string, Film>();
   /** What `film.json` gave each folder that has not loaded, while it is the same file. */
@@ -155,6 +161,21 @@ export function openFilms(options: FilmsOptions): Films {
         error: "validation",
         message: `film.json's id is too long; give it one of ${most} characters at most`,
       });
+    }
+    if (inSteps(parsed.stages.map((s) => s.id))) {
+      const opened = openStepsFilm({
+        journal,
+        slug,
+        dir,
+        definition: parsed,
+        onProjectionError,
+        heard: () => heard?.(slug) ?? [],
+      });
+      const film: Film = { slug, dir, definition: parsed, ...opened };
+      byDir.set(dir, film);
+      bySlug.set(slug, film);
+      slugs.delete(dir);
+      return film;
     }
     /** What the hashed files' check found, for the submit it is made in; read nowhere else. */
     const unchecked = [{ message: "the step's files were not checked; submit again" }];

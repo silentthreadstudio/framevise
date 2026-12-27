@@ -1,0 +1,88 @@
+/**
+ * The six steps of a new film: who works in each, by which skill, and which jobs it may run. Their
+ * ids are none of the earlier orders' (`film/stages.ts`), whose rules name theirs.
+ */
+import { type ProcessDefinition, STEP_IDS, type StepId } from "@framevise/spec";
+
+export interface StepOf {
+  skill: string;
+  /** What the user gets, in a few words. */
+  gets: string;
+  /** The agents that have work in it; none when the Director writes it alone. */
+  who: readonly string[];
+  jobs: readonly string[];
+  /** A sheet to start from, which `next` and a refusal print. */
+  example: string;
+}
+
+const PICTURE = ["picture"];
+const ALL_JOBS = ["picture", "clip", "say"];
+const MAKERS = ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-viewer"];
+const answer = (id: string, file: string) =>
+  `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file && `, "file": "${file}"`} }`;
+const sheet = (rest: string) => `{ "say": "What the user should read, in plain words.", ${rest} }`;
+const two = (ext: string) =>
+  `"answers": [${answer("a", `tests/a.${ext}`)}, ${answer("b", `tests/b.${ext}`)}], "ask": "Which one?"`;
+
+export const STEPS: Record<StepId, StepOf> = {
+  intent: {
+    skill: "fv-intent",
+    gets:
+      "what the video says, who tells it and what people understand; for a raw idea three " +
+      "readings, each with a quick picture",
+    who: ["fv-art-director"],
+    jobs: PICTURE,
+    example: sheet('"title": "The film\'s name", "format": "9x16", "ask": "Is this it?"'),
+  },
+  explore: {
+    skill: "fv-explore",
+    gets: "what was found, with its sources, and two or three ways to tell it",
+    who: ["fv-researcher", "fv-scout", "fv-art-director"],
+    jobs: PICTURE,
+    example: sheet(`"answers": [${answer("a", "")}, ${answer("b", "")}], "ask": "Which one?"`),
+  },
+  plan: {
+    skill: "fv-plan",
+    gets: "the film in rows, on one page",
+    who: [],
+    jobs: [],
+    example: sheet('"page": "plan.md", "ask": "Do I make it like this?"'),
+  },
+  looks: {
+    skill: "fv-tests",
+    gets: "two or three looks side by side, to choose from",
+    who: MAKERS,
+    jobs: ALL_JOBS,
+    example: sheet(two("png")),
+  },
+  moment: {
+    skill: "fv-tests",
+    gets: "the big moment in two or three clips side by side, to choose from",
+    who: [...MAKERS, "fv-sound-maker"],
+    jobs: ALL_JOBS,
+    example: sheet(two("mp4")),
+  },
+  cut: {
+    skill: "fv-film",
+    gets: "the whole film, with its sound",
+    who: [...MAKERS, "fv-sound-maker"],
+    jobs: ALL_JOBS,
+    example: sheet('"file": "film/film.mp4", "weak": "Second 4 is slow.", "ask": "Is it done?"'),
+  },
+};
+
+/** The stage graph a new film is registered with. */
+export function stepsGraph(): ProcessDefinition {
+  return {
+    mode: "film",
+    stages: STEP_IDS.map((id) => ({
+      id,
+      agent: STEPS[id].who[0] ?? "none",
+      skill: STEPS[id].skill,
+      refs: [],
+      expects: [`show/${id}.json`],
+      allowedJobs: [...STEPS[id].jobs],
+      gate: id,
+    })),
+  };
+}

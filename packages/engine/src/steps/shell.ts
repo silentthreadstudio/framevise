@@ -1,0 +1,80 @@
+/**
+ * Reads a shell line far enough to say that it is one `framevise` command and nothing else. What
+ * cannot be read so is no such command.
+ */
+
+/** The Director's commands. */
+export const DIRECTOR = ["new", "next", "show", "yes", "change", "wait"] as const;
+
+/** The words of a plain command; undefined when a shell would do more than run one program. */
+export function plainWords(line: string): string[] | undefined {
+  const words: string[] = [];
+  let word: string | undefined;
+  let quote: "'" | '"' | undefined;
+  const text = line.trim();
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] as string;
+    if (quote === "'") {
+      if (c === "'") quote = undefined;
+      else word += c;
+      continue;
+    }
+    // Both quoted in " " and bare, these run a program or read a variable's flags.
+    if (c === "`" || (c === "$" && /[({]/.test(text[i + 1] ?? ""))) return undefined;
+    if (c === "\\") {
+      i++;
+      if (text[i] !== "\n") word = (word ?? "") + (text[i] ?? "");
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') quote = undefined;
+      else word += c;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      word ??= "";
+    } else if (/[;&|<>()\n]/.test(c)) return undefined;
+    else if (/\s/.test(c)) {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    } else word = (word ?? "") + c;
+  }
+  if (quote) return undefined;
+  if (word !== undefined) words.push(word);
+  return words;
+}
+
+export interface Order {
+  name: (typeof DIRECTOR)[number];
+  /** The words after the command that are no option. */
+  rest: string[];
+  /** What `--film` names. */
+  film?: string;
+}
+
+/** Options of the six commands that take a word. */
+const TAKES = new Set(["--film", "--after", "--pick", "--dir", "--format", "--idea"]);
+
+/** The Director's command in `line`, or undefined when it is none or more than one. */
+export function orderIn(line: string): Order | undefined {
+  const [program = "", name, ...args] = plainWords(line) ?? [];
+  if (!/^(?:.*\/)?(?:framevise|fv)$/.test(program)) return undefined;
+  const known = DIRECTOR.find((d) => d === name);
+  if (!known) return undefined;
+  const rest: string[] = [];
+  let film: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg.startsWith("--film=")) film = arg.slice("--film=".length);
+    else if (TAKES.has(arg)) {
+      i++;
+      if (arg === "--film") film = args[i];
+    } else if (!arg.startsWith("--")) rest.push(arg);
+  }
+  return { name: known, rest, ...(film === undefined ? {} : { film }) };
+}
+
+/** What a helper may not run: the Director's commands but `next` and `wait`, and the approvals. */
+export const NOT_A_HELPERS =
+  /(?:^|[\s;&|(`"'/])(?:framevise|fv)["']?\s+(?:--?\S+\s+)*(new|show|yes|change|hook|gate)\b/;

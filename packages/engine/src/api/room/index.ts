@@ -6,7 +6,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { statSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, extname, join } from "node:path";
 import {
   type ApiError,
   Film as FilmSpec,
@@ -18,11 +18,14 @@ import {
   ROOM_TITLE_MAX,
   type RoomApprovals,
   RoomDecideRequest,
+  type RoomFile,
   type RoomFilmResponse,
   type RoomFilmSummary,
   type RoomFilmsResponse,
   RoomNoteRequest,
+  type RoomSubmission,
   type RoomUnopenedFilm,
+  type Shown,
   Slug,
   UNOPENED_MAX,
 } from "@framevise/spec";
@@ -37,7 +40,7 @@ import { refusalStatus } from "../status.ts";
 import type { Handler } from "../transport/index.ts";
 import type { Events } from "./events.ts";
 import { serveMedia } from "./media.ts";
-import { readSubmissions } from "./submission.ts";
+import { KINDS, readSubmissions } from "./submission.ts";
 import { createTimeline } from "./timeline.ts";
 
 export { createEvents, type Events, publishing } from "./events.ts";
@@ -94,6 +97,7 @@ export function createRoom(options: RoomOptions): Handler {
           gate,
           job: job("running") ?? job("queued") ?? null,
           approvals: roomApprovals(film, gates, stage, gate),
+          ...newFilm(film),
         });
         told.delete(dir);
       } catch (e) {
@@ -123,6 +127,7 @@ export function createRoom(options: RoomOptions): Handler {
       return { gate, latest, options };
     });
     const answer = {
+      ...newFilm(film),
       film: film.slug,
       mode: film.process.mode,
       stage: currentStage(film),
@@ -132,6 +137,16 @@ export function createRoom(options: RoomOptions): Handler {
       notes: journal.notes(film.slug),
       jobs: journal.jobs(film.slug),
     };
+    if (film.steps) {
+      return {
+        ...answer,
+        gates: gates.map(({ gate, latest, options }) => ({
+          gate,
+          ...(options ? { options } : {}),
+          ...(latest?.shown ? { submission: shownFiles(film, latest.shown) } : {}),
+        })),
+      };
+    }
     // The gate that waits is walked first, so no other gate's folders spend its time.
     const byUrgency = gates.toSorted(
       (a, b) => Number(b.gate.status === "pending") - Number(a.gate.status === "pending"),
@@ -153,13 +168,17 @@ export function createRoom(options: RoomOptions): Handler {
   };
 
   const decide = async (gateId: string, body: unknown): Promise<GateDecideResponse> => {
-    const { verdict, note, pick } = parseRecord(RoomDecideRequest, body, "decision");
-    return films.byGate(gateId).process.decide(gateId, verdict, note?.trim() || undefined, pick);
+    const { verdict, note, pick, round } = parseRecord(RoomDecideRequest, body, "decision");
+    const { steps, process } = films.byGate(gateId);
+    const words = note?.trim() || undefined;
+    if (steps) return steps.decide(gateId, { verdict, note: words, pick, round });
+    return process.decide(gateId, verdict, words, pick);
   };
 
   const addNote = (body: unknown): Note => {
     const { film: slug, text, ...where } = parseRecord(RoomNoteRequest, body, "note");
     const film = bySlug(slug);
+    if (film.steps) return film.steps.note({ text, ...where });
     checkWhere(film, where);
     const taken = new Set(journal.notes(film.slug).map((n) => n.id));
     let id: string;
@@ -259,6 +278,30 @@ export function createRoom(options: RoomOptions): Handler {
     }
     return response;
   };
+}
+
+/** What says that a film goes through the six steps, and which film it is a new version of. */
+function newFilm(film: Film): Pick<RoomFilmSummary, "steps" | "after"> {
+  if (!film.steps) return {};
+  let after: string | undefined;
+  try {
+    after = Slug.safeParse(
+      (readFilmJson(film.dir, "film.json") as { after?: unknown } | null)?.after,
+    ).data;
+  } catch {
+    // The list still shows the film; its title falls back in the same way.
+  }
+  return { steps: true, ...(after === undefined ? {} : { after }) };
+}
+
+/** What a step showed, with the copies it names that are still there. */
+function shownFiles(film: Film, shown: Shown): RoomSubmission {
+  const files = shown.media.flatMap(({ path }): RoomFile[] => {
+    const stat = statSync(join(film.dir, path), { throwIfNoEntry: false });
+    const kind = KINDS[extname(path).toLowerCase()] ?? "other";
+    return stat?.isFile() ? [{ path, kind, bytes: stat.size }] : [];
+  });
+  return { files, truncated: false, shown };
 }
 
 /** `film.json`'s title, or the slug: the file may be half written, or not say one. */

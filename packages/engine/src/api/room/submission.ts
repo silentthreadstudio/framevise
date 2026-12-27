@@ -146,7 +146,7 @@ function startTime({ answerMs, sliceMs, now, openFolder }: Required<Limits>, sta
   };
 }
 
-const KINDS: Record<string, RoomFile["kind"]> = {
+export const KINDS: Record<string, RoomFile["kind"]> = {
   ".md": "document",
   ".txt": "document",
   ".json": "document",

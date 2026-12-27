@@ -1,0 +1,352 @@
+/**
+ * Reads `show/<step>.json` and says everything that is wrong with it at once, each fault with the
+ * line to write in its place. It checks the sheet alone; the files it names are `shown.ts`'s.
+ */
+import { FormatId, type Miss, Sheet, STEP_NAMES, type StepId, VISIBLE } from "@framevise/spec";
+import { readFilmFile } from "../film/read.ts";
+import { RefusalError } from "../process/refusal.ts";
+import { STEPS } from "./order.ts";
+
+/** The most a sheet may hold, in bytes. */
+const SHEET_MAX = 256 * 1024;
+
+type Field = keyof Sheet;
+type Json = Record<string, unknown>;
+
+const FIELDS = Object.keys(Sheet.shape) as Field[];
+/** The fields of one step alone; the others belong to every step. */
+const OWN: Partial<Record<Field, readonly StepId[]>> = {
+  answers: ["intent", "explore", "looks", "moment"],
+  found: ["explore"],
+  title: ["intent"],
+  format: ["intent"],
+  page: ["plan"],
+  alsoMoment: ["looks"],
+  file: ["cut"],
+  silent: ["cut"],
+};
+
+/** What agents write in place of a field, and the field. */
+const MEANT: Record<string, string> = {
+  options: "answers",
+  choices: "answers",
+  readings: "answers",
+  question: "ask",
+  text: "say",
+  message: "say",
+  summary: "say",
+  weakness: "weak",
+  sources: "found",
+  material: "found",
+  url: "source",
+  link: "source",
+  license: "licence",
+  path: "file",
+  video: "file",
+  clip: "file",
+  image: "file",
+  picture: "file",
+  description: "line",
+  name: "title",
+};
+
+const short = (value: unknown) => {
+  const text = JSON.stringify(value) ?? "null";
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+};
+const line = (field: string, value: unknown) => `"${field}": ${short(value)}`;
+const write = (why: string, corrected: string): Miss => ({
+  message: `${why} Write: ${corrected}`,
+});
+
+/** The sheet of `step`, or the refusal that says how to write it. */
+export function readSheet(dir: string, step: StepId): Sheet {
+  const path = `show/${step}.json`;
+  const refuse = (misses: Miss[]) =>
+    new RefusalError({
+      error: "validation",
+      message: `${STEP_NAMES[step]} cannot be shown yet: ${path} has to be corrected.`,
+      misses,
+    });
+  let text: string;
+  try {
+    text = readFilmFile(dir, path, SHEET_MAX)
+      .toString("utf8")
+      .replace(/^\uFEFF/, "");
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw e;
+    if (e.body.error !== "not_found") throw refuse([{ message: e.message }]);
+    throw new RefusalError({
+      error: "validation",
+      message: `${path} is missing: it holds what the user will read. Write it, for example:\n${STEPS[step].example}`,
+    });
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw refuse([notJson(text, step)]);
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw refuse([write("The sheet is not one object in { }.", STEPS[step].example)]);
+  }
+  const parsed = Sheet.safeParse(raw);
+  const misses = parsed.success ? [] : parsed.error.issues.flatMap((i) => faults(raw as Json, i));
+  misses.push(...misplaced(raw as Json, step));
+  if (misses.length === 0 && parsed.success) misses.push(...counts(parsed.data, step));
+  if (misses.length > 0 || !parsed.success) throw refuse(misses);
+  return parsed.data;
+}
+
+/** What is usually wrong with text that is no JSON, with the line put right when that is all. */
+function notJson(text: string, step: StepId): Miss {
+  const repairs = [
+    (t: string) => t.replace(/,(\s*[}\]])/g, "$1"),
+    (t: string) => t.replace(/[“”„]/g, '"'),
+    // A line that ends where the next one starts another field, with no comma between.
+    (t: string) => t.replace(/(["\d\]}]|true|false)([ \t]*\n\s*["{])/g, "$1,$2"),
+    // A line broken inside a sentence.
+    (t: string) =>
+      t.replace(/"(?:[^"\\]|\\.)*"/gs, (s) => s.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t")),
+  ];
+  const tries = [...repairs, (t: string) => repairs.reduce((now, repair) => repair(now), t)];
+  for (const repair of tries) {
+    const mended = repair(text);
+    try {
+      JSON.parse(mended);
+    } catch {
+      continue;
+    }
+    const was = text.split("\n");
+    const now = mended.split("\n");
+    const at = now.findIndex((l, i) => l !== was[i]);
+    const corrected = (now[at] ?? "").trim();
+    return write(`Line ${at + 1} is not JSON.`, corrected.slice(0, 600));
+  }
+  return write("The sheet is not JSON.", STEPS[step].example);
+}
+
+type Issue = { code: string; path: PropertyKey[]; message: string; keys?: string[] };
+
+/** One schema issue as sentences that name the place and the line to write. */
+function faults(raw: Json, issue: Issue): Miss[] {
+  const path = issue.path.map(String);
+  const inside = path.length > 1;
+  const at = inside ? `In "${path[0]}", number ${Number(path[1]) + 1}: there` : "There";
+  const holder = path
+    .slice(0, issue.code === "unrecognized_keys" ? undefined : -1)
+    .reduce<unknown>((v, key) => (v as Json | undefined)?.[key], raw) as Json | undefined;
+  if (issue.code === "unrecognized_keys") {
+    const known = inside ? (path[0] === "found" ? FOUND_FIELDS : ANSWER_FIELDS) : FIELDS;
+    return (issue.keys ?? []).map((key) => {
+      const meant = near(key, known);
+      return meant
+        ? write(`${at} is no "${key}".`, line(meant, holder?.[key]))
+        : { message: `${at} is no "${key}": take it out. It may hold ${known.join(", ")}.` };
+    });
+  }
+  const field = path.at(-1) ?? "";
+  const value = holder?.[field];
+  const said = value === undefined ? `"${field}" is missing.` : `"${field}" ${issue.message}.`;
+  return [
+    write(`${at.replace(/[Tt]here$/, "")}${said}`, line(field, better(field, value, inside))),
+  ];
+}
+
+const ANSWER_FIELDS = ["id", "title", "line", "file"];
+const FOUND_FIELDS = ["title", "line", "file", "source", "licence"];
+
+/** The field that `key` was meant for. */
+function near(key: string, known: readonly string[]): string | undefined {
+  const plain = key.toLowerCase().replace(/[^a-z]/g, "");
+  const meant = MEANT[plain];
+  if (meant && known.includes(meant)) return meant;
+  return known.find((k) => {
+    const other = k.toLowerCase();
+    return other === plain || other === `${plain}s` || `${other}s` === plain;
+  });
+}
+
+/** The value put right where that can be told, else one to start from. */
+function better(field: string, value: unknown, inside: boolean): unknown {
+  const text = typeof value === "string" && VISIBLE.test(value) ? value : undefined;
+  switch (field) {
+    case "id": {
+      const plain = (text ?? "")
+        .normalize("NFD")
+        .toLowerCase()
+        .replace(/\p{M}/gu, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      return plain || "a";
+    }
+    case "title":
+      return text ? oneLine(text).slice(0, 200) : inside ? "A short name" : "The film's name";
+    case "line":
+      return text ? oneLine(text) : "One sentence.";
+    case "ask":
+      return text ? oneLine(text) : "Which one?";
+    case "licence":
+      return text ? oneLine(text) : "CC BY 4.0";
+    case "file":
+      return (
+        text
+          ?.replace(/^\.\//, "")
+          .replaceAll("\\", "/")
+          .replace(/^(\/|\.\.\/).*\//, "tests/") ?? "tests/a.png"
+      );
+    case "source":
+      return text && /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(text)
+        ? `https://${text}`
+        : "https://the.page/it-was-found-on";
+    case "format": {
+      const shape = text?.replace(/[^0-9]+/g, "x");
+      return FormatId.safeParse(shape).success ? shape : "9x16";
+    }
+    case "page":
+      return "plan.md";
+    case "alsoMoment":
+      return value === "true";
+    case "say":
+      return "What the user should read, in plain words.";
+    case "weak":
+      return "Second 4 is slow.";
+    case "silent":
+      return "the user's own words that ask for no sound";
+    default:
+      return [];
+  }
+}
+
+const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
+
+/** The fields that belong to another step. */
+function misplaced(raw: Json, step: StepId): Miss[] {
+  return Object.entries(OWN).flatMap(([field, steps]) => {
+    if (raw[field] === undefined || steps.includes(step)) return [];
+    const where = steps.map((s) => STEP_NAMES[s]).join(", ");
+    const instead =
+      step === "cut" && field === "answers" ? ' The film stands in "file": "film/film.mp4".' : "";
+    return [
+      {
+        message: `"${field}" belongs to ${where}, not to ${STEP_NAMES[step]}: take it out.${instead}`,
+      },
+    ];
+  });
+}
+
+/** How many answers a step takes, and what else it cannot be shown without. */
+function counts(sheet: Sheet, step: StepId): Miss[] {
+  const { answers = [] } = sheet;
+  const misses: Miss[] = [];
+  const said = answers.length === 1 ? "one answer" : `${answers.length || "no"} answers`;
+  const one = (id: string, file: string) =>
+    `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file ? `, "file": "${file}"` : ""} }`;
+  if (step === "intent" && answers.length !== 0 && answers.length !== 3) {
+    misses.push(
+      write(
+        `Intent shows three readings, or none when the idea is clear; here ${answers.length === 1 ? "is" : "are"} ${said}.`,
+        `"answers": [${["a", "b", "c"].map((id) => one(id, `tests/${id}.png`)).join(", ")}]`,
+      ),
+    );
+  }
+  const several = step === "explore" || step === "looks" || step === "moment";
+  if (several && answers.length < 2) {
+    const ext = step === "moment" ? "mp4" : "png";
+    const file = (id: string) => (step === "explore" ? "" : `tests/${id}.${ext}`);
+    misses.push(
+      write(
+        `${STEP_NAMES[step]} shows two or three answers to choose from; here ${answers.length === 1 ? "is" : "are"} ${said}.`,
+        `"answers": [${["a", "b"].map((id) => one(id, file(id))).join(", ")}]`,
+      ),
+    );
+  }
+  const ids = answers.map((a) => a.id);
+  for (const [i, id] of ids.entries()) {
+    if (ids.indexOf(id) < i) {
+      const free = ["a", "b", "c"].find((other) => !ids.includes(other)) ?? `${id}-2`;
+      misses.push(write(`Two answers have the id "${id}".`, line("id", free)));
+    }
+  }
+  const needsFile = step === "intent" || step === "looks" || step === "moment";
+  for (const [i, a] of needsFile ? answers.entries() : []) {
+    if (a.file !== undefined) continue;
+    const ext = step === "moment" ? "mp4" : "png";
+    const what = step === "moment" ? "clip" : step === "looks" ? "picture or clip" : "picture";
+    misses.push(
+      write(
+        `In "answers", number ${i + 1}: its ${what} is missing.`,
+        line("file", `tests/${a.id}.${ext}`),
+      ),
+    );
+  }
+  if (step === "plan" && sheet.page !== "plan.md") {
+    misses.push(write("The film plan is one page, plan.md.", line("page", "plan.md")));
+  }
+  if (step === "cut" && sheet.file === undefined) {
+    misses.push(write("The film itself is missing.", line("file", "film/film.mp4")));
+  }
+  return misses;
+}
+
+/** The pages a user may bring along, by step; the other steps are always shown. */
+export const PAGES: Partial<Record<StepId, string>> = {
+  intent: "intent.md",
+  explore: "explore.md",
+  plan: "plan.md",
+};
+
+const RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
+const cells = (row: string) =>
+  row
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim());
+
+/** The rows of the first table in Markdown `text`, its head left out; none when it has no table. */
+export function tableRows(text: string): { head: string[]; rows: string[][]; at: number } {
+  const all = text.split(/\r?\n/);
+  const rule = all.findIndex((l, i) => i > 0 && RULE.test(l) && (all[i - 1] ?? "").includes("|"));
+  if (rule < 0) return { head: [], rows: [], at: 0 };
+  const rows: string[][] = [];
+  for (const l of all.slice(rule + 1)) {
+    if (!l.includes("|") || l.trim() === "") break;
+    rows.push(cells(l));
+  }
+  return { head: cells(all[rule - 1] ?? ""), rows, at: rule + 2 };
+}
+
+const COLUMNS = ["Seconds", "Moment", "We see", "Why it happens, and what it becomes", "We hear"];
+
+/** What keeps the plan's page from being read as a film in rows. */
+export function planFaults(text: string): Miss[] {
+  const { head, rows, at } = tableRows(text);
+  const table = `| ${COLUMNS.join(" | ")} |`;
+  if (rows.length === 0) {
+    return [
+      write("plan.md has no table with the film in rows.", `${table}\n|---|---|---|---|---|`),
+    ];
+  }
+  if (head.length !== COLUMNS.length) {
+    return [write(`The table in plan.md has ${head.length} columns, not five.`, table)];
+  }
+  const misses: Miss[] = [];
+  if (rows.length < 3 || rows.length > 12) {
+    const is = rows.length === 1 ? "is one row" : `are ${rows.length} rows`;
+    misses.push({
+      message: `The film plan has 3 to 12 rows, one for each thing that happens; here ${is}.`,
+    });
+  }
+  for (const [i, row] of rows.entries()) {
+    if (row.length === COLUMNS.length) continue;
+    const five = COLUMNS.map((_, c) => row[c] || "…");
+    misses.push(
+      write(
+        `Row ${i + 1} of the table (line ${at + i} of plan.md) has ${row.length} columns, not five.`,
+        `| ${five.join(" | ")} |`,
+      ),
+    );
+  }
+  return misses;
+}

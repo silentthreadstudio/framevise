@@ -1,0 +1,315 @@
+/**
+ * What a host's hook or plugin asks: may this tool run, and what did the user write. The engine
+ * decides alone, and says nothing in a conversation that has no part in a new film. This stops
+ * haste, not malice: a helper has a free shell.
+ */
+import { existsSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { type HostAnswer, type HostEvent, Slug, STEP_NAMES } from "@framevise/spec";
+import type { Film, Films } from "../api/films.ts";
+import { registeredDirs } from "../client/registry.ts";
+import { inside, realTarget } from "../film/confine.ts";
+import type { Journal } from "../journal/index.ts";
+import { RefusalError } from "../process/refusal.ts";
+import type { Said, StepsFilm } from "./film.ts";
+import { STEPS } from "./order.ts";
+import { DIRECTOR, NOT_A_HELPERS, orderIn } from "./shell.ts";
+import { fromTheUser } from "./words.ts";
+
+/** A film that goes through the six steps. */
+export type NewFilm = Film & { steps: StepsFilm };
+
+/** What is kept, in memory alone, of a conversation that leads no film. */
+const KEPT_WORDS = 20;
+const KEPT_CONVERSATIONS = 50;
+
+interface Unled {
+  said: Said[];
+  opened: Set<string>;
+  /** The film it is about to make: the call is seen before the film is there. */
+  makes?: string;
+}
+
+export interface Host {
+  answer(event: HostEvent): HostAnswer;
+  /** The new film meant in `folder` when none is named: the one worked on last. */
+  which(folder: string): NewFilm | undefined;
+}
+
+export interface HostOptions {
+  journal: Journal;
+  films: Films;
+  home: string;
+  memory: HostMemory;
+}
+
+/** The words of conversations before they lead a film, read by the films (`heard`). */
+export interface HostMemory {
+  unled: Map<string, Unled>;
+  /** The film each conversation leads, as the journal has it: a hook asks for it at every call. */
+  led: Map<string, string | undefined>;
+}
+
+export const openMemory = (): HostMemory => ({ unled: new Map(), led: new Map() });
+
+/** All the user wrote in the conversations that lead `film`, oldest first. */
+export function heardIn(journal: Journal, memory: HostMemory, film: string): Said[] {
+  const leaders = new Set(
+    journal.host(film).flatMap(({ row }) => (row.what === "leads" ? [row.session] : [])),
+  );
+  // The conversation that made the film, before any later call of its own.
+  for (const [session, { makes }] of memory.unled) if (makes === film) leaders.add(session);
+  const said = [...leaders].flatMap((session) => [
+    ...journal
+      .toldBy(session)
+      .flatMap(({ seq, row }) => (row.what === "said" ? [{ seq, text: row.text }] : [])),
+    ...(memory.unled.get(session)?.said ?? []),
+  ]);
+  return said.sort((a, b) => a.seq - b.seq);
+}
+
+const SHELLS = new Set(["bash", "shell"]);
+const HELPERS = new Set(["agent", "task", "sendmessage"]);
+const WRITERS = new Set(["write", "edit", "multiedit", "notebookedit", "patch", "apply_patch"]);
+
+const COMMANDS = DIRECTOR.map((name) => `framevise ${name}`).join(", ");
+
+export function openHost({ journal, films, home, memory }: HostOptions): Host {
+  const { unled } = memory;
+
+  const stepsFilm = (find: () => Film): NewFilm | undefined => {
+    try {
+      const film = find();
+      return film.steps ? (film as NewFilm) : undefined;
+    } catch (e) {
+      if (e instanceof RefusalError) return undefined;
+      throw e;
+    }
+  };
+  const named = (slug: string) =>
+    Slug.safeParse(slug).success ? stepsFilm(() => films.byGate(`${slug}.intent`)) : undefined;
+
+  /** The conversation's memory, the oldest conversation forgotten where there are too many. */
+  const remembered = (session: string): Unled => {
+    const kept = unled.get(session) ?? { said: [], opened: new Set<string>() };
+    unled.delete(session);
+    unled.set(session, kept);
+    const [oldest] = unled.keys();
+    if (unled.size > KEPT_CONVERSATIONS && oldest !== undefined) unled.delete(oldest);
+    return kept;
+  };
+
+  /** The film the conversation leads. */
+  const ledBy = (session: string): NewFilm | undefined => {
+    const makes = unled.get(session)?.makes;
+    const made = makes === undefined ? undefined : named(makes);
+    if (made) lead(session, made);
+    if (!memory.led.has(session)) memory.led.set(session, journal.ledBy(session));
+    const slug = memory.led.get(session);
+    return slug === undefined ? undefined : named(slug);
+  };
+
+  const lead = (session: string, film: NewFilm) => {
+    const kept = unled.get(session);
+    if (kept) delete kept.makes;
+    if (memory.led.get(session) === film.slug) return;
+    journal.appendHost(film.slug, { session, what: "leads" });
+    memory.led.set(session, film.slug);
+  };
+
+  const which: Host["which"] = (folder) => {
+    const at = real(folder);
+    const found = registeredDirs(home).flatMap((stored) => {
+      const dir = real(stored);
+      const near = dir === at || inside(dir, at) || dirname(dir) === at;
+      const film = near ? stepsFilm(() => films.byDir(stored)) : undefined;
+      return film ? [film] : [];
+    });
+    // The folder it is called in, or one above, is a film's own.
+    const own = found.find((f) => f.dir === at || inside(f.dir, at));
+    if (own) return own;
+    return found.toSorted((a, b) => journal.lastSeq(b.slug) - journal.lastSeq(a.slug))[0];
+  };
+
+  /** The new film whose folder holds `path`. */
+  const holding = (path: string): NewFilm | undefined => {
+    for (let dir = dirname(path); ; dir = dirname(dir)) {
+      if (existsSync(join(dir, "film.json"))) return stepsFilm(() => films.byDir(dir));
+      if (dirname(dir) === dir) return undefined;
+    }
+  };
+
+  /** Why a helper may not work on what `text` asks, or undefined. `led`: the caller's own film. */
+  const brief = (
+    text: string,
+    agent: string | undefined,
+    led: NewFilm | undefined,
+    session: string,
+  ): string | undefined => {
+    const name = /^\s*Video:\s*(?:\S*\/)?([\w-]+)/.exec(text)?.[1];
+    if (name === undefined) {
+      return led
+        ? `Every message to a helper begins with the line: Video: ${led.slug}`
+        : "No film is open for this helper. Start one with framevise new <name>; every message to a helper then begins with the line: Video: <name>";
+    }
+    const film = named(name);
+    if (!film) return `There is no video ${name}. Start it: framevise new ${name}`;
+    if (led && film.slug !== led.slug) {
+      return `This conversation leads ${led.slug}. To work on ${name}, run framevise next --film ${name} first.`;
+    }
+    const { step, state, who, closed } = film.steps.now();
+    if (!step) return `Every step of ${name} has its yes. Nobody works on it any more.`;
+    const step_ = STEP_NAMES[step];
+    if (state === "waiting") {
+      return `${step_} was shown and waits for the user's answer. Nobody works until then.`;
+    }
+    const then = closed.length > 0 ? ` Closed until the user's yes: ${closed.join(", ")}.` : "";
+    if (who.length === 0) {
+      return `In ${step_} nobody else works: you write it yourself.${then}`;
+    }
+    if (agent !== undefined && !who.includes(agent)) {
+      return `${agent} has no work in ${step_}. Who may work now: ${who.join(", ")}.${then}`;
+    }
+    if (led && !opened(led, session)) {
+      const { skill } = STEPS[step];
+      return `Open the skill ${skill} first: it says how ${step_} works.`;
+    }
+    return undefined;
+  };
+
+  /** Whether the conversation opened the skill of the film's step since that step began. */
+  const opened = (film: NewFilm, session: string) => {
+    const { step } = film.steps.now();
+    if (!step) return true;
+    const { skill } = STEPS[step];
+    if (step === "intent" && unled.get(session)?.opened.has(skill)) return true;
+    const since = film.steps.beganAt();
+    return journal
+      .host(film.slug)
+      .some(
+        ({ seq, row }) =>
+          seq > since && row.what === "opened" && row.session === session && row.skill === skill,
+      );
+  };
+
+  const mayRun = (event: HostEvent & { kind: "may" }): string | undefined => {
+    const { session, who, cwd, input } = event;
+    const tool = event.tool.toLowerCase();
+    const ours = event.agent !== undefined && /^(?:.*:)?fv-/.test(event.agent);
+    const command = text(input.command);
+    if (who === "main" && SHELLS.has(tool)) {
+      const order = orderIn(command);
+      const before = ledBy(session);
+      if (!order) {
+        return before
+          ? `You lead the film ${before.slug} and have only these commands, one at a time: ${COMMANDS}. ` +
+              "Put the user's words in single quotes. Everything else is made by your helpers."
+          : undefined;
+      }
+      if (order.name === "new") {
+        const [name] = order.rest;
+        if (name) remembered(session).makes = name;
+        return undefined;
+      }
+      const target =
+        order.film === undefined
+          ? which(cwd)
+          : stepsFilm(() => films.byDir(real(resolve(cwd, order.film ?? ""))));
+      if (!target) return undefined;
+      if (before && before.slug !== target.slug && order.film === undefined) {
+        return `This folder holds several films, and this conversation leads ${before.slug}. Say which one is meant: --film ${flag(cwd, before.dir)}`;
+      }
+      lead(session, target);
+      return undefined;
+    }
+    const led = ledBy(session);
+    if (who === "helper") {
+      if (!led && !ours) return undefined;
+      if (SHELLS.has(tool) && NOT_A_HELPERS.test(command)) {
+        return "Only the Director starts a film, shows a step and writes down the user's answer. Hand back your work instead.";
+      }
+      const path = WRITERS.has(tool) ? pathOf(input, cwd) : undefined;
+      const film = path === undefined ? undefined : holding(path);
+      if (film && path !== undefined && /^(?:show|shown)$/.test(within(film, path)[0] ?? "")) {
+        return "The Director writes what the user is shown. Hand back your work, and say where its files are.";
+      }
+      return undefined;
+    }
+    if (HELPERS.has(tool)) {
+      const said = text(input.prompt) || text(input.message);
+      const agent = text(input.subagent_type).split(":").at(-1) || undefined;
+      if (led || agent?.startsWith("fv-") || /^\s*Video:/.test(said)) {
+        return brief(said, agent, led, session);
+      }
+      return undefined;
+    }
+    if (led && WRITERS.has(tool)) {
+      const path = pathOf(input, cwd);
+      const names = path === undefined ? [] : within(led, path);
+      const [first = "", ...rest] = names;
+      const sheet = first === "show" && rest.length === 1 && rest[0]?.endsWith(".json");
+      const page = first !== "" && first !== "shown" && names.at(-1)?.endsWith(".md");
+      if (sheet || page) return undefined;
+      return `You write words only: .md pages and show/<step>.json in the folder ${led.dir}. This is work for one of your helpers.`;
+    }
+    return undefined;
+  };
+
+  const answer: Host["answer"] = (event) => {
+    if (event.kind === "may") {
+      const deny = mayRun(event);
+      return deny === undefined ? {} : { deny };
+    }
+    // Only the conversation the user writes in: a helper reads what the Director sent it.
+    if (event.who !== "main") return {};
+    const { session } = event;
+    if (event.kind === "opened") {
+      const skill = event.skill.split(":").at(-1) ?? "";
+      if (!skill.startsWith("fv-")) return {};
+      const led = ledBy(session);
+      if (led) journal.appendHost(led.slug, { session, what: "opened", skill });
+      else remembered(session).opened.add(skill);
+      return {};
+    }
+    const { text: said } = event;
+    if (!fromTheUser(said)) return {};
+    const led = ledBy(session);
+    if (!led) {
+      const kept = remembered(session).said;
+      // Between the last row and the next, so that it is older than what is shown after it.
+      kept.push({ seq: journal.lastSeq() + 0.5, text: said });
+      if (kept.length > KEPT_WORDS) kept.shift();
+      return {};
+    }
+    journal.appendHost(led.slug, { session, what: "said", text: said });
+    return { say: led.steps.now().lines.join("\n") };
+  };
+
+  return { answer, which };
+}
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** The real path of `path`, or `path` itself where it cannot be told. */
+function real(path: string): string {
+  try {
+    return realTarget(path);
+  } catch {
+    return path;
+  }
+}
+
+/** The file a writing tool names, however the host calls it. */
+function pathOf(input: Record<string, unknown>, cwd: string): string | undefined {
+  const given =
+    text(input.file_path) || text(input.filePath) || text(input.notebook_path) || text(input.path);
+  return given === "" ? undefined : real(resolve(cwd, given));
+}
+
+/** The names from the film's folder down to `path`; none when it lies elsewhere. */
+function within(film: NewFilm, path: string): string[] {
+  return inside(film.dir, path) ? relative(film.dir, path).split(sep) : [];
+}
+
+/** How the film at `dir` is named from `cwd`. */
+const flag = (cwd: string, dir: string) => (dirname(dir) === real(cwd) ? basename(dir) : dir);

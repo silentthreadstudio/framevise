@@ -54,7 +54,7 @@ function restart() {
   });
   const info = { protocol: 0 as const, version: "0.0.0", pid: process.pid };
   const page = { origin: "http://127.0.0.1:1", token: "t" };
-  api = createApi({ info, journal, films, home, page, log: quiet });
+  api = createApi({ info, journal, films, home, page, log: quiet, earlierFilms: true });
 }
 
 /** Sends one request to the running API. */

@@ -1,0 +1,138 @@
+/** What a step shows: the sheet is read and copied once, and the app and the Director get the same. */
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe } from "node:test";
+import type { RoomFilmResponse } from "@framevise/spec";
+import { test } from "../helpers/spawning.ts";
+import { PLAN, png, refusal, rig } from "./rig.ts";
+
+let r: Awaited<ReturnType<typeof rig>>;
+beforeEach(async () => {
+  r = await rig();
+  await r.begin();
+});
+afterEach(() => r.close());
+
+const detail = async () => (await r.app("films/lio")).body as unknown as RoomFilmResponse;
+
+test("what was shown is a copy that stays while the makers write on", async () => {
+  const { shown, link } = await r.show("intent");
+  assert.equal(link, "framevise://gate/lio.intent");
+  const path = "shown/intent/1/a.png";
+  assert.deepEqual(shown.media[0], { path, w: 16, h: 9 });
+  r.put("tests/intent-a.png", png(20));
+  assert.deepEqual(readFileSync(join(r.dir, path)), png());
+  const [gate] = (await detail()).gates;
+  assert.deepEqual(gate?.submission?.shown, shown);
+  assert.equal(gate?.submission?.files.length, 3);
+  assert.deepEqual(gate?.options?.[0], { id: "a", line: "Way a" });
+  const film = JSON.parse(readFileSync(join(r.dir, "film.json"), "utf8"));
+  assert.deepEqual([film.title, Object.keys(film.formats)], ["Lío", ["1x1"]]);
+});
+
+test("a pick and notes from the app come back from wait word for word", async () => {
+  await r.through("intent");
+  await r.show("explore");
+  const waiting = r.client.stepWait({ film: r.dir });
+  const at = { step: "explore", answer: "b" };
+  assert.equal((await r.app("notes", { film: "lio", text: "This one, “slower”", at })).status, 200);
+  const none = await r.app("notes", {
+    film: "lio",
+    text: "x",
+    at: { step: "explore", answer: "z" },
+  });
+  assert.equal(none.status, 422);
+  await r.decide("explore", { verdict: "approve", pick: "b", note: "B, but at night" });
+  const first = await waiting;
+  assert.ok(first.status === "answered");
+  assert.deepEqual(first.answer.lines, [
+    "Explore: yes, in the app.",
+    "The user picked b: Way b",
+    "The user's words: B, but at night",
+    "Note on b: Way b: This one, “slower”",
+  ]);
+
+  await r.show("plan");
+  const row = (n: number) => ({ film: "lio", text: "Too long", at: { step: "plan", row: n } });
+  assert.match(String((await r.app("notes", row(4))).body.message), /3 rows, and no row 4/);
+  assert.equal((await r.app("notes", row(2))).status, 200);
+  await r.decide("plan", { verdict: "changes" });
+  const second = await r.client.stepWait({ film: r.dir });
+  assert.ok(second.status === "answered");
+  assert.equal(second.answer.verdict, "changes");
+  assert.deepEqual(second.answer.lines, [
+    "Film Plan: change this, in the app.",
+    "Note on row 2 (The run): Too long",
+  ]);
+});
+
+describe("a sheet that cannot be shown", () => {
+  const refused = async (step: "intent" | "explore", text: string) => {
+    r.put(`show/${step}.json`, text);
+    const said = await refusal(r.client.stepShow({ film: r.dir, step }));
+    assert.ok(!existsSync(join(r.dir, "shown", step, "1")));
+    return said;
+  };
+
+  for (const [name, text, corrected] of [
+    ["a word too few", '{ "title": "x" }', 'Write: "say": "What the user should read'],
+    [
+      "another word",
+      '{ "say": "x", "question": "Which?" }',
+      'There is no "question". Write: "ask": "Which\\?"',
+    ],
+    ["a comma too many", '{ "say": "x",\n "ask": "Which?",\n}', 'Line 2 is not JSON. Write: "ask"'],
+    ["a shape of its own", '{ "say": "x", "format": "16:9" }', 'Write: "format": "16x9"'],
+    ["one reading", '{"say":"x","answers":[{"id":"a","title":"t","line":"l"}]}', "three readings"],
+    [
+      "an id with spaces",
+      '{"say":"x","answers":[{"id":"The Old Man","title":"t","line":"l"}]}',
+      'In "answers", number 1: "id" .* Write: "id": "the-old-man"',
+    ],
+    ["the field of another step", '{ "say": "x", "page": "plan.md" }', "belongs to Film Plan"],
+    [
+      "a picture that is not there",
+      JSON.stringify({
+        say: "x",
+        answers: ["a", "b", "c"].map((id) => ({ id, title: id, line: "l", file: `${id}.png` })),
+      }),
+      "a.png is not there",
+    ],
+  ] as const) {
+    test(`with ${name} says what to write`, async () => {
+      assert.match(await refused("intent", text), new RegExp(corrected));
+    });
+  }
+
+  test("with a plan that is no film in rows names the row", async () => {
+    await r.through("intent");
+    await r.through("explore");
+    r.sheet("plan");
+    r.put("plan.md", PLAN.replace(" | drops |", " |"));
+    const film = { film: r.dir, step: "plan" } as const;
+    assert.match(await refusal(r.client.stepShow(film)), /Row 1 .* has 4 columns, not five/);
+    r.put("plan.md", "Just words.");
+    assert.match(await refusal(r.client.stepShow(film)), /no table with the film in rows/);
+  });
+});
+
+test("the film is shown with its sound, or with the user's own words for none", async () => {
+  for (const step of ["intent", "explore", "plan", "looks", "moment"] as const) {
+    await r.through(step);
+  }
+  r.clip("film/film.mp4", false);
+  const film = { film: r.dir, step: "cut" } as const;
+  const sheet = { say: "The film.", file: "film/film.mp4" };
+  r.put("show/cut.json", JSON.stringify(sheet));
+  assert.match(await refusal(r.client.stepShow(film)), /has no sound/);
+  r.put("show/cut.json", JSON.stringify({ ...sheet, silent: "no sound please" }));
+  assert.match(await refusal(r.client.stepShow(film)), /never wrote the words in "silent"/);
+  await r.host.said("No sound, please!");
+  const { shown } = await r.client.stepShow(film);
+  assert.equal(shown.media[0]?.sound, false);
+  assert.ok(Math.abs((shown.media[0]?.seconds ?? 0) - 1) < 0.05);
+  const at = { step: "cut" };
+  assert.equal((await r.app("notes", { film: "lio", text: "x", time: 3, at })).status, 422);
+  assert.equal((await r.app("notes", { film: "lio", text: "x", time: 0.5, at })).status, 200);
+});

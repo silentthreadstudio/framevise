@@ -1,0 +1,608 @@
+/**
+ * A new film's own door: one step after the other, on the stage machine, journal, gates and notes
+ * that every film has. A step is shown with its sheet, the user answers in the app or in the chat,
+ * and one yes opens the next step. An answer from the chat needs words that the user wrote after
+ * the step was shown: the order of the journal says so, and no clock.
+ */
+import { randomBytes } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  type Decision,
+  type GateDecideResponse,
+  type Note,
+  type ProcessDefinition,
+  type RoomNoteRequest,
+  type Sheet,
+  type Shown,
+  STEP_IDS,
+  STEP_NAMES,
+  type StepAnswer,
+  type StepId,
+  type StepNow,
+  type StepShowResponse,
+  type StepWaitResponse,
+  type StepWritten,
+  type StepYesRequest,
+  type Submission,
+} from "@framevise/spec";
+import { filmPath } from "../film/confine.ts";
+import { readFilmJson } from "../film/read.ts";
+import { NEW_FORMATS } from "../film/skeleton.ts";
+import { gateId, openGates } from "../gates/index.ts";
+import type { Journal } from "../journal/index.ts";
+import { openProcess, type Process } from "../process/process.ts";
+import { RefusalError } from "../process/refusal.ts";
+import { STEPS } from "./order.ts";
+import { PAGES, readSheet, tableRows } from "./sheet.ts";
+import { broughtSheet, copyShown } from "./shown.ts";
+import { holds } from "./words.ts";
+
+/** One thing the user wrote, by its place in the journal. */
+export interface Said {
+  seq: number;
+  text: string;
+}
+
+export interface StepsFilm {
+  now(): StepNow;
+  /** Copies what the step's sheet names, and asks the user; again, for a new round. */
+  show(step: StepId): Promise<StepShowResponse>;
+  /** The user's yes from the chat. */
+  yes(request: Omit<StepYesRequest, "film">): Promise<StepWritten>;
+  /** The user's "change this" from the chat. */
+  change(step: StepId, words: string): StepWritten;
+  /** Holds until the step last shown has its answer, at most `maxMs`. */
+  wait(maxMs?: number): Promise<StepWaitResponse>;
+  /** The user's answer from the app, to the round he saw when it says which. */
+  decide(
+    gate: string,
+    answer: Pick<Decision, "verdict" | "note" | "pick"> & { round?: number | undefined },
+  ): GateDecideResponse;
+  /** The user's note on what was shown. */
+  note(request: Omit<RoomNoteRequest, "film">): Note;
+  /** The `seq` after which the current step began: the yes before it. */
+  beganAt(): number;
+}
+
+export interface StepsFilmOptions {
+  journal: Journal;
+  slug: string;
+  dir: string;
+  definition: ProcessDefinition;
+  onProjectionError: (error: unknown) => void;
+  /** What the user wrote in the conversations that lead this film. */
+  heard: () => Said[];
+}
+
+const refuse = (message: string) => new RefusalError({ error: "validation", message });
+const early = (message: string) => new RefusalError({ error: "out_of_order", message });
+const listed = (names: readonly string[]) =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+export function openStepsFilm(options: StepsFilmOptions): {
+  steps: StepsFilm;
+  process: Process;
+} {
+  const { journal, slug, dir, definition, onProjectionError, heard } = options;
+  const machine = openProcess({ journal, film: slug, dir, definition, onProjectionError });
+  const gates = openGates(journal, slug, dir, onProjectionError);
+  const gateOf = (step: StepId) => gateId(slug, step);
+
+  const rounds = (step: StepId) =>
+    journal.submissions(slug).filter((s) => s.stage.id === step && s.stage.shown);
+  const lastShown = (step: StepId) => {
+    const last = rounds(step).at(-1);
+    return last?.stage.shown && { seq: last.seq, shown: last.stage.shown };
+  };
+
+  /** The open step and how it stands; undefined once every step has its yes. */
+  const current = (): { step: StepId; state: "open" | "waiting" | "changes" } | undefined => {
+    for (const step of STEP_IDS) {
+      const gate = gates.get(gateOf(step));
+      if (gate?.status === "pending") return { step, state: "waiting" };
+      if (gate?.status !== "decided") return { step, state: "open" };
+      if (gate.decision.verdict === "changes") return { step, state: "changes" };
+    }
+    return undefined;
+  };
+
+  /** Refuses a step that is not the open one, naming what is missing. */
+  const only = (step: StepId) => {
+    const cur = current();
+    const name = STEP_NAMES[step];
+    if (!cur) {
+      throw early(
+        `Every step of ${slug} has its yes. A change of what the video says is a new version: ` +
+          newVersion(),
+      );
+    }
+    if (cur.step === step) return cur;
+    const now = STEP_NAMES[cur.step];
+    if (STEP_IDS.indexOf(step) < STEP_IDS.indexOf(cur.step)) {
+      throw early(`${name} has its yes already. The open step is ${now}.`);
+    }
+    throw early(
+      `${name} is not open yet: ${now} has no yes from the user. ` +
+        (cur.state === "waiting"
+          ? `${now} was shown; wait for the answer.`
+          : `Show ${now} first: framevise show ${cur.step}`),
+    );
+  };
+
+  const newVersion = () => {
+    const [, stem = slug, n = "1"] = /^(.*?)(?:-(\d+))?$/.exec(slug) ?? [];
+    return `framevise new ${stem}-${Number(n) + 1} --after ${slug}`;
+  };
+
+  /** How to write down an answer that came in the chat. */
+  const inChat = (step: StepId, shown: Shown) => {
+    const pick = shown.sheet.answers?.length ? ` --pick ${shown.sheet.answers[0]?.id}` : "";
+    return (
+      `If the user answers in the chat, write it down in their exact words, in single quotes: ` +
+      `framevise yes ${step} '<their words>'${pick}, or framevise change ${step} '<their words>'.`
+    );
+  };
+
+  const now = (): StepNow => {
+    const cur = current();
+    if (!cur) {
+      return {
+        film: slug,
+        dir,
+        step: null,
+        state: "done",
+        who: [],
+        closed: [],
+        lines: [
+          `Video ${slug}. Every step has its yes: the film is done.`,
+          `Notes that change what the video says begin a new version, at Intent: ${newVersion()}`,
+        ],
+      };
+    }
+    const { step, state } = cur;
+    const { skill, gets, who, example } = STEPS[step];
+    const name = STEP_NAMES[step];
+    const closed = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1).map((id) => STEP_NAMES[id]);
+    const shown = lastShown(step);
+    const lines = [`Video ${slug}. Step: ${name}.`];
+    if (state === "waiting" && shown) {
+      lines.push(
+        `${name} was shown to the user and waits for the answer. Nobody works until then.`,
+        "Run framevise wait in the background: it ends when the user answers in the app.",
+        inChat(step, shown.shown),
+      );
+    } else {
+      if (state === "changes") {
+        const last = latest(step);
+        if (last) lines.push(...last.lines, `Change that, then show ${name} again.`);
+      }
+      lines.push(
+        `Open the skill ${skill} now, before anything else in this step.`,
+        `The user gets: ${gets}.`,
+        who.length > 0
+          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}`
+          : "Who may work now: nobody else. You write it yourself.",
+        `When it is ready, write show/${step}.json and run framevise show ${step}. For example: ${example}`,
+      );
+      if (PAGES[step]) {
+        lines.push(
+          `If the user brought this step along: save it as ${PAGES[step]} and run framevise yes ` +
+            `${step} '<their words>' --brought`,
+        );
+      }
+    }
+    if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
+    return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
+  };
+
+  /** The notes on what `step` showed in `round`. */
+  const notesOn = (step: StepId, round: number) =>
+    journal
+      .notes(slug)
+      .filter(({ where: { at } }) => at?.step === step && (at.round ?? round) === round);
+
+  /** The answer to `step` as it was last decided. */
+  const latest = (step: StepId): StepAnswer | undefined => {
+    const gate = gates.get(gateOf(step));
+    const shown = lastShown(step)?.shown;
+    if (gate?.status !== "decided" || !shown) return undefined;
+    const { decision } = gate;
+    const { verdict, note, pick: id } = decision;
+    const answer = shown.sheet.answers?.find((a) => a.id === id);
+    const notes = notesOn(step, shown.round);
+    const where = decision.brought
+      ? "brought along"
+      : decision.from === "app"
+        ? "in the app"
+        : "in the chat";
+    const lines = [
+      `${STEP_NAMES[step]}: ${verdict === "approve" ? "yes" : "change this"}, ${where}.`,
+      ...(answer ? [`The user picked ${answer.id}: ${answer.title}`] : []),
+      ...(note ? [`The user's words: ${note}`] : []),
+      ...notes.map((n) => noteLine(n, shown.sheet)),
+    ];
+    return {
+      film: slug,
+      step,
+      verdict,
+      decision,
+      ...(answer ? { pick: { id: answer.id, title: answer.title } } : {}),
+      notes,
+      lines,
+    };
+  };
+
+  /**
+   * Journals that `step` was shown, or brought, and asks the user; `then` runs with it, so that
+   * nothing else is written between.
+   */
+  const ask = (step: StepId, shown: Shown) => {
+    const stage = definition.stages.find((s) => s.id === step);
+    if (!stage) throw new Error(`no stage ${step}`);
+    const waited = current()?.state === "waiting";
+    const options = shown.sheet.answers?.map(({ id, title }) => ({ id, line: title }));
+    const record: Submission = { ...stage, ...(options?.length ? { options } : {}), shown };
+    const gate_id = gateOf(step);
+    journal.transaction(() => {
+      if (waited) {
+        const reason = "it was shown again";
+        journal.appendApproval(slug, { gate_id, what: "reopened", reason, resend: true });
+      }
+      journal.appendStage(slug, record);
+      gates.append({ gate_id, stage: step, status: "pending" });
+    });
+    gates.changed([gate_id]);
+  };
+
+  /** One copy at a time, so that two calls never write the same round. */
+  let line: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const turn = line.then(work);
+    line = turn.catch(() => {});
+    return turn;
+  };
+
+  /** Copies the sheet's files for the next round; refuses when the step moved on meanwhile. */
+  const copied = async (step: StepId, sheet: Sheet, brought = false) => {
+    const before = journal.decisions(slug).length;
+    const shown = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
+    if (journal.decisions(slug).length !== before) {
+      throw early(
+        `The user answered while ${STEP_NAMES[step]} was being shown. Run framevise next.`,
+      );
+    }
+    return shown;
+  };
+
+  const show: StepsFilm["show"] = (step) =>
+    inTurn(async () => {
+      only(step);
+      const sheet = readSheet(dir, step);
+      if (sheet.silent !== undefined && !heard().some((s) => holds(s.text, sheet.silent ?? ""))) {
+        throw refuse(
+          'The user never wrote the words in "silent". A film without sound needs their own words; ' +
+            "without them, add the sound.",
+        );
+      }
+      const shown = await copied(step, sheet);
+      const film = shown.media.find((m) => m.path === shown.sheet.file);
+      if (step === "cut" && film?.sound === false && sheet.silent === undefined) {
+        throw refuse(
+          `${sheet.file} has no sound. Make the film with its sound. If the user wants it silent, ` +
+            'write their words: "silent": "…"',
+        );
+      }
+      if (step === "intent") nameFilm(sheet);
+      ask(step, shown);
+      const link = `framevise://gate/${gateOf(step)}`;
+      const lines = [
+        `${STEP_NAMES[step]} is shown${shown.round > 1 ? ` again, for the ${ordinal(shown.round)} time` : ""}.`,
+        `The user sees it in the app: ${link}`,
+        "Run framevise wait in the background now: it ends when the user answers in the app.",
+        inChat(step, shown),
+      ];
+      return { film: slug, step, shown, link, notes: [], lines };
+    });
+
+  /** The film's title and shape, which the user reads with the intent. */
+  const nameFilm = ({ title, format }: Sheet) => {
+    if (title === undefined && format === undefined) return;
+    const film = readFilmJson(dir, "film.json") as Record<string, unknown> & {
+      composition?: { roots?: unknown };
+    };
+    if (title !== undefined) film.title = title;
+    if (format !== undefined) {
+      const { root, format: shape } = NEW_FORMATS[format];
+      film.formats = { [format]: shape };
+      if (film.composition) film.composition.roots = { [format]: root };
+    }
+    const tmp = `.film.${randomBytes(4).toString("hex")}.tmp`;
+    writeFileSync(filmPath(dir, tmp), `${JSON.stringify(film, null, 2)}\n`, { flag: "wx" });
+    renameSync(filmPath(dir, tmp), filmPath(dir, "film.json"));
+  };
+
+  /** What the user wrote that holds `words`, after `since`; a refusal says why there is none. */
+  const inTheirWords = (step: StepId, words: string, since: number): string => {
+    const all = heard().filter((s) => holds(s.text, words));
+    const after = all.filter((s) => s.seq > since).at(-1);
+    if (after) return after.text;
+    if (all.length > 0) {
+      throw refuse(
+        `The user wrote this before ${STEP_NAMES[step]} was shown, so it is no answer to it. One ` +
+          "yes opens one step: wait for the answer to what was shown.",
+      );
+    }
+    throw refuse(
+      "The user never wrote these words. Write their exact words as they stand in the chat, or ask them.",
+    );
+  };
+
+  /** The step, shown and waiting; else what is missing. */
+  const waiting = (step: StepId) => {
+    const { state } = only(step);
+    const last = lastShown(step);
+    if (state !== "waiting" || !last) {
+      throw early(
+        `${STEP_NAMES[step]} was not shown to the user yet${state === "changes" ? " since the change" : ""}. ` +
+          `Write show/${step}.json, run framevise show ${step} and wait for the answer.`,
+      );
+    }
+    return last;
+  };
+
+  /** Refuses a yes that leaves open which answer it means, or names one that was not shown. */
+  const checkPick = (
+    step: StepId,
+    sheet: Sheet,
+    pick: string | undefined,
+    words: string | undefined,
+    say: (ids: string) => string,
+  ) => {
+    const ids = (sheet.answers ?? []).map((a) => a.id);
+    if (pick !== undefined && !ids.includes(pick)) {
+      throw refuse(
+        ids.length > 0
+          ? `${STEP_NAMES[step]} showed no answer "${pick}". It showed ${listed(ids)}.`
+          : `${STEP_NAMES[step]} showed no answers to pick from.`,
+      );
+    }
+    const chosen = step === "looks" || step === "moment";
+    if (pick === undefined && ids.length > 0 && (chosen || !words)) throw refuse(say(listed(ids)));
+  };
+
+  /** Writes the decision down, and with it the big moment where the look's clips settle both. */
+  const decided = (
+    step: StepId,
+    choice: Pick<Decision, "verdict" | "note" | "pick" | "from"> & { brought?: boolean },
+  ): GateDecideResponse => {
+    const shown = lastShown(step)?.shown;
+    const both = step === "looks" && shown?.sheet.alsoMoment && choice.verdict === "approve";
+    const follow = () => {
+      const stage = definition.stages.find((s) => s.id === "moment");
+      const mine = journal.submissions(slug).findLast((s) => s.stage.id === step)?.stage;
+      const { decision } =
+        journal.decisions(slug).findLast((d) => d.gate_id === gateOf(step)) ?? {};
+      if (!stage || !mine?.shown || !decision) throw new Error("the look has no answer to pass on");
+      const { sheet, ...rest } = mine.shown;
+      const { alsoMoment: _, ...same } = sheet;
+      journal.appendStage(slug, {
+        ...stage,
+        ...(mine.options ? { options: mine.options } : {}),
+        shown: { ...rest, round: 1, sheet: same },
+      });
+      journal.appendDecision(slug, gateOf("moment"), decision);
+      return [{ gate_id: gateOf("moment"), stage: "moment", status: "decided" as const, decision }];
+    };
+    return gates.decide(gateOf(step), choice, both ? follow : undefined);
+  };
+
+  const written = (step: StepId): StepWritten => {
+    const answer = latest(step);
+    if (!answer) throw new Error(`${step} has no answer`);
+    return { answer, now: now() };
+  };
+
+  const yes: StepsFilm["yes"] = async ({ step, words, pick, brought }) => {
+    if (brought) {
+      const { state } = only(step);
+      const sheet = broughtSheet(step);
+      if (!sheet?.page) {
+        throw refuse(
+          `The look, the big moment and the film cannot be skipped. Show ${STEP_NAMES[step]} to the ` +
+            "user and wait for the yes.",
+        );
+      }
+      if (state === "waiting") {
+        throw early(
+          `${STEP_NAMES[step]} was shown already: write the user's answer without --brought.`,
+        );
+      }
+      const note = inTheirWords(step, words, -1);
+      const shown = await inTurn(() => copied(step, sheet, true));
+      only(step);
+      ask(step, shown);
+      decided(step, { verdict: "approve", note, from: "chat", brought });
+      return written(step);
+    }
+    const { seq, shown } = waiting(step);
+    const note = inTheirWords(step, words, seq);
+    checkPick(
+      step,
+      shown.sheet,
+      pick,
+      words,
+      (ids) =>
+        `Say which answer the user picked: --pick with ${ids}. If it is not clear, ask them.`,
+    );
+    decided(step, { verdict: "approve", note, pick, from: "chat" });
+    return written(step);
+  };
+
+  const change: StepsFilm["change"] = (step, words) => {
+    const { seq } = waiting(step);
+    decided(step, { verdict: "changes", note: inTheirWords(step, words, seq), from: "chat" });
+    return written(step);
+  };
+
+  const wait: StepsFilm["wait"] = async (maxMs) => {
+    // The step shown last, whether its answer is here already or not.
+    const last = journal.submissions(slug).findLast((s) => s.stage.shown);
+    const step = last && STEP_IDS.find((id) => id === last.stage.id);
+    if (!step) {
+      throw early(`Nothing was shown to the user yet. ${now().lines.join("\n")}`);
+    }
+    // The look's yes may have settled the big moment: the answer is told as it was given.
+    const settled = step === "moment" && gates.get(gateOf("looks"));
+    const told =
+      settled &&
+      settled.status === "decided" &&
+      lastShown("looks")?.shown.sheet.alsoMoment &&
+      rounds("moment").length === 1
+        ? "looks"
+        : step;
+    const { status } = await gates.wait(gateOf(told), maxMs);
+    const answer = status === "decided" ? latest(told) : undefined;
+    return answer ? { status: "answered", answer } : { status: "pending" };
+  };
+
+  const decide: StepsFilm["decide"] = (gate, { verdict, note, pick, round }) => {
+    const step = STEP_IDS.find((id) => gateOf(id) === gate);
+    if (!step) throw new RefusalError({ error: "not_found", message: `no step ${gate}` });
+    const name = STEP_NAMES[step];
+    if (gates.get(gate)?.status === "decided") {
+      throw early(`${name} has its answer already. Look at it again.`);
+    }
+    const { shown } = waiting(step);
+    if (round !== undefined && round !== shown.round) {
+      throw early(`${name} was shown again since you opened it. Look at it, then answer.`);
+    }
+    if (verdict === "approve") {
+      checkPick(step, shown.sheet, pick, note, () => "Pick one first.");
+    } else if (!note && notesOn(step, shown.round).length === 0) {
+      throw refuse("Say what to change, in a few words or in a note.");
+    }
+    return decided(step, { verdict, note, pick, from: "app" });
+  };
+
+  const note: StepsFilm["note"] = ({ text, at, ...where }) => {
+    const cur = current();
+    const step = at?.step ?? cur?.step;
+    if (!step || cur?.step !== step || cur.state !== "waiting") {
+      throw early(
+        step
+          ? `${STEP_NAMES[step]} waits for no answer now, so a note there would reach nobody. Write it to the Director in the chat.`
+          : "The film has its yes. Write to the Director in the chat what should change.",
+      );
+    }
+    const { shown } = waiting(step);
+    const answer = at?.answer;
+    if (answer !== undefined && !shown.sheet.answers?.some((a) => a.id === answer)) {
+      throw refuse(`${STEP_NAMES[step]} shows no answer "${answer}".`);
+    }
+    if (at?.row !== undefined) {
+      const rows = shown.sheet.page ? planRows(shown.sheet.page).length : 0;
+      if (at.row > rows) throw refuse(`The film plan has ${rows} rows, and no row ${at.row}.`);
+    }
+    if (at?.round !== undefined && at.round !== shown.round) {
+      throw early(`${STEP_NAMES[step]} was shown again since you opened it. Look at it first.`);
+    }
+    const media = shown.media.find((m) =>
+      answer === undefined
+        ? m.path === shown.sheet.file
+        : m.path === shown.sheet.answers?.find((a) => a.id === answer)?.file,
+    );
+    const end = where.range?.[1] ?? where.time;
+    if (end !== undefined && (media?.seconds === undefined || end > media.seconds + 0.05)) {
+      throw refuse("That second lies outside what is shown.");
+    }
+    const { region } = where;
+    const { w = 0, h = 0 } = media ?? {};
+    if (region && (region.x + region.w > w || region.y + region.h > h)) {
+      throw refuse("That place lies outside the picture.");
+    }
+    const taken = new Set(journal.notes(slug).map((n) => n.id));
+    let id: string;
+    do id = `n-${randomBytes(4).toString("hex")}`;
+    while (taken.has(id));
+    const kind = where.range ? "range" : where.time !== undefined || region ? "frame" : "text";
+    return gates.putNote({
+      id,
+      kind,
+      where: { ...where, at: { ...at, step, round: shown.round } },
+      text,
+      state: "open",
+    });
+  };
+
+  const planRows = (page: string) => tableRows(readFileSync(filmPath(dir, page), "utf8")).rows;
+
+  /** One note in a line: where it is, then his words. */
+  const noteLine = ({ where, text }: Note, sheet: Sheet): string => {
+    const { at, time, range, region } = where;
+    const places: string[] = [];
+    if (at?.row !== undefined && sheet.page) {
+      let moment: string | undefined;
+      try {
+        moment = planRows(sheet.page)[at.row - 1]?.[1];
+      } catch {
+        // The row's number says enough where the copy is gone.
+      }
+      places.push(`row ${at.row}${moment ? ` (${moment})` : ""}`);
+    }
+    if (at?.answer) {
+      places.push(`${at.answer}: ${sheet.answers?.find((a) => a.id === at.answer)?.title ?? ""}`);
+    }
+    if (range) places.push(`from second ${range[0]} to ${range[1]}`);
+    else if (time !== undefined) places.push(`at second ${time}`);
+    if (region) {
+      places.push(
+        `at the place ${region.x}, ${region.y}, ${region.w} wide and ${region.h} high, in pixels of the picture`,
+      );
+    }
+    return `Note${places.length > 0 ? ` on ${places.join(", ")}` : ""}: ${text}`;
+  };
+
+  const closedDoor = (instead: string) => (): never => {
+    throw early(instead);
+  };
+  const process: Process = {
+    ...machine,
+    submit: closedDoor(`${slug} is shown step by step: run framevise next, then framevise show.`),
+    openGate: closedDoor(`${slug} is shown step by step: run framevise next, then framevise show.`),
+    decide: closedDoor(
+      "Only the user says yes, in the app or in the chat. Words from the chat are written down with framevise yes.",
+    ),
+    wait: closedDoor("Run framevise wait in the background: it ends when the user answers."),
+    promote: closedDoor("This film goes through its steps one after the other."),
+    checkJob: (kind) => {
+      const cur = current();
+      if (!cur) throw early(`Every step of ${slug} has its yes: nothing is made for it any more.`);
+      const { step, state } = cur;
+      const name = STEP_NAMES[step];
+      if (state === "waiting") {
+        throw early(
+          `${name} was shown and waits for the user's answer. Nothing is made until then.`,
+        );
+      }
+      const { jobs } = STEPS[step];
+      if (jobs.includes(kind)) return;
+      throw early(
+        jobs.length === 0
+          ? `Nothing is made in ${name}: it is written. What follows opens with the user's yes.`
+          : STEPS.cut.jobs.includes(kind)
+            ? `In ${name} no ${kind} is made yet, only: ${jobs.join(", ")}.`
+            : `Scenes, mixes and takes belong to films begun with an earlier framevise. In ${name} this is made: ${jobs.join(", ")}.`,
+      );
+    },
+  };
+
+  const beganAt = () => {
+    const last = journal.decisions(slug).findLast((d) => d.decision.verdict === "approve")?.seq;
+    if (last !== undefined) return last;
+    return journal.host(slug).find((r) => r.row.what === "began")?.seq ?? 0;
+  };
+
+  return { steps: { now, show, yes, change, wait, decide, note, beganAt }, process };
+}
+
+const ordinal = (n: number) => ["", "first", "second", "third"][n] ?? `${n}th`;

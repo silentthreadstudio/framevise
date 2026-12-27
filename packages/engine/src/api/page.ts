@@ -166,6 +166,10 @@ export function createPage({ journal, films, token, port, maxBody }: PageOptions
     };
     try {
       film = films.byGate(id);
+      if (film.steps) {
+        film = undefined;
+        throw new RefusalError({ error: "not_found", message: "This film is judged in the app." });
+      }
       if (!decide) return await show(200);
       const body = await readBody(request, maxBody);
       if (body === undefined) {
