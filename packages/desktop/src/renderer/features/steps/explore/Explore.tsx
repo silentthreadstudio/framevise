@@ -102,6 +102,8 @@ export function Explore(props: ExploreProps) {
     if (!at) return;
     const look = () => {
       setNarrow(innerWidth < NARROW);
+      // Hidden under what he opened it has no size, and keeps its place.
+      if (at.clientWidth === 0) return;
       eye.start(opening(came, at.clientWidth, at.clientHeight - BAR, FIRST));
     };
     look();

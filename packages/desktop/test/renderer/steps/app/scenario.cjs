@@ -319,6 +319,7 @@ module.exports = async ({ app, win }) => {
   await key("Enter");
   await until("document.querySelector('.thing-page h1')?.textContent === 'One lit window'", "open");
   await shot("looking-opened-wide", WIDE, HIGH);
+  same(await js(place), lay, "where the table lies under what is open");
   await key("Escape");
   await until("document.activeElement.id === 'thing-window'", "back, with the keyboard on it");
   same(await js(place), lay, "where the table lies");
