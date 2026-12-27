@@ -289,11 +289,21 @@ module.exports = async ({ app, win }) => {
     same((await heard("post"))[0], "Film: change this, in the app.", "the changes of the film");
     // While it is made again he sees the round he wrote on.
     await until(
-      "document.body.innerText.includes('Nobody works on your film now')",
+      "document.body.innerText.includes('Your film is being made')",
       "his answer is there",
     );
     await until("document.querySelector('.track-play:not(:disabled)')", "his last round");
+    await make("called-back");
+    const busy =
+      "document.querySelector('.side-work')?.textContent.includes('Lighter, and quieter')";
+    await until(busy, "the helper that was called back");
     await both("film-again");
+    // Once it is sure that nobody works, the page and the bar say so together.
+    await make("helper-stops");
+    await until(
+      "document.body.innerText.includes('Nobody works on your film now') && document.querySelector('.bar-title').textContent.includes('Go on in the chat')",
+      "nobody works, in both places",
+    );
 
     await make("film-square");
     await opened("square-post", "cut");

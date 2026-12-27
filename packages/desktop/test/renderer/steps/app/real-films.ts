@@ -334,6 +334,30 @@ const make: Record<string, () => Promise<unknown>> = {
       cut({ say: "The first second is lighter now.", asked, credit: CREDIT }),
     );
   },
+  // The Director calls a helper back for the change, and his turn is over: nobody listens now.
+  "called-back": async () => {
+    const { dir } = film("post");
+    const main = { session: "walk", who: "main" as const, cwd: dir, reads: true as const };
+    const may = (tool: string, input: Record<string, string>, call: string) =>
+      engine.host({ ...main, kind: "may", tool, input, call });
+    const words = "Video: post\nMake it lighter.";
+    await may("Bash", { command: "framevise next" }, "t0");
+    await engine.host({ ...main, kind: "opened", skill: "fv-film" });
+    await may(
+      "Agent",
+      { subagent_type: "fv-animator", description: "The film", prompt: words },
+      "t1",
+    );
+    await engine.host({ ...main, kind: "called", call: "t1", started: "h1", ended: false });
+    await engine.host({ ...main, kind: "ended", who: "helper", helper: "h1" });
+    await may("SendMessage", { to: "h1", summary: "Lighter, and quieter", message: words }, "t2");
+    const running = [{ id: "h1", agent: "fv-animator" }];
+    await engine.host({ ...main, kind: "rested", text: "It gets lighter.", running });
+  },
+  "helper-stops": async () => {
+    const main = { session: "walk", who: "main" as const, cwd: film("post").dir };
+    await engine.host({ ...main, kind: "ended", who: "helper", helper: "h1" });
+  },
   "second-version": () => film("post-2").begin("post"),
 };
 await make[what]?.();
