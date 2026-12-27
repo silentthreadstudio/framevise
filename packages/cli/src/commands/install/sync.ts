@@ -7,17 +7,30 @@
 import { mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { diff } from "node:util";
-import { type Action, canonicalJson, type FileWrite, reconcile, sha256 } from "@framevise/hosts";
+import {
+  type Action,
+  canonicalJson,
+  type FileWrite,
+  type JsonValue,
+  type MergeEntry,
+  plannedPointer,
+  reconcile,
+  sha256,
+} from "@framevise/hosts";
 import type { Host, InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
 import { pathKey } from "@framevise/spec";
 import { escaped } from "../../control/index.ts";
 import {
   addElement,
   type ConfigDoc,
+  holds,
   indexOf,
   loadConfig,
   removeElement,
+  removeSingle,
   saveConfig,
+  setSingle,
+  valueAt,
 } from "./config.ts";
 import {
   below,
@@ -42,10 +55,14 @@ export interface Change {
   action: "write" | "replace" | "delete" | "merge" | "unmerge";
 }
 
-/** A file kept as the owner left it: its new version waits in `pending`, or it is no longer framevise's. */
+/**
+ * A file kept as the owner left it: its new version waits in `pending`, or it is no longer
+ * framevise's. Or a value of a config file, which also names its `pointer`.
+ */
 export interface Kept {
   host: Host;
   path: string;
+  pointer?: string;
   /** Where this release's version waits, from the base folder. */
   pending?: string;
   why: string;
@@ -149,8 +166,18 @@ const recordOf = (w: FileWrite & { kind: "file" }): InstalledFile => ({
   version: w.version,
 });
 
-const arrayOf = (pointer: string) => pointer.slice(0, pointer.lastIndexOf("/"));
+/** Whether a recorded pointer names a list's element, or a single value. */
+const inList = (pointer: string) => plannedPointer(pointer) !== pointer;
 const indexIn = (pointer: string) => Number(pointer.slice(pointer.lastIndexOf("/") + 1));
+
+/** The value the user has where framevise would have set its own, as install tells it. */
+function keptValue(host: Host, entry: MergeEntry, theirs: JsonValue | undefined): Kept {
+  const { file: path, pointer, value } = entry;
+  const why =
+    `"${pointer.slice(1)}" is already ${JSON.stringify(theirs)} and stays: ` +
+    `to talk to ${value}, start ${host} --agent ${value}`;
+  return { host, path, pointer, why };
+}
 
 /** Every config file the actions touch, loaded (and checked) before anything is written. */
 function loadConfigs(lay: Layout, host: Host, actions: Action[]): Map<string, ConfigDoc> {
@@ -230,7 +257,7 @@ export async function apply(
   const stop = lay.stop(host);
   const byKey = new Map((recorded?.files ?? []).map((f) => [pathKey(f.path), f]));
   const files: InstalledFile[] = [];
-  const merges: { file: string; array: string; hash: string }[] = [];
+  const merges: { file: string; array: string; hash: string; single: boolean }[] = [];
   const change = (path: string, action: Change["action"], pointer?: string) =>
     out.changes.push({ host, path, ...(pointer === undefined ? {} : { pointer }), action });
   const clearPending = (path: string) => removeAt(pendingFile(lay, host, path), lay.base);
@@ -300,18 +327,24 @@ export async function apply(
       case "keep-merge": {
         const doc = docs.get(a.entry.file) as ConfigDoc;
         const hash = sha256(canonicalJson(a.entry.value));
-        const added = addElement(doc, a.entry.pointer, a.entry.value);
+        const single = a.entry.single === true;
+        const added = (single ? setSingle : addElement)(doc, a.entry.pointer, a.entry.value);
         if (added) change(a.entry.file, "merge", a.entry.pointer);
+        const theirs = single && !holds(doc, a.entry.pointer, hash);
+        if (theirs) out.kept.push(keptValue(host, a.entry, valueAt(doc, a.entry.pointer)));
         // An equal element the user wrote is theirs: framevise neither records nor removes it.
-        if (added || a.type === "keep-merge") {
-          merges.push({ file: a.entry.file, array: a.entry.pointer, hash });
+        if (added || (a.type === "keep-merge" && !theirs)) {
+          merges.push({ file: a.entry.file, array: a.entry.pointer, hash, single });
         }
         break;
       }
       case "unmerge": {
         const doc = docs.get(a.recorded.file) as ConfigDoc;
-        const array = arrayOf(a.recorded.pointer);
-        if (removeElement(doc, array, a.recorded.sha256, indexIn(a.recorded.pointer))) {
+        const array = plannedPointer(a.recorded.pointer);
+        const removed = inList(a.recorded.pointer)
+          ? removeElement(doc, array, a.recorded.sha256, indexIn(a.recorded.pointer))
+          : removeSingle(doc, array, a.recorded.sha256);
+        if (removed) {
           change(a.recorded.file, "unmerge", array);
         }
         break;
@@ -323,7 +356,8 @@ export async function apply(
     if (saveConfig(doc) === "deleted") removeAt(doc.file, root, stop);
   }
   // Indexes are read last, once every element went in or out.
-  const merged: MergedEntry[] = merges.map(({ file, array, hash }) => {
+  const merged: MergedEntry[] = merges.map(({ file, array, hash, single }) => {
+    if (single) return { file, pointer: array, sha256: hash };
     const doc = docs.get(file) as ConfigDoc;
     return { file, pointer: `${array}/${indexOf(doc, array, hash)}`, sha256: hash };
   });
@@ -371,11 +405,15 @@ export function drift(
       case "keep-merge": {
         const doc = docs.get(a.entry.file) as ConfigDoc;
         const hash = sha256(canonicalJson(a.entry.value));
-        if (indexOf(doc, a.entry.pointer, hash) < 0) add(a.entry.file, "missing", a.entry.pointer);
+        // Another value than ours is the user's choice, and no drift.
+        const there = a.entry.single
+          ? valueAt(doc, a.entry.pointer) !== undefined
+          : indexOf(doc, a.entry.pointer, hash) >= 0;
+        if (!there) add(a.entry.file, "missing", a.entry.pointer);
         break;
       }
       case "unmerge":
-        add(a.recorded.file, "stale", arrayOf(a.recorded.pointer));
+        add(a.recorded.file, "stale", plannedPointer(a.recorded.pointer));
         break;
       case "unchanged":
         break;

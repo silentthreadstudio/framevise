@@ -44,7 +44,7 @@ export interface Context {
   home: string;
   /** PATH (for the host, `framevise` and `fv`), XDG_CONFIG_HOME and CLAUDE_CONFIG_DIR. */
   env: NodeJS.ProcessEnv;
-  /** Holds `agents/`, `skills/` and, once the release script ships one, `release.json`. */
+  /** Holds `agents/`, `skills/`, `steps/` and, once the release script ships one, `release.json`. */
   source: string;
   /** The framevise version recorded. */
   version: string;
@@ -75,6 +75,8 @@ function notesFor(host: Host, scope: InstallScope, answers: HostAnswers): string
       `every ${CLI} call asks for permission until then`,
   ];
 }
+
+const DIRECTOR = "fv-director";
 
 const RECORD = "install.json";
 const PROFILE = "profile.json";
@@ -140,6 +142,7 @@ function planFor(
   alias: Cli["name"],
   answers: HostAnswers,
   shared: Shared | undefined,
+  steps: boolean,
 ): FileWrite[] {
   const profile: Profile = {
     cli: { name: CLI, fvLinked: alias === "fv" },
@@ -150,8 +153,22 @@ function planFor(
     ...(shared?.voice === undefined ? {} : { voice: shared.voice }),
     ...(shared?.music === undefined ? {} : { music: shared.music }),
   };
-  return toScope(lay, host, generate(host, profile, ctx.source));
+  return toScope(lay, host, generate(host, profile, sourceOf(ctx, steps)));
 }
+
+/** The source of the agents and skills for the six steps, below `Context.source`. */
+const STEPS = "steps";
+
+/** A skill only that source has: a record that lists it was installed with `--new`. */
+const ONLY_IN_STEPS = "fv-intent";
+
+/** The root to plan from: update and `--check` stay with what the record says was installed. */
+function sourceOf(ctx: Context, steps: boolean): string {
+  return steps ? join(ctx.source, STEPS) : ctx.source;
+}
+
+const hasSteps = (recorded: InstalledHost | undefined) =>
+  recorded?.files.some((f) => f.asset === ONLY_IN_STEPS) === true;
 
 /** The answers given as flags; a flag not given keeps the saved answer. */
 export interface Given {
@@ -184,10 +201,11 @@ function prepareAndLink(
   hosts: [Host, InstalledHost | undefined, HostAnswers][],
   shared: Shared | undefined,
   unshadow: boolean,
+  steps: (recorded: InstalledHost | undefined) => boolean = hasSteps,
 ): { cli: Cli; prepared: Prepared[] } {
   const prepareFor = (name: Cli["name"]) =>
     hosts.map(([host, recorded, answers]) =>
-      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers, shared)),
+      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers, shared, steps(recorded))),
     );
   const probed = probeCli(ctx.env);
   const prepared = prepareFor(probed);
@@ -214,6 +232,8 @@ export interface InstallOptions {
   host: Host;
   scope: InstallScope;
   answers: Given;
+  /** With `--new`: the agents and skills for the six steps, and the Director as who answers. */
+  steps?: boolean;
 }
 
 export async function install(ctx: Context, options: InstallOptions) {
@@ -230,7 +250,7 @@ export async function install(ctx: Context, options: InstallOptions) {
   const hosts: [Host, InstalledHost | undefined, HostAnswers][] = [
     [host, record?.hosts[host], answers],
   ];
-  const { prepared } = prepareAndLink(ctx, lay, hosts, saved, false);
+  const { prepared } = prepareAndLink(ctx, lay, hosts, saved, false, () => options.steps === true);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
   const profile: InstallProfile = {
@@ -251,7 +271,11 @@ export async function install(ctx: Context, options: InstallOptions) {
   if (fix !== undefined) {
     notes.push(`${CLI} is not on the PATH, so ${NAMES[host]} cannot run it: run the PATH command`);
   }
-  const open = `open ${NAMES[host]} in ${quoted(ctx.project)} and tell it your idea`;
+  // The user has another agent, which stays: the next step names the one that makes films.
+  const other = out.kept.some((k) => k.pointer !== undefined);
+  const open = other
+    ? `in ${quoted(ctx.project)} run ${host} --agent ${DIRECTOR} and tell it your idea`
+    : `open ${NAMES[host]} in ${quoted(ctx.project)} and tell it your idea`;
   return {
     ok: true,
     scope,
@@ -271,6 +295,8 @@ export interface CheckOptions {
   scope: InstallScope;
   /** Flags over the saved answers, as install would take them. */
   answers: Given;
+  /** With `--new`; without it, what the record says was installed. */
+  steps?: boolean;
 }
 
 /**
@@ -286,8 +312,10 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
   const hosts = options.host ? [options.host] : (Object.keys(record?.hosts ?? {}) as Host[]);
   const found = hosts.flatMap((host) => {
     const answers = answersFor(host, saved?.hosts[host], options.answers);
-    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers, saved);
-    return drift(lay, host, record?.hosts[host], plan);
+    const recorded = record?.hosts[host];
+    const steps = options.steps ?? hasSteps(recorded);
+    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers, saved, steps);
+    return drift(lay, host, recorded, plan);
   });
   return { ok: found.length === 0, drift: found };
 }

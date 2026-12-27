@@ -10,6 +10,10 @@
  * Claude Code Stop hook (D6), `--model` sets the host's model (a Claude alias or `claude-…` id; an
  * OpenCode `provider/model#variant`). A flag left out keeps the answer saved in `.fv/profile.json`;
  * `--permissions`, `--no-stop-hook` and `--no-model` put a saved answer back to its default.
+ *
+ * `--new` installs the agents and skills for the six steps (`steps/`) in place of today's, and makes
+ * the Director the one who answers in this folder. Only per project: a user's own settings hold for
+ * every folder, and the Director would answer in all of them.
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -84,7 +88,7 @@ export async function refusing(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 const USAGE =
-  "--host claude|opencode [--scope project|user] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
+  "--host claude|opencode [--scope project|user] [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
 
 /** The answer a flag pair gives: true, false, or undefined when neither is set; both is a usage error. */
 function pair(values: Input["values"], yes: string, no: string): boolean | undefined {
@@ -149,6 +153,7 @@ const installCommand: Command = {
   options: {
     host: { type: "string" },
     scope: { type: "string" },
+    new: { type: "boolean" },
     check: { type: "boolean" },
     permissions: { type: "boolean" },
     "no-permissions": { type: "boolean" },
@@ -163,13 +168,24 @@ const installCommand: Command = {
       const host = parseHost(values.host);
       const scope = parseScope(values.scope);
       const given = answers(host, values);
+      const steps = values.new === true;
+      if (steps && scope === "user") {
+        throw new UsageError(
+          "--new is for one folder: with --scope user the Director would answer in every folder",
+        );
+      }
       const ctx = context(values);
       if (values.check === true) {
-        const result = check(ctx, { scope, answers: given, ...(host ? { host } : {}) });
+        const result = check(ctx, {
+          scope,
+          answers: given,
+          ...(host ? { host } : {}),
+          ...(steps ? { steps } : {}),
+        });
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
-      return installed(await install(ctx, { host, scope, answers: given }));
+      return installed(await install(ctx, { host, scope, answers: given, steps }));
     }),
 };
 

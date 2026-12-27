@@ -4,10 +4,19 @@ import { existsSync, mkdirSync, readlinkSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { sha256 } from "@framevise/hosts";
 import { InstallProfile, InstallRecord, validateInstall } from "@framevise/spec";
-import { install } from "../../src/commands/install/run.ts";
+import { check, install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { test } from "../spawning.ts";
-import { hostAt, type Rig, read, readJson, script, snapshot, withRig } from "./helpers.ts";
+import {
+  framevise,
+  hostAt,
+  type Rig,
+  read,
+  readJson,
+  script,
+  snapshot,
+  withRig,
+} from "./helpers.ts";
 
 const claude = { permissions: true, stopHook: false };
 const opencode = { permissions: true };
@@ -464,4 +473,101 @@ test("--no-model drops a saved OpenCode model and keeps the other answers", () =
     const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
     assert.deepEqual(profile.hosts.opencode, { permissions: false });
     assert.doesNotMatch(read(join(project, ".opencode/agents/fv-director.md")), /^model:/m);
+  }));
+
+const steps = { host: "claude", scope: "project", answers: {}, steps: true } as const;
+
+/** The parts of a Claude Code settings file the new set touches. */
+interface Settings {
+  agent?: string;
+  model?: string;
+  hooks?: Record<string, unknown[]>;
+  permissions?: { allow?: string[] };
+}
+const settingsIn = (project: string) =>
+  readJson(join(project, ".claude/settings.json")) as Settings;
+
+test("--new: the Director answers in the folder, and uninstall leaves nothing of it", () =>
+  withRig(async ({ ctx, project }) => {
+    const before = snapshot(project);
+    const run = await install(ctx, steps);
+    assert.deepEqual(run.kept, []);
+    assert.match(run.next, /^open Claude Code in .* and tell it your idea$/);
+    const settings = settingsIn(project);
+    assert.equal(settings.agent, "fv-director");
+    assert.deepEqual(Object.keys(settings.hooks ?? {}).sort(), [
+      "PostToolUse",
+      "PreToolUse",
+      "UserPromptSubmit",
+    ]);
+    assert.ok(existsSync(join(project, ".claude/agents/fv-scout.md")));
+    assertRecorded(project, () => project);
+    assert.deepEqual((await install(ctx, steps)).changes, [], "a second time changes nothing");
+
+    await uninstall(ctx, "project");
+    assert.deepEqual(snapshot(project), before);
+  }));
+
+test("--new leaves the user's agent and hooks as they are, says so, and uninstall gives them back", () =>
+  withRig(async ({ ctx, project }) => {
+    mkdirSync(join(project, ".claude"));
+    const mine = {
+      agent: "my-agent",
+      model: "opus",
+      hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine" }] }] },
+    };
+    writeFileSync(join(project, ".claude/settings.json"), `${JSON.stringify(mine, null, 2)}\n`);
+    const before = snapshot(project);
+
+    const run = await install(ctx, steps);
+    const settings = settingsIn(project);
+    assert.equal(settings.agent, "my-agent");
+    assert.equal(settings.model, "opus");
+    assert.deepEqual(settings.hooks?.PreToolUse?.[0], mine.hooks.PreToolUse[0]);
+    assert.equal(settings.hooks?.PreToolUse?.length, 2);
+    assert.match(run.kept[0]?.why ?? "", /"agent" is already "my-agent" and stays/);
+    assert.match(run.next, /run claude --agent fv-director/);
+    assert.deepEqual(check(ctx, { scope: "project", answers: {} }), { ok: true, drift: [] });
+
+    await uninstall(ctx, "project");
+    assert.deepEqual(snapshot(project), before);
+  }));
+
+test("an agent the user sets after --new stays through update and uninstall", () =>
+  withRig(async ({ ctx, project }) => {
+    await install(ctx, steps);
+    const file = join(project, ".claude/settings.json");
+    writeFileSync(file, JSON.stringify({ ...settingsIn(project), agent: "my-agent" }));
+    await update(ctx, "project");
+    assert.equal(settingsIn(project).agent, "my-agent");
+    assert.ok(existsSync(join(project, ".claude/agents/fv-scout.md")), "update keeps the new set");
+    await uninstall(ctx, "project");
+    assert.deepEqual(readJson(file), { agent: "my-agent" });
+  }));
+
+test("install without --new puts today's set back, as in a fresh folder", () =>
+  withRig(async (rig) => {
+    const { ctx, project } = rig;
+    await install(ctx, { host: "claude", scope: "project", answers: claude });
+    const today = snapshot(join(project, ".claude"));
+    await install(ctx, steps);
+    await install(ctx, { host: "claude", scope: "project", answers: claude });
+    assert.deepEqual(snapshot(join(project, ".claude")), today);
+  }));
+
+test("the command takes --new for a folder, and not for a user's own settings", () =>
+  withRig(async (rig) => {
+    const refused = await framevise(rig, [
+      "install",
+      "--host",
+      "claude",
+      "--scope",
+      "user",
+      "--new",
+    ]);
+    assert.equal(refused.code, 2);
+    assert.match(refused.stdout, /the Director would answer in every folder/);
+    const run = await framevise(rig, ["install", "--host", "claude", "--new", "--json"]);
+    assert.equal(run.code, 0);
+    assert.equal(settingsIn(rig.project).agent, "fv-director");
   }));
