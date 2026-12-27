@@ -9,12 +9,14 @@ import { Sight } from "../Stage.tsx";
 import { Letters, Look } from "./Look.tsx";
 import { fontOf, GROUPS, looksOf, type Thing } from "./things.ts";
 
-/** What a thing is high above its film, and the room of the line between them. */
-const GREW = 104;
+/** What a thing is high above its film, where there is room and where not, and the line between. */
+const GREW = [104, 60] as const;
 const LINE = 40;
 const GAP = 24;
 /** The name of a film and what is said of it. */
-const SAID = 132;
+const SAID = 124;
+/** The least that its words need beside a film. */
+const WORDS = 260;
 /** Below this the window shows one film beside nothing. */
 const NARROW = 600;
 
@@ -49,22 +51,33 @@ export function Directions(props: {
   );
   const from = (one: SheetAnswer) =>
     (one.from ?? []).flatMap((id) => things.find((thing) => thing.id === id && !thing.gone) ?? []);
-  const grew = answers.some((one) => from(one).length > 0) ? GREW + LINE : 0;
+  const grown = answers.some((one) => from(one).length > 0);
   const [w = 16, h = 9] = (props.format ?? "16x9").split("x").map(Number);
   const n = answers.length;
   // One under the other where there is no room beside.
   const narrow = size.w < NARROW;
-  const wide = narrow ? size.w - 56 : (size.w - 56 - GAP * (n - 1)) / n;
-  // Every film whole and in one look: with the bar under it and its words.
-  const most = Math.max(size.h - 96 - 28 - grew - SAID, 150) * (w / h);
-  const each = Math.max(180, narrow ? Math.min(wide, 560) : Math.min(wide, most));
   const pictures = answers.some(({ file }) => file);
-  const high = Math.min(GREW, ...answers.map((one) => highOf(from(one), each)));
+  // Every film whole and in one look: over the bar, and with its words.
+  const [across, down] = [size.w - 56, size.h - 96 - 28];
+  const wide = narrow ? Math.min(across, 560) : (across - GAP * (n - 1)) / n;
+  const under = (grew: number) => Math.max(down - (grown ? grew + LINE : 0) - SAID, 150) * (w / h);
+  const [roomy, tight] = GREW;
+  // What it grew from is large only where that takes nothing from the films.
+  const grew = narrow || under(roomy) >= wide ? roomy : tight;
+  const beside = Math.max(180, narrow ? wide : Math.min(wide, under(grew)));
+  // Wide films are larger one under the other, with their words at the side.
+  const row = ((down - GAP * (n - 1)) / n) * (w / h);
+  const rows = pictures && !narrow && row > beside && across - row - GAP >= WORDS;
+  const each = rows ? row : beside;
+  const thumbs = rows
+    ? Math.min(tight, ...answers.map((one) => highOf(from(one), across - each - 2 * GAP, tight)))
+    : Math.min(grew, ...answers.map((one) => highOf(from(one), each, grew)));
   return (
     <section ref={room} className="sight ways-room" aria-label="The films it could be">
       <ul
         ref={list}
         className="films-to-be"
+        data-rows={rows ? "" : undefined}
         style={{ "--each": `${each}px`, "--shape": w / h } as CSSProperties}
       >
         {answers.map((one, i) => {
@@ -73,7 +86,13 @@ export function Directions(props: {
           const mine = picked === id;
           return (
             <li key={id} data-picked={mine ? "" : undefined}>
-              {grew > 0 && <Grew {...props} from={from(one)} w={each} high={high} />}
+              {grown && (
+                <Grew
+                  {...props}
+                  {...{ rows, from: from(one), w: each, high: thumbs }}
+                  room={rows ? thumbs : grew}
+                />
+              )}
               <button
                 type="button"
                 id={pickId(id)}
@@ -118,9 +137,9 @@ const ratioOf = (thing: Thing) => {
   return w && h ? Math.min(Math.max(w / h, 0.6), 1.8) : 1.2;
 };
 /** How high they are when they fill `w` side by side. */
-const highOf = (from: readonly Thing[], w: number) =>
+const highOf = (from: readonly Thing[], w: number, most: number) =>
   from.length === 0
-    ? GREW
+    ? most
     : (w - BESIDE * (from.length - 1)) / from.reduce((sum, one) => sum + ratioOf(one), 0);
 
 /** What he liked, and the lines from it to the film that came of it. */
@@ -128,12 +147,16 @@ function Grew(props: {
   from: readonly Thing[];
   w: number;
   high: number;
+  /** What there is for them above the film. */
+  room: number;
+  /** They stand beside the film, on the line that leads to it. */
+  rows: boolean;
   source: Source;
   sample: string;
   onOpen(id: string): void;
 }) {
-  const { from, w, high, source, sample, onOpen } = props;
-  let x = 0;
+  const { from, w, high, room, rows, source, sample, onOpen } = props;
+  let x = rows ? GAP : 0;
   const places = from.map((thing) => {
     const place = { x, w: ratioOf(thing) * high };
     x += place.w + BESIDE;
@@ -141,7 +164,8 @@ function Grew(props: {
   });
   const end = w / 2;
   return (
-    <div className="grew" style={{ height: GREW + LINE }}>
+    <div className="grew" style={{ height: rows ? high : room + LINE }}>
+      {rows && from.length > 0 && <span className="grew-line" style={{ width: x - BESIDE }} />}
       {from.map((thing, i) => {
         const [look] = looksOf(thing);
         const font = fontOf(thing);
@@ -153,7 +177,7 @@ function Grew(props: {
             aria-label={`Because of ${thing.title}`}
             title={thing.title}
             data-like={thing.mark === "like" ? "" : undefined}
-            style={{ left: place.x, top: GREW - high, width: place.w, height: high }}
+            style={{ left: place.x, top: room - high, width: place.w, height: high }}
             onClick={() => onOpen(thing.id)}
           >
             {look ? (
@@ -169,17 +193,19 @@ function Grew(props: {
           </button>
         );
       })}
-      <svg width={w} height={LINE} aria-hidden="true">
-        {places.map((place) => {
-          const start = place.x + place.w / 2;
-          return (
-            <path
-              key={place.x}
-              d={`M${start} 0C${start} ${LINE * 0.6} ${end} ${LINE * 0.3} ${end} ${LINE}`}
-            />
-          );
-        })}
-      </svg>
+      {!rows && (
+        <svg width={w} height={LINE} aria-hidden="true">
+          {places.map((place) => {
+            const start = place.x + place.w / 2;
+            return (
+              <path
+                key={place.x}
+                d={`M${start} 0C${start} ${LINE * 0.6} ${end} ${LINE * 0.3} ${end} ${LINE}`}
+              />
+            );
+          })}
+        </svg>
+      )}
     </div>
   );
 }

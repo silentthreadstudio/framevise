@@ -4,13 +4,15 @@ import { rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RoomFind, RoomTable, RoomWork } from "@framevise/spec";
+import type { ServeOptions } from "../../src/api/index.ts";
 import { broughtBy, readFind } from "../../src/steps/finds.ts";
+import { askable, isPublic, pictureIn } from "../../src/steps/preview.ts";
 import { png, rig } from "./rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 
-const exploring = async (work: (r: Rig) => Promise<void>) => {
-  const r = await rig();
+const exploring = async (work: (r: Rig) => Promise<void>, options?: ServeOptions) => {
+  const r = await rig("lio", options);
   try {
     await r.begin();
     await r.through("intent");
@@ -97,7 +99,7 @@ test("a find that cannot be read is refused as it is written, or told with the n
     assert.match(refused, /was not saved: "kind" is missing.*For example: \{ "kind"/);
     const beside = { file_path: join(r.folder, "finds/a.json"), content: "{}" };
     const where = await r.host.may("Write", beside, helper);
-    assert.ok(where.endsWith(`the folder of the video: ${join(r.dir, "finds/a.json")}`), where);
+    assert.ok(where.endsWith(`in its own folder: ${join(r.dir, "finds/a.json")}`), where);
     assert.equal(await write('{ "kind": "song", "title": "Slow" }'), "");
     save(r, "a", 1, { kind: "song", title: "Slow", file: "material/slow.mp3", from: "b" });
     await tableOf(r);
@@ -136,4 +138,84 @@ test("what a helper brings is read from its brief, else guessed from its task", 
   assert.deepEqual(broughtBy("fv-scout", "Songs of rain", "Look."), { brings: "song" });
   assert.deepEqual(broughtBy("fv-animator", "Songs of rain", "Look."), { brings: "test" });
   assert.deepEqual(readFind('{"kind":"test","title":"a","colour":"red"}').faults.length, 1);
+});
+
+test("a find with a link gets the picture its page shows of itself, once, and only to look at", () => {
+  const asked: string[] = [];
+  const pictureOf = async (url: string) => {
+    asked.push(url);
+    return url.endsWith("/none") ? undefined : { bytes: png(9, 320, 180), extension: ".png" };
+  };
+  return exploring(
+    async (r) => {
+      const film = { kind: "film", title: "Slow", source: "https://films.example/slow" };
+      save(r, "slow", 1, film);
+      save(r, "none", 2, { ...film, source: "https://films.example/none" });
+      save(r, "shut", 3, { ...film, source: "https://films.example/shut", failed: "No." });
+      save(r, "ten", 4, { kind: "fact", title: "10%", source: "https://facts.example/ten" });
+      await tableOf(r);
+      while (!(await tableOf(r))?.finds[0]?.preview) await new Promise((ok) => setTimeout(ok, 20));
+      const [slow, ...rest] = (await tableOf(r))?.finds ?? [];
+      const path = "finds/only-to-look-at/slow.png";
+      assert.deepEqual(slow?.preview, { path, w: 320, h: 180 });
+      assert.deepEqual([slow?.media, slow?.first.files], [[], 0]);
+      assert.deepEqual(
+        rest.map((f) => f.preview),
+        [undefined, undefined, undefined],
+      );
+      assert.deepEqual(asked.sort(), ["https://films.example/none", "https://films.example/slow"]);
+      // Written again it keeps its picture; of another page it gets another.
+      save(r, "slow", 9, { ...film, title: "Slower" });
+      assert.equal((await tableOf(r))?.finds[0]?.preview?.path, path);
+      save(r, "slow", 10, { ...film, source: "https://films.example/other" });
+      assert.equal((await tableOf(r))?.finds[0]?.preview, undefined);
+      assert.equal(asked.length, 3);
+    },
+    { pictureOf },
+  );
+});
+
+test("only public pages are asked, and the picture is the one the page names", () => {
+  const open = ["8.8.8.8", "2606:4700::1111"];
+  const shut = ["127.0.0.1", "10.0.0.8", "172.20.1.1", "192.168.1.1", "169.254.169.254"];
+  const shut6 = [
+    "::1",
+    "::ffff:127.0.0.1",
+    "fe80::1",
+    "fd00::1",
+    "64:ff9b::a00:1",
+    "2002:7f00:1::",
+  ];
+  assert.deepEqual([...open, ...shut, ...shut6].filter(isPublic), open);
+  for (const no of ["https://2130706433/", "https://[::1]/", "https://a.b:8443/", "ftp://a.b/"]) {
+    assert.equal(askable(no), undefined, no);
+  }
+  assert.equal(askable("https://name:word@a.b/"), undefined);
+  const page = (tag: string) => pictureIn(`<head><title>x</title>${tag}</head>`, "https://a.b/c/d");
+  assert.equal(
+    page('<meta content="../e.jpg?x=1&amp;amp;y=2" property="og:image">'),
+    "https://a.b/e.jpg?x=1&y=2",
+  );
+  assert.equal(page("<meta name=twitter:image content=http://c.d/e.png />"), "https://c.d/e.png");
+  assert.equal(page('<meta property="og:image" content="https://127.0.0.1/e.png">'), undefined);
+  assert.equal(page('<meta property="og:title" content="og:image">'), undefined);
+});
+
+test("what he would have to read is refused as it is written, and else goes into the text", () => {
+  const long = "Real dough filmed from inside a basket that was cut in half, with a clear panel.";
+  const {
+    find,
+    faults,
+    long: tooLong,
+  } = readFind(JSON.stringify({ kind: "film", title: long, line: long, text: "More." }));
+  assert.equal(tooLong, true);
+  assert.equal(faults.length, 2);
+  assert.equal(find?.title, "Real dough filmed from inside a basket…");
+  assert.ok((find?.line?.length ?? 99) <= 61);
+  assert.equal(find?.text, `More.\n\n${long}\n\n${long}`);
+  return exploring(async (r) => {
+    const content = JSON.stringify({ kind: "film", title: long });
+    const said = await r.host.may("Write", { file_path: join(r.dir, "finds/a.json"), content });
+    assert.match(said, /not saved: "title" is read in a second.*For example/);
+  });
 });

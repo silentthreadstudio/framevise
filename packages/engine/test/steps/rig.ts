@@ -26,13 +26,13 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 /** A grey picture of 16 by 9 pixels; `shade` tells two of them apart. */
-export function png(shade = 128): Buffer {
+export function png(shade = 128, w = 16, h = 9): Buffer {
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(16, 0);
-  head.writeUInt32BE(9, 4);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
   head.set([8, 0, 0, 0, 0], 8);
   const rows = Buffer.concat(
-    Array.from({ length: 9 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(16, shade)])),
+    Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(w, shade)])),
   );
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -42,16 +42,13 @@ export function png(shade = 128): Buffer {
   ]);
 }
 
-export const PLAN = [
-  "# Lío",
-  "",
-  "| Seconds | Moment | We see | Why it happens, and what it becomes | We hear |",
-  "|---|---|---|---|---|",
-  "| 0-2 | The rain | an umbrella | it rains, so he runs | drops |",
-  "| 2-5 | The run | a street | he runs, so it breaks | steps |",
-  "| 5-9 | The gift | two hands | it is broken, so she shares | a song |",
-  "",
-].join("\n");
+/** A film plan in three moments, nine seconds long. */
+export const MOMENTS = [
+  { title: "The rain", seconds: 2, see: "An umbrella.", becomes: "It rains, so he runs." },
+  { title: "The run", seconds: 3, see: "A street.", hear: "Steps." },
+  { title: "The gift", seconds: 4, see: "Two hands.", hear: "A song.", big: true },
+].map((one, i) => ({ ...one, file: `tried/plan-${i + 1}.png` }));
+const PLAN = { rows: [{ name: "Length", value: "9 seconds" }], moments: MOMENTS };
 
 const answers = (step: string, ids: string[], ext?: string) =>
   ids.map((id) => ({
@@ -66,7 +63,10 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
   const home = join(root, "home");
   const folder = join(root, "work");
   mkdirSync(folder, { recursive: true });
-  const engine = await serve({ home, log: () => {}, ...options });
+  const engine = await serve({
+    ...{ home, log: () => {}, pictureOf: async () => undefined },
+    ...options,
+  });
   const client = clientOn(enginePaths(home));
   const dir = join(folder, name);
   const token = readFileSync(enginePaths(home).token, "utf8");
@@ -117,7 +117,7 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     const sheets: Record<StepId, Json> = {
       intent: { title: "Lío", format: "1x1", answers: three },
       explore: { answers: answers(step, ["a", "b"]) },
-      plan: { page: "plan.md" },
+      plan: PLAN,
       looks: { answers: answers(step, ["a", "b"], "png") },
       moment: { answers: answers(step, ["a", "b"], "mp4") },
       cut: { file: "film/film.mp4" },
@@ -127,7 +127,7 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
       if (file?.endsWith(".png")) put(file, png());
       if (file?.endsWith(".mp4")) clip(file);
     }
-    if (step === "plan") put("plan.md", PLAN);
+    for (const { file } of (made.moments ?? []) as { file: string }[]) put(file, png());
     if (step === "cut") clip("film/film.mp4", true, 1080);
     put(`show/${step}.json`, JSON.stringify(made));
   };

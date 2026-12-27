@@ -10,8 +10,14 @@ import { dirname, join } from "node:path";
 import {
   type Decision,
   type GateDecideResponse,
+  holdsOrder,
+  inSeconds,
+  lengthOf,
+  type MomentOrder,
+  momentChanges,
   type Note,
   type NoteAt,
+  type PlanDraft,
   type ProcessDefinition,
   type RoomDecideRequest,
   type RoomNoteRequest,
@@ -41,6 +47,8 @@ import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
+import { applyOrder, openDrafts, sketched, writePage } from "./plan.ts";
+import type { PictureOf } from "./preview.ts";
 import { ASKED, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
@@ -66,7 +74,7 @@ export interface StepsFilm {
   decide(
     gate: string,
     answer: Pick<Decision, "verdict" | "note" | "pick"> &
-      Partial<Pick<RoomDecideRequest, "round" | "changes">>,
+      Partial<Pick<RoomDecideRequest, "round" | "changes" | "moments">>,
   ): GateDecideResponse;
   /** The user's note: on what was shown and waits, or to the team while it works. */
   note(request: Omit<RoomNoteRequest, "film">): Note;
@@ -83,6 +91,8 @@ export interface StepsFilm {
   fill(): Promise<void>;
   /** What the team found, on the table of Explore. */
   table(): Promise<RoomTable | undefined>;
+  /** The film plan as far as it is written, while it is not shown. */
+  draft(): Promise<PlanDraft | undefined>;
   /** The `seq` after which the current step began: the yes before it. */
   beganAt(): number;
 }
@@ -95,6 +105,7 @@ export interface StepsFilmOptions {
   onProjectionError: (error: unknown) => void;
   /** What the user wrote in the conversations that lead this film. */
   heard: () => Said[];
+  pictureOf?: PictureOf | undefined;
 }
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -106,10 +117,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
   steps: StepsFilm;
   process: Process;
 } {
-  const { journal, slug, dir, definition, onProjectionError, heard } = options;
+  const { journal, slug, dir, definition, onProjectionError, heard, pictureOf } = options;
   const machine = openProcess({ journal, film: slug, dir, definition, onProjectionError });
   const gates = openGates(journal, slug, dir, onProjectionError);
-  const finds = openFinds({ journal, slug, dir });
+  const finds = openFinds({ journal, slug, dir, pictureOf });
+  const drafts = openDrafts(dir);
   const gateOf = (step: StepId) => gateId(slug, step);
 
   /** Each round as it was shown last: one that was filled in is there once. */
@@ -223,6 +235,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
         who.length > 0
           ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}${step === "explore" ? "; and the second says what they bring: Brings: song, or Brings: test from <find>" : ""}`
           : "Who may work now: nobody else. You write it yourself.",
+        ...(who.length > 0
+          ? [`Files for it are saved in ${dir}: name them with that path in every message.`]
+          : []),
         `When it is ready, write show/${step}.json and run framevise show ${step}. For example: ${example}`,
       );
       if (PAGES[step]) {
@@ -260,7 +275,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const shown = lastShown(step)?.shown;
     if (gate?.status !== "decided" || !shown) return undefined;
     const { decision } = gate;
-    const { verdict, note, pick: id, changes = [] } = decision;
+    const { verdict, note, pick: id, changes = [], moments: order } = decision;
     const answer = shown.sheet.answers?.find((a) => a.id === id);
     const notes = notesOn(step, shown.round);
     const where = decision.brought
@@ -268,6 +283,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       : decision.from === "app"
         ? "in the app"
         : "in the chat";
+    const other = order ? momentChanges(shown.sheet.moments ?? [], order) : [];
     const lines = [
       `${STEP_NAMES[step]}: ${verdict === "approve" ? "yes" : "change this"}, ${where}.`,
       ...(answer
@@ -281,6 +297,15 @@ export function openStepsFilm(options: StepsFilmOptions): {
         ? [
             "The user changed, and it counts from now on:",
             ...changes.map(({ name, from, to }) => `- ${name}: ${to}, not ${from}`),
+          ]
+        : []),
+      ...(other.length > 0
+        ? [
+            "The user changed the moments, and it counts from now on:",
+            ...other.map(({ name, from, to }) =>
+              from ? `- ${name}: ${to} (it was ${from})` : `- ${name}, a new one: ${to}`,
+            ),
+            `show/plan.json has them so already.${shown.sheet.sound ? " Its sound is not cut to them yet." : ""}${other.some(({ what }) => what === "added") ? " What is new has no sketch yet." : ""}`,
           ]
         : []),
       ...(note ? [`The user's words: ${note}`] : []),
@@ -338,7 +363,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const sheet = readSheet(dir, step);
+      const read = readSheet(dir, step);
+      const sheet = read.moments ? { ...read, moments: sketched(dir, read.moments) } : read;
       if (sheet.silent !== undefined && !heard().some((s) => holds(s.text, sheet.silent ?? ""))) {
         throw refuse(
           'The user never wrote the words in "silent". A film without sound needs their own words; ' +
@@ -372,6 +398,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
       if (step === "intent") nameFilm(sheet);
+      if (step === "plan") notes.push(...unlike(shown));
       if (step === "explore") notes.push(...untold(sheet));
       ask(step, shown);
       const link = `framevise://gate/${gateOf(step)}`;
@@ -384,6 +411,16 @@ export function openStepsFilm(options: StepsFilmOptions): {
       ];
       return { film: slug, step, shown, link, notes, lines };
     });
+
+  /** Where the sound of a plan ends at another second than its moments. */
+  const unlike = ({ sheet, media }: Shown): string[] => {
+    const sound = media.find(({ path }) => path === sheet.sound)?.seconds;
+    const all = lengthOf(sheet.moments ?? []);
+    if (sound === undefined || Math.abs(sound - all) < 1.5) return [];
+    return [
+      `The sound lasts ${inSeconds(Math.round(sound * 10) / 10)}, and the moments ${inSeconds(all)} together: cut it to them.`,
+    ];
+  };
 
   const toMake = (): string[] => {
     const cur = current();
@@ -581,7 +618,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Writes the decision down, and with it the big moment where the look's clips settle both. */
   const decided = (
     step: StepId,
-    choice: Pick<Decision, "verdict" | "note" | "pick" | "from" | "changes"> & {
+    choice: Pick<Decision, "verdict" | "note" | "pick" | "from" | "changes" | "moments"> & {
       brought?: boolean;
     },
   ): GateDecideResponse => {
@@ -645,6 +682,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Say which answer the user picked: --pick with ${ids}. If it is not clear, ask them.`,
     );
     decided(step, { verdict: "approve", note, pick, from: "chat" });
+    toMakers(step);
     return written(step);
   };
 
@@ -653,7 +691,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     step === "cut" && current() === undefined ? lastShown(step) : undefined;
 
   /** Writes a change down, on a finished film too: its last step asks once more, and is answered. */
-  const changed = (step: StepId, choice: Pick<Decision, "note" | "pick" | "from" | "changes">) => {
+  const changed = (
+    step: StepId,
+    choice: Pick<Decision, "note" | "pick" | "from" | "changes" | "moments">,
+  ) => {
     if (ended(step)) gates.append({ gate_id: gateOf(step), stage: step, status: "pending" });
     return decided(step, { ...choice, verdict: "changes" });
   };
@@ -699,7 +740,50 @@ export function openStepsFilm(options: StepsFilmOptions): {
       return value === it.value ? [] : [{ name: it.name, from: it.value, to: value }];
     });
 
-  const decide: StepsFilm["decide"] = (gate, { verdict, note, pick, round, changes = [] }) => {
+  /** His order, once it is one of the moments that were shown; undefined where it changes nothing. */
+  const ordered = (sheet: Sheet, order: MomentOrder | undefined): MomentOrder | undefined => {
+    if (!order) return undefined;
+    const { moments = [] } = sheet;
+    const known = order.flatMap((one) => ("of" in one ? [one.of] : []));
+    const twice = new Set(known).size < known.length;
+    if (twice || known.some((of) => of > moments.length) || !holdsOrder(order)) {
+      throw refuse("The moments of the film plan are others now. Look at it again.");
+    }
+    return momentChanges(moments, order).length > 0 ? order : undefined;
+  };
+
+  /** The plan with its yes, on the page that the makers read. */
+  const toMakers = (step: StepId) => {
+    const shown = lastShown(step)?.shown;
+    const answer = latest(step);
+    if (step !== "plan" || !shown?.sheet.moments || !answer) return;
+    const { decision, pick } = answer;
+    const { title } = readFilmJson(dir, "film.json") as { title?: string };
+    writePage(dir, {
+      title,
+      sheet: { ...shown.sheet, moments: asWritten(shown.sheet.moments) },
+      order: decision.moments,
+      rows: new Map((decision.changes ?? []).map(({ name, to }) => [name, to])),
+      said: [
+        ...(pick && shown.sheet.ask ? [`${shown.sheet.ask} ${pick.title}`] : []),
+        ...(decision.note ? [decision.note] : []),
+        ...answer.notes.map((one) => noteLine(one, shown)),
+      ],
+    });
+  };
+  /** The sketches by the names the team knows, where the sheet still has them. */
+  const asWritten = (moments: NonNullable<Sheet["moments"]>) => {
+    const own = drafts.moments();
+    return moments.map((one) => {
+      const file = own.find(({ title }) => title === one.title)?.file;
+      return file ? { ...one, file } : one;
+    });
+  };
+
+  const decide: StepsFilm["decide"] = (
+    gate,
+    { verdict, note, pick, round, changes = [], moments },
+  ) => {
     const step = STEP_IDS.find((id) => gateOf(id) === gate);
     if (!step) throw new RefusalError({ error: "not_found", message: `no step ${gate}` });
     const name = STEP_NAMES[step];
@@ -712,20 +796,26 @@ export function openStepsFilm(options: StepsFilmOptions): {
       throw early(`${name} was shown again since you opened it. Look at it, then answer.`);
     }
     const rows = rowChanges(step, shown.sheet, changes);
+    const order = ordered(shown.sheet, moments);
     if (verdict === "approve") {
       // The app takes his words for a pick, until one of the answers is what the film is made from.
       const own = notesOn(step, shown.round).find((n) => n.where.at?.ask)?.text;
       const words = step === "looks" || step === "moment" ? undefined : (note ?? own);
       checkPick(step, shown.sheet, pick, words, () => "Pick one first.");
-    } else if (!note && rows.length === 0 && notesOn(step, shown.round).length === 0) {
+    } else if (!note && !order && rows.length === 0 && notesOn(step, shown.round).length === 0) {
       throw refuse("Say what to change, in a few words or in a note.");
     }
     const choice = {
       ...{ note, pick, from: "app" as const },
       ...(rows.length > 0 ? { changes: rows } : {}),
+      ...(order ? { moments: order } : {}),
     };
+    if (step === "plan" && (order || rows.length > 0)) {
+      applyOrder(dir, shown.sheet, order, changes);
+    }
     if (verdict === "changes") return changed(step, choice);
     const answer = decided(step, { ...choice, verdict });
+    toMakers(step);
     // With his yes nothing is shown again: the film has its new shape at once.
     const format = changes.flatMap(({ row, value }) => {
       const it = shown.sheet.rows?.[row - 1];
@@ -784,7 +874,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
     if (at?.find !== undefined) {
       return kept({ text, where: { ...where, at: onFind(step, at) }, to: "team" });
     }
-    const thing = at?.round ?? at?.answer ?? at?.row ?? at?.ask;
+    if (at?.moment !== undefined && step === "plan" && open === "plan" && at.round === undefined) {
+      const written = drafts.moments().length;
+      if (at.moment > written) throw refuse("That moment is not in the plan any more.");
+      return kept({ text, where: { ...where, at: { step, moment: at.moment } }, to: "team" });
+    }
+    const thing = at?.moment ?? at?.round ?? at?.answer ?? at?.row ?? at?.ask;
     if (thing === undefined && !place) {
       return kept({ text, where: { ...where, at: { step } }, to: "team" });
     }
@@ -829,6 +924,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const what = page ? "The film plan" : STEP_NAMES[step];
       if (at.row > rows) throw refuse(`${what} has ${rows} rows, and no row ${at.row}.`);
     }
+    const { moments } = shown.sheet;
+    if (at?.moment !== undefined && at.moment > (moments?.length ?? 0)) {
+      throw refuse(`${STEP_NAMES[step]} has no moment ${at.moment}.`);
+    }
     if (at?.ask && !(shown.sheet.ask && shown.sheet.answers)) {
       throw refuse(`${STEP_NAMES[step]} asks no question.`);
     }
@@ -838,7 +937,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
         : m.path === shown.sheet.answers?.find((a) => a.id === answer)?.file,
     );
     const end = where.range?.[1] ?? where.time;
-    if (end !== undefined && (media?.seconds === undefined || end > media.seconds + 0.05)) {
+    // A plan has no clip, and its seconds may be those of an order that he made himself.
+    if (end !== undefined && !moments && (!media?.seconds || end > media.seconds + 0.05)) {
       throw refuse("That second lies outside what is shown.");
     }
     const { region } = where;
@@ -906,6 +1006,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
       }
       places.push(`on row ${at.row}${moment ? ` (${moment})` : ""}`);
     }
+    if (at?.moment) {
+      const own = (sheet?.moments ?? drafts.moments())[at.moment - 1];
+      places.push(`on moment ${at.moment}${own ? ` (${own.title})` : ""}`);
+    }
     if (at?.answer) {
       places.push(
         `on ${at.answer}: ${sheet?.answers?.find((a) => a.id === at.answer)?.title ?? ""}`,
@@ -968,10 +1072,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
   };
 
   const { table } = finds;
+  const draft: StepsFilm["draft"] = async () => {
+    const cur = current();
+    return cur?.step === "plan" && cur.state !== "waiting" ? drafts.read() : undefined;
+  };
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, beganAt },
+      ...{ toMake, fill, table, draft, beganAt },
     },
     process,
   };

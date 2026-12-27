@@ -108,6 +108,23 @@ export const SheetAsked = z
   });
 export type SheetAsked = z.infer<typeof SheetAsked>;
 
+export const MOMENTS_MAX = 20;
+export const MomentSeconds = z.number().positive().max(600);
+
+/** One moment of the film: what one sees and hears in its seconds, with a quick grey sketch of it. */
+export const SheetMoment = z.strictObject({
+  title: TextLine.max(40),
+  seconds: MomentSeconds,
+  file: FilePath,
+  see: TextLine.max(300),
+  hear: TextLine.max(300).optional(),
+  /** How it turns into the next one. */
+  becomes: TextLine.max(300).optional(),
+  /** The big moment. */
+  big: z.literal(true).optional(),
+});
+export type SheetMoment = z.infer<typeof SheetMoment>;
+
 /** The sheet of every step. The engine says which fields and how many answers a step takes. */
 export const Sheet = z.strictObject({
   /** What the user reads first, in plain words; Markdown. */
@@ -127,7 +144,11 @@ export const Sheet = z.strictObject({
    */
   title: TextLine.max(200).optional(),
   format: FormatId.optional(),
-  /** Film Plan: the page that holds the film in rows. */
+  /** Film Plan: the film from its first second to its last. */
+  moments: z.array(SheetMoment).min(3).max(MOMENTS_MAX).optional(),
+  /** Film Plan: the song or the voice, cut to the moments: it begins with the film. */
+  sound: FilePath.optional(),
+  /** Film Plan: the page of a plan that the user brought, or of an earlier framevise. */
   page: FilePath.optional(),
   /** Look: the same clips settle the big moment too. */
   alsoMoment: z.boolean().optional(),
@@ -154,6 +175,17 @@ export const ShownMedia = z.strictObject({
   again: z.int().positive().optional(),
 });
 export type ShownMedia = z.infer<typeof ShownMedia>;
+
+/** The film plan while the Director still writes it: what of its sheet can be read already. */
+export const PlanDraft = z.strictObject({
+  say: Words.optional(),
+  rows: z.array(SheetRow).max(6).optional(),
+  moments: z.array(SheetMoment).max(MOMENTS_MAX),
+  sound: FilePath.optional(),
+  /** Those of its files that are there. */
+  media: z.array(ShownMedia),
+});
+export type PlanDraft = z.infer<typeof PlanDraft>;
 
 /**
  * What a step showed the user in one round. Every path in it is of a copy in `shown/<step>/<n>/`,
@@ -194,6 +226,8 @@ export const NoteAt = z.strictObject({
   answer: Slug.optional(),
   /** A row of the sheet, or of the film plan's table, from 1; its head is not counted. */
   row: z.int().positive().optional(),
+  /** A moment of the film plan, from 1. */
+  moment: z.int().positive().optional(),
   /** The sheet's one question. */
   ask: z.literal(true).optional(),
   /** While the team works: one of the pictures and clips it saved (`RoomWork.files`). */

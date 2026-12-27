@@ -27,6 +27,12 @@ const look = (id: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One line.", "file": "tests/${id}.mp4", ` +
   `"colours": ["#1f35f2", "#fbf0dc"], "letters": "tests/${id}-letters.png" }`;
 
+/** One moment of the film plan. */
+export const MOMENT =
+  '{ "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.svg", ' +
+  '"see": "Pieces of a page fall into a heap.", "hear": "A quiet start.", ' +
+  '"becomes": "The heap falls away." }';
+
 export const STEPS: Record<StepId, StepOf> = {
   intent: {
     skill: "fv-intent",
@@ -50,10 +56,12 @@ export const STEPS: Record<StepId, StepOf> = {
   },
   plan: {
     skill: "fv-plan",
-    gets: "the film in rows, on one page",
-    who: [],
-    jobs: [],
-    example: sheet('"page": "plan.md", "ask": "Do I make it like this?"'),
+    gets: "the whole film as quick grey sketches with their seconds, on the time of its song",
+    who: ["fv-art-director", "fv-sound-maker"],
+    jobs: PICTURE,
+    example:
+      '{ "say": "The film in one sentence.", "rows": [{ "name": "Length", "value": "42 seconds" }], ' +
+      `"moments": [${MOMENT}, …], "sound": "tried/song-cut.wav" }`,
   },
   looks: {
     skill: "fv-tests",

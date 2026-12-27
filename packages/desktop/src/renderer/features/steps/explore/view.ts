@@ -17,6 +17,8 @@ export const WHOLE = 1.25;
 const NEAR = 4;
 const FAR = 0.2;
 const GO_MS = 360;
+/** What stays free around what is shown whole. */
+const EDGE = 32;
 
 export interface Eye {
   now(): View;
@@ -79,7 +81,7 @@ export function openEye(kept: View | undefined, keep: (view: View) => void): Eye
 }
 
 /** What `read` says of the view; a component is drawn again only when that changes. */
-export function useEye<T extends number | boolean>(eye: Eye, read: (view: View) => T): T {
+export function useEye<T extends number | boolean | string>(eye: Eye, read: (view: View) => T): T {
   const now = () => read(eye.now());
   return useSyncExternalStore(eye.hear, now, now);
 }
@@ -93,11 +95,10 @@ export function zoomed({ x, y, z }: View, by: number, px: number, py: number): V
 
 /** The view that shows `box` whole in a part of `w` by `h`, never nearer than `most`. */
 export function fit(box: Box, w: number, h: number, most = WHOLE): View {
-  const edge = 32;
-  const z = near(Math.min(most, (w - 2 * edge) / box.w, (h - 2 * edge) / box.h));
+  const z = near(Math.min(most, (w - 2 * EDGE) / box.w, (h - 2 * EDGE) / box.h));
   return {
     x: (w - box.w * z) / 2 - box.x * z,
-    y: Math.max(edge, (h - box.h * z) / 2) - box.y * z,
+    y: Math.max(EDGE, (h - box.h * z) / 2) - box.y * z,
     z,
   };
 }
@@ -106,14 +107,13 @@ export function fit(box: Box, w: number, h: number, most = WHOLE): View {
 export const READS = WHOLE / 2;
 
 /**
- * Where the table begins for one who never moved it: at its corner, where the first things lie. What
- * has grown out to the left of that would not be seen: then all of it is in sight.
+ * Where the table begins for one who never moved it: at its corner, as near as all of it can be
+ * seen. Where that would be too far to read, only its corner is in sight.
  */
 export function opening(all: Box, w: number, h: number, first: number): View {
   const corner = { x: 0, y: 0, z: Math.min(WHOLE, Math.max(1, w / first)) };
-  if (all.x >= 0) return corner;
-  const whole = fit(all, w, h, corner.z);
-  return whole.z < READS ? corner : whole;
+  const { z } = fit(all, w, h, corner.z);
+  return z < READS ? corner : { x: EDGE - all.x * z, y: EDGE - all.y * z, z };
 }
 
 /** Moves `view` just as far as `box` needs to be seen. */
@@ -129,6 +129,19 @@ export function into({ x, y, z }: View, box: Box, w: number, h: number): View {
     y: y + by(y + box.y * z, box.h * z, h),
     z,
   };
+}
+
+/** The edge of the window's part behind which most of `box` lies; undefined where he sees it. */
+export function edgeOf({ x, y, w, h }: Box, view: View, wide: number, high: number) {
+  const { z } = view;
+  const [left, top] = [view.x + x * z, view.y + y * z];
+  const seen = (from: number, size: number, room: number) =>
+    Math.max(0, Math.min(from + size, room) - Math.max(from, 0)) / Math.min(size, room);
+  const across = seen(left, w * z, wide);
+  const down = seen(top, h * z, high);
+  if (across * down >= 0.5) return undefined;
+  if (across <= down) return left < 0 ? "left" : "right";
+  return top < 0 ? "up" : "down";
 }
 
 /** Never lets all of it slip out of sight. */

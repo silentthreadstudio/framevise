@@ -350,10 +350,18 @@ test("the Director's commands lead a film through Intent, Explore and Film Plan"
     assert.match(answered.stdout, /Explore: yes, in the chat\.\nThe user picked b: Way b\n/);
     assert.match(answered.stdout, /The user's words: b please/);
 
-    const row = "| 0-2 | The rain | an umbrella | it rains, so he runs | drops |";
-    const head = "| Seconds | Moment | We see | Why it happens | We hear |\n|---|---|---|---|---|";
-    put("plan.md", `${head}\n${row}\n${row}\n${row}\n`);
-    put("show/plan.json", { say: "The film.", page: "plan.md" });
+    const moment = (n: number) => ({
+      ...{ title: `Moment ${n}`, seconds: 2, see: "An umbrella.", file: `tried/plan-${n}.svg` },
+      ...(n === 2 ? { big: true } : {}),
+    });
+    mkdirSync(join(root, "lio", "tried"), { recursive: true });
+    for (const n of [1, 2, 3])
+      put(
+        `tried/plan-${n}.svg`,
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"></svg>',
+      );
+    const rows = [{ name: "Length", value: "6 seconds" }];
+    put("show/plan.json", { say: "The film.", rows, moments: [1, 2, 3].map(moment) });
     const plan = await run("show", "plan");
     assert.equal(plan.code, 0, plan.stdout);
     await said("go");

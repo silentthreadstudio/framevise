@@ -28,6 +28,8 @@ export interface Thing {
   kind: Group;
   title: string;
   line?: string | undefined;
+  /** All that is to say of it: he reads it when he opens the thing. */
+  text?: string | undefined;
   by?: string | undefined;
   source?: string | undefined;
   licence?: string | undefined;
@@ -36,6 +38,8 @@ export interface Thing {
   use?: readonly [number, number] | undefined;
   failed?: string | undefined;
   files: readonly ThingFile[];
+  /** What is seen is only its page's own picture: the thing itself is there. */
+  elsewhere?: boolean | undefined;
   /** Changes with its files, which the team may still make better. */
   version: string;
   mark?: Exclude<FindMark, "none"> | undefined;
@@ -91,12 +95,18 @@ export const soundOf = ({ files }: Pick<Thing, "files">) =>
 export const fontOf = ({ files }: Pick<Thing, "files">) =>
   files.find(({ path }) => /\.(ttf|otf|woff2?)$/i.test(path));
 
-function ofFind({ id, find, media, at, first, mark, gone }: RoomFind): Thing {
+function ofFind({ id, find, media, preview, at, first, mark, gone }: RoomFind): Thing {
   const { file, more, ...rest } = find;
   return {
     ...rest,
-    ...{ id, first, mark, gone, version: at, found: true },
-    files: media.map(fileOf),
+    ...{ id, first, mark, gone, found: true },
+    ...(media.length === 0 && preview
+      ? {
+          ...{ files: [fileOf(preview)], version: `${at} ${preview.path}`, elsewhere: true },
+          // The picture is the page's own, whatever may be done with the thing itself.
+          licence: find.licence ?? "Only to look at",
+        }
+      : { files: media.map(fileOf), version: at }),
   };
 }
 

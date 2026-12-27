@@ -90,39 +90,18 @@ module.exports = async ({ app, win }) => {
     "Intent, as the Director hears it",
   );
 
-  // The plan: the row he presses in the app is the row that the Director is told.
+  // The plan in moments: what he writes on it goes to the Director.
   await opened("table", "plan");
-  await js("document.querySelector('#row-4 .plan-cell p').click()");
-  await until(writing, "the bar on row 4");
+  await js("document.querySelector('.bar-write').click()");
+  await until(writing, "the bar on the plan");
   await type("Leave the light on.");
   await key("Enter");
-  same(
-    await js("document.querySelector('#row-4').textContent.includes('It sleeps')"),
-    true,
-    "row 4",
-  );
   await send("change");
   same(
     await heard("table"),
-    ["Film Plan: change this, in the app.", "Note on row 4 (It sleeps): Leave the light on."],
-    "a note on a row, as the Director hears it",
+    ["Film Plan: change this, in the app.", "The user's words: Leave the light on."],
+    "a note on the plan, as the Director hears it",
   );
-  // The words of a row do not come through the head of the table when it scrolls.
-  for (const top of [340, 372, 430]) {
-    await js(`scrollTo(0, ${top})`);
-    const through = await js(`(() => {
-      const { left, right, top, bottom } = document.querySelector('.plan-head').getBoundingClientRect();
-      const under = [];
-      for (let x = left + 4; x < right - 4; x += 40) {
-        for (const y of [top + 2, (top + bottom) / 2, bottom - 2]) {
-          if (!document.elementFromPoint(x, y)?.closest('.plan-head')) under.push([x, y]);
-        }
-      }
-      return under;
-    })()`);
-    same(through, [], "what is seen through the head of the plan");
-  }
-  await picture("plan-scrolled-1200", 1200);
 
   // Three looks as pictures: a place on one, without a second.
   await make("looks");

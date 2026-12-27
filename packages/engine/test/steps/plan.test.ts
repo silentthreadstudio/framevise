@@ -1,0 +1,154 @@
+/** The film plan in moments: what is refused, what is there while it is written, and his own order. */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import { momentChanges, putMoment, type SheetMoment } from "@framevise/spec";
+import { MOMENTS, png, refusal, rig } from "./rig.ts";
+
+type Rig = Awaited<ReturnType<typeof rig>>;
+let r: Rig;
+beforeEach(async () => {
+  r = await rig();
+  await r.begin();
+  await r.through("intent");
+  await r.through("explore");
+});
+afterEach(() => r.close());
+
+const plan = () => ({ film: r.dir, step: "plan" }) as const;
+const page = (path: string) => readFileSync(join(r.dir, path), "utf8");
+const own = () => JSON.parse(page("show/plan.json"));
+
+describe("the film plan", () => {
+  test("is refused without its sketches, one big moment and its real length", async () => {
+    r.sheet("plan", {
+      rows: [{ name: "Duración", kind: "length", value: "30 segundos" }],
+      moments: MOMENTS.map(({ big: _, ...one }) => one),
+    });
+    const said = await refusal(r.client.stepShow(plan()));
+    assert.match(said, /One of the moments is the big one/);
+    assert.match(
+      said,
+      /last 9 seconds together, and "Duración" says 30 segundos\. Write: "value": "9 segundos"/,
+    );
+    r.put("show/plan.json", JSON.stringify({ say: "The film.", page: "plan.md" }));
+    assert.match(await refusal(r.client.stepShow(plan())), /Write: "moments": \[\{ "title"/);
+    const shots = MOMENTS.map(({ see, ...one }) => ({ ...one, "we see": see }));
+    r.put("show/plan.json", JSON.stringify({ say: "The film.", moments: shots }));
+    assert.match(
+      await refusal(r.client.stepShow(plan())),
+      /number 1: there is no "we see"\. Write: "see"/,
+    );
+    r.sheet("plan", { moments: MOMENTS.map((one) => ({ ...one, file: "tried/plan-1.png" })) });
+    assert.match(await refusal(r.client.stepShow(plan())), /1 and 2 have the same sketch/);
+  });
+
+  test("is there while it is written, a moment as soon as it can be read, and can be written on", async () => {
+    const draft = async () =>
+      (await r.app("films/lio")).body.draft as { moments: SheetMoment[]; media: unknown[] };
+    assert.equal(await draft(), undefined);
+    r.put(
+      "show/plan.json",
+      JSON.stringify({ moments: [...MOMENTS.slice(0, 2), { title: "Half" }] }),
+    );
+    r.put("tried/plan-1.png", png());
+    const now = await draft();
+    assert.deepEqual(
+      now.moments.map(({ title }) => title),
+      ["The rain", "The run"],
+    );
+    assert.deepEqual(now.media, [{ path: "tried/plan-1.png", w: 16, h: 9 }]);
+    const note = (moment: number) =>
+      r.app("notes", { film: "lio", text: "Colder", at: { step: "plan", moment } });
+    assert.equal((await note(2)).status, 200);
+    assert.equal((await note(3)).status, 422);
+    // Drawn as another kind of picture than the sheet says, it is still the sketch.
+    r.put(
+      "tried/plan-2.svg",
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"></svg>',
+    );
+    const drawn = await draft();
+    assert.equal(drawn.moments[1]?.file, "tried/plan-2.svg");
+    assert.deepEqual(drawn.media[1], { path: "tried/plan-2.svg", w: 160, h: 90 });
+    const beside = { file_path: join(r.dir, "..", "tried", "plan-3.svg"), content: "<svg/>" };
+    assert.match(
+      await r.host.may("Write", beside, { who: "helper", agent: "fv-art-director" }),
+      /saved in its own folder: .*lio\/tried\/plan-3\.svg/,
+    );
+    assert.match(await r.host.bash("framevise next"), /^$/);
+  });
+
+  test("goes on in his order: his list tells old and new, and sheet and page have it", async () => {
+    await r.show("plan", {
+      ask: "The last words?",
+      answers: [
+        { id: "a", title: "Good night", suggested: true },
+        { id: "b", title: "None" },
+      ],
+    });
+    const moments = [
+      { of: 1 },
+      { of: 3, moved: true, seconds: 6 },
+      { see: "The rain stops.", seconds: 3 },
+    ];
+    assert.equal(
+      (await r.decide("plan", { verdict: "approve", pick: "a", moments: [{ of: 3 }, { of: 1 }] }))
+        .status,
+      422,
+    );
+    const { status } = await r.decide("plan", { verdict: "approve", pick: "a", moments });
+    assert.equal(status, 200);
+    const said = await r.client.stepWait({ film: r.dir });
+    assert.ok(said.status === "answered");
+    assert.deepEqual(said.answer.lines.slice(2), [
+      "The user changed the moments, and it counts from now on:",
+      "- The gift: moment 2, at 0:02 (it was moment 3, at 0:05)",
+      "- The gift: 6 seconds (it was 4 seconds)",
+      "- The rain stops., a new one: moment 3, at 0:08, 3 seconds: The rain stops.",
+      "- The run: taken out (it was moment 2, at 0:02, 3 seconds)",
+      "show/plan.json has them so already. What is new has no sketch yet.",
+    ]);
+    assert.deepEqual(
+      own().moments.map((m: SheetMoment) => [m.seconds, m.file]),
+      [
+        [2, "tried/plan-1.png"],
+        [6, "tried/plan-3.png"],
+        [3, "tried/plan-new-1.png"],
+      ],
+    );
+    assert.equal(own().rows[0].value, "11 seconds");
+    const text = page("plan.md");
+    assert.match(text, /- Length: 11 seconds/);
+    assert.match(
+      text,
+      /\| 0:02 to 0:08, 6 seconds \| The gift \(the big moment\) \| Two hands\. \| A song\. \| {2}\| tried\/plan-3\.png \|/,
+    );
+    assert.match(text, /- The last words\? Good night/);
+  });
+
+  test("sent back with his order is written on by the Director as he left it", async () => {
+    await r.show("plan");
+    r.put("plan.md", "By hand.");
+    await r.decide("plan", { verdict: "changes", moments: [{ of: 1 }, { of: 3 }] });
+    assert.deepEqual(
+      own().moments.map((m: SheetMoment) => m.title),
+      ["The rain", "The gift"],
+    );
+    assert.equal(page("plan.md"), "By hand.");
+    const { draft } = (await r.app("films/lio")).body as { draft: { moments: unknown[] } };
+    assert.equal(draft.moments.length, 2);
+  });
+});
+
+test("a moment put back between its neighbours was never moved", () => {
+  const moments = MOMENTS as SheetMoment[];
+  const order = [{ of: 1 }, { of: 2 }, { of: 3 }];
+  const moved = putMoment(order, 2, 0);
+  assert.deepEqual(moved, [{ of: 3, moved: true }, { of: 1 }, { of: 2 }]);
+  assert.deepEqual(
+    momentChanges(moments, moved).map(({ name, to }) => [name, to]),
+    [["The gift", "moment 1, at 0:00"]],
+  );
+  assert.deepEqual(putMoment(moved, 0, 2), order);
+});

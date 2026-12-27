@@ -128,6 +128,7 @@ export function createRoom(options: RoomOptions): Handler {
     await film.steps?.fill();
     // It writes down what is new on the table, so it goes before the journal is read.
     const table = await film.steps?.table();
+    const draft = await film.steps?.draft();
     // The journal is read whole before the walk, which gives way to other requests.
     const submissions = journal.submissions(film.slug);
     const gates = journal.gates(film.slug).map((gate) => {
@@ -158,6 +159,7 @@ export function createRoom(options: RoomOptions): Handler {
         ...(atHand ? { work: atHand } : {}),
         ...(done ? { finished: done } : {}),
         ...(table ? { table } : {}),
+        ...(draft ? { draft } : {}),
         gates: gates.map(({ gate, latest, options }) => {
           const before = submissions.flatMap(({ stage: { id, shown } }) =>
             id === gate.stage && shown ? [shown] : [],
@@ -196,14 +198,16 @@ export function createRoom(options: RoomOptions): Handler {
   };
 
   const decide = async (gateId: string, body: unknown): Promise<GateDecideResponse> => {
-    const { verdict, note, pick, round, changes } = parseRecord(
+    const { verdict, note, pick, round, changes, moments } = parseRecord(
       RoomDecideRequest,
       body,
       "decision",
     );
     const { steps, process } = films.byGate(gateId);
     const words = note?.trim() || undefined;
-    if (steps) return steps.decide(gateId, { verdict, note: words, pick, round, changes });
+    if (steps) {
+      return steps.decide(gateId, { verdict, note: words, pick, round, changes, moments });
+    }
     return process.decide(gateId, verdict, words, pick);
   };
 

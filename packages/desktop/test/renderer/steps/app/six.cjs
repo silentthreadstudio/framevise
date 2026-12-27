@@ -4,7 +4,7 @@
  * answer from `framevise wait`. The user is the hand in the app.
  */
 const { execFile, execFileSync } = require("node:child_process");
-const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { dirname, join } = require("node:path");
 const lib = require("../../screening/app/lib.cjs");
 const hand = require("./hand.cjs");
@@ -161,38 +161,39 @@ module.exports = async ({ app, win }) => {
   same(likes, 1, "the like, as the Director hears it");
 
   await step();
-  put(
-    "plan.md",
-    [
-      "# One Drop",
-      "",
-      "| Seconds | Moment | We see | Why it happens, and what it becomes | We hear |",
-      "|---|---|---|---|---|",
-      "| 0-1 | The drop | a drop | it is heavy, so it falls | a tone |",
-      "| 1-2 | The fall | the sky behind it | it falls, so one looks up | the tone |",
-      "| 2-3 | The street | the drop alone | it is down, so it rests | the tone |",
-      "",
-    ].join("\n"),
-  );
-  await show("plan", { say: "Three seconds.", page: "plan.md" });
+  // The plan is on the film's page while it is written; its sketches and its song come one by one.
+  const tone = join(DIR, "sound/tone.wav");
+  const moments = [
+    { title: "The drop", see: "One drop hangs in the dark.", becomes: "It is heavy, so it falls." },
+    { title: "The fall", see: "The drop falls past the sky.", hear: "The tone.", big: true },
+    { title: "The street", see: "The drop lies alone on the street." },
+  ].map((one, i) => ({ ...one, seconds: 1, file: `tried/plan-${i + 1}.svg` }));
+  const plan = {
+    say: "A drop falls, and one looks up.",
+    rows: [{ name: "Length", value: "3 seconds" }],
+    ...{ moments, sound: "sound/tone.wav" },
+  };
+  put("show/plan.json", JSON.stringify(plan));
+  for (const [i, { file }] of moments.entries()) {
+    put(
+      file,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#ccc"/><circle cx="80" cy="${20 + 25 * i}" r="10" fill="#444"/></svg>`,
+    );
+  }
+  mkdirSync(dirname(tone), { recursive: true });
+  execFileSync("ffmpeg", [
+    ...["-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=3", "-ar", "48000", tone],
+  ]);
+  await show("plan", plan);
   await yes();
   same(await heard(), ["Film Plan: yes, in the app."], "the plan");
+  const written = readFileSync(join(DIR, "plan.md"), "utf8");
+  if (!written.includes("| 0:01 to 0:02, 1 second | The fall (the big moment) |")) {
+    throw new Error(`the plan for the makers: ${written}`);
+  }
 
   await step();
   // Look and big moment: clips of pages, with a sound.
-  const tone = join(DIR, "sound/tone.wav");
-  mkdirSync(dirname(tone), { recursive: true });
-  execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "sine=f=220:d=4",
-    "-ar",
-    "48000",
-    tone,
-  ]);
   const clip = (from, out, ...more) =>
     maker("clip", from, out, "--from", "0", "--to", "3", "--sound", "sound/tone.wav", ...more);
   for (const id of ["a", "b"]) await clip(`tried/${id}.html`, `tests/${id}.mp4`, "--draft");

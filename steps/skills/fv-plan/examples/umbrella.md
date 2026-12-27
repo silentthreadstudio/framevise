@@ -5,14 +5,30 @@
 **The big moment:** it opens inside the hall and knocks everything over (12). **The ending:** the first drop falls, and it stands under it, very still, proud.
 **Form:** 4:5, 26 s, no voice, no song: a clock, its cloth, the rain.
 
-| Seconds | Moment | We see | Why it happens, and what it becomes | We hear |
-|---|---|---|---|---|
-| 0-3 | Quiet | A hall, morning sun on the floor. An umbrella in its stand. It twitches | it heard something we did not, so we look at the door | a clock |
-| 3-8 | It knows | It leans towards the door. Back. Leans again, the stand scrapes | nobody comes, so it gets impatient | scraping, a small rustle |
-| 8-11 | It holds itself | It presses its cloth together. Trembles. Silence | it cannot hold it, so | the clock stops |
-| 11-14 | It opens | The whole hall is full of cloth. The vase falls, letters fly | it sees what it did, so it folds up, slowly | one big wet clap, then pieces |
-| 14-19 | Ashamed | Closed, small, in the corner. The sun goes away on the floor | the light changes, so it looks up | the clock again |
-| 19-26 | Right | The door is open. One drop on the step. It is already outside, open, dry ground in a circle under it | what it knew has happened | one drop, then rain |
+The moments in `show/plan.json`:
+
+```json
+[
+  { "title": "Quiet", "seconds": 3, "file": "tried/plan-1.svg",
+    "see": "A hall, morning sun on the floor. An umbrella in its stand. It twitches.",
+    "becomes": "It heard something we did not, so we look at the door.", "hear": "A clock." },
+  { "title": "It knows", "seconds": 5, "file": "tried/plan-2.svg",
+    "see": "It leans towards the door. Back. Leans again, the stand scrapes.",
+    "becomes": "Nobody comes, so it gets impatient.", "hear": "Scraping, a small rustle." },
+  { "title": "It holds itself", "seconds": 3, "file": "tried/plan-3.svg",
+    "see": "It presses its cloth together. Trembles. Silence.",
+    "becomes": "It cannot hold it any longer.", "hear": "The clock stops." },
+  { "title": "It opens", "seconds": 3, "file": "tried/plan-4.svg", "big": true,
+    "see": "The whole hall is full of cloth. The vase falls, letters fly.",
+    "becomes": "It sees what it did, so it folds up, slowly.", "hear": "One big wet clap, then pieces." },
+  { "title": "Ashamed", "seconds": 5, "file": "tried/plan-5.svg",
+    "see": "Closed, small, in the corner. The sun goes away on the floor.",
+    "becomes": "The light changes, so it looks up.", "hear": "The clock again." },
+  { "title": "Right", "seconds": 7, "file": "tried/plan-6.svg",
+    "see": "The door is open. One drop on the step. It is already outside, open, dry ground in a circle under it.",
+    "becomes": "What it knew has happened.", "hear": "One drop, then rain." }
+]
+```
 
 **Words on screen:** "Tarrow." and, small, "It knows. (a fictional product)".
 **The user's wishes:** opens before the rain: 11 and 19. People laugh: 11 to 19. Looks expensive: the light, the wood, the cloth, all through. They ask how it was made: 11.

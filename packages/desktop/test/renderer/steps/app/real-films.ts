@@ -29,7 +29,7 @@ const sheetOf = (
   const row = one?.answer.gates.find(({ gate }) => gate.stage === step);
   if (!one || !row?.submission?.shown) throw new Error(`no ${film} ${step}`);
   // Where the Director has them, not where the engine keeps its copies.
-  const own = (text: string) => text.replaceAll(`shown/${step}/1/`, step === "plan" ? "" : "made/");
+  const own = (text: string) => text.replaceAll(`shown/${step}/1/`, "made/");
   return {
     sheet: JSON.parse(own(JSON.stringify(row.submission.shown.sheet))),
     files: Object.fromEntries(
@@ -38,6 +38,24 @@ const sheetOf = (
         .map(([path, data]) => [own(path), data]),
     ),
   };
+};
+
+const SKETCH =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><circle cx="80" cy="45" r="30"/></svg>';
+const MOMENTS = [
+  { title: "The street", see: "One lit window in a dark street.", seconds: 10 },
+  { title: "It sleeps", see: "The dough under a cloth, and nothing moves.", seconds: 20 },
+  {
+    title: "The crust opens",
+    see: "The oven window, full of light.",
+    seconds: 12,
+    big: true as const,
+  },
+].map((one, i) => ({ ...one, file: `tried/plan-${i + 1}.svg` }));
+const PLAN: Sheet = {
+  say: "A street waits two nights for a loaf, and the crust opens in silence.",
+  rows: [{ name: "Length", value: "42 seconds" }],
+  moments: MOMENTS,
 };
 
 function film(slug: string) {
@@ -71,7 +89,8 @@ function film(slug: string) {
     await decide("intent", { verdict: "approve", pick: "dough" });
     await invent("explore");
     await decide("explore", { verdict: "approve", pick: "clock" });
-    await invent("plan");
+    for (const { file } of MOMENTS) put(file, SKETCH);
+    await show("plan", PLAN);
   };
   return {
     dir,

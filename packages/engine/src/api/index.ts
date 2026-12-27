@@ -20,6 +20,7 @@ import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../jou
 import { openFinished } from "../steps/finished.ts";
 import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openMaking } from "../steps/making.ts";
+import type { PictureOf } from "../steps/preview.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
@@ -57,6 +58,8 @@ export interface ServeOptions {
   watch?: WatchOptions;
   /** Shows a finished film in the Finder; a test stands in for it. */
   reveal?: (file: string) => Promise<void>;
+  /** Reads the picture that a page shows of itself; the real page when absent. */
+  pictureOf?: PictureOf;
   /**
    * Makes new films in the order before the six steps, whose rules films that began with it still
    * keep: only a test asks for it.
@@ -200,6 +203,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       journal,
       heard: (film) => heardIn(journal, memory, film),
       registry: paths.registry,
+      pictureOf: options.pictureOf,
       onProjectionError: (e) =>
         log(
           `the projection failed; the journal holds the change: ${e instanceof Error ? e.message : e}`,

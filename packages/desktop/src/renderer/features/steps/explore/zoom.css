@@ -38,6 +38,56 @@
   height: 16px;
 }
 
+/* What came out of sight */
+
+.table-edge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--agent);
+  box-shadow: none;
+  color: var(--deck);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table-edge > .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.table-edge:is([data-edge="left"], [data-edge="up"]) > .icon {
+  order: -1;
+}
+
+.table-edge[data-edge="left"] {
+  top: var(--along);
+  left: 12px;
+  translate: 0 -50%;
+}
+
+.table-edge[data-edge="right"] {
+  top: var(--along);
+  right: 12px;
+  translate: 0 -50%;
+}
+
+.table-edge[data-edge="up"] {
+  top: 12px;
+  left: var(--along);
+  translate: -50%;
+}
+
+.table-edge[data-edge="down"] {
+  bottom: 100px;
+  left: var(--along);
+  translate: -50%;
+}
+
 @media (max-width: 760px) {
   .zoom {
     bottom: 92px;
