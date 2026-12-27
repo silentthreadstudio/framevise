@@ -4,6 +4,8 @@
  */
 import {
   type FindMark,
+  type MomentChange,
+  type PlanDraft,
   ROOM_TEXT_MAX,
   type RoomFilmResponse,
   type RoomTable,
@@ -22,11 +24,19 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { RoomClient } from "../../shared/engine/index.ts";
-import { type About, bringBack, isWhole, type Mark, writeMark } from "../../shared/review/draft.ts";
+import {
+  type About,
+  bringBack,
+  isWhole,
+  type Mark,
+  orderChanges,
+  writeMark,
+} from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
 import { looksOf, oneOf, type Thing } from "./explore/things.ts";
 import { counted, lacksPick, onYes, struck, waiting, wider, yesWords } from "./model.ts";
+import { brief, onNow, orderOf, reorder, undo } from "./plan/order.ts";
 import type { BarState } from "./use-pen.ts";
 
 /** How long "Sent" is there to be read. */
@@ -59,14 +69,21 @@ export function NoteBar(props: {
   const [listed, setListed] = useState(false);
   const { writing, marks = [], earlier } = draft;
   const half = writing?.text.trim() ? writing : undefined;
-  const { changes, notes } = counted({ marks });
+  const { order } = draft;
+  const { changes, notes } = counted({ marks, ...(order ? { order } : {}) });
+  const waitingNow = changes + notes;
   const waits = changes > 0 && notes === 0 ? "change" : "note";
-  const list = listed && !open && marks.length + earlier.length > 0;
+  const list = listed && !open && waitingNow + earlier.length > 0;
   const hint = useId();
   const off = !online || sending;
   const team = turn === "team";
-  const sheetOf = (mark: About) =>
-    detail.gates.find(({ gate }) => gate.stage === mark.at.step)?.submission?.shown;
+  const sheetOf = (mark: About): Pick<Shown, "sheet" | "media"> | undefined => {
+    // A moment is also one of the plan that is being written.
+    if (mark.at.moment !== undefined && detail.draft) return written(detail.draft);
+    return detail.gates.find(({ gate }) => gate.stage === mark.at.step)?.submission?.shown;
+  };
+  const moments = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown
+    ?.sheet.moments;
 
   // The keyboard goes where the words go, after those that are there.
   const key = writing?.key;
@@ -82,7 +99,9 @@ export function NoteBar(props: {
   const back = () => {
     // Space and the arrows are the player's again at once; elsewhere the bar keeps the keyboard.
     requestAnimationFrame(() => {
-      const player = document.querySelector<HTMLElement>(".watch");
+      const player = document.querySelector<HTMLElement>(
+        '.watch, .moment-key[aria-pressed="true"]',
+      );
       (player ?? box.current?.querySelector<HTMLElement>(".bar-write"))?.focus({
         preventScroll: true,
       });
@@ -131,7 +150,14 @@ export function NoteBar(props: {
     />
   );
   const onWhat = (mark: About) =>
-    isWhole(mark) ? (team ? "To the team" : "On the whole film") : `On ${mark.on ?? "this"}`;
+    // Its second may be another by now: he moved it, or one before it.
+    mark.at.moment !== undefined && moments && order
+      ? `On ${onNow(moments, order.put, { of: mark.at.moment, time: mark.time })}`
+      : isWhole(mark)
+        ? team
+          ? "To the team"
+          : "On the whole film"
+        : `On ${mark.on ?? "this"}`;
   const said = useSaid(bar, detail);
   // The button he sent it with is gone: the keyboard stays here.
   const told = useRef<HTMLParagraphElement>(null);
@@ -188,9 +214,9 @@ export function NoteBar(props: {
           </button>
         )}
         {size && <Place mark={writing} size={size} onPlace={point} />}
-        {marks.length > 0 && (
+        {waitingNow > 0 && (
           <Count
-            n={marks.length}
+            n={waitingNow}
             of={waits}
             open={false}
             onPress={() => {
@@ -201,6 +227,7 @@ export function NoteBar(props: {
         )}
         <Words
           field={field}
+          asks={writing.fresh === undefined ? undefined : "What do we see?"}
           label={`Your note ${wide && team ? "to the team" : onWhat(writing).replace(/^O/, "o")}`}
           hint={hint}
           text={writing.text}
@@ -224,7 +251,7 @@ export function NoteBar(props: {
   const lacks = shown && lacksPick(step, shown.sheet, draft);
   const answers = turn === "answer" || turn === "change";
   const news = turn === "elsewhere" || bar.news;
-  const plain = draft.earlier.length + marks.length === 0;
+  const plain = draft.earlier.length + waitingNow === 0;
   // Before the first thing is shown he adds to his idea.
   const first = team && step === "intent" && !shown;
   const says = first
@@ -258,6 +285,15 @@ export function NoteBar(props: {
       above={
         list && (
           <List
+            order={
+              order && moments
+                ? {
+                    changes: orderChanges({ order }),
+                    onUndo: (change) =>
+                      update((d) => reorder(d, moments, undo(orderOf(d, moments), change))),
+                  }
+                : undefined
+            }
             marks={marks}
             earlier={earlier}
             about={about}
@@ -299,7 +335,7 @@ export function NoteBar(props: {
           )}
           {!plain && !thing && (
             <Count
-              n={marks.length}
+              n={waitingNow}
               of={waits}
               before={earlier.length}
               open={list}
@@ -328,7 +364,7 @@ export function NoteBar(props: {
             </button>
           )}
           {list && <span className="bar-gap" />}
-          {answers && !thing && !aside && marks.length > 0 && (
+          {answers && !thing && !aside && waitingNow > 0 && (
             <Button className="bar-change" disabled={off} onClick={send("changes")}>
               Change this
             </Button>
@@ -418,6 +454,8 @@ function Count(props: { n: number; of: string; before?: number; open: boolean; o
 
 function Words(props: {
   field: React.RefObject<HTMLTextAreaElement | null>;
+  /** What stands in the empty field. */
+  asks?: string | undefined;
   label: string;
   hint: string;
   text: string;
@@ -431,7 +469,7 @@ function Words(props: {
       className="bar-text"
       aria-label={props.label}
       aria-describedby={props.hint}
-      placeholder="What should change?"
+      placeholder={props.asks ?? "What should change?"}
       rows={1}
       maxLength={ROOM_TEXT_MAX}
       value={props.text}
@@ -480,22 +518,36 @@ function Press(props: { thing: Thing; onMark(mark: FindMark): void; url(path: st
   );
 }
 
+const written = ({ media, ...sheet }: PlanDraft): Pick<Shown, "sheet" | "media"> => ({
+  sheet: { ...sheet, say: sheet.say ?? "" },
+  media,
+});
+
 /** The picture or clip that a note is on. */
-function fileFor({ at }: About, shown: Shown | undefined, table?: RoomTable) {
+function fileFor(
+  { at }: About,
+  shown: Pick<Shown, "sheet" | "media"> | undefined,
+  table?: RoomTable,
+) {
   if (at.find) {
     const media = table?.finds.find(({ id }) => id === at.find)?.media;
     return media?.find(({ w }) => w);
   }
-  const path = at.answer
-    ? shown?.sheet.answers?.find(({ id }) => id === at.answer)?.file
-    : at.row
-      ? undefined
-      : shown?.sheet.file;
+  const path = at.moment
+    ? shown?.sheet.moments?.[at.moment - 1]?.file
+    : at.answer
+      ? shown?.sheet.answers?.find(({ id }) => id === at.answer)?.file
+      : at.row
+        ? undefined
+        : shown?.sheet.file;
   return shown?.media.find((one) => one.path === path);
 }
 
 /** The size of the picture a place can be marked on. */
-function pictureOf(mark: About, shown: Shown | undefined): Size | undefined {
+function pictureOf(
+  mark: About,
+  shown: Pick<Shown, "sheet" | "media"> | undefined,
+): Size | undefined {
   const { w, h } = fileFor(mark, shown) ?? {};
   // Only the steps that are watched have a picture to point at.
   const watched = ["looks", "moment", "cut"].includes(mark.at.step);
@@ -596,6 +648,8 @@ function Place(props: { mark: Mark; size: Size; onPlace(region: Mark["region"]):
 }
 
 function List(props: {
+  /** What he changed of the film plan. */
+  order: { changes: MomentChange[]; onUndo(change: MomentChange): void } | undefined;
   marks: readonly Mark[];
   earlier: BarState["draft"]["earlier"];
   about(mark: Mark): ReactNode;
@@ -609,6 +663,34 @@ function List(props: {
   return (
     <div className="bar-list">
       <ul aria-label="Your notes">
+        {props.order?.changes.map((change) => {
+          const { on, was, now } = brief(change);
+          return (
+            <li key={`${change.what}-${change.of}`} data-change="">
+              <span className="bar-on">
+                <span dir="auto">{on}</span>
+              </span>
+              <p dir="auto">
+                {was && (
+                  <>
+                    <s>
+                      <span className="sr-only">not </span>
+                      {struck(was, now)}
+                    </s>{" "}
+                  </>
+                )}
+                {now}
+              </p>
+              <Button
+                className="bar-again"
+                aria-label={`Undo: ${on}, ${now}`}
+                onClick={() => props.order?.onUndo(change)}
+              >
+                Undo
+              </Button>
+            </li>
+          );
+        })}
         {marks.map((mark) =>
           mark.was !== undefined ? (
             <li key={mark.key} data-change="">

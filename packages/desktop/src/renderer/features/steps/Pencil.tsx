@@ -4,7 +4,11 @@ import { Button, Icon } from "../../shared/ui/index.ts";
 import type { Pen } from "./use-pen.ts";
 
 const same = (a: NoteAt, b: NoteAt | undefined) =>
-  a.step === b?.step && a.answer === b.answer && a.row === b.row && a.ask === b.ask;
+  a.step === b?.step &&
+  a.answer === b.answer &&
+  a.row === b.row &&
+  a.moment === b.moment &&
+  a.ask === b.ask;
 
 export const noteId = ({ answer, row }: NoteAt) => `note-${answer ?? row}`;
 

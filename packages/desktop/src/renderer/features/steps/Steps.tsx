@@ -46,6 +46,7 @@ import {
 } from "./model.ts";
 import { NoteBar } from "./NoteBar.tsx";
 import { PlanPage } from "./PlanPage.tsx";
+import { Plan } from "./plan/Plan.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import { type Pen, usePen } from "./use-pen.ts";
@@ -79,7 +80,7 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
   const waits =
     detail.data?.stage === step &&
     (step === "intent" ||
-      (step === "explore" && !asksNow(detail.data, gateId)) ||
+      ((step === "explore" || step === "plan") && !asksNow(detail.data, gateId)) ||
       misses(detail.data, gateId));
   useEffect(() => {
     if (!waits) return;
@@ -154,7 +155,11 @@ export function StepView(props: StepViewProps) {
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
   const open = detail.stage === step;
   const table = step === "explore" && (here ? open || Boolean(sheet?.answers) : open);
-  const two = table || (step === "intent" && (here ? sheet && isPaned(sheet) : open));
+  /** The film in moments; a plan of an earlier framevise is a page, and is read as one. */
+  const plan =
+    step === "plan" &&
+    (sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
+  const two = table || plan || (step === "intent" && (here ? sheet && isPaned(sheet) : open));
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
   const { things, mark } = useMarks(all, own);
@@ -212,6 +217,8 @@ export function StepView(props: StepViewProps) {
           aside={aside}
           onAside={setAside}
         />
+      ) : plan ? (
+        <Plan key={detail.film} {...props} {...{ detail, row: here, draft, update, pen }} />
       ) : two ? (
         here ? (
           <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
