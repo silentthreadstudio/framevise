@@ -337,17 +337,22 @@ export type ImportResponse = z.infer<typeof ImportResponse>;
  */
 export const IDEA_MAX = 128 * 1024;
 
+/** What draws a new film's pages: framevise itself, or HyperFrames. */
+export const PagesBy = z.enum(["own", "hyperframes"]);
+export type PagesBy = z.infer<typeof PagesBy>;
+
 /**
  * `framevise new <slug>`: the engine makes the film folder `<root>/<slug>`, which must not exist
  * yet or be empty, and registers it in film mode. `idea` is the user's own words, written to
  * `idea.md` as given; without it the file is empty. `format` is the one format the film starts
- * with; without it that is 9:16.
+ * with; without it that is 9:16. `pages` says what draws its pages; without it framevise does.
  */
 export const NewFilmRequest = z.strictObject({
   slug: Slug,
   root: AbsolutePath,
   idea: z.string().max(IDEA_MAX).optional(),
   format: FormatId.optional(),
+  pages: PagesBy.optional(),
 });
 export type NewFilmRequest = z.infer<typeof NewFilmRequest>;
 

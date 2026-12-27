@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe } from "node:test";
+import { DEFAULT_HYPERFRAMES_VERSION, DEFAULT_PAGE_VERSION } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { createApi } from "../../src/api/server.ts";
 import { enginePaths, registerFilm } from "../../src/client/index.ts";
@@ -125,6 +126,20 @@ describe("POST /v0/films/new", () => {
       assert.equal(next.body.stage, "research", JSON.stringify(next.body));
     });
   }
+
+  test("has framevise draw the film's pages itself, and HyperFrames only when asked to", async () => {
+    const pins = [];
+    for (const [slug, pages] of [["plain"], ["own", "own"], ["older", "hyperframes"]] as const) {
+      const r = await make({ slug, ...(pages ? { pages } : {}) });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      pins.push(readFilm(join(root, slug)).film.runners);
+    }
+    assert.deepEqual(pins, [
+      { page: DEFAULT_PAGE_VERSION },
+      { page: DEFAULT_PAGE_VERSION },
+      { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+    ]);
+  });
 
   test("a 4:5 film holds text to a phone's floor and keeps the feed's frame clear", async () => {
     assert.equal((await make({ format: "4x5" })).status, 200);

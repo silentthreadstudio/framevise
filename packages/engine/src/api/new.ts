@@ -13,10 +13,14 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "
 import { basename, dirname, join } from "node:path";
 import {
   DEFAULT_HYPERFRAMES_VERSION,
+  DEFAULT_PAGE_VERSION,
   type Format,
   type FormatId,
   type NewFilmRequest,
   type NewFilmResponse,
+  type PagesBy,
+  type ProcessDefinition,
+  type Runners,
   type WindowedFilm,
 } from "@framevise/spec";
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
@@ -37,13 +41,24 @@ export interface NewFilmOptions {
   log: (message: string) => void;
 }
 
+/** What draws a new film's pages when nothing is said of it. */
+const PAGES: PagesBy = "own";
+
+/** What a new film pins and the steps it goes, by what draws its pages. */
+const KINDS: Record<PagesBy, { runners: Runners; steps: () => ProcessDefinition }> = {
+  own: { runners: { page: DEFAULT_PAGE_VERSION }, steps: stageGraph },
+  hyperframes: { runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION }, steps: stageGraph },
+};
+
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function newFilm(
-  { slug, root, idea, format = "9x16" }: NewFilmRequest,
+  { slug, root, idea, format = "9x16", pages = PAGES }: NewFilmRequest,
   { journal, films, home, log }: NewFilmOptions,
 ): NewFilmResponse {
-  refuseLongSlug(slug);
+  const { runners, steps } = KINDS[pages];
+  const definition = steps();
+  refuseLongSlug(slug, definition);
   const dir = filmFolder(slug, root);
   refuseTaken(slug, dir, { journal, films, home });
 
@@ -56,11 +71,11 @@ export function newFilm(
     throw refuse(`${dir} cannot be made (${String(codeOf(e))})`);
   }
   try {
-    write(dir, "film.json", `${JSON.stringify(skeleton(slug, format), null, 2)}\n`);
+    write(dir, "film.json", `${JSON.stringify(skeleton(slug, format, runners), null, 2)}\n`);
     write(dir, "idea.md", idea ?? "");
     readFilm(dir);
     try {
-      registerFilm({ dir, definition: stageGraph() }, home);
+      registerFilm({ dir, definition }, home);
     } catch (e) {
       throw refuse(e instanceof Error ? e.message : String(e));
     }
@@ -105,8 +120,8 @@ function listed(folder: string): string[] {
  * Refuses a slug whose gate ids would be too long, naming it: the film would be registered and
  * never load. It also keeps the folder's name within what a volume takes.
  */
-function refuseLongSlug(slug: string): void {
-  for (const { gate } of stageGraph().stages) {
+function refuseLongSlug(slug: string, { stages }: ProcessDefinition): void {
+  for (const { gate } of stages) {
     if (!gate) continue;
     try {
       gateId(slug, gate);
@@ -273,7 +288,7 @@ const NEW_FORMATS: Record<FormatId, { root: string; format: Format }> = {
  * The `film.json` a new film starts from, designed in one format; others are added on request. The
  * schema needs a beat or a window, so it has one placeholder window. It lists no source yet.
  */
-function skeleton(slug: string, id: FormatId): WindowedFilm {
+function skeleton(slug: string, id: FormatId, runners: Runners): WindowedFilm {
   const { root, format } = NEW_FORMATS[id];
   return {
     $schema: "film.v0.json",
@@ -281,7 +296,7 @@ function skeleton(slug: string, id: FormatId): WindowedFilm {
     id: slug,
     title: slug,
     fps: 30,
-    runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+    runners,
     formats: { [id]: format },
     world: { seed: 0, tokens: {}, text: {} },
     composition: { roots: { [id]: root }, windows: [{ id: "film", from: 0, to: 1 }] },

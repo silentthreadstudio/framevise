@@ -1,25 +1,32 @@
 /**
- * `framevise new <slug> [--format <id>] [--idea <file>] [--dir <path>]`: the engine makes
- * the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) with a `film.json`
+ * `framevise new <slug> [--format <id>] [--idea <file>] [--dir <path>] [--pages <own|hyperframes>]`:
+ * the engine makes the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) with a `film.json`
  * skeleton and `idea.md`, and registers it in film mode. The idea file is read here and its words
- * are kept as they are. The answer's notes say what the film still needs.
+ * are kept as they are. The answer's notes say what the film still needs. framevise draws the
+ * pages of the film itself, unless `--pages hyperframes` has HyperFrames draw them.
  */
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { FormatId, IDEA_MAX, Slug } from "@framevise/spec";
+import { FormatId, IDEA_MAX, PagesBy, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { UsageError } from "../../output/index.ts";
 
-const USAGE = "<slug> [--format <id>] [--idea <file>] [--dir <path>] [--json]";
+const USAGE =
+  "<slug> [--format <id>] [--idea <file>] [--dir <path>] [--pages <own|hyperframes>] [--json]";
 
 export const NO_IDEA =
   "idea.md is empty: it must hold your own words about the film before research starts";
 
 const newCommand: Command = {
   usage: USAGE,
-  options: { format: { type: "string" }, idea: { type: "string" }, dir: { type: "string" } },
+  options: {
+    format: { type: "string" },
+    idea: { type: "string" },
+    dir: { type: "string" },
+    pages: { type: "string" },
+  },
   run: async ({ positionals, values }) => {
     const [slug, ...extra] = positionals;
     if (slug === undefined || extra.length > 0) throw new UsageError(`framevise new ${USAGE}`);
@@ -37,6 +44,12 @@ const newCommand: Command = {
     if (!format.success) {
       throw new UsageError(`--format is one of ${FormatId.options.join(", ")}`);
     }
+    const pages = PagesBy.optional().safeParse(values.pages);
+    if (!pages.success) {
+      throw new UsageError(
+        "--pages is own, for pages framevise draws itself, or hyperframes: leave it out for own",
+      );
+    }
     const file = values.idea as string | undefined;
     const idea = file === undefined ? undefined : readIdea(file);
 
@@ -46,6 +59,7 @@ const newCommand: Command = {
       root,
       ...(idea === undefined ? {} : { idea }),
       ...(format.data === undefined ? {} : { format: format.data }),
+      ...(pages.data === undefined ? {} : { pages: pages.data }),
     });
     const notes = idea?.trim() ? [] : [NO_IDEA];
     return { body: { ...film, notes } };

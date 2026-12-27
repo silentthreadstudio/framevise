@@ -1449,7 +1449,14 @@ describe("a film framevise new made", () => {
     };
     try {
       writeFileSync(join(root, "idea.txt"), "Show where a request goes.");
-      const made = await once(root, ["new", "walked", "--idea", "idea.txt"]);
+      const made = await once(root, [
+        "new",
+        "walked",
+        "--idea",
+        "idea.txt",
+        "--pages",
+        "hyperframes",
+      ]);
       assert.equal(made.code, 0, JSON.stringify(made.out));
 
       for (const name of ["inspiration", "subject", "audience"]) put(`research/${name}.md`, "x");
