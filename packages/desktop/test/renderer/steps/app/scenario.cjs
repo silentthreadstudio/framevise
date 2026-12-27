@@ -138,7 +138,7 @@ module.exports = async ({ app, win }) => {
         body: {
           film: "three",
           text: "The lit window should be in every reading.",
-          at: { step: "intent", answer: "street" },
+          at: { step: "intent", answer: "street", round: 1 },
         },
       },
       {
@@ -147,6 +147,7 @@ module.exports = async ({ app, win }) => {
           verdict: "approve",
           note: "The dough, and the baker has the last word.",
           pick: "dough",
+          round: 1,
         },
       },
     ],
@@ -188,9 +189,9 @@ module.exports = async ({ app, win }) => {
     [
       {
         path: "notes",
-        body: { film: "plan", text: "One second less.", at: { step: "plan", row: 7 } },
+        body: { film: "plan", text: "One second less.", at: { step: "plan", row: 7, round: 1 } },
       },
-      { path: "gates/plan.plan/decide", body: { verdict: "changes" } },
+      { path: "gates/plan.plan/decide", body: { verdict: "changes", round: 1 } },
     ],
     "a change with a note on a row",
   );
