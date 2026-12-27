@@ -1,6 +1,6 @@
 /**
  * Whole films of framevise's own pages, through the engine's own calls and the real browser: a film
- * `framevise new` made, with a page for each scene.
+ * `framevise new` made, with a page for each scene, and one with a page that its scenes share.
  * Skipped where the browser is absent, so look that it ran.
  */
 import assert from "node:assert/strict";
@@ -290,6 +290,46 @@ describe("a film with a page for each scene", () => {
       assert.match(
         stopped.status === "failed" ? (stopped.misses[0]?.message ?? "") : "",
         /scene a: the page's script failed at second 0\.63 \(index\.html, line \d+\): ReferenceError: .*Mend the script$/,
+      );
+    }),
+  );
+});
+
+describe("a film whose scenes share one page", () => {
+  test("holds and loses no picture where a scene ends between two", real, (t) =>
+    onGpu(t, async () => {
+      // 30.3 pictures each: the film's clock gives the scenes 30, 31 and 30.
+      const f = made("shared", { a: 1.01, b: 1.01, c: 1.01 });
+      for (const [id, at] of [
+        ["a", 0.5],
+        ["b", 0.2],
+        ["c", 0.4],
+      ] as const) {
+        f.scene(id, "page/index.html", [at]);
+      }
+      f.put("page/index.html", page("#204060", { times: true }));
+      await f.click();
+      const { outputs } = await f.render();
+      assert.deepEqual(
+        outputs.map((o) => o.frames),
+        [30, 31, 30],
+      );
+      const mixed = await settled(() => f.work.mix(f.film, { film: f.dir }));
+      assert.equal(mixed.status, "done", JSON.stringify(mixed));
+      const { numbers, flashes } = await told(await f.assemble());
+      assert.deepEqual(numbers, upTo(0, 91));
+      // From the film's own times beside the page.
+      assert.deepEqual(
+        flashes,
+        [0.5, 1.21, 2.42].map((s) => Math.round(s * 30)),
+      );
+
+      f.put("page/index.html", page("#803010"));
+      const { note } = await f.render();
+      assert.deepEqual(f.drawn(), ["a", "b", "c", "a", "b", "c"]);
+      assert.match(
+        note ?? "",
+        /^scenes a, b and c are drawn by page\/index\.html, .* framevise cannot know which seconds/,
       );
     }),
   );

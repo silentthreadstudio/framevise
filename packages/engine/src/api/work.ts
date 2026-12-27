@@ -211,6 +211,8 @@ export interface Render {
   misses: Miss[];
   /** What a done render says of its fonts. */
   notes: Set<string>;
+  /** By each page that scenes share, those of them made again since something in it changed. */
+  again: Map<string, Set<string>>;
   /** Asked for on the motion test's step, which may be over once it is done. */
   motionTest: boolean;
   /** The picture each whole scene was drawn as. */
@@ -364,6 +366,10 @@ export function createWork({
     const fontsChanged =
       replacedSince(film.dir, frames).length > 0 || drawnWith(frames).standIns.length > 0;
     const kept = framesMatch(stamp(), hash) || framesMatch(stamp(), whole as string);
+    if (!kept && !moment && part.ofFilm && part.dir && readText(stamp()) !== undefined) {
+      const page = part.roots[format] as string;
+      render.again.set(page, (render.again.get(page) ?? new Set()).add(part.id));
+    }
     if (!kept || fontsChanged) {
       // A killed engine's renderer may still be writing here, so the delete is retried.
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
@@ -513,6 +519,7 @@ export function createWork({
       outputs: [],
       misses: [],
       notes: new Set(),
+      again: new Map(),
       motionTest,
       scenes: [],
       settled: false,
@@ -539,6 +546,7 @@ export function createWork({
           );
           await run(film, spec, unit, render, asked);
         }
+        for (const [page, scenes] of render.again) render.notes.add(againNote(page, [...scenes]));
         for (const note of timeNotes(journal, film.slug, spec, render)) render.notes.add(note);
       } catch (e) {
         // A job that failed ends the render: the ones after it would fail the same way.
@@ -733,6 +741,17 @@ function timeNotes(journal: Journal, film: string, spec: FilmSpec, render: Rende
     .sort((a, b) => b.high - a.high);
   return [timeSentence(heaviest)];
 }
+
+/** Why scenes were made again whole, which a person who changed one of them may wonder at. */
+const againNote = (page: string, scenes: readonly string[]) => {
+  const [last, ...rest] = [...scenes].reverse();
+  const all = rest.length > 0 ? `scenes ${rest.reverse().join(", ")} and ${last}` : `scene ${last}`;
+  const [are, them] = rest.length > 0 ? ["are", "each of them"] : ["is", "it"];
+  return (
+    `${all} ${are} drawn by ${page}, and that page, a file beside it or the length of a scene ` +
+    `changed: framevise cannot know which seconds that touches, so it made ${them} again whole`
+  );
+};
 
 /** The stills a render of `units` writes. */
 const ownStills = (units: Unit[]) =>

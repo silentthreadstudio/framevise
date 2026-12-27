@@ -88,8 +88,10 @@ const inOwnFolder = (dir: string, part: Part, root: string) =>
  * beat's from its `beat.json`, which `readFilm` has validated; a window has them already.
  *
  * Of the pages framevise draws itself, one in its scene's folder counts that scene's time, and one
- * that lies elsewhere, for several scenes to name, counts the film's, as a window's does. A
- * HyperFrames page counts its scene's time wherever it lies.
+ * that lies elsewhere, for several scenes to name, counts the film's, as a window's does. Its scene
+ * then holds the frames the film's clock gives it (`beatSpans`), and not those of its length alone:
+ * where a cut falls between two frames, the scenes else held or lost one there. A HyperFrames page
+ * counts its scene's time wherever it lies.
  */
 export function drawnPart(dir: string, spec: FilmSpec, part: Part): Part {
   if ("composition" in spec) return part;
@@ -107,7 +109,20 @@ export function drawnPart(dir: string, spec: FilmSpec, part: Part): Part {
         "or all in one folder that is no scene's",
     );
   }
-  return { ...own, first: part.offset, offset: 0, ofFilm: true };
+  const home = spec.beats.find((b) =>
+    shared.some((root) => inside(join(dir, b.dir), join(dir, root))),
+  );
+  const alone = shared.find((root) => dirname(root) === ".");
+  if (home || alone) {
+    throw refuse(
+      `scene ${part.id} is drawn by ${shared.join(" and ")}, ` +
+        `${home ? `in the folder of scene ${home.id}` : "beside film.json"}: a page that scenes ` +
+        "share needs a folder of its own, such as page/, so move it there",
+    );
+  }
+  const spans = beatSpans(spec.beats, spec.fps);
+  const count = spans[spec.beats.findIndex((b) => b.id === part.id)]?.count ?? part.count;
+  return { ...own, first: part.offset, count, offset: 0, ofFilm: true };
 }
 
 /**
