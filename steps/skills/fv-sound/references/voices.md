@@ -10,7 +10,7 @@
 
 The voice is the user's choice. Suggest one, send two or three with the same two lines, and let them listen. Never copy a real person or a known character; invent one.
 
-Kokoro: `framevise say "It rains again." voice.wav --voice bm_george`. It also prints the second of each word.
+Kokoro: `framevise say "It rains again." voice.wav --voice bm_george`. It also prints the second of each word. When it cannot say a word, add how it sounds in common English words: `--as 'nginx=engine X'`, once for each such word.
 
 Never run a voice model and a render together on a small computer.
 

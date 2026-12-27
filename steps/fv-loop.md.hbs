@@ -16,7 +16,7 @@ in the folder of the video. The sound is one finished file beside it.
 |---|---|
 | `{{profile.cli.name}} picture <page> <out.png> <second> [second ...]` | the picture of a second; several seconds make a strip, side by side |
 | `{{profile.cli.name}} clip <page> <out.mp4> --from <second> --to <second> [--sound <a.wav>] [--draft]` | a clip, for a test and for the whole film alike; `--draft` is small and quick. `a.wav` is the sound of the page's whole clock: `--from 12` hears it from its second 12 |
-| `{{profile.cli.name}} say "<text>" <out.wav>` | a free English voice, with the second of each word |
+| `{{profile.cli.name}} say "<text>" <out.wav>` | a free English voice, with the second of each word. A word it cannot say gets its sound in common English words with `--as 'nginx=engine X'`, once for each such word |
 | `{{profile.cli.name}} python <script> [its words]` | runs a script of the video, or one a skill brings (`scripts/mix.py`), with numpy and scipy |
 
 The commands of the Director stand in the Director's own page. No maker uses them.
