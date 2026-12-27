@@ -42,6 +42,8 @@ export type Answer = Outcome & {
   said?: Said;
   /** Plain lines in place of the JSON, unless `--json` asks for it; none at all prints nothing. */
   text?: string[];
+  /** All was said by the program it ran. */
+  quiet?: boolean;
 };
 
 /** A command, or a group of subcommands (`gate open|wait|decide`). */
@@ -52,6 +54,8 @@ export type Command =
       options?: ParseArgsOptionsConfig;
       /** Its last word is what the user wrote, line breaks and all. */
       quotes?: boolean;
+      /** All that follows it is another program's: no flag in it is read here, `--json` neither. */
+      passes?: boolean;
       run(input: Input): Promise<Answer>;
     }
   | { subcommands: Record<string, Command> };
@@ -78,6 +82,10 @@ export const COMMANDS: Record<string, Listed> = {
     () => import("./commands/change/index.ts"),
   ),
   check: command("run the checks over the film folder", () => import("./commands/check/index.ts")),
+  clip: command(
+    "make a clip of a page with its sound, for a test or the whole film",
+    () => import("./commands/clip/index.ts"),
+  ),
   cues: command(
     "write the time of every cue the beats name",
     () => import("./commands/cues/index.ts"),
@@ -113,10 +121,19 @@ export const COMMANDS: Record<string, Listed> = {
     () => import("./commands/note/index.ts"),
   ),
   open: command("open the approval that is waiting", () => import("./commands/open/index.ts")),
+  picture: command(
+    "make a picture of a page at a second, or a strip of several",
+    () => import("./commands/picture/index.ts"),
+  ),
+  python: command(
+    "run a script of the video or of a skill, with numpy",
+    () => import("./commands/python/index.ts"),
+  ),
   render: command(
     "render one beat, every beat or the styleframes",
     () => import("./commands/render/index.ts"),
   ),
+  say: command("speak a text with the free English voice", () => import("./commands/say/index.ts")),
   show: command("show the user the step that is open", () => import("./commands/show/index.ts")),
   status: command(
     "show where a film stands and what waits on you",
@@ -156,6 +173,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   } catch (e) {
     outcome = { ...failure(e), ...(e instanceof CopyError ? { plain: e.plain } : {}) };
   }
+  if (outcome.quiet) return outcome.exit ?? 0;
   const json = argv.includes("--json");
   if (!json && outcome.text) {
     process.stdout.write(asLines(outcome.text.flatMap((text) => text.split("\n"))));
@@ -239,6 +257,13 @@ const OPTIONS: Record<string, string> = {
   "--author": "who made it",
   "--fix": "the file you changed, from the film folder",
   "--say": "one line on what you changed, which the owner reads",
+  "--from": "the first second it shows, on the page's own clock; 0 without it",
+  "--to": "the second it ends at",
+  "--sound":
+    "a finished sound file, the sound of the page's whole clock: with --from 12 it is heard from its second 12",
+  "--draft": "half the size and quick, to look at once",
+  "say --voice":
+    "which English voice, such as af_heart, am_michael or bm_george; af_heart without it",
   "--host": "the agent app: claude or opencode",
   "--scope": "project (this folder, the default) or user (your own config)",
   "--check": "write nothing; list what differs from a fresh install",
@@ -299,6 +324,11 @@ async function dispatch(argv: string[]): Promise<Answer> {
     command = group[sub] as Command;
     args = more;
     path.push(sub);
+  }
+  if (command.passes) {
+    const own = argv.slice(argv.indexOf(name) + 1);
+    if (HELP.has(own[0] ?? "")) return commandHelp(path, command);
+    return command.run({ positionals: own, values: {} });
   }
   let input: Input;
   try {

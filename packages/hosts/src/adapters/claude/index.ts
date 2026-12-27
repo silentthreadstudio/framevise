@@ -14,12 +14,12 @@ const SETTINGS = ".claude/settings.json";
 
 /**
  * What `framevise hook guard` is asked about: every message of the user, every tool with which a step
- * could be skipped, and every skill that was opened. Reading and searching ask nothing.
+ * could be skipped, every skill that was opened and every answer in the question box. Reading and searching ask nothing.
  */
 const GUARDED = [
   ["UserPromptSubmit", undefined],
   ["PreToolUse", "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit"],
-  ["PostToolUse", "Skill"],
+  ["PostToolUse", "Skill|AskUserQuestion"],
 ] as const;
 
 /**

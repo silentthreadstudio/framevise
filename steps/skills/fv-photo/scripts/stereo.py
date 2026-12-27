@@ -1,13 +1,16 @@
 """Two halves of a stereograph become a straight pair with distances. framevise python stereo.py card.jpg <out folder> <x> <y> <width> <height> <x of the right half> [least shift, -8] [most shift, 90]
-x, y, width and height of the left half in pixels of the file. The last two: how many pixels things may be shifted between the halves. Needs numpy, scipy, pillow."""
-import os, sys, numpy as np
-from PIL import Image
+x, y, width and height of the left half in pixels of the file. The last two: how many pixels things may be shifted between the halves. Needs numpy, scipy, ffmpeg."""
+import os, subprocess as sp_, sys, numpy as np
 from scipy import ndimage as nd
 from scipy.signal import fftconvolve
 if len(sys.argv) < 8: sys.exit(__doc__)
 src, name = sys.argv[1:3]; X, Y, WD, HT, RX = map(int, sys.argv[3:8]); os.makedirs(name, exist_ok=True)
 C = dict(L=(X, Y, WD, HT), rx=RX, off=0, dmin=int(sys.argv[8]) if len(sys.argv) > 8 else -8, dmax=int(sys.argv[9]) if len(sys.argv) > 9 else 90)
-im = np.asarray(Image.open(src).convert('RGB')).astype(np.float32)
+def ff(*a, data=None): return sp_.run(['ffmpeg', '-v', 'error', '-y', *a], input=data, stdout=sp_.PIPE, check=True).stdout
+def read(p):  # width and height as ffmpeg gives them, after the turn a camera wrote into the file
+    b = ff('-i', p, '-frames:v', '1', '-c:v', 'ppm', '-pix_fmt', 'rgb24', '-f', 'image2pipe', '-'); _, wh, _, px = b.split(b'\n', 3); W, H = map(int, wh.split()); return np.frombuffer(px, 'u1').reshape(H, W, 3)
+def save(a, p): ff('-f', 'rawvideo', '-pix_fmt', 'rgb24' if a.ndim == 3 else 'gray', '-s', f'{a.shape[1]}x{a.shape[0]}', '-i', '-', '-frames:v', '1', '-q:v', '2', p, data=a.astype('u1').tobytes())
+im = read(src).astype(np.float32)
 x0,y0,w,h = C['L']; L = im[y0:y0+h, x0:x0+w]
 G = im.mean(2); 
 def hp(a): return a - nd.gaussian_filter(a, 12)
@@ -92,7 +95,7 @@ okl,okr=check(dl,dr,1),check(dr,dl,-1); print('agree',okl.mean(),okr.mean())
 Dl,Dr=fill(dl,okl,l,1),fill(dr,okr,r,-1)
 print('d range',np.percentile(Dl,[1,50,99]))
 M=C['dmax']
-Image.fromarray(L.astype('u1')).save(f'{name}/L.jpg',quality=94); Image.fromarray(R.astype('u1')).save(f'{name}/R.jpg',quality=94)
-for n,d in(('DL',Dl),('DR',Dr)): Image.fromarray(((d-C['dmin'])/(M-C['dmin'])*255).clip(0,255).astype('u1')).save(f'{name}/{n}.png')
-a=[Image.fromarray(x.astype('u1')).resize((560,round(560*h/w))) for x in(L,R)]+[Image.open(f'{name}/DL.png').convert('RGB').resize((560,round(560*h/w)))]
-s_=Image.new('RGB',(1680,a[0].height)); [s_.paste(x,(560*i,0)) for i,x in enumerate(a)]; s_.save(f'{name}/look.png')
+save(L, f'{name}/L.jpg'); save(R, f'{name}/R.jpg')
+for n,d in(('DL',Dl),('DR',Dr)): save(((d-C['dmin'])/(M-C['dmin'])*255).clip(0,255), f'{name}/{n}.png')
+each=''.join(f'[{i}]scale=560:-2,format=rgb24[{k}];' for i,k in enumerate('abc'))
+ff(*[x for n in('L.jpg','R.jpg','DL.png') for x in('-i',f'{name}/{n}')], '-filter_complex', each+'[a][b][c]hstack=3', '-frames:v', '1', f'{name}/look.png')

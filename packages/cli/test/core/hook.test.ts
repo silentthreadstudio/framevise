@@ -121,6 +121,34 @@ describe("framevise hook guard", () => {
       assert.match(said.stdout, /"additionalContext": ?"Video lio\. Step: Intent\./);
     }));
 
+  test("hears an answer in Claude Code's question box as the user's words", () =>
+    withRig(async ({ root, home }) => {
+      const run = (...args: string[]) => framevise(args, root, home);
+      const hook = (more: Record<string, unknown>) =>
+        framevise(["hook", "guard"], root, home, input(root, more));
+      const command = "framevise new lio";
+      await hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
+      await run("new", "lio");
+      mkdirSync(join(root, "lio", "show"), { recursive: true });
+      const sheet = { say: "An old man.", title: "Lío" };
+      writeFileSync(join(root, "lio", "show", "intent.json"), JSON.stringify(sheet));
+      assert.equal((await run("show", "intent")).code, 0);
+      const questions = [{ question: "Is this it?", options: [{ label: "Yes, exactly him" }] }];
+      const box = { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion" };
+      const answers = { "Is this it?": "Yes, exactly him" };
+      const alone = { questions, answers, afkTimeoutMs: 60_000 };
+      await hook({ ...box, tool_input: { questions }, tool_response: alone });
+      const nobody = await run("yes", "intent", "Yes, exactly him");
+      assert.match(nobody.stdout, /never wrote these words/);
+      const heard = await hook({
+        ...{ ...box, tool_input: { questions } },
+        tool_response: { questions, answers },
+      });
+      assert.match(heard.stdout, /"hookEventName": ?"PostToolUse"/);
+      const yes = await run("yes", "intent", "Yes, exactly him");
+      assert.equal(yes.code, 0, yes.stdout);
+    }));
+
   test("answers an event as OpenCode's plugin sends it", () =>
     withRig(async ({ root, home }) => {
       const event = {

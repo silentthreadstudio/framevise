@@ -217,6 +217,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       journal,
       films,
       work,
+      voice: options.work?.voice,
       home: paths.home,
       host: openHost({ journal, films, home: paths.home, memory }),
       earlierFilms: options.earlierFilms,

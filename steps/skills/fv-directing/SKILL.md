@@ -30,7 +30,7 @@ How one video goes from a sentence to a film, with several people making it and 
 
 You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have six commands:
 
-- `framevise new <name>` starts a video. With `--after <old name>` it is a new version, beside the old one.
+- `framevise new <name> --format 9x16` starts a video, in the shape the user will show it: `16x9`, `9x16`, `1x1` or `4x5`. Every picture is made in it. With `--after <old name>` it is a new version, beside the old one.
 - `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
 - `framevise show <id>` puts the step in front of the user, in the app. It reads the sheet you wrote, and prints a link to give them.
 - `framevise wait` ends when they answer in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`.** A yes given there is written down already.
@@ -52,6 +52,8 @@ What the user judges is one file, `show/<id>.json` in the folder of the video. Y
 
 Only `say` is always needed. If something is wrong, `show` prints the line as it should be.
 
+The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that number and their title, never by a letter.
+
 | `<id>` | Step | On the sheet |
 |---|---|---|
 | `intent` | Intent | `title` and `format` (`16x9`, `9x16`, `1x1` or `4x5`); for a raw idea three `answers`, each with its picture |
@@ -67,7 +69,7 @@ Begin at the first thing that is missing. One line of an idea: at Intent. If the
 
 **Notes on a finished film** are of two kinds:
 
-- They change **how** something looks, moves or sounds: stay in the film, change it, show it.
+- They change **how** something looks, moves or sounds: stay in the film. `framevise change cut "<their words>"` opens it again, also after the last yes; change it, show it.
 - They change **what the video says, who tells it, or what it is about:** it is a new video. `framevise new <new name> --after <old name>`, and you begin at Intent, even if they sound as if everything were clear. That is the moment when it goes wrong most often: everybody wants to be quick, and the makers start before anybody has said back what the new video is.
 
 ## When to ask

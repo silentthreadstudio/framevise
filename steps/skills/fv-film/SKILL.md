@@ -14,9 +14,9 @@ Most of the film exists already: the approved movements, frames and sounds. This
 ## The moves
 
 1. **Join.** Put the approved pieces at their seconds in one scene, and make the easy moves between them. An approved piece goes in as it is; if a join needs a change, change its first or last moment only, never what the user liked, and tell them. See [joining](references/joining.md).
-2. **First cut.** The whole film with its sound, small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. Then show it, **before any polish.** Good pieces can still make a weak film, and only the whole tells.
+2. **First cut.** The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. Then render it once in full size, a draft cannot be shown, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
 3. **Repair.** The user's notes first, then the weakest seconds you see yourself. Nothing else is touched.
-4. **Finish.** Full size, light, small details, final mix. Only after a yes to the whole.
+4. **Finish.** Light, small details, final mix. Only when they said that the whole holds. Say on the sheet of the first cut what is still missing: a yes there ends the film, "good, now finish it" is a change.
 5. **Deliver.** Check the finished file, not the project. See [the last check](references/last-check.md).
 
 ## One film, not pieces
@@ -40,7 +40,7 @@ Read the first cut for these five before anything else:
 
 ## What you send
 
-The film as a small copy that plays on a phone, with a label: first cut or finished, how long, with sound or without, what to judge. Say what you like, what is weak with its seconds, and what you could not check yourself. One question.
+The film in full size, with a label: first cut or finished, how long, with sound or without, what to judge. Say what you like, what is weak with its seconds, and what you could not check yourself. One question.
 
 ## What you save
 

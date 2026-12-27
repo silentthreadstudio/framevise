@@ -49,7 +49,7 @@ export interface StepsFilm {
   show(step: StepId): Promise<StepShowResponse>;
   /** The user's yes from the chat. */
   yes(request: Omit<StepYesRequest, "film">): Promise<StepWritten>;
-  /** The user's "change this" from the chat. */
+  /** The user's "change this" from the chat; of a finished film it opens the last step again. */
   change(step: StepId, words: string): StepWritten;
   /** Holds until the step last shown has its answer, at most `maxMs`. */
   wait(maxMs?: number): Promise<StepWaitResponse>;
@@ -111,10 +111,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const cur = current();
     const name = STEP_NAMES[step];
     if (!cur) {
-      throw early(
-        `Every step of ${slug} has its yes. A change of what the video says is a new version: ` +
-          newVersion(),
-      );
+      throw early(finished().join("\n"));
     }
     if (cur.step === step) return cur;
     const now = STEP_NAMES[cur.step];
@@ -133,6 +130,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const [, stem = slug, n = "1"] = /^(.*?)(?:-(\d+))?$/.exec(slug) ?? [];
     return `framevise new ${stem}-${Number(n) + 1} --after ${slug}`;
   };
+
+  /** The two ways on from a film that has its last yes. */
+  const finished = () => [
+    `Video ${slug}. Every step has its yes: the film is done.`,
+    "If the user wants it to look, move or sound different, it opens again with their exact words: " +
+      "framevise change cut '<their words>'",
+    `If the video should say something else, that is a new version, at Intent: ${newVersion()}`,
+  ];
 
   /** How to write down an answer that came in the chat. */
   const inChat = (step: StepId, shown: Shown) => {
@@ -153,10 +158,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         state: "done",
         who: [],
         closed: [],
-        lines: [
-          `Video ${slug}. Every step has its yes: the film is done.`,
-          `Notes that change what the video says begin a new version, at Intent: ${newVersion()}`,
-        ],
+        lines: finished(),
       };
     }
     const { step, state } = cur;
@@ -265,13 +267,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Copies the sheet's files for the next round; refuses when the step moved on meanwhile. */
   const copied = async (step: StepId, sheet: Sheet, brought = false) => {
     const before = journal.decisions(slug).length;
-    const shown = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
+    const copy = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
     if (journal.decisions(slug).length !== before) {
       throw early(
         `The user answered while ${STEP_NAMES[step]} was being shown. Run framevise next.`,
       );
     }
-    return shown;
+    return copy;
   };
 
   const show: StepsFilm["show"] = (step) =>
@@ -284,11 +286,20 @@ export function openStepsFilm(options: StepsFilmOptions): {
             "without them, add the sound.",
         );
       }
-      const shown = await copied(step, sheet);
+      const { shown, notes } = await copied(step, sheet);
       const film = shown.media.find((m) => m.path === shown.sheet.file);
+      // The yes to it ends the film, at the size it was shown in.
+      if (step === "cut" && film?.w !== undefined && film.w < wide()) {
+        const sound = film.sound ? " --sound <its sound>" : "";
+        throw refuse(
+          `${sheet.file} is a draft: ${film.w} pixels wide, and the film is ${wide()}. The yes to it ends the ` +
+            "film, so let a helper make it in full size, by the same command without --draft: " +
+            `framevise clip <its page> ${sheet.file} --from 0 --to ${film.seconds}${sound}`,
+        );
+      }
       if (step === "cut" && film?.sound === false && sheet.silent === undefined) {
         throw refuse(
-          `${sheet.file} has no sound. Make the film with its sound. If the user wants it silent, ` +
+          `${sheet.file} has no sound to hear. Make the film with its sound. If the user wants it silent, ` +
             'write their words: "silent": "…"',
         );
       }
@@ -301,8 +312,16 @@ export function openStepsFilm(options: StepsFilmOptions): {
         "Run framevise wait in the background now: it ends when the user answers in the app.",
         inChat(step, shown),
       ];
-      return { film: slug, step, shown, link, notes: [], lines };
+      return { film: slug, step, shown, link, notes, lines };
     });
+
+  /** How wide the film's own picture is. */
+  const wide = () => {
+    const { formats = {} } = readFilmJson(dir, "film.json") as {
+      formats?: Record<string, { w?: number }>;
+    };
+    return Object.values(formats)[0]?.w ?? 0;
+  };
 
   /** The film's title and shape, which the user reads with the intent. */
   const nameFilm = ({ title, format }: Sheet) => {
@@ -418,7 +437,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
       const note = inTheirWords(step, words, -1);
-      const shown = await inTurn(() => copied(step, sheet, true));
+      const { shown } = await inTurn(() => copied(step, sheet, true));
       only(step);
       ask(step, shown);
       decided(step, { verdict: "approve", note, from: "chat", brought });
@@ -438,9 +457,19 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return written(step);
   };
 
+  /** The finished film, which a change opens again; undefined when `step` is not that. */
+  const ended = (step: StepId) =>
+    step === "cut" && current() === undefined ? lastShown(step) : undefined;
+
+  /** Writes a change down, on a finished film too: its last step asks once more, and is answered. */
+  const changed = (step: StepId, choice: Pick<Decision, "note" | "pick" | "from">) => {
+    if (ended(step)) gates.append({ gate_id: gateOf(step), stage: step, status: "pending" });
+    return decided(step, { ...choice, verdict: "changes" });
+  };
+
   const change: StepsFilm["change"] = (step, words) => {
-    const { seq } = waiting(step);
-    decided(step, { verdict: "changes", note: inTheirWords(step, words, seq), from: "chat" });
+    const { seq } = ended(step) ?? waiting(step);
+    changed(step, { note: inTheirWords(step, words, seq), from: "chat" });
     return written(step);
   };
 
@@ -469,10 +498,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const step = STEP_IDS.find((id) => gateOf(id) === gate);
     if (!step) throw new RefusalError({ error: "not_found", message: `no step ${gate}` });
     const name = STEP_NAMES[step];
-    if (gates.get(gate)?.status === "decided") {
+    const done = verdict === "changes" ? ended(step) : undefined;
+    if (!done && gates.get(gate)?.status === "decided") {
       throw early(`${name} has its answer already. Look at it again.`);
     }
-    const { shown } = waiting(step);
+    const { shown } = done ?? waiting(step);
     if (round !== undefined && round !== shown.round) {
       throw early(`${name} was shown again since you opened it. Look at it, then answer.`);
     }
@@ -481,20 +511,23 @@ export function openStepsFilm(options: StepsFilmOptions): {
     } else if (!note && notesOn(step, shown.round).length === 0) {
       throw refuse("Say what to change, in a few words or in a note.");
     }
-    return decided(step, { verdict, note, pick, from: "app" });
+    const choice = { note, pick, from: "app" as const };
+    return verdict === "changes" ? changed(step, choice) : decided(step, { ...choice, verdict });
   };
 
   const note: StepsFilm["note"] = ({ text, at, ...where }) => {
     const cur = current();
-    const step = at?.step ?? cur?.step;
-    if (!step || cur?.step !== step || cur.state !== "waiting") {
+    const step = at?.step ?? cur?.step ?? "cut";
+    // Notes on a finished film come with the change that opens it again.
+    const done = ended(step);
+    if (!done && (cur?.step !== step || cur.state !== "waiting")) {
       throw early(
-        step
+        cur
           ? `${STEP_NAMES[step]} waits for no answer now, so a note there would reach nobody. Write it to the Director in the chat.`
           : "The film has its yes. Write to the Director in the chat what should change.",
       );
     }
-    const { shown } = waiting(step);
+    const { shown } = done ?? waiting(step);
     const answer = at?.answer;
     if (answer !== undefined && !shown.sheet.answers?.some((a) => a.id === answer)) {
       throw refuse(`${STEP_NAMES[step]} shows no answer "${answer}".`);
@@ -547,10 +580,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
       } catch {
         // The row's number says enough where the copy is gone.
       }
-      places.push(`row ${at.row}${moment ? ` (${moment})` : ""}`);
+      places.push(`on row ${at.row}${moment ? ` (${moment})` : ""}`);
     }
     if (at?.answer) {
-      places.push(`${at.answer}: ${sheet.answers?.find((a) => a.id === at.answer)?.title ?? ""}`);
+      places.push(
+        `on ${at.answer}: ${sheet.answers?.find((a) => a.id === at.answer)?.title ?? ""}`,
+      );
     }
     if (range) places.push(`from second ${range[0]} to ${range[1]}`);
     else if (time !== undefined) places.push(`at second ${time}`);
@@ -559,7 +594,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `at the place ${region.x}, ${region.y}, ${region.w} wide and ${region.h} high, in pixels of the picture`,
       );
     }
-    return `Note${places.length > 0 ? ` on ${places.join(", ")}` : ""}: ${text}`;
+    return `Note${places.length > 0 ? ` ${places.join(", ")}` : ""}: ${text}`;
   };
 
   const closedDoor = (instead: string) => (): never => {
@@ -576,7 +611,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     promote: closedDoor("This film goes through its steps one after the other."),
     checkJob: (kind) => {
       const cur = current();
-      if (!cur) throw early(`Every step of ${slug} has its yes: nothing is made for it any more.`);
+      if (!cur) throw early(finished().join("\n"));
       const { step, state } = cur;
       const name = STEP_NAMES[step];
       if (state === "waiting") {

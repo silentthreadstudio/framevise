@@ -16,6 +16,7 @@ import {
   AssetAddResponse,
   CheckAnswer,
   type CheckRequest,
+  type ClipRequest,
   type CuesBuildRequest,
   CuesBuildResponse,
   EngineInfo,
@@ -33,6 +34,9 @@ import {
   ImportResponse,
   type JobCancelRequest,
   JobCancelResponse,
+  MakeStarted,
+  type MakeWaitRequest,
+  MakeWaitResponse,
   type MixRequest,
   MixResponse,
   type NewFilmRequest,
@@ -40,9 +44,11 @@ import {
   type NextRequest,
   Note,
   type NoteReadyRequest,
+  type PictureRequest,
   PROTOCOL,
   type RenderRequest,
   RenderResponse,
+  type SayRequest,
   type StatusRequest,
   StatusResponse,
   Step,
@@ -168,6 +174,14 @@ export interface EngineClient {
   stepWait(request: StepWaitRequest): Promise<StepWaitResponse>;
   /** The new film meant in a folder. */
   stepWhich(request: StepWhichRequest): Promise<StepWhichResponse>;
+  /** Starts a picture or a strip of a page. */
+  makePicture(request: PictureRequest): Promise<MakeStarted>;
+  /** Starts a clip of a page, or its whole film. */
+  makeClip(request: ClipRequest): Promise<MakeStarted>;
+  /** Starts a spoken line. */
+  makeSay(request: SayRequest): Promise<MakeStarted>;
+  /** Holds until a maker's job has ended; `pending` means ask again. */
+  makeWait(request: MakeWaitRequest): Promise<MakeWaitResponse>;
   /** What a host's hook or plugin asks. */
   host(event: HostEvent): Promise<HostAnswer>;
   submit(request: SubmitRequest): Promise<SubmitResponse>;
@@ -313,6 +327,10 @@ export function clientOn(paths: EnginePaths): EngineClient {
     stepChange: async (request) => StepWritten.parse(await added("steps/change", request)),
     stepWait: async (request) => StepWaitResponse.parse(await added("steps/wait", request)),
     stepWhich: async (request) => StepWhichResponse.parse(await added("steps/which", request)),
+    makePicture: async (request) => MakeStarted.parse(await added("make/picture", request)),
+    makeClip: async (request) => MakeStarted.parse(await added("make/clip", request)),
+    makeSay: async (request) => MakeStarted.parse(await added("make/say", request)),
+    makeWait: async (request) => MakeWaitResponse.parse(await added("make/wait", request)),
     host: async (event) => HostAnswer.parse(await added("host", event)),
     submit: async (request) => SubmitResponse.parse(await post("submit", request)),
     gateOpen: async (request) => {

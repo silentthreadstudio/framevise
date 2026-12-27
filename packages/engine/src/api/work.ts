@@ -118,9 +118,10 @@ import {
   pageFilmRunner,
 } from "../jobs/page-film.ts";
 import { PEAKS } from "../jobs/peaks.ts";
+import { pictureRunner } from "../jobs/picture.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
 import { sceneVideo } from "../jobs/scene-video.ts";
-import { createScheduler } from "../jobs/scheduler.ts";
+import { createScheduler, type Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import { saveStill } from "../media/stills.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
@@ -173,6 +174,8 @@ export interface Work {
   mix: Make["mix"];
   voice: Voice["voice"];
   cancelJob: ReturnType<typeof cancellable>["cancel"];
+  /** The one queue of this machine, for the jobs a maker asks for (`api/clip.ts`). */
+  scheduler: Scheduler;
   /** Cancels every job and waits for its processes to exit. */
   close(): Promise<void>;
 }
@@ -244,6 +247,7 @@ export function createWork({
         ...options.pages,
         ...(options.freeDiskGb ? { freeDiskGb: options.freeDiskGb } : {}),
       }),
+      pictureRunner(),
       mixRunner(options.mix),
       assembleRunner(),
       localVoiceRunner(options.voice),
@@ -656,6 +660,7 @@ export function createWork({
     mix,
     voice,
     cancelJob: cancel,
+    scheduler,
     close: () => scheduler.close(),
   };
 }
