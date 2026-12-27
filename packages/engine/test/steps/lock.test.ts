@@ -150,6 +150,54 @@ describe("a step", () => {
   });
 });
 
+describe("a finished film", () => {
+  const steps = ["intent", "explore", "plan", "looks", "moment", "cut"] as const;
+  beforeEach(async () => {
+    await r.begin();
+    for (const step of steps) await r.through(step);
+  });
+  const animate = async () => {
+    const now = await r.client.next({ film: r.dir });
+    assert.ok(now && "state" in now);
+    if (now.skill) await r.host.opened(now.skill);
+    return [now.step, now.state, await r.host.go("fv-animator")];
+  };
+
+  test("opens again with the user's words from the chat, and ends with a new yes", async () => {
+    const { lines } = (await r.client.next({ film: r.dir })) as { lines: string[] };
+    assert.match(
+      lines.join("\n"),
+      /framevise change cut '<their words>'[\s\S]*new lio-2 --after lio/,
+    );
+    const change = (words: string) => r.client.stepChange({ film: r.dir, step: "cut", words });
+    assert.match(await refusal(change("slower")), /never wrote/);
+    await r.host.said("the ending slower please");
+    assert.equal((await change("the ending slower")).now.state, "changes");
+    assert.deepEqual(await animate(), ["cut", "changes", ""]);
+    assert.equal((await r.show("cut")).shown.round, 2);
+    await r.decide("cut", { verdict: "approve" });
+    assert.equal((await r.client.next({ film: r.dir }))?.step, null);
+  });
+
+  test("opens again from the app with his notes, and never for a second yes", async () => {
+    const twice = await r.decide("cut", { verdict: "approve" });
+    assert.match(String(twice.body.message), /has its answer already/);
+    const at = { step: "cut", round: 1 };
+    assert.equal(
+      (await r.app("notes", { film: "lio", text: "Slower", time: 0.5, at })).status,
+      200,
+    );
+    assert.equal((await r.decide("cut", { verdict: "changes", round: 1 })).status, 200);
+    const waited = await r.client.stepWait({ film: r.dir });
+    assert.ok(waited.status === "answered");
+    assert.deepEqual(waited.answer.lines, [
+      "Film: change this, in the app.",
+      "Note at second 0.5: Slower",
+    ]);
+    assert.deepEqual(await animate(), ["cut", "changes", ""]);
+  });
+});
+
 describe("the ways round the lock", () => {
   test("are closed: the old commands say what to do instead", async () => {
     await r.begin();

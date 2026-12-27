@@ -157,8 +157,8 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     if (led && film.slug !== led.slug) {
       return `This conversation leads ${led.slug}. To work on ${name}, run framevise next --film ${name} first.`;
     }
-    const { step, state, who, closed } = film.steps.now();
-    if (!step) return `Every step of ${name} has its yes. Nobody works on it any more.`;
+    const { step, state, who, closed, lines } = film.steps.now();
+    if (!step) return lines.join("\n");
     const step_ = STEP_NAMES[step];
     if (state === "waiting") {
       return `${step_} was shown and waits for the user's answer. Nobody works until then.`;

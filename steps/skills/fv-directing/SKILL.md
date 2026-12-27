@@ -69,7 +69,7 @@ Begin at the first thing that is missing. One line of an idea: at Intent. If the
 
 **Notes on a finished film** are of two kinds:
 
-- They change **how** something looks, moves or sounds: stay in the film, change it, show it.
+- They change **how** something looks, moves or sounds: stay in the film. `framevise change cut "<their words>"` opens it again, also after the last yes; change it, show it.
 - They change **what the video says, who tells it, or what it is about:** it is a new video. `framevise new <new name> --after <old name>`, and you begin at Intent, even if they sound as if everything were clear. That is the moment when it goes wrong most often: everybody wants to be quick, and the makers start before anybody has said back what the new video is.
 
 ## When to ask
