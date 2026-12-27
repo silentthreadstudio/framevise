@@ -45,6 +45,7 @@ import { PlanPage } from "./PlanPage.tsx";
 import { Plan } from "./plan/Plan.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
+import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
 
 /** How often what the team saves is looked for. */
@@ -144,6 +145,7 @@ export function StepView(props: StepViewProps) {
     ...{ gateId, client, onRetry },
     detail: props.detail,
   });
+  useOnward({ gateId, step, detail: props.detail, writing: bar?.open === true, onOpen });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
@@ -236,7 +238,11 @@ export function StepView(props: StepViewProps) {
         <Step {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
       ) : (
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
-          <p>It is being made, and opens here by itself once there is something to see.</p>
+          <p>
+            {open && detail.work?.director === "away"
+              ? "Nobody works on it now. Go on in the chat."
+              : "It is being made, and opens here by itself once there is something to see."}
+          </p>
           <ToTheTeam notes={detail.notes} step={step} />
         </Waiting>
       )}
