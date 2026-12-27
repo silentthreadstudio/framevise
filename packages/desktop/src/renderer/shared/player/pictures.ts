@@ -70,6 +70,26 @@ export function tiles(
   }).flat();
 }
 
+/**
+ * A film of one piece as pictures on a strip: each stands once, where it is in the film. There may
+ * be seconds between two that the sheet has, and one drawn again there would tell of a moment that
+ * it is not from.
+ */
+export function placed(
+  sheet: Pick<Sheet, "w" | "h" | "times">,
+  total: number,
+  { width, height }: { width: number; height: number },
+): { index: number; x: number; w: number }[] {
+  const w = (height * sheet.w) / sheet.h;
+  let free = 0;
+  return sheet.times.flatMap((time, index) => {
+    const x = (time / total) * width;
+    if (x < free - 1 || x >= width) return [];
+    free = x + w;
+    return [{ index, x, w }];
+  });
+}
+
 /** Where picture `index` lies on the sheet: its left, top, width and height. */
 export const placeOf = ({ w, h, columns }: Pick<Sheet, "w" | "h" | "columns">, index: number) =>
   [(index % columns) * w, Math.floor(index / columns) * h, w, h] as const;

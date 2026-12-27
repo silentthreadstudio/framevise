@@ -1,0 +1,146 @@
+import { expect, test } from "bun:test";
+import { type Clip, createGroup } from "../../../src/renderer/shared/player/group.ts";
+
+/** A clip that shows a picture only when told to, and keeps what the player did with it. */
+function fake(rate: number, frames: number) {
+  const listeners = new Map<string, () => void>();
+  let tell: ((now: number, m: { mediaTime: number }) => void) | undefined;
+  const did: string[] = [];
+  let time = 0;
+  const video = {
+    duration: frames / rate,
+    paused: true,
+    seeking: false,
+    readyState: 4,
+    playbackRate: 1,
+    get currentTime() {
+      return time;
+    },
+    set currentTime(t: number) {
+      time = t;
+      did.push(`at ${Math.floor(t * rate)}`);
+    },
+    play: async () => {
+      video.paused = false;
+      did.push("play");
+      listeners.get("play")?.();
+    },
+    pause: () => {
+      video.paused = true;
+      did.push("pause");
+      listeners.get("pause")?.();
+    },
+    requestVideoFrameCallback: (done: typeof tell) => {
+      tell = done;
+      return 1;
+    },
+    cancelVideoFrameCallback: () => {},
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    removeEventListener: () => {},
+  };
+  const show = (n: number) => {
+    time = Math.max(time, n / rate);
+    tell?.(0, { mediaTime: n / rate });
+  };
+  return { clip: { video, frames, rate } satisfies Clip, video, did, show };
+}
+
+function pair() {
+  const a = fake(30, 90);
+  const b = fake(60, 240);
+  const group = createGroup();
+  group.set(
+    new Map([
+      ["a", a.clip],
+      ["b", b.clip],
+    ]),
+  );
+  group.lead("a");
+  a.show(0);
+  b.show(0);
+  return { a, b, group };
+}
+
+test("a second is the same second in every clip, whatever its rate and length", () => {
+  const { a, b, group } = pair();
+  expect(group.rate()).toBe(60);
+  expect(group.current()).toMatchObject({ frames: 240, shown: 0 });
+  group.go(90);
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["at 45", "at 90"]);
+  a.show(45);
+  expect(group.current().shown).toBeUndefined();
+  b.show(90);
+  expect(group.current().shown).toBe(90);
+  expect(group.seconds("a")).toBe(1.5);
+  // Past its end a clip keeps its last picture.
+  group.go(200);
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["at 89", "at 200"]);
+});
+
+test("they leave together, once each stands on its picture", () => {
+  const { a, b, group } = pair();
+  group.go(60);
+  group.toggle();
+  a.show(30);
+  expect(a.did).not.toContain("play");
+  b.show(60);
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["play", "play"]);
+  expect(group.current().playing).toBe(true);
+});
+
+test("a clip that falls behind the one that is heard catches up, and that one is left alone", () => {
+  const { a, b, group } = pair();
+  group.toggle();
+  a.video.currentTime = 1;
+  b.video.currentTime = 0.95;
+  a.show(30);
+  expect(b.video.playbackRate).toBeGreaterThan(1);
+  expect(a.video.playbackRate).toBe(1);
+  // It keeps its speed until it is there, and a difference nobody sees changes nothing.
+  b.video.currentTime = 0.99;
+  a.show(30);
+  expect(b.video.playbackRate).toBeGreaterThan(1);
+  b.video.currentTime = 1.01;
+  a.show(30);
+  expect(b.video.playbackRate).toBe(1);
+  b.video.currentTime = 0.98;
+  a.show(30);
+  expect(b.video.playbackRate).toBe(1);
+  b.video.currentTime = 0.5;
+  a.show(30);
+  expect(b.video.currentTime).toBe(1);
+});
+
+test("a stop puts every clip on the picture he saw", () => {
+  const { a, b, group } = pair();
+  group.toggle();
+  a.show(31);
+  expect(group.current().wanted).toBe(62);
+  group.pause();
+  // The first stands on it already.
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["pause", "at 62"]);
+  expect([a.video.paused, b.video.paused]).toEqual([true, true]);
+  expect(group.current()).toMatchObject({ playing: false, wanted: 62 });
+  // One more picture came through after the stop.
+  b.show(62);
+  a.show(32);
+  expect(a.did.at(-1)).toBe("at 31");
+  a.show(31);
+  expect(group.current()).toMatchObject({ shown: 62, wanted: 62 });
+});
+
+test("another clip beside them keeps the second", () => {
+  const { a, group } = pair();
+  group.go(90);
+  const c = fake(25, 100);
+  group.set(
+    new Map([
+      ["a", a.clip],
+      ["c", c.clip],
+    ]),
+  );
+  expect(group.rate()).toBe(30);
+  expect(group.current().wanted).toBe(45);
+  c.show(0);
+  expect(c.did.at(-1)).toBe("at 37");
+});

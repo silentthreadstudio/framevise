@@ -11,7 +11,7 @@ import { drawnAt, type Numbered, stacked, when } from "./notes.ts";
 import { nearest, type Pictures } from "./pictures.ts";
 import { SceneStrip, showPicture } from "./ScenePictures.tsx";
 import { type Scene, sceneAt } from "./scenes.ts";
-import type { Transport } from "./transport.ts";
+import type { Player } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
 
 export interface Lane {
@@ -32,7 +32,12 @@ export interface Pin extends Numbered {
 }
 
 export function Timeline(props: {
-  transport: Transport;
+  transport: Player;
+  /**
+   * What it is drawn of: a film in its scenes, a film of one piece, whose pictures run through, or
+   * clips held side by side, which have a ruler and notes alone.
+   */
+  of?: "scenes" | "film" | "clips";
   /** Frames a second of the video on screen. */
   rate: number;
   /** Seconds of the film before the video's first frame: every time said is the film's. */
@@ -47,14 +52,17 @@ export function Timeline(props: {
   /** How many lanes' worth of room the sound has, whatever it turns out to be. */
   rows: number;
   folded: boolean;
-  onFold(): void;
+  /** Keeps the row of notes while there is none in it, so that nothing around it moves. */
+  holdsNotes?: boolean;
+  /** Absent where the lanes always stand open. */
+  onFold?: () => void;
   pins: readonly Pin[];
   selected: string | undefined;
   onPick(pin: Pin): void;
   /** A pin that stands for several notes was pressed: the first of them. */
   onPickMany(first: Pin): void;
 }) {
-  const { transport, rate, offset, enabled, scenes, pictures, folded, pins } = props;
+  const { transport, of = "scenes", rate, offset, enabled, scenes, pictures, folded, pins } = props;
   const sheet = typeof pictures === "object" && "sheet" in pictures ? pictures.sheet : undefined;
   const why = typeof pictures === "object" && "why" in pictures ? pictures.why : undefined;
   const frames = useStanding(transport, (p) => p.frames);
@@ -221,17 +229,21 @@ export function Timeline(props: {
       onPointerLeave={hide}
     >
       <div className="tl-row tl-ruler">
-        <button
-          type="button"
-          className="quiet lanes-fold"
-          title={folded ? "Open the sound lanes (L)" : "Fold the sound lanes (L)"}
-          aria-label="Sound lanes"
-          aria-expanded={!folded}
-          onClick={props.onFold}
-        >
-          <Icon name={folded ? "right" : "down"} />
-          Lanes <kbd>L</kbd>
-        </button>
+        {props.onFold ? (
+          <button
+            type="button"
+            className="quiet lanes-fold"
+            title={folded ? "Open the sound lanes (L)" : "Fold the sound lanes (L)"}
+            aria-label="Sound lanes"
+            aria-expanded={!folded}
+            onClick={props.onFold}
+          >
+            <Icon name={folded ? "right" : "down"} />
+            Lanes <kbd>L</kbd>
+          </button>
+        ) : (
+          <span />
+        )}
         <div className="tl-track">
           {ticks.map(({ at, label }) => (
             <span key={at} className="tick" style={{ left: percent(at) }} aria-hidden="true">
@@ -242,7 +254,7 @@ export function Timeline(props: {
             ref={scrubber}
             type="range"
             className="scrubber"
-            aria-label="Position in the film, by frame"
+            aria-label={`Position in the ${of === "clips" ? "clips" : "film"}, by frame`}
             min={0}
             step={1}
             defaultValue={0}
@@ -251,59 +263,68 @@ export function Timeline(props: {
           />
         </div>
       </div>
-      <div className="tl-row tl-scenes">
-        <span className="tl-name">
-          <span>
-            Scenes
-            {why && (
-              <span className="no-pictures" title={why}>
-                no pictures<span className="sr-only">. {why}</span>
-              </span>
-            )}
-            {pictures === "coming" && <span className="sr-only">. Small pictures coming.</span>}
+      {of !== "clips" && (
+        <div className="tl-row tl-scenes" data-of={of}>
+          <span className="tl-name">
+            <span>
+              {of === "film" ? "Pictures" : "Scenes"}
+              {why && (
+                <span className="no-pictures" title={why}>
+                  no pictures<span className="sr-only">. {why}</span>
+                </span>
+              )}
+              {pictures === "coming" && <span className="sr-only">. Small pictures coming.</span>}
+            </span>
           </span>
-        </span>
-        <div className="tl-track">
-          {total > 0 && scenes.length > 0 ? (
-            <ul aria-label="Scenes">
-              {scenes
-                .filter((scene) => scene.from < total)
-                .map((scene) => (
-                  <li
-                    key={scene.id}
-                    style={{ left: percent(scene.from), width: percent(scene.dur) }}
-                  >
-                    <button
-                      type="button"
-                      className="scene"
-                      data-scene={scene.id}
-                      // By the keyboard, what the pointer would show.
-                      onFocus={(event) => {
-                        if (event.target.matches(":focus-visible")) show(firstFrame(scene));
-                      }}
-                      onBlur={hide}
-                      // Its box of the whole name opens towards the middle.
-                      data-late={scene.from > total / 2 ? "" : undefined}
-                      aria-label={`${scene.name}, at ${moment(scene.from + offset, 0)}`}
-                      onClick={(event) => {
-                        // A drag that ended on a scene has already gone where it was left.
-                        if (event.detail > 0 && press.current?.dragged) return;
-                        transport.go(firstFrame(scene));
-                      }}
+          <div className="tl-track">
+            {total > 0 && scenes.length > 0 ? (
+              <ul aria-label="Scenes">
+                {scenes
+                  .filter((scene) => scene.from < total)
+                  .map((scene) => (
+                    <li
+                      key={scene.id}
+                      style={{ left: percent(scene.from), width: percent(scene.dur) }}
                     >
-                      <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
-                      <span dir="auto">{scene.name}</span>
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          ) : (
-            <span className="plain" />
-          )}
+                      <button
+                        type="button"
+                        className="scene"
+                        data-scene={scene.id}
+                        // By the keyboard, what the pointer would show.
+                        onFocus={(event) => {
+                          if (event.target.matches(":focus-visible")) show(firstFrame(scene));
+                        }}
+                        onBlur={hide}
+                        // Its box of the whole name opens towards the middle.
+                        data-late={scene.from > total / 2 ? "" : undefined}
+                        aria-label={`${scene.name}, at ${moment(scene.from + offset, 0)}`}
+                        onClick={(event) => {
+                          // A drag that ended on a scene has already gone where it was left.
+                          if (event.detail > 0 && press.current?.dragged) return;
+                          transport.go(firstFrame(scene));
+                        }}
+                      >
+                        <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
+                        <span dir="auto">{scene.name}</span>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            ) : of === "film" && total > 0 ? (
+              <div className="film-strip">
+                <SceneStrip sheet={sheet} from={0} dur={total} once />
+              </div>
+            ) : (
+              <span className="plain" />
+            )}
+          </div>
         </div>
-      </div>
-      <Lanes sound={props.sound} rows={props.rows} folded={folded} />
-      <div className="tl-row tl-notes">
+      )}
+      {of !== "clips" && <Lanes sound={props.sound} rows={props.rows} folded={folded} />}
+      <div
+        className="tl-row tl-notes"
+        hidden={of !== "scenes" && pins.length === 0 && !props.holdsNotes}
+      >
         <span className="tl-name">Notes</span>
         <div className="tl-track" ref={notes}>
           {stacked(drawn, total, width).map((group) => {

@@ -87,6 +87,16 @@
   min-height: 40px;
 }
 
+/* With a word beside it. */
+.steps .play:has(span) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 124px;
+  padding-inline: var(--space-4);
+  justify-content: center;
+}
+
 .steps .play .icon {
   fill: currentColor;
 }
@@ -299,6 +309,24 @@ button.scene:is(:hover, :focus-visible) {
 .tl-scenes button.scene[data-late]:is(:hover, :focus-visible) span {
   right: 0;
   left: auto;
+}
+
+/* A film of one piece: its pictures run through, and have no names under them. */
+.tl-scenes[data-of="film"] {
+  --strip-name: 0px;
+  height: 46px;
+}
+
+.film-strip {
+  position: absolute;
+  inset: 3px 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--raise);
+}
+
+.tl-notes[hidden] {
+  display: none;
 }
 
 .plain {
