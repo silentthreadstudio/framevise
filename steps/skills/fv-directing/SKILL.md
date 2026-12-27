@@ -17,7 +17,7 @@ How one video goes from a sentence to a film, with several people making it and 
 |---|---|---|---|---|
 | **1. Intent** | `fv-intent` | the film in two sentences, with quick pictures | that film; for a raw idea first one of up to three ways | Art Director, only for the quick grey pictures |
 | **2. Explore** | `fv-explore` | a table that fills with what was found, then two or three films it could be | one of them | Scout, Researcher, Sound for songs, Animator and Art Director for quick tests |
-| **3. Film Plan** | `fv-plan` | the film in rows, on one page | the plan | nobody: you write it |
+| **3. Film Plan** | `fv-plan` | the whole film as grey sketches that play with the song | the plan | Art Director for the sketches, Sound to cut the song |
 | **4. Tests** | `fv-tests` | **the look, then the big moment,** each in two answers side by side | one look, one big moment | Art Director, Animator, Sound, Viewer |
 | **5. Film** | `fv-film` | the whole film, with sound | the film | Animator, Sound, Viewer |
 
@@ -61,7 +61,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 |---|---|---|
 | `intent` | Intent | `title`, `format`, up to three grey sketches in `pictures`, and in `rows` what can be changed with a press; one question only if its answer changes the film. For a raw idea two or three `answers` instead, each with its picture. `fv-intent` has the whole sheet |
 | `explore` | Explore | two or three `answers`, each with a quick grey sketch in `file` and in `from` the finds it grew from. What was found is on the table already, from `finds/` |
-| `plan` | Film Plan | `"page": "plan.md"` |
+| `plan` | Film Plan | `moments`, each with its seconds, what one sees and a grey sketch; `rows`; `sound`, the song cut to them. Write it whole first, then the sketches come in one by one. `fv-plan` has the whole sheet |
 | `looks` | Tests: the look | two or three `answers`, each a picture or a clip. `"alsoMoment": true` if the same clips also settle the big moment |
 | `moment` | Tests: the big moment | two or three `answers`, each a clip |
 | `cut` | Film | `file`: the whole film, one clip with its sound. If they want none, `silent` with their words |

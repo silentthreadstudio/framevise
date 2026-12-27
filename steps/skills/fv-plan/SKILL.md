@@ -1,6 +1,6 @@
 ---
 name: fv-plan
-description: "Writes the whole video on one page: moments, jumps, sound, voice and doubts. Use when a direction is chosen, before making any test."
+description: "Plans the whole video as moments: a grey sketch, its seconds, what one sees and hears, on the time of the song. Use when a direction is chosen, before making any test."
 metadata:
   version: 1.0.0
 ---
@@ -9,13 +9,13 @@ metadata:
 
 ## What it is
 
-The plan is the whole video on one page. Whoever reads it sees the film from the first second to the last, and knows why each thing happens. It is the last place where a change costs one sentence.
+The plan is the whole video as moments: a quick grey sketch for each, its seconds, and what one sees and hears. In the app the sketches play on their real seconds, with the song. Whoever looks at it sees the film from the first second to the last. It is the last place where a change costs one press.
 
 It also says what we do not know yet. The next step, Tests, answers exactly those doubts and nothing else.
 
-## Before the table
+## Before the moments
 
-Write these four. If one is hard to write, the table will not save it.
+Answer these four for yourself. If one is hard to answer, the moments will not save it.
 
 1. **In one line:** what happens in this video, with a beginning and an end.
 2. **The big moment:** the one people will tell others about. Everything before it prepares it, and nothing before it is as strong.
@@ -25,54 +25,61 @@ Write these four. If one is hard to write, the table will not save it.
 
 ## The moments
 
-A table, five to nine rows. One row is one thing that happens.
+Five to nine, never more than twenty. One moment is one thing that happens.
 
-| Seconds | Moment | We see | Why it happens, and what it becomes | We hear |
-|---|---|---|---|---|
-
-- **We see** is what a camera would see. "The page feels alive" is a wish; "the price ticks up, the door swings" is a picture.
-- **Why it happens** joins the rows. Read them with "so" between them: this, *so* this, *so* this. Where only "and then" fits, the join is missing. Find a cause, or change the order.
-- **What it becomes** is how one row turns into the next: what stays on screen, what carries the movement over. More in `fv-transitions`, if it is there.
+- **`see`** is what a camera would see. "The page feels alive" is a wish; "the price ticks up, the door swings" is a picture. Words on the screen stand in it exactly as they will be read.
+- **`becomes`** is how one moment turns into the next: what stays on screen, what carries the movement over. Read them with "so" between them: this, *so* this. Where only "and then" fits, the join is missing. Find a cause, or change the order. More in `fv-transitions`, if it is there.
+- **`hear`** is the sound that matters there, or the silence.
 - A film about bad and good, old and new, before and after: the two must be told apart **in one look, by somebody who read nothing.** And the bad one is a real one, found or made by whatever really makes it. An invented bad example looks invented.
-- One thing to look at in each moment. Two things at once are two rows, or one of them waits.
+- One thing to look at in each moment. Two things at once are two moments, or one of them waits.
 
-**Then read only the pictures, top to bottom.** What fills the frame in each row, how near, from where? If the same arrangement stands in more than three rows, the film looks like one long shot: change the place, the size or the point of view where the story gives a cause.
+**Then look only at the sketches, one after the other.** What fills the frame, how near, from where? If the same arrangement stands in more than three of them, the film looks like one long shot: change the place, the size or the point of view where the story gives a cause.
 
 How long things need, how music carries them, where to rest: [rhythm](references/rhythm.md). Ways to build a whole film, if the direction leaves it open: [ways to build](references/build.md).
 
-## The other parts
+## What you save and show
 
-- **Words on screen:** all of them, exactly as they will stand there. Few. Real sentences of a real page, shop or person, never filler.
-- **Sound:** song or none, the sounds that matter, and the silences with their seconds.
-- **Voice,** if there is one: its own script, line by line. See [voice](references/voice.md).
-- **Doubts,** biggest first, each with the smallest test that answers it. See [doubts](references/doubts.md).
-- **Already proved,** and **not decided yet.**
+One file, `show/plan.json`. Write it **whole, before the first sketch exists:** the user sees each moment at once, and its sketch as soon as it is saved.
+
+```json
+{ "say": "You bring a mess, the logo turns it into a page, and the page is the logo.",
+  "rows": [{ "name": "Length", "value": "42 seconds" },
+    { "name": "Song", "kind": "sound", "value": "No Frills Cumbia", "file": "research/cumbia.mp3", "others": [{ "value": "No song" }] },
+    { "name": "Voice", "value": "None" }],
+  "moments": [
+    { "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.png", "see": "Pieces of a page fall into a heap.", "hear": "A quiet start.", "becomes": "The heap falls away and leaves the logo." },
+    { "title": "The honey lands", "seconds": 5, "file": "tried/plan-2.png", "see": "The O lands as real honey, and the page shakes.", "hear": "One beat of silence, then a wet hit.", "becomes": "Chrome, then fur.", "big": true }],
+  "sound": "tried/song-cut.wav",
+  "weak": "Is the silence at 0:27 brave, or does it feel broken?" }
+```
+
+1. **`say`** is the film in one sentence, with a beginning and an end. The seconds of the moments together are the length.
+2. **A sketch for every moment, in minutes.** One brief to the Art Director: all moments with their `see` and the names of their files, in the film's shape, **grey, flat, thick lines, no look.** They draw them one after the other and save each at once. A sketch shows who is in the frame, how near, and what happens; its words are the film's own.
+3. **The song on the film's time,** if there is one: `fv-sound-maker` cuts it to the moments into one file that begins with the film, and says where a hit or a rest falls beside a moment's start. Then move the seconds to the song, not the song to the seconds. A voice goes the same way. Agents cannot hear: the user judges.
+4. **`weak`** is the one thing you are least sure of, in one line. **`ask`** with two or three `answers`, one of them `"suggested": true`, only if the answer changes the film.
+5. When every sketch is there: `framevise show plan`. Look at each one first. A sketch that nobody understands without its title is drawn again.
+
+The user may move, remove, add and shorten moments there. `wait` prints each change with the old and the new, and `show/plan.json` has them already: that is the plan now. After it the song has to be cut again, and a new moment needs its sketch. With the yes framevise writes `plan.md` from it, which the makers read. You do not write that page.
+
+For yourself, keep the doubts, biggest first, each with the smallest test that answers it: the next step begins with them. See [doubts](references/doubts.md). A voice has its own script, line by line: [voice](references/voice.md).
 
 ## Read it against three things
 
-1. **The intent.** Take what the user said, wish by wish, and write behind each one the second where it happens. A wish without a second is either forgotten or left out on purpose. If on purpose, tell the user in the plan. This is the most expensive thing to discover at the end.
+1. **The intent.** Take what the user said, wish by wish, and write behind each one the second where it happens. A wish without a second is either forgotten or left out on purpose. If on purpose, tell the user in one line. This is the most expensive thing to discover at the end.
 2. **The first two seconds.** Is something already happening? Is the thing from the intent that must be clear, clear?
 3. **The energy.** Draw it as a line: low, rising, a rest, the big moment, a calm end. A line that only rises is tiring, and a flat one is a list.
 
 4. **One thing, one role.** Write who is who: the one who acts, the thing that is made, the thing that is shown. If one object plays two of them it may be clever, and people still ask who that is. Keep them apart unless the mix is the whole idea.
-5. **What was there before.** Everything used late (a button, a gap, a tool) must have been seen earlier. Go through the last three rows and look for it in the first ones.
+5. **What was there before.** Everything used late (a button, a gap, a tool) must have been seen earlier. Go through the last three moments and look for it in the first ones.
 
 Then take something out. Most plans have one moment too many.
-
-## What you send
-
-The user reads the table badly on a phone. Send the film told in seconds, one or two lines for each moment, the choices you made for them, and the first doubt you want to test. If a detail of the chosen direction does not work once it stands in seconds, change it, and say so in one line. End with one question; a song or a font to choose may come along as a number. If there is a song, a very plain clip with the moments' names appearing in their seconds over the music tells more than any page: they feel the length. It has no pictures and says so.
-
-The song moves the seconds, so choose it together with the plan: keep the order, and write the seconds as they will be once the beat is known. Agents cannot hear. Measure where a song changes and rests, and leave the judging to the user.
-
-## What you save
-
-`plan.md` in the video's folder: everything above, on one page if possible. Whoever makes a piece of the video later reads this and has not read the chat. When something is approved or changed, it is written here.
 
 ## How it goes wrong
 
 | What happens | What people see |
 |---|---|
+| Moments without a sketch, or all sketches at the very end | text to read, and a long wait |
+| A sketch with a look in it: colours, light, a finished drawing | they judge the look, and it is not chosen yet |
 | A list of nice moments | nice, nice, nice, over |
 | The ending came last, when time was short | the film gets weaker where it should be strongest |
 | The biggest effect is at second 5 | everything after it is smaller |
