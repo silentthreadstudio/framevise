@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { RoomFind, RoomTable, RoomWork } from "@framevise/spec";
 import type { ServeOptions } from "../../src/api/index.ts";
 import { broughtBy, readFind } from "../../src/steps/finds.ts";
-import { askable, isPublic, pictureIn } from "../../src/steps/preview.ts";
+import { askable, isAside, isPublic, isSign, pictureIn } from "../../src/steps/preview.ts";
 import { png, rig } from "./rig.ts";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -144,7 +144,9 @@ test("a find with a link gets the picture its page shows of itself, once, and on
   const asked: string[] = [];
   const pictureOf = async (url: string) => {
     asked.push(url);
-    return url.endsWith("/none") ? undefined : { bytes: png(9, 320, 180), extension: ".png" };
+    if (url.endsWith("/none")) return undefined;
+    const [w, h] = url.endsWith("/sign") ? [300, 300] : [320, 180];
+    return { bytes: png(9, w, h), extension: ".png" };
   };
   return exploring(
     async (r) => {
@@ -153,6 +155,7 @@ test("a find with a link gets the picture its page shows of itself, once, and on
       save(r, "none", 2, { ...film, source: "https://films.example/none" });
       save(r, "shut", 3, { ...film, source: "https://films.example/shut", failed: "No." });
       save(r, "ten", 4, { kind: "fact", title: "10%", source: "https://facts.example/ten" });
+      save(r, "sign", 5, { ...film, source: "https://films.example/sign" });
       await tableOf(r);
       while (!(await tableOf(r))?.finds[0]?.preview) await new Promise((ok) => setTimeout(ok, 20));
       const [slow, ...rest] = (await tableOf(r))?.finds ?? [];
@@ -161,15 +164,18 @@ test("a find with a link gets the picture its page shows of itself, once, and on
       assert.deepEqual([slow?.media, slow?.first.files], [[], 0]);
       assert.deepEqual(
         rest.map((f) => f.preview),
-        [undefined, undefined, undefined],
+        [undefined, undefined, undefined, undefined],
       );
-      assert.deepEqual(asked.sort(), ["https://films.example/none", "https://films.example/slow"]);
+      assert.deepEqual(
+        asked.sort(),
+        ["none", "sign", "slow"].map((page) => `https://films.example/${page}`),
+      );
       // Written again it keeps its picture; of another page it gets another.
       save(r, "slow", 9, { ...film, title: "Slower" });
       assert.equal((await tableOf(r))?.finds[0]?.preview?.path, path);
       save(r, "slow", 10, { ...film, source: "https://films.example/other" });
       assert.equal((await tableOf(r))?.finds[0]?.preview, undefined);
-      assert.equal(asked.length, 3);
+      assert.equal(asked.length, 4);
     },
     { pictureOf },
   );
@@ -199,6 +205,27 @@ test("only public pages are asked, and the picture is the one the page names", (
   assert.equal(page("<meta name=twitter:image content=http://c.d/e.png />"), "https://c.d/e.png");
   assert.equal(page('<meta property="og:image" content="https://127.0.0.1/e.png">'), undefined);
   assert.equal(page('<meta property="og:title" content="og:image">'), undefined);
+});
+
+test("the sign of a site is no picture of its page, nor is what its consent page shows", () => {
+  const signs = [
+    "https://a.b/resize/w1200/https%3A%2F%2Fc.d%2Fimages%2Fsite_default_logo-1200x1200.png",
+    "https://a.b/static/default.AB.logo.dark.jpg",
+    "https://a.b/apple-touch-icon.png?v=2",
+  ];
+  const pictures = [
+    "https://a.b/vi/x1/maxresdefault.jpg",
+    "https://a.b/logos/a-night-at-the-press.jpg",
+    "https://a.b/iconic-lamps.jpg",
+  ];
+  assert.deepEqual([...signs, ...pictures].filter(isSign), signs);
+  const asked = new URL("https://www.a.b/films/slow");
+  const aside = (to: string) => isAside(asked, new URL(to));
+  assert.ok(aside("https://consent.a.b/m?continue=x"));
+  assert.ok(aside("https://www.c.d/sorry/index"));
+  assert.ok(aside("https://www.a.b/"));
+  assert.ok(!aside("https://www.a.b/films/slow-2"));
+  assert.ok(!isAside(new URL("https://a.b/"), new URL("https://www.a.b/")));
 });
 
 test("what he would have to read is refused as it is written, and else goes into the text", () => {

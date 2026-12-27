@@ -149,13 +149,22 @@ module.exports = async ({ app, win }) => {
 
   await step();
   // Explore: a find lies on the table without a show; he likes it, and a film grows from it.
-  const kettle = { kind: "inspiration", title: "A yellow lamp in the rain", file: "tried/b.png" };
+  const kettle = {
+    ...{ kind: "inspiration", title: "A yellow lamp in the rain", file: "tried/b.png" },
+    text: "Watched: it goes out once.",
+  };
   put("explore.md", "# We look for: what one drop can do\n");
   put("finds/lamp.json", JSON.stringify(kettle));
   await led("explore", "The team is looking");
   await until("document.querySelector('[data-thing=\"lamp\"] button')", "the find on the table");
   await press('[data-thing="lamp"] button');
   await until("document.querySelector('.bar-like')", "the find open");
+  // The helper's own notes are there for who asks.
+  await expect("!document.querySelector('.thing-text').checkVisibility()", "notes put away");
+  // Nothing takes the mouse while the table turns into the find.
+  await pause(600);
+  await press(".thing-more");
+  await until("document.querySelector('.thing-text').checkVisibility()", "the notes");
   await press(".bar-like");
   await until("document.querySelector('[data-thing=\"lamp\"]')", "the table again");
   const grown = answers(["a", "b"]).map((one, i) => (i === 0 ? { ...one, from: ["lamp"] } : one));
@@ -252,6 +261,7 @@ module.exports = async ({ app, win }) => {
     throw new Error(`the plan for the makers: ${written}`);
   }
 
+  await until("document.querySelector('.planned')?.naturalWidth > 0", "his big moment, at Look");
   await step();
   // Look and big moment: clips of pages, with a sound.
   const clip = (from, out, ...more) =>
@@ -265,6 +275,7 @@ module.exports = async ({ app, win }) => {
   await pick(2);
   await yes();
   same((await heard())[1], "The user picked b: The blue hour", "the look");
+  await until("document.querySelector('.planned')?.naturalWidth > 0", "his big moment again");
   await step();
   await show("moment", { say: "One should look up.", title: "It falls", answers: clips });
   await pick(1);

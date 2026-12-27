@@ -5,6 +5,7 @@ import type { Source } from "../../../shared/review/Files.tsx";
 import { pickId, useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { type Files, fileOf } from "../files.ts";
+import { Unsure } from "../Side.tsx";
 import { Sight } from "../Stage.tsx";
 import { Letters, Look } from "./Look.tsx";
 import { fontOf, GROUPS, looksOf, type Thing } from "./things.ts";
@@ -15,6 +16,12 @@ const LINE = 40;
 const GAP = 24;
 /** The name of a film and what is said of it. */
 const SAID = 124;
+/** How high the words under a film of `w` stand, by how many letters go on a line. */
+const saidOf = ({ title, line = "", weak }: SheetAnswer, w: number) =>
+  14 +
+  Math.ceil((title.length * 10.5) / w) * 25 +
+  (line ? 4 + Math.ceil((line.length * 7.8) / w) * 21 : 0) +
+  (weak ? 4 + Math.ceil(((weak.length + 10) * 7.8) / w) * 21 : 0);
 /** The least that its words need beside a film. */
 const WORDS = 260;
 /** Below this the window shows one film beside nothing. */
@@ -60,7 +67,13 @@ export function Directions(props: {
   // Every film whole and in one look: over the bar, and with its words.
   const [across, down] = [size.w - 56, size.h - 96 - 28];
   const wide = narrow ? Math.min(across, 560) : (across - GAP * (n - 1)) / n;
-  const under = (grew: number) => Math.max(down - (grown ? grew + LINE : 0) - SAID, 150) * (w / h);
+  // A narrower film has more lines under it: looked at twice, that is near enough. It keeps half.
+  const under = (grew: number) => {
+    const free = down - (grown ? grew + LINE : 0);
+    const by = (said: number) => Math.max(free - said, free / 2, 150) * (w / h);
+    const once = by(SAID);
+    return by(Math.max(SAID, ...answers.map((one) => saidOf(one, Math.min(wide, once)))));
+  };
   const [roomy, tight] = GREW;
   // What it grew from is large only where that takes nothing from the films.
   const grew = narrow || under(roomy) >= wide ? roomy : tight;
@@ -81,7 +94,7 @@ export function Directions(props: {
         style={{ "--each": `${each}px`, "--shape": w / h } as CSSProperties}
       >
         {answers.map((one, i) => {
-          const { id, title, line, file, suggested } = one;
+          const { id, title, line, file, suggested, weak } = one;
           const there = file !== undefined && files.media.some(({ path }) => path === file);
           const mine = picked === id;
           return (
@@ -121,6 +134,7 @@ export function Directions(props: {
                 <span className="to-be-line" dir="auto">
                   {line}
                 </span>
+                <Unsure of={weak} />
               </button>
             </li>
           );

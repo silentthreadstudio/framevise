@@ -112,6 +112,14 @@ export const Doubt = ({ text }: { text: string | undefined }) =>
     </p>
   ) : null;
 
+/** What he doubts about this one answer, under its words. */
+export const Unsure = ({ of }: { of: string | undefined }) =>
+  of ? (
+    <span className="answer-weak" dir="auto">
+      <b>Not sure:</b> {of}
+    </span>
+  ) : null;
+
 export function Versions(props: {
   answers: readonly SheetAnswer[];
   picked: string | undefined;
@@ -126,7 +134,7 @@ export function Versions(props: {
   );
   return (
     <ul ref={list} className="versions">
-      {answers.map(({ id, title, line, suggested }, i) => (
+      {answers.map(({ id, title, line, suggested, weak }, i) => (
         <li key={id}>
           <button
             type="button"
@@ -149,6 +157,7 @@ export function Versions(props: {
               <span className="version-line" dir="auto">
                 {line}
               </span>
+              <Unsure of={weak} />
             </span>
             {suggested && <em>Suggested</em>}
           </button>

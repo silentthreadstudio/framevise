@@ -13,7 +13,7 @@ import {
   shapeOf,
   withShape,
 } from "@framevise/spec";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { type About, type Mark, type Update, writeMark } from "../../shared/review/draft.ts";
 import { Icon } from "../../shared/ui/index.ts";
 import { struck } from "./model.ts";
@@ -28,6 +28,28 @@ const SIGNS = {
   sound: "waves",
   language: "language",
 } as const;
+
+/** What a name of its own is about; one that says none of it has the sign of a thing to set. */
+const NAMED: readonly (readonly [RegExp, keyof typeof SIGNS | "letter" | "picture"])[] = [
+  [/\b(?:words?|text|titles?|letters?|fonts?|captions?|subtitles?)\b/i, "letter"],
+  [/\b(?:song|music|noises?)\b/i, "sound"],
+  [/\b(?:speaker|narrator)\b/i, "voice"],
+  [/\b(?:looks?|style|colou?rs?|light)\b/i, "picture"],
+];
+
+/** The widest a line of a name may be, in letters. */
+const NAME_MAX = 14;
+/** How many letters a line needs so that every name stands on one or two. */
+export function nameWidth(names: readonly string[]): number {
+  const needs = names.map((name) => {
+    const words = name.split(/\s+/);
+    const cuts = words.map((_, i) =>
+      Math.max(words.slice(0, i).join(" ").length, words.slice(i).join(" ").length),
+    );
+    return Math.min(...cuts);
+  });
+  return Math.min(NAME_MAX, Math.max(0, ...needs));
+}
 
 export const changeKey = (row: number) => `change-${row}`;
 
@@ -84,7 +106,11 @@ export function Rows(props: {
     update?.((draft) => writeMark(draft, mark));
   };
   return (
-    <ul ref={list} className="traits">
+    <ul
+      ref={list}
+      className="traits"
+      style={{ "--name": `${nameWidth(rows.map(({ name }) => name))}ch` } as CSSProperties}
+    >
       {rows.map((row, i) => {
         const at = i + 1;
         const { name, value, file } = row;
@@ -116,8 +142,8 @@ export function Rows(props: {
           >
             <div className="trait-head">
               <Icon name={sign(row, shapeOf(sheet, row, now) ?? sheet.format)} />
-              <span className="trait-name" dir="auto">
-                {name}
+              <span className="trait-name" dir="auto" title={name}>
+                <span>{name}</span>
               </span>
               <span className="trait-value">
                 {url && <PlayKey key={url} url={url} name={`${name}: ${now}`} />}
@@ -201,7 +227,9 @@ export function Rows(props: {
 function sign(row: SheetRow, format: FormatId | undefined) {
   const kind = rowKind(row);
   if (kind === "shape") return format ? SHAPES[format] : "square";
-  return kind ? SIGNS[kind] : "row";
+  const named = kind ?? NAMED.find(([is]) => is.test(row.name))?.[1];
+  if (named === "letter" || named === "picture") return named;
+  return named ? SIGNS[named] : "row";
 }
 
 /** The first one takes the keyboard when the row opens: the one that it is now. */

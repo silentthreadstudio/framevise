@@ -41,6 +41,8 @@ const LOOKED_AT: readonly FindKind[] = ["film", "inspiration", "picture", "test"
 const READING = 3;
 /** Smaller is a sign of the site and no picture of the thing. */
 const PREVIEW_MIN = 200;
+/** A square one is, up to this. */
+const SIGN_MAX = 420;
 /** The most finds on one table, and the most a find's file may hold, in bytes. */
 const FINDS_MAX = 200;
 const FIND_MAX = 16 * 1024;
@@ -314,7 +316,9 @@ export function openFinds({
     writeFileSync(beside, got.bytes, { flag: "wx" });
     renameSync(beside, filmPath(dir, path));
     const one = await measured(path);
-    return one?.w && one.w >= PREVIEW_MIN ? one : undefined;
+    const { w = 0, h = 0 } = one ?? {};
+    const sign = Math.max(w, h) < SIGN_MAX && Math.abs(w - h) <= 0.1 * w;
+    return w >= PREVIEW_MIN && !sign ? one : undefined;
   };
 
   /** The pages that are read now, each once: what came of it stays in the journal. */

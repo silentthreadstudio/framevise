@@ -17,6 +17,7 @@ import {
   wider,
   yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
+import { nameWidth } from "../../../src/renderer/features/steps/Rows.tsx";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
   addNote,
@@ -338,6 +339,12 @@ describe("the rules", () => {
     );
   });
 
+  test("a long name of a row has two lines, and its words stay whole", () => {
+    expect(nameWidth(["Length", "Voice"])).toBe(6);
+    expect(nameWidth(["Length", "Words on screen"])).toBe(8);
+    expect(nameWidth(["Everything that is heard while nobody speaks"])).toBe(14);
+  });
+
   test("a source opens only an address of the web, by its site's name", () => {
     expect(sourceOf("https://www.example.org/a")).toEqual({
       href: "https://www.example.org/a",
@@ -477,6 +484,55 @@ describe("what is watched", () => {
     const plain = page("plan.looks", watched("looks", { say: "Two.", answers, alsoMoment: true }));
     expect(read(plain)).toContain("Your pick settles two things: the look, and the big moment.");
     expect(plain).not.toMatch(/look-told|Suggested/);
+  });
+
+  test("what the Director doubts stands under each look, and not over all of them", () => {
+    const doubts = ["It may look cheap.", "The end blurs."];
+    const doubted = answers.map((one, i) => ({ ...one, weak: doubts[i] }));
+    const html = read(page("plan.looks", watched("looks", { say: "Two.", answers: doubted })));
+    expect(html).toContain("Dark, and then light. Not sure: It may look cheap.");
+    expect(html).toContain("We see it coming. Not sure: The end blurs.");
+    expect(html).not.toContain("The Director is not sure");
+  });
+
+  test("before there is a look he sees the big moment of his plan, and who makes which", () => {
+    const wait = (step: StepId, more: object = {}, moments = true) => {
+      const detail = watched(step, { say: "" });
+      detail.gates.pop();
+      const plan = detail.gates.find(({ gate }) => gate.stage === "plan");
+      if (!plan?.submission?.shown) throw new Error("no plan");
+      plan.gate = {
+        ...{ gate_id: "plan.plan", stage: "plan", status: "decided" },
+        decision: { verdict: "approve", at: "2026-12-20T19:42:10.000Z", options: [] },
+      };
+      const one = { seconds: 3, see: "It lands.", file: "shown/plan/1/p.svg" };
+      plan.submission.shown.sheet = moments
+        ? {
+            say: "x",
+            moments: [
+              { ...one, title: "Rain" },
+              { ...one, title: "Dry", big: true },
+            ],
+          }
+        : { say: "x" };
+      detail.work = { director: "working", files: [], helpers: [], ...more };
+      return page(`plan.${step}`, detail);
+    };
+    const since = "2026-12-20T19:42:10.000Z";
+    const maker = { agent: "fv-animator", task: "Look one: cut paper", since, state: "working" };
+    const html = wait("looks", { helpers: [maker, { ...maker, task: "Old", state: "back" }] });
+    expect(read(html)).toContain("The looks come here");
+    expect(read(html)).toContain(
+      "At work now The animator Look one: cut paper The big moment: Dry",
+    );
+    expect(html).toContain("p.svg");
+    expect(read(html)).not.toContain("Old");
+    expect(read(html)).not.toMatch(/\b(beat|gate|stage|submission)\b/i);
+    expect(read(wait("moment"))).toContain("The big moment comes here");
+    // A plan he brought has no sketch: nothing is made up for it.
+    const bare = wait("looks", { director: "away" }, false);
+    expect(read(bare)).toContain("Nobody works on it now. Go on in the chat.");
+    expect(bare).not.toContain("<img");
   });
 
   test("the film offers the round before, and no word of how it is made", () => {

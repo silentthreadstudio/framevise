@@ -175,8 +175,18 @@
 
 .trait-name {
   flex: none;
-  width: 88px;
+  width: max(88px, var(--name, 0ch));
+  margin-right: var(--space-2);
   color: var(--text-2);
+  line-height: 1.25;
+}
+
+.trait-name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 .trait-value {

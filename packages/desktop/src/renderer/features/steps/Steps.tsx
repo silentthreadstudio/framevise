@@ -21,6 +21,7 @@ import { formatName, words } from "../../shared/words.ts";
 import { Before, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { BeingMade } from "./BeingMade.tsx";
 import { Choices } from "./Choices.tsx";
+import { Coming } from "./Coming.tsx";
 import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
@@ -154,6 +155,8 @@ export function StepView(props: StepViewProps) {
   const open = detail.stage === step;
   /** The film is not yet shown, or was sent back. */
   const making = step === "cut" && open && (!sheet || row?.gate.status === "decided");
+  /** The looks and the big moment, before there is one to see. */
+  const coming = (step === "looks" || step === "moment") && open && !here;
   const table = step === "explore" && (here ? open || Boolean(sheet?.answers) : open);
   /** The film in moments; a plan of an earlier framevise is a page, and is read as one. */
   const plan =
@@ -206,7 +209,7 @@ export function StepView(props: StepViewProps) {
       className="step"
       data-step={step}
       data-film={detail.film}
-      data-two={two || making ? "" : undefined}
+      data-two={two || making || coming ? "" : undefined}
     >
       {table ? (
         <Explore
@@ -222,6 +225,8 @@ export function StepView(props: StepViewProps) {
         <Plan key={detail.film} {...props} {...{ detail, row: here, draft, update, pen }} />
       ) : making ? (
         <BeingMade {...props} detail={detail} pen={pen} />
+      ) : coming ? (
+        <Coming {...props} detail={detail} />
       ) : two ? (
         here && Judged ? (
           <Judged

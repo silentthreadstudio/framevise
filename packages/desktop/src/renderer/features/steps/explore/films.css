@@ -264,3 +264,16 @@
     padding-bottom: 180px;
   }
 }
+
+/* A smaller window keeps the words shorter, and the films as large. */
+@media (min-width: 761px) and (max-width: 1200px) {
+  .to-be strong {
+    margin-top: 10px;
+    font-size: 16px;
+  }
+
+  .to-be :is(.to-be-line, .answer-weak) {
+    margin-top: 2px;
+    font-size: 14px;
+  }
+}

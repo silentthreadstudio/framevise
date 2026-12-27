@@ -103,6 +103,23 @@ test("the big moment has a name, and one version or two", async () => {
   assert.equal((await r.client.stepShow({ film: r.dir, step: "moment" })).shown.round, 1);
 });
 
+test("a doubt stands in its own answer, and one text for all of them is refused", async () => {
+  await r.through("intent");
+  const sheet = (more: object, weak?: string) => {
+    const answers = ["a", "b"].map((id) => ({ id, title: `Way ${id}`, line: "l", ...more }));
+    r.put("show/explore.json", JSON.stringify({ say: "Two.", answers, weak }));
+    return r.client.stepShow({ film: r.dir, step: "explore" });
+  };
+  const all = "1: the toy grows far more than ice does. 2: the sketch opens too much. 3: it turns.";
+  assert.match(
+    await refusal(sheet({}, `${all} And it explains the least.`)),
+    /at most 60 letters, and it has 1\d\d.* Write: \{ "id": "a", "title": "Way a", …, "weak": "/,
+  );
+  assert.match(await refusal(sheet({ weak: all.repeat(2) })), /number 1: "weak" is one short line/);
+  const { shown } = await sheet({ doubt: undefined, weak: "It explains the least." });
+  assert.equal(shown.sheet.answers?.[1]?.weak, "It explains the least.");
+});
+
 describe("a sheet that cannot be shown", () => {
   const refused = async (step: "intent" | "explore", text: string) => {
     r.put(`show/${step}.json`, text);

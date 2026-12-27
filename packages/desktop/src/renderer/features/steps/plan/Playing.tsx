@@ -44,7 +44,7 @@ export function Playing(props: {
               <img src={url} crossOrigin="anonymous" alt="" />
             ) : (
               <p className="moment-words" dir="auto">
-                {one.see}
+                <span>{one.see}</span>
               </p>
             )}
             {i === current && <span dir="auto">{one.title}</span>}

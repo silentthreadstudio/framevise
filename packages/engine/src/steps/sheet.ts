@@ -12,6 +12,7 @@ import {
   STEP_NAMES,
   type StepId,
   VISIBLE,
+  WEAK_MAX,
 } from "@framevise/spec";
 import { readFilmFile } from "../film/read.ts";
 import { RefusalError } from "../process/refusal.ts";
@@ -52,6 +53,9 @@ const MEANT: Record<string, string> = {
   message: "say",
   summary: "say",
   weakness: "weak",
+  doubt: "weak",
+  unsure: "weak",
+  risk: "weak",
   sources: "found",
   material: "found",
   url: "source",
@@ -206,7 +210,7 @@ function faults(raw: Json, issue: Issue): Miss[] {
 
 /** What one thing in a list may hold. */
 const INSIDE: Record<string, readonly string[]> = {
-  answers: ["id", "title", "line", "file", "suggested", "colours", "letters", "from"],
+  answers: ["id", "title", "line", "file", "suggested", "colours", "letters", "from", "weak"],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
@@ -311,7 +315,7 @@ function better(field: string, value: unknown, inside: boolean): unknown {
     case "say":
       return "What the user should read, in plain words.";
     case "weak":
-      return "Second 4 is slow.";
+      return inside ? DOUBT : "Second 4 is slow.";
     case "asked":
       return ASKED;
     case "what":
@@ -404,6 +408,10 @@ function intentFaults(sheet: Sheet): Miss[] {
   }
   return misses;
 }
+
+/** Where each answer may have its own doubt under its words. */
+const DOUBTED: readonly StepId[] = ["explore", "looks", "moment"];
+const DOUBT = "Its turn is hard to show in a sketch.";
 
 const example = (id: string, file: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file ? `, "file": "${file}"` : ""} }`;
@@ -532,6 +540,11 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
         message: `In "answers", number ${i + 1}: "${field}" belongs to Look, not to ${STEP_NAMES[step]}: take it out.`,
       });
     }
+    if (a.weak && !DOUBTED.includes(step)) {
+      misses.push({
+        message: `In "answers", number ${i + 1}: "weak" belongs to ${DOUBTED.map((s) => STEP_NAMES[s]).join(", ")}, not to ${STEP_NAMES[step]}: take it out.`,
+      });
+    }
     if (step !== "explore" && a.from) {
       misses.push({
         message: `In "answers", number ${i + 1}: "from" belongs to Explore. Take it out.`,
@@ -540,6 +553,18 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     if (a.line === undefined && step !== "plan" && (step !== "intent" || ways)) {
       misses.push(
         write(`In "answers", number ${i + 1}: "line" is missing.`, line("line", "One sentence.")),
+      );
+    }
+  }
+  const [first] = answers;
+  if (first && answers.length > 1 && DOUBTED.includes(step)) {
+    const length = oneLine(sheet.weak ?? "").length;
+    if (length > WEAK_MAX) {
+      misses.push(
+        write(
+          `"weak" is about all the answers together, at most ${WEAK_MAX} letters, and it has ${length}. What you doubt about one answer stands in that answer, in one short line, and "weak" goes out of the sheet.`,
+          `{ "id": "${first.id}", "title": ${JSON.stringify(first.title)}, …, "weak": "${DOUBT}" }, and so in each answer you doubt.`,
+        ),
       );
     }
   }

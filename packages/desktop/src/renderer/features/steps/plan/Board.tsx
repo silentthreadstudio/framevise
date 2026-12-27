@@ -10,7 +10,14 @@ import {
   type SheetMoment,
   stamp,
 } from "@framevise/spec";
-import { type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { count } from "../../../shared/review/model.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { lay, type Place } from "./lay.ts";
@@ -22,6 +29,17 @@ export const GAP = 12;
 const STILL = 6;
 /** Narrower than this, a moment says its name alone. */
 const NARROW = 150;
+
+/** The most lines that say what one sees where the sketch is still to come. */
+const LINES = 3;
+/** How many of them stand between its sign and its name, which may take two lines itself. */
+export function linesIn(place: Place, title: string, big: boolean, signed: boolean): number {
+  const letter = big ? 10 : 8;
+  const wraps = (title.length + 6) * letter > place.w - 30;
+  const name = (big ? 46 : 32) + (wraps ? (big ? 24 : 18) : 0);
+  const room = place.h - (signed ? 42 : 12) - name - 8;
+  return Math.max(0, Math.min(LINES, Math.floor(room / 20.25)));
+}
 
 export const short = (seconds: number) => `${Math.round(seconds * 10) / 10} s`;
 
@@ -252,6 +270,9 @@ export function Board(props: {
                 ? "New"
                 : "Moved",
           );
+          const tagged = moment?.big && place.w > 190 && own.length === 0 && said === 0;
+          const signed = tagged || own.length > 0 || said > 0;
+          const lines = narrow ? 0 : linesIn(place, title, Boolean(moment?.big), signed);
           return (
             <li
               key={key}
@@ -294,15 +315,21 @@ export function Board(props: {
                 {url ? (
                   <img src={url} crossOrigin="anonymous" alt="" draggable={false} />
                 ) : (
-                  <span className="moment-words" data-drawing={drawing ? "" : undefined} dir="auto">
+                  <span
+                    className="moment-words"
+                    data-drawing={drawing ? "" : undefined}
+                    data-signed={signed ? "" : undefined}
+                    dir="auto"
+                  >
                     {/* Of one he added, the name is these words already. */}
-                    {of !== undefined && see}
+                    {of !== undefined && lines > 0 && (
+                      <span style={{ "--lines": lines } as CSSProperties}>{see}</span>
+                    )}
                   </span>
                 )}
                 <span className="moment-name" dir="auto">
                   <span>
-                    {title}
-                    {place.w > 184 && <i>{short(seconds)}</i>}
+                    {title} {place.w > 184 && <i>{short(seconds)}</i>}
                   </span>
                 </span>
               </button>
@@ -324,7 +351,7 @@ export function Board(props: {
                   ),
                 )}
                 {said > 0 && <span className="moment-sign">{count(said, "note")}</span>}
-                {moment?.big && place.w > 190 && own.length === 0 && said === 0 && (
+                {tagged && (
                   <span className="moment-sign" data-big="">
                     The big moment
                   </span>
