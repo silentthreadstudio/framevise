@@ -46,6 +46,7 @@ const USUAL: Record<string, FindKind> = {
   "fv-scout": "inspiration",
   "fv-art-director": "test",
   "fv-animator": "test",
+  "fv-sound-maker": "song",
 };
 
 /**
