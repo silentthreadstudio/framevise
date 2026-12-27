@@ -23,7 +23,7 @@ import { Opened } from "./Opened.tsx";
 import { around, layOut, layOutSome } from "./places.ts";
 import { type Only, Side } from "./Side.tsx";
 import { atWork, type Group, isThere, type Thing } from "./things.ts";
-import { type Eye, fit, openEye, still, type View, WHOLE } from "./view.ts";
+import { type Eye, fit, openEye, opening, still, type View } from "./view.ts";
 
 /** Below this the list starts closed: the table needs the room. */
 const NARROW = 1100;
@@ -95,18 +95,20 @@ export function Explore(props: ExploreProps) {
     const { clientWidth: w = 1, clientHeight: h = 1 } = room.current ?? {};
     return [w, h - BAR] as const;
   };
+  // As it lay when he came: nothing that arrives later moves the table under his eyes.
+  const [came] = useState(() => around([...layout.at.values(), ...layout.slots]));
   useLayoutEffect(() => {
     const at = room.current;
     if (!at) return;
     const look = () => {
       setNarrow(innerWidth < NARROW);
-      eye.start({ x: 0, y: 0, z: Math.min(WHOLE, Math.max(1, at.clientWidth / FIRST)) });
+      eye.start(opening(came, at.clientWidth, at.clientHeight - BAR, FIRST));
     };
     look();
     const watch = new ResizeObserver(look);
     watch.observe(at);
     return () => watch.disconnect();
-  }, [eye]);
+  }, [eye, came]);
 
   const last = useRef<View>(undefined);
   const pickOut = (next: Only) => {
@@ -194,18 +196,23 @@ export function Explore(props: ExploreProps) {
     see(id);
     over(id, () => onOpened(id));
   };
+  const stand = (id: string | undefined) =>
+    ((id && document.getElementById(cardId(id))) || heading.current)?.focus({
+      preventScroll: true,
+    });
+  const said = thing?.mark;
   const back = useRef(() => {});
   back.current = () => {
     if (!opened) return;
     over(
       opened,
       () => onOpened(undefined),
-      () => document.getElementById(cardId(opened))?.focus({ preventScroll: true }),
+      // One that he left lies there no more.
+      () => stand(said === "leave" ? undefined : opened),
     );
   };
   const [goBack] = useState(() => () => back.current());
   // A yes or a no is all that was wanted of it: he sees it taken, and is on the table again.
-  const said = thing?.mark;
   const before = useRef({ id: opened, said });
   useEffect(() => {
     const last = before.current;
@@ -316,7 +323,14 @@ export function Explore(props: ExploreProps) {
         sample={title}
         onSeen={see}
         onOpen={open}
-        onAnswer={onMark}
+        onAnswer={
+          onMark &&
+          ((id, mark) => {
+            onMark(id, mark);
+            // The key he pressed goes away with it.
+            stand(mark === "leave" ? undefined : id);
+          })
+        }
       />
     </main>
   );

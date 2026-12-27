@@ -14,9 +14,10 @@ import {
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
 import { Card } from "./Card.tsx";
+import { hold } from "./media.ts";
 import { around, type Box, type Layout } from "./places.ts";
 import { countOf, type Group, inGroup, type Thing, teamName } from "./things.ts";
-import { type Eye, fit, held, into, useEye, WHOLE, zoomed } from "./view.ts";
+import { type Eye, fit, held, into, READS, useEye, WHOLE, zoomed } from "./view.ts";
 
 /** What the bar covers at the bottom. */
 export const BAR = 96;
@@ -49,7 +50,7 @@ export function Canvas(props: CanvasProps) {
   const all = useMemo(() => around([...layout.at.values(), ...layout.slots]), [layout]);
   const live = useRef({ all, eye });
   live.current = { all, eye };
-  const far = useEye(eye, ({ z }) => z < FAR);
+  const far = useEye(eye, ({ z }) => (z < READS ? 2 : z < FAR ? 1 : 0));
 
   useLayoutEffect(() => {
     const at = world.current;
@@ -63,8 +64,10 @@ export function Canvas(props: CanvasProps) {
       room.current?.style.setProperty("--shift", `${x}px ${y}px`);
       // As one picture while it moves, and sharp again when it rests.
       at.style.willChange = "transform";
+      hold(true);
       clearTimeout(rest);
       rest = setTimeout(() => {
+        hold(false);
         at.style.willChange = "auto";
       }, 160);
     };
@@ -73,6 +76,7 @@ export function Canvas(props: CanvasProps) {
     return () => {
       over();
       clearTimeout(rest);
+      hold(false);
     };
   }, [eye, room]);
 
@@ -213,7 +217,7 @@ export function Canvas(props: CanvasProps) {
         show((event.target as HTMLElement).closest<HTMLElement>("[data-thing]")?.dataset.thing);
       }}
     >
-      <div ref={world} className="world" data-far={far ? "" : undefined}>
+      <div ref={world} className="world" data-far={["", "names", "none"][far] || undefined}>
         <svg className="grows" width="1" height="1" aria-hidden="true">
           {layout.lines.map(({ from, to, d }) => (
             <path key={`${from} ${to}`} d={d} pathLength={1} />

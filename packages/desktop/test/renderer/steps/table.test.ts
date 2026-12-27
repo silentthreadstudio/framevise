@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { around, type Box, layOut } from "../../../src/renderer/features/steps/explore/places.ts";
 import { countOf, thingsOf } from "../../../src/renderer/features/steps/explore/things.ts";
-import { fit, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
+import { fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
 import { films } from "./app/film.ts";
 
 const KINDS = ["song", "inspiration", "test", "film", "fact", "picture", "font", "voice"] as const;
@@ -52,6 +52,19 @@ describe("the table of Explore", () => {
     expect(own[0]).toMatchObject({ id: "yours", title: "The dough" });
     expect(own[0]?.files).toHaveLength(1);
     expect(countOf(own.slice(1))).toBe(6);
+  });
+
+  test("whoever comes to it for the first time sees where it begins, and what lies left of that", () => {
+    const from = (things: typeof own) =>
+      opening(around([...layOut(things, []).at.values()]), 1120, 700, 900);
+    const films = many.filter(({ kind }) => kind === "film").slice(0, 2);
+    expect(from(own)).toMatchObject({ x: 0, y: 0 });
+    for (const { x, w } of layOut(films, []).at.values()) {
+      const view = from(films);
+      expect(view.x + x * view.z).toBeGreaterThanOrEqual(0);
+      expect(view.x + (x + w) * view.z).toBeLessThanOrEqual(1120);
+    }
+    expect(from(many)).toMatchObject({ x: 0, y: 0 });
   });
 
   test("it comes nearer around the pointer, and a group fits in what is seen", () => {

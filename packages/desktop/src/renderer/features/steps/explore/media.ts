@@ -132,8 +132,23 @@ export function seen(clip: HTMLVideoElement, visible: boolean): void {
     wants.splice(at, 1);
     clip.pause();
   }
+  play();
+}
+
+let held = false;
+/**
+ * The clips stand still while he moves the table: next to a clip that plays, the window is drawn only
+ * as often as the clip has pictures, and the move would stutter.
+ */
+export function hold(moving: boolean): void {
+  if (held === moving) return;
+  held = moving;
+  play();
+}
+
+function play(): void {
   for (const [i, one] of wants.entries()) {
-    if (i < PLAYING) void one.play().catch(() => {});
+    if (i < PLAYING && !held) void one.play().catch(() => {});
     else one.pause();
   }
 }

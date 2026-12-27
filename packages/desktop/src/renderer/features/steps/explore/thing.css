@@ -329,7 +329,13 @@
   font-weight: 400;
 }
 
-/* From afar words would be dots: the pictures are left. Its name still takes the keyboard. */
-.world[data-far] :is(.thing-words, .thing-by, .thing-name + p) {
+/* From afar only the names stay, as large as before; then they too would be dots, and the pictures
+   are left. A name still takes the keyboard. */
+.world[data-far="names"] .thing-words .thing-open {
+  font-size: calc(13px * var(--back));
+}
+
+.world[data-far="names"] :is(.thing-by, .thing-name + p),
+.world[data-far="none"] :is(.thing-words, .thing-by, .thing-name + p) {
   opacity: 0;
 }

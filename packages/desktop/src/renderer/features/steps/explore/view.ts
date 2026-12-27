@@ -102,6 +102,20 @@ export function fit(box: Box, w: number, h: number, most = WHOLE): View {
   };
 }
 
+/** Half of what he reads as 100%: from farther the names are left out. */
+export const READS = WHOLE / 2;
+
+/**
+ * Where the table begins for one who never moved it: at its corner, where the first things lie. What
+ * has grown out to the left of that would not be seen: then all of it is in sight.
+ */
+export function opening(all: Box, w: number, h: number, first: number): View {
+  const corner = { x: 0, y: 0, z: Math.min(WHOLE, Math.max(1, w / first)) };
+  if (all.x >= 0) return corner;
+  const whole = fit(all, w, h, corner.z);
+  return whole.z < READS ? corner : whole;
+}
+
 /** Moves `view` just as far as `box` needs to be seen. */
 export function into({ x, y, z }: View, box: Box, w: number, h: number): View {
   const by = (from: number, size: number, room: number) => {

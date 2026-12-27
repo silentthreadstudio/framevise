@@ -28,7 +28,8 @@ export function Side(props: {
   const { detail, working, things, fresh, only, shut, heading, onShut, onOnly, onGroup } = props;
   const { table, work } = detail;
   const helpers = working ? atWork(work?.helpers) : [];
-  const look = table?.look ?? work?.idea ?? "Your film";
+  const own = things.find(({ kind }) => kind === "yours");
+  const look = table?.look ?? own?.title ?? "Your film";
   if (shut) {
     return (
       <div className="table-side" data-shut="">
@@ -68,7 +69,7 @@ export function Side(props: {
       {props.above}
       <div className="side-head">
         <div>
-          <p className="side-name">We look for</p>
+          {table?.look && <p className="side-name">We look for</p>}
           <h1 ref={heading} tabIndex={-1} dir="auto">
             {look}
           </h1>

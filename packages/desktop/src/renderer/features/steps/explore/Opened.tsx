@@ -56,7 +56,7 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
           {title}
         </h1>
         {failed && <p dir="auto">It did not open. {failed}</p>}
-        {line && <p dir="auto">{line}</p>}
+        {line && !inWords(thing) && <p dir="auto">{line}</p>}
         {(by || page) && (
           <>
             <h2 className="side-name">Where it is from</h2>
@@ -97,6 +97,10 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
     </>
   );
 }
+
+/** A thing of words alone: they stand large, and once. */
+const inWords = (thing: Thing) =>
+  !thing.failed && looksOf(thing).length === 0 && !soundOf(thing) && !fontOf(thing);
 
 const NUMBERS = ["", "one", "two", "three", "four", "five"];
 
