@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
-import { NO_IDEA } from "../../src/commands/new/index.ts";
 import { framevise, withRig } from "../core/helpers.ts";
 import { test } from "../spawning.ts";
 
@@ -15,11 +14,13 @@ test("new then next gives the first stage, and a second new is refused", () =>
     const made = await framevise(args, root, home);
     assert.equal(made.code, 0, made.stdout);
     const dir = join(realpathSync(root), "out", "demo");
-    assert.deepEqual(made.json, { film: "demo", dir, notes: [] });
+    const { film, dir: at, now } = made.json as { film: string; dir: string; now: unknown };
+    assert.deepEqual([film, at], ["demo", dir]);
     assert.equal(readFileSync(join(dir, "idea.md"), "utf8"), words);
     const next = await framevise(["next", "--json"], dir, home);
     assert.equal(next.code, 0, next.stdout);
-    assert.equal((next.json as { stage: string }).stage, "research");
+    assert.equal((next.json as { step: string }).step, "intent");
+    assert.deepEqual(next.json, now);
 
     const again = await framevise(args, root, home);
     assert.equal(again.code, 4, again.stdout);
@@ -50,12 +51,12 @@ test("new refuses the slug of a loaded film whose folder was deleted", () =>
     assert.equal(existsSync(join(root, "right")), false);
   }));
 
-test("new defaults to the current folder and notes what the film still needs", () =>
+test("new defaults to the current folder and says in plain lines what comes now", () =>
   withRig(async ({ root, home }) => {
-    const made = await framevise(["new", "spoken", "--json"], root, home);
+    const made = await framevise(["new", "spoken"], root, home);
     assert.equal(made.code, 0, made.stdout);
-    assert.deepEqual((made.json as { notes: string[] }).notes, [NO_IDEA]);
-    assert.equal(readFileSync(join(root, "spoken", "idea.md"), "utf8"), "");
+    assert.match(made.stdout, /^Made in .*spoken\.\nVideo spoken\. Step: Intent\.\n/);
+    assert.equal(existsSync(join(root, "spoken", "idea.md")), false);
   }));
 
 test("new refuses bad arguments with exit 2 before any engine starts", () =>
@@ -72,6 +73,8 @@ test("new refuses bad arguments with exit 2 before any engine starts", () =>
       [["new", "demo", "--format", "4x3"]],
       [["new", "demo", "--format", ""]],
       [["new", "demo", "--film", root]],
+      [["new", "demo", "--after", "Old Film"]],
+      [["new", "demo", "--after", "old", "--dir", "out"]],
       [["new", "demo", "--idea", "missing.txt"]],
       [["new", "demo", "--idea", root]],
       [["new", "demo", "--idea", "latin1.txt"]],

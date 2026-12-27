@@ -6,6 +6,8 @@
  * lets the stop through with exit 0, so the hook never blocks a stop by accident: no film, no
  * engine, an engine refusal, unreadable input, or `stop_hook_active` (Claude is already continuing
  * because of this hook, which keeps it from looping).
+ *
+ * `framevise hook guard` (`guard.ts`) holds the steps of a new film.
  */
 
 import { type EngineClient, EngineError } from "@framevise/engine/client";
@@ -13,6 +15,7 @@ import type { Gate } from "@framevise/spec";
 import { findFilm, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import type { Outcome } from "../../output/index.ts";
+import { guard } from "./guard.ts";
 
 /** The exit code Claude Code reads as a blocked stop. */
 const BLOCK = 2;
@@ -73,6 +76,6 @@ const stop: Command = {
   },
 };
 
-const hook: Command = { subcommands: { stop } };
+const hook: Command = { subcommands: { guard: guard(readInput), stop } };
 
 export default hook;

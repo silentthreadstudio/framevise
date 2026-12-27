@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   connect,
   type EngineClient,
+  EngineError,
   EngineUnavailableError,
   engineHome,
   enginePaths,
@@ -69,6 +70,31 @@ function isFile(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The new film a command means, with a client of its engine: the one `flag` names or the folder is
+ * in, else, where the folder's own folders hold films, the one worked on last.
+ */
+export async function linkFilm(
+  flag: string | undefined,
+  cwd: string = process.cwd(),
+): Promise<{ engine: EngineClient; film: string }> {
+  let film: string | undefined;
+  try {
+    film = findFilm(flag, cwd);
+  } catch (e) {
+    if (flag !== undefined || hasControl(cwd) || filmsIn(cwd).length === 0) throw e;
+    const engine = await linkEngine();
+    try {
+      return { engine, film: (await engine.stepWhich({ folder: cwd })).film };
+    } catch (none) {
+      // Only earlier films are there, which are named with `--film`.
+      if (none instanceof EngineError && none.body.error === "not_found") throw e;
+      throw none;
+    }
+  }
+  return { engine: await linkEngine(), film };
 }
 
 /**

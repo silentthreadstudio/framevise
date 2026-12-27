@@ -24,10 +24,7 @@ test("render exits 2 on a bad call and 3 from a step that does not allow it", ()
     }
     const refused = await framevise(["render", "styleframes", "--json"], dir, home);
     assert.equal(refused.code, 3, refused.stdout);
-    assert.equal(
-      (refused.json as Json).message,
-      "step research does not allow job kind hyperframes",
-    );
+    assert.match(String((refused.json as Json).message), /In Intent this is made: picture\./);
   }));
 
 test("render sends its request and exits 0 while pending or done, 4 when it failed", () =>

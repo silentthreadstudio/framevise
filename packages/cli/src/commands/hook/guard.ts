@@ -1,0 +1,108 @@
+/**
+ * `framevise hook guard`: what a host's hook or plugin runs at each message, tool and skill. It
+ * reads Claude Code's own hook input, or a `HostEvent` (OpenCode's plugin), asks the engine and
+ * prints the answer in the same host's words; with nothing to say to Claude Code it prints nothing.
+ *
+ * It starts the engine when none runs. When none can, what is plainly a film's waits, with one
+ * sentence, and everything else goes on.
+ */
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { EngineUnavailableError } from "@framevise/engine/client";
+import { type HostAnswer, HostEvent } from "@framevise/spec";
+import { linkEngine } from "../../engine-link/index.ts";
+import type { Command } from "../../main.ts";
+
+type Json = Record<string, unknown>;
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** Claude Code's hook input as the engine takes it; undefined for an event that is not asked. */
+function fromClaude(input: Json): HostEvent | undefined {
+  const asked = {
+    session: text(input.session_id),
+    who: text(input.agent_id) ? "helper" : "main",
+    cwd: text(input.cwd) || process.cwd(),
+    ...(text(input.agent_type) ? { agent: text(input.agent_type) } : {}),
+  };
+  const tool = text(input.tool_name);
+  const given = (input.tool_input ?? {}) as Json;
+  switch (input.hook_event_name) {
+    case "UserPromptSubmit":
+      return HostEvent.safeParse({ ...asked, kind: "said", text: text(input.prompt) }).data;
+    case "PreToolUse":
+      return HostEvent.safeParse({ ...asked, kind: "may", tool, input: given }).data;
+    case "PostToolUse":
+      if (tool !== "Skill") return undefined;
+      return HostEvent.safeParse({ ...asked, kind: "opened", skill: text(given.skill) }).data;
+    default:
+      return undefined;
+  }
+}
+
+/** The answer as Claude Code reads it from a hook. */
+function toClaude(event: string, { deny, say }: HostAnswer): Json | undefined {
+  if (deny !== undefined) {
+    return {
+      hookSpecificOutput: {
+        hookEventName: event,
+        permissionDecision: "deny",
+        permissionDecisionReason: deny,
+      },
+    };
+  }
+  if (say === undefined) return undefined;
+  return { hookSpecificOutput: { hookEventName: event, additionalContext: say } };
+}
+
+/** Whether the tool would do something for a film, as far as that shows without the engine. */
+export function plainlyAFilms(event: HostEvent): boolean {
+  if (event.kind !== "may") return false;
+  const { input, cwd } = event;
+  const tool = event.tool.toLowerCase();
+  if (/^(?:bash|shell)$/.test(tool)) {
+    return /(?:^|[\s;&|(/])(?:framevise|fv)\s+[a-z]/.test(text(input.command));
+  }
+  if (/^(?:agent|task|sendmessage)$/.test(tool)) {
+    const agent = text(input.subagent_type).split(":").at(-1) ?? "";
+    return agent.startsWith("fv-") || /^\s*Video:/.test(text(input.prompt) || text(input.message));
+  }
+  if (!/^(?:write|edit|multiedit|notebookedit|patch|apply_patch)$/.test(tool)) return false;
+  const path = text(input.file_path) || text(input.filePath) || text(input.notebook_path);
+  if (path === "") return false;
+  for (let dir = dirname(resolve(cwd, path)); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "film.json"))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+async function ask(event: HostEvent): Promise<HostAnswer> {
+  try {
+    const engine = await linkEngine();
+    return await engine.host(event);
+  } catch (e) {
+    if (!plainlyAFilms(event)) return {};
+    const deny =
+      e instanceof EngineUnavailableError
+        ? "framevise could not be started, so nothing for a film can go on: ask the user to open the framevise app, then try again."
+        : "The framevise that is running does not answer this, so nothing for a film can go on: ask the user to quit the framevise app and open it again, then try again.";
+    return { deny };
+  }
+}
+
+export function guard(readInput: () => Promise<unknown>): Command {
+  return {
+    usage: "< <the host's event, as JSON>",
+    run: async () => {
+      const input = (await readInput().catch(() => undefined)) as Json | undefined;
+      if (typeof input !== "object" || input === null) return { body: {}, text: [] };
+      const name = input.hook_event_name;
+      if (typeof name === "string") {
+        const event = fromClaude(input);
+        const body = event && toClaude(name, await ask(event));
+        return body ? { body } : { body: {}, text: [] };
+      }
+      const event = HostEvent.safeParse(input);
+      return { body: event.success ? await ask(event.data) : {} };
+    },
+  };
+}

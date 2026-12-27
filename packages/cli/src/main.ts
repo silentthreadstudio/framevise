@@ -37,7 +37,12 @@ export interface Said {
  * What a command answers, what a person gets instead when it holds text to copy, and what is said
  * only when stdout is a terminal. A pipe or an agent reads the answer alone.
  */
-export type Answer = Outcome & { plain?: Plain; said?: Said };
+export type Answer = Outcome & {
+  plain?: Plain;
+  said?: Said;
+  /** Plain lines in place of the JSON, unless `--json` asks for it; none at all prints nothing. */
+  text?: string[];
+};
 
 /** A command, or a group of subcommands (`gate open|wait|decide`). */
 export type Command =
@@ -45,6 +50,8 @@ export type Command =
       /** Its arguments after the command name, for usage messages. */
       usage: string;
       options?: ParseArgsOptionsConfig;
+      /** Its last word is what the user wrote, line breaks and all. */
+      quotes?: boolean;
       run(input: Input): Promise<Answer>;
     }
   | { subcommands: Record<string, Command> };
@@ -66,6 +73,10 @@ export const COMMANDS: Record<string, Listed> = {
     "copy a file into the film and record where it came from",
     () => import("./commands/asset/index.ts"),
   ),
+  change: command(
+    "write down that the user wants a step changed",
+    () => import("./commands/change/index.ts"),
+  ),
   check: command("run the checks over the film folder", () => import("./commands/check/index.ts")),
   cues: command(
     "write the time of every cue the beats name",
@@ -76,7 +87,7 @@ export const COMMANDS: Record<string, Listed> = {
     () => import("./commands/gate/index.ts"),
   ),
   hook: command(
-    "what the opt-in Claude Code Stop hook runs",
+    "what the hooks of Claude Code and OpenCode run",
     () => import("./commands/hook/index.ts"),
   ),
   import: command(
@@ -106,6 +117,7 @@ export const COMMANDS: Record<string, Listed> = {
     "render one beat, every beat or the styleframes",
     () => import("./commands/render/index.ts"),
   ),
+  show: command("show the user the step that is open", () => import("./commands/show/index.ts")),
   status: command(
     "show where a film stands and what waits on you",
     () => import("./commands/status/index.ts"),
@@ -118,6 +130,14 @@ export const COMMANDS: Record<string, Listed> = {
   update: command(
     "bring installed files up to this version",
     () => import("./commands/update/index.ts"),
+  ),
+  wait: command(
+    "wait until the user answers what was shown",
+    () => import("./commands/wait/index.ts"),
+  ),
+  yes: command(
+    "write down the user's yes from the chat, word for word",
+    () => import("./commands/yes/index.ts"),
   ),
 };
 
@@ -137,6 +157,10 @@ export async function main(argv: readonly string[]): Promise<number> {
     outcome = { ...failure(e), ...(e instanceof CopyError ? { plain: e.plain } : {}) };
   }
   const json = argv.includes("--json");
+  if (!json && outcome.text) {
+    process.stdout.write(asLines(outcome.text.flatMap((text) => text.split("\n"))));
+    return outcome.exit ?? 0;
+  }
   const said = !json && process.stdout.isTTY ? outcome.said : undefined;
   const person = json || said?.instead ? undefined : outcome.plain;
   if (!said?.instead) write(person ? person.body : outcome.body, json);
@@ -192,6 +216,9 @@ const OPTIONS: Record<string, string> = {
   "render --format":
     "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's, and a sketch's first",
   "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
+  "--after": "the film this one is a new version of; it is made beside that one",
+  "--brought": "the user brought this step along, as intent.md, explore.md or plan.md",
+  "yes --pick": "the id of the answer the user picked",
   "--idea": "a file with your own words about the film, copied into idea.md",
   "--dir": "where to make the film folder <slug>; without it, this folder",
   "--beat": "only this beat; without it, the whole film",
@@ -282,7 +309,8 @@ async function dispatch(argv: string[]): Promise<Answer> {
     throw new UsageError(`${why}: framevise ${path.join(" ")} ${command.usage}`);
   }
   if (input.values.help === true) return commandHelp(path, command);
-  for (const value of [...input.positionals, ...Object.values(input.values)].flat()) {
+  const checked = command.quotes ? input.positionals.slice(0, -1) : input.positionals;
+  for (const value of [...checked, ...Object.values(input.values)].flat()) {
     if (typeof value === "string" && hasControl(value)) {
       throw new UsageError(`${quoted(value)} holds a control character`);
     }

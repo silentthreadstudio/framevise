@@ -56,6 +56,22 @@ export function failure(error: unknown): Outcome {
 }
 
 /**
+ * `failure` in plain lines as well: what is missing, and each fault with what to write in its place.
+ */
+export function told(error: unknown): Outcome & { text: string[] } {
+  const outcome = failure(error);
+  const { message, misses = [], hint } = outcome.body as Partial<ApiError>;
+  return {
+    ...outcome,
+    text: [
+      ...(message ? [message] : []),
+      ...misses.map((m) => `- ${m.message}`),
+      ...(hint ? [hint] : []),
+    ],
+  };
+}
+
+/**
  * Prints `body` on stdout. A reader that closed it early (`framevise … | head -c0`) is not an error
  * of the command: the exit code stays the outcome's. Bun throws EPIPE from the write; Node emits it.
  */

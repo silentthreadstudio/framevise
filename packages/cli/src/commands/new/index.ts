@@ -1,8 +1,8 @@
 /**
- * `framevise new <slug> [--format <id>] [--idea <file>] [--dir <path>]`: the engine makes
- * the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) with a `film.json`
- * skeleton and `idea.md`, and registers it in film mode. The idea file is read here and its words
- * are kept as they are. The answer's notes say what the film still needs.
+ * `framevise new <slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>]`: the engine
+ * makes the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) and registers it, at
+ * its first step. `--after` makes a new version of a film, in a folder beside it. The idea file is
+ * read here and its words are kept as they are, in `idea.md`.
  */
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,22 +10,33 @@ import { FormatId, IDEA_MAX, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
-import { UsageError } from "../../output/index.ts";
+import { told, UsageError } from "../../output/index.ts";
 
-const USAGE = "<slug> [--format <id>] [--idea <file>] [--dir <path>] [--json]";
-
-export const NO_IDEA =
-  "idea.md is empty: it must hold your own words about the film before research starts";
+const USAGE = "<slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>] [--json]";
 
 const newCommand: Command = {
   usage: USAGE,
-  options: { format: { type: "string" }, idea: { type: "string" }, dir: { type: "string" } },
+  options: {
+    after: { type: "string" },
+    format: { type: "string" },
+    idea: { type: "string" },
+    dir: { type: "string" },
+  },
   run: async ({ positionals, values }) => {
     const [slug, ...extra] = positionals;
     if (slug === undefined || extra.length > 0) throw new UsageError(`framevise new ${USAGE}`);
     if (values.film !== undefined) throw new UsageError("new takes --dir <path>, not --film");
     if (!Slug.safeParse(slug).success) {
-      throw new UsageError(`${quoted(slug)} is not a slug: lowercase words joined by -`);
+      throw new UsageError(
+        `${quoted(slug)} is not a name for a film: use small letters, digits and -`,
+      );
+    }
+    const after = values.after as string | undefined;
+    if (after !== undefined && !Slug.safeParse(after).success) {
+      throw new UsageError(`${quoted(after)} is not the name of a film: write its folder's name`);
+    }
+    if (after !== undefined && values.dir !== undefined) {
+      throw new UsageError("--after makes the film beside the other one: leave --dir out");
     }
     const dir = values.dir as string | undefined;
     if (dir === "") throw new UsageError("--dir needs a folder: pass --dir <path>");
@@ -41,14 +52,20 @@ const newCommand: Command = {
     const idea = file === undefined ? undefined : readIdea(file);
 
     const engine = await linkEngine();
-    const film = await engine.newFilm({
-      slug,
-      root,
-      ...(idea === undefined ? {} : { idea }),
-      ...(format.data === undefined ? {} : { format: format.data }),
-    });
-    const notes = idea?.trim() ? [] : [NO_IDEA];
-    return { body: { ...film, notes } };
+    try {
+      const film = await engine.newFilm({
+        slug,
+        root,
+        ...(after === undefined ? {} : { after }),
+        ...(idea === undefined ? {} : { idea }),
+        ...(format.data === undefined ? {} : { format: format.data }),
+      });
+      const now = await engine.next({ film: film.dir });
+      const lines = now && "lines" in now ? now.lines : [];
+      return { body: { ...film, now }, text: [`Made in ${film.dir}.`, ...lines] };
+    } catch (e) {
+      return told(e);
+    }
   },
 };
 

@@ -1,9 +1,10 @@
 /**
+ * `framevise hook guard`, which holds the steps of a new film, and
  * `framevise hook stop`, the Claude Code Stop hook, through a real engine: it exits 2 (Claude's
  * "block the stop") only while a gate of the film is pending, and 0 in every other case.
  */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
@@ -84,3 +85,145 @@ describe("framevise hook stop", () => {
       assert.equal(run.code, 0, run.stderr);
     }));
 });
+
+describe("framevise hook guard", () => {
+  const input = (cwd: string, more: Record<string, unknown>) =>
+    JSON.stringify({ session_id: "s1", transcript_path: "/tmp/t.jsonl", cwd, ...more });
+  const denied = (json: unknown) =>
+    (json as { hookSpecificOutput?: { permissionDecisionReason?: string } } | undefined)
+      ?.hookSpecificOutput?.permissionDecisionReason;
+
+  test("starts the engine and answers Claude Code for a message, a tool and a skill", () =>
+    withRig(async ({ root, home }) => {
+      const hook = (more: Record<string, unknown>) =>
+        framevise(["hook", "guard"], root, home, input(root, more));
+      const bash = (command: string) =>
+        hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
+      const maker = () =>
+        hook({
+          hook_event_name: "PreToolUse",
+          tool_name: "Agent",
+          tool_input: { subagent_type: "framevise:fv-art-director", prompt: "Video: lio\nDraw." },
+        });
+
+      const free = await bash("ls");
+      assert.deepEqual([free.code, free.stdout], [0, ""]);
+      assert.equal(existsSync(enginePaths(home).lock), true);
+      assert.equal((await bash("framevise new lio")).stdout, "");
+      assert.equal((await framevise(["new", "lio"], root, home)).code, 0);
+
+      assert.match(denied((await bash("ls")).json) ?? "", /You lead the film lio/);
+      assert.match(denied((await maker()).json) ?? "", /Open the skill fv-intent first/);
+      const skill = { tool_name: "Skill", tool_input: { skill: "fv-intent" } };
+      assert.equal((await hook({ hook_event_name: "PostToolUse", ...skill })).stdout, "");
+      assert.equal((await maker()).stdout, "");
+      const said = await hook({ hook_event_name: "UserPromptSubmit", prompt: "he is a baker" });
+      assert.match(said.stdout, /"additionalContext": ?"Video lio\. Step: Intent\./);
+    }));
+
+  test("answers an event as OpenCode's plugin sends it", () =>
+    withRig(async ({ root, home }) => {
+      const event = {
+        ...{ kind: "may", session: "s2", who: "main", cwd: root, tool: "task" },
+        input: { subagent_type: "fv-animator", prompt: "Make a film" },
+      };
+      const run = await framevise(["hook", "guard"], root, home, JSON.stringify(event));
+      assert.match((run.json as { deny: string }).deny, /No film is open for this helper/);
+      const other = { ...event, input: { subagent_type: "general", prompt: "Read it" } };
+      const free = await framevise(["hook", "guard"], root, home, JSON.stringify(other));
+      assert.deepEqual(free.json, {});
+    }));
+
+  test("without an engine refuses only what is plainly a film's", () =>
+    withRig(async ({ root }) => {
+      const film = join(root, "films", "lio");
+      mkdirSync(film, { recursive: true });
+      writeFileSync(join(film, "film.json"), "{}");
+      const tooLong = join(root, "h".repeat(120));
+      const hook = (tool_name: string, tool_input: Record<string, unknown>) =>
+        framevise(
+          ["hook", "guard"],
+          root,
+          tooLong,
+          input(root, { hook_event_name: "PreToolUse", tool_name, tool_input }),
+        );
+      for (const [tool, given] of [
+        ["Bash", { command: "framevise show intent" }],
+        ["Agent", { subagent_type: "fv-animator", prompt: "x" }],
+        ["SendMessage", { to: "a1", message: "Video: lio\nGo on." }],
+        ["Write", { file_path: join(film, "intent.md") }],
+      ] as const) {
+        const run = await hook(tool, given);
+        assert.match(denied(run.json) ?? "", /could not be started/, tool);
+      }
+      for (const [tool, given] of [
+        ["Bash", { command: "npm test" }],
+        ["Agent", { subagent_type: "code-reviewer", prompt: "x" }],
+        ["Write", { file_path: join(root, "a.ts") }],
+      ] as const) {
+        const run = await hook(tool, given);
+        assert.deepEqual([run.code, run.stdout], [0, ""], tool);
+      }
+    }));
+});
+
+/** What the hook sees and what the command does, as in a conversation on a host. */
+test("the Director's commands lead a film through Intent, Explore and Film Plan", () =>
+  withRig(async ({ root, home }) => {
+    const event = (more: Record<string, unknown>) =>
+      framevise(
+        ["hook", "guard"],
+        root,
+        home,
+        JSON.stringify({ session: "s1", who: "main", cwd: root, ...more }),
+      );
+    const said = (text: string) => event({ kind: "said", text });
+    const run = (...args: string[]) => framevise(args, root, home);
+    const put = (path: string, data: unknown) => {
+      mkdirSync(join(root, "lio", "show"), { recursive: true });
+      const text = typeof data === "string" ? data : JSON.stringify(data);
+      writeFileSync(join(root, "lio", path), text);
+    };
+    const answers = ["a", "b", "c"].map((id) => ({ id, title: `Way ${id}`, line: "One line." }));
+
+    await event({ kind: "may", tool: "bash", input: { command: "framevise new lio" } });
+    assert.match((await run("new", "lio")).stdout, /Step: Intent\./);
+    assert.match((await run("next")).stdout, /Closed until the user's yes: Explore, Film Plan/);
+
+    put("show/intent.json", { say: "An old man.", title: "Lío", question: "Which?" });
+    const wrong = await run("show", "intent");
+    assert.notEqual(wrong.code, 0);
+    assert.match(wrong.stdout, /Write: "ask": "Which\?"/);
+    put("show/intent.json", { say: "An old man.", title: "Lío", ask: "Which?" });
+    assert.match((await run("show", "intent")).stdout, /framevise:\/\/gate\/lio\.intent/);
+    assert.match((await run("yes", "intent", "Yes, that's him")).stdout, /never wrote these words/);
+    await said("Yes, that’s him\nand he sings");
+    const first = await run("yes", "intent", "yes, thats him\nand he sings");
+    assert.equal(first.code, 0, first.stdout);
+    assert.match(first.stdout, /Step: Explore\./);
+
+    put("show/explore.json", { say: "Three ways.", answers });
+    assert.equal((await run("show", "explore")).code, 0);
+    await said("no, something quieter");
+    assert.match(
+      (await run("change", "explore", "something quieter")).stdout,
+      /show Explore again/,
+    );
+    assert.equal((await run("show", "explore")).code, 0);
+    const waiting = run("wait");
+    await said("b please");
+    assert.equal((await run("yes", "explore", "b please", "--pick", "b")).code, 0);
+    const answered = await waiting;
+    assert.equal(answered.code, 0, answered.stdout);
+    assert.match(answered.stdout, /Explore: yes, in the chat\.\nThe user picked b: Way b\n/);
+    assert.match(answered.stdout, /The user's words: b please/);
+
+    const row = "| 0-2 | The rain | an umbrella | it rains, so he runs | drops |";
+    const head = "| Seconds | Moment | We see | Why it happens | We hear |\n|---|---|---|---|---|";
+    put("plan.md", `${head}\n${row}\n${row}\n${row}\n`);
+    put("show/plan.json", { say: "The film.", page: "plan.md" });
+    const plan = await run("show", "plan");
+    assert.equal(plan.code, 0, plan.stdout);
+    await said("go");
+    assert.match((await run("yes", "plan", "go")).stdout, /Step: Look\./);
+  }));
