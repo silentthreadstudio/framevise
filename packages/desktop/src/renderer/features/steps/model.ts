@@ -114,6 +114,15 @@ export interface Standing {
 const asks = (row: RoomGate | undefined) =>
   row?.gate.status === "pending" && row.submission?.shown !== undefined;
 
+/** Whether the step on screen has places whose picture or sound is still being made. */
+export function misses(detail: RoomFilmResponse, gateId: string): boolean {
+  const row = detail.gates.find(({ gate }) => gate.gate_id === gateId);
+  const { late = [], media = [] } = row?.submission?.shown ?? {};
+  return (
+    row?.gate.status === "pending" && late.some((l) => !media.some(({ path }) => path === l.path))
+  );
+}
+
 /** None on the earlier steps of a finished film: there is nobody to write to. */
 export function standing(detail: RoomFilmResponse, gateId: string): Standing | undefined {
   const done = detail.stage === null;

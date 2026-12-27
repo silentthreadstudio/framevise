@@ -31,7 +31,16 @@ import { Choices } from "./Choices.tsx";
 import { Found } from "./Found.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
-import { answered, askedFor, isPaned, isWatched, question, spotOf, stepOf } from "./model.ts";
+import {
+  answered,
+  askedFor,
+  isPaned,
+  isWatched,
+  misses,
+  question,
+  spotOf,
+  stepOf,
+} from "./model.ts";
 import { NoteBar } from "./NoteBar.tsx";
 import { PlanPage } from "./PlanPage.tsx";
 import { Said } from "./Said.tsx";
@@ -62,9 +71,11 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
     (engine) => engine.film(film),
     (event) => event.film === film,
   );
-  // A sketch that is saved tells nobody: while he waits for the first ones, they are looked for.
+  // A sketch that is saved tells nobody: while he waits for one, it is looked for.
   const { reload } = detail;
-  const waits = step === "intent" && detail.data?.stage === step && detail.data.gates.length === 0;
+  const waits =
+    detail.data?.stage === step &&
+    ((step === "intent" && detail.data.gates.length === 0) || misses(detail.data, gateId));
   useEffect(() => {
     if (!waits) return;
     const timer = setInterval(reload, LOOK_MS);

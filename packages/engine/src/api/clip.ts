@@ -141,14 +141,14 @@ export function createMakers({
   const runs = new Map<string, Run>();
 
   /** Refuses a job that the film's open step does not have. */
-  const open = (film: Film, kind: string) => {
+  const open = (film: Film, kind: string, path: string) => {
     if (!film.steps) {
       throw new RefusalError({
         error: "bad_request",
         message: `${film.slug} was begun with an earlier framevise, which has other commands: run framevise next`,
       });
     }
-    film.process.checkJob(kind);
+    film.process.checkJob(kind, path);
   };
 
   /** Follows a job to its end: `made` says what a done one left. */
@@ -164,7 +164,10 @@ export function createMakers({
     const ended = handle.done.then(async ({ job, output }): Promise<MakeWaitResponse> => {
       try {
         if (job.status !== "done") return unmade({ ...job, reason: said(job.reason) });
-        return { status: "done", ...(await made(output)) };
+        const done = await made(output);
+        // The step on screen may wait for it.
+        await film.steps?.fill();
+        return { status: "done", ...done };
       } catch (e) {
         return { status: "failed", message: messageOf(e) };
       } finally {
@@ -179,9 +182,9 @@ export function createMakers({
 
   return {
     picture(film, { folder, page: typed, out, seconds }) {
-      open(film, "picture");
-      const page = pageOf(film, folder, typed);
       const path = outOf(film, folder, out, ".png");
+      open(film, "picture", path);
+      const page = pageOf(film, folder, typed);
       const { w, h, fps, runners } = sizeOf(film);
       const border = filmBorder(film.dir);
       const input: PictureInput = { film: border, page, runners, w, h, fps, seconds, path };
@@ -203,9 +206,9 @@ export function createMakers({
     },
 
     async clip(film, { folder, page: typed, out, from, to, sound: heardAt, draft }) {
-      open(film, "clip");
-      const page = pageOf(film, folder, typed);
       const path = outOf(film, folder, out, ".mp4");
+      open(film, "clip", path);
+      const page = pageOf(film, folder, typed);
       const sound = heardAt === undefined ? undefined : named(film, folder, heardAt);
       if (sound && !lstatSync(resolve(film.dir, sound), { throwIfNoEntry: false })?.isFile()) {
         throw refuse(
@@ -222,7 +225,7 @@ export function createMakers({
       });
       const length = sound && (await probe(filmPath(film.dir, sound))).duration;
       // Asked again: the user may have been shown the step while the sound was looked at.
-      open(film, "clip");
+      open(film, "clip", path);
       const whole: PageFilmInput = { ...input, project: film.dir, composition: page };
       const handle = scheduler.submit({ film: film.slug, kind, input: whole });
       return follow(film, handle, async (output) => {
@@ -251,8 +254,8 @@ export function createMakers({
     },
 
     say(film, { folder, out, text, voice = "af_heart", spoken }) {
-      open(film, "say");
       const path = outOf(film, folder, out, ".wav");
+      open(film, "say", path);
       const why = cannotSpeak(speaking);
       if (why !== undefined) throw refuse(noVoice(why, speaking));
       const used = usedKeys([text], spoken ?? {});

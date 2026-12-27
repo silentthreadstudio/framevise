@@ -100,26 +100,67 @@ test("words on the question stand for a pick", async () => {
   assert.equal((await r.decide("intent", { verdict: "approve" })).status, 200);
 });
 
-test("what is missing blocks nothing, and comes into its place in the same round", async () => {
+test("what is missing comes into its place by itself, in the same round", async () => {
   r.put("tried/Beginning.png", png());
-  const first = await r.show("intent", clear);
-  assert.equal(first.notes.length, 2);
-  assert.match(first.notes.join(), /Middle\.png is not there yet[\s\S]*dry\.wav is not there yet/);
-  assert.equal(first.shown.media.length, 1);
   const again = () => r.client.stepShow({ film: r.dir, step: "intent" });
+  const { shown, lines } = await r.show("intent", clear);
+  assert.equal(shown.media.length, 1);
+  assert.match(
+    lines.join("\n"),
+    /Still missing, and made now: tried\/Middle\.png, tried\/dry\.wav\./,
+  );
+  const next = (await r.client.next({ film: r.dir })) as { lines: string[] };
+  assert.match(next.lines.join("\n"), /made now: tried\/Middle\.png/);
 
+  // Half written: not taken, and not refused for good.
+  r.put("tried/Middle.png", png(9).subarray(0, 20));
+  assert.equal((await detail()).gates[0]?.submission?.shown?.media.length, 1);
   r.put("tried/Middle.png", png(9));
-  const { shown, notes } = await again();
-  assert.deepEqual([shown.round, shown.media.length, notes.length], [1, 2, 1]);
-  assert.deepEqual(shown.sheet, first.shown.sheet);
-  assert.ok(existsSync(join(r.dir, "shown/intent/1/picture-2.png")));
   const [gate] = (await detail()).gates;
+  assert.equal(gate?.submission?.shown?.media.length, 2);
   assert.deepEqual([gate?.submission?.shown?.round, gate?.earlier], [1, undefined]);
+  assert.ok(existsSync(join(r.dir, "shown/intent/1/picture-2.png")));
 
+  // Shown again all the same: he has what he had.
+  const same = await again();
+  assert.deepEqual([same.shown.round, same.shown.sheet], [1, shown.sheet]);
+  assert.match(same.lines.join("\n"), /as it was[\s\S]*made now: tried\/dry\.wav\./);
   // Another picture in the place of one that he saw is something new to look at.
   r.put("tried/Beginning.png", png(77));
   assert.equal((await again()).shown.round, 2);
   assert.equal((await detail()).gates[0]?.earlier?.length, 1);
+});
+
+test("while Intent waits, only what it misses is made, and only for that a helper is sent", async () => {
+  const picture = (out: string) =>
+    refusal(
+      r.client.makePicture({
+        film: r.dir,
+        folder: r.dir,
+        page: "tried/no.html",
+        out,
+        seconds: [0],
+      }),
+    );
+  const send = (prompt: string, agent = "fv-art-director") =>
+    r.host.may("Agent", { subagent_type: agent, prompt: `Video: lio\n${prompt}` });
+  r.put("tried/Beginning.png", png());
+  await r.show("intent", clear);
+  // Past the lock, the next thing in its way is the page that nobody wrote.
+  assert.match(await picture("tried/Middle.png"), /There is no page/);
+  const only = /Until then only what it still misses is made: tried\/Middle\.png/;
+  assert.match(await picture("tried/other.png"), only);
+  assert.match(await picture("tried/Beginning.png"), only);
+  assert.equal(await send("Draw tried/Middle.png."), "");
+  assert.match(await send("Draw three looks."), only);
+  assert.match(await send("Draw tried/Middle.png.", "fv-animator"), /no work in Intent/);
+
+  // The yes needs no picture, and one that comes after it changes nothing.
+  assert.equal((await r.decide("intent", { verdict: "approve" })).status, 200);
+  r.put("tried/Middle.png", png(9));
+  const after = await detail();
+  assert.equal(after.gates[0]?.submission?.shown?.media.length, 1);
+  assert.equal(after.gates[0]?.gate.status, "decided");
 });
 
 test("the app is told what the film began with", async () => {

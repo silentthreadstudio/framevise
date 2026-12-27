@@ -120,6 +120,8 @@ export function createRoom(options: RoomOptions): Handler {
 
   const detail = async (slug: string): Promise<RoomFilmResponse> => {
     const film = bySlug(slug);
+    // A picture that was missing may be there by now, whoever made it.
+    await film.steps?.fill();
     // The journal is read whole before the walk, which gives way to other requests.
     const submissions = journal.submissions(film.slug);
     const gates = journal.gates(film.slug).map((gate) => {

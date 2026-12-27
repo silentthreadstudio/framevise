@@ -59,6 +59,19 @@ const write = () => {
   r.put("shared/shown.js", "window.shown = (t) => t.toFixed(2);");
 };
 
+test("a picture that Intent was shown without is made while it waits, and comes in", real, (t) =>
+  onGpu(t, async () => {
+    write();
+    const pictures = [{ title: "Beginning", file: "tried/beginning.png" }];
+    await r.show("intent", { answers: undefined, pictures });
+    const one = await ended(await picture("tried/beginning.png", [1]));
+    assert.ok(one.status === "done", JSON.stringify(one));
+    // Nobody looked since, and no show was run.
+    assert.ok(existsSync(join(r.dir, "shown/intent/1/picture-1.png")));
+    assert.match(await refusal(picture("tried/beginning.png", [2])), /Nothing is made until then/);
+  }),
+);
+
 test("a page gives a picture, and a strip of several seconds", real, (t) =>
   onGpu(t, async () => {
     write();

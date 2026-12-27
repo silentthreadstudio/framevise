@@ -49,7 +49,7 @@ Almost no words. The app shows the film at the left in two sentences, and at the
   "pictures": [{ "title": "Beginning", "file": "tried/beginning.png" }],
   "rows": [
     { "name": "Length", "value": "60 seconds" }, { "name": "Shape", "value": "Wide" },
-    { "name": "Voice", "value": "Calm", "file": "tried/calm.mp3", "others": [{ "value": "Dry", "file": "tried/dry.mp3" }] }],
+    { "name": "Voice", "value": "Calm", "file": "tried/calm.wav", "others": [{ "value": "Dry", "file": "tried/dry.wav" }] }],
   "ask": "How should it end?",
   "answers": [{ "id": "bar", "title": "The phone has one bar left", "suggested": true }, { "id": "fix", "title": "We show how to fix it" }] }
 ```
@@ -60,7 +60,7 @@ Almost no words. The app shows the film at the left in two sentences, and at the
 - **`ask` and `answers`:** one question, only if the answer changes the film. The one you would take has `"suggested": true`, so that a yes is enough. Otherwise leave both out. "Shall I go?" does not count.
 - **A raw idea:** two or three `answers` instead, each with a `line` and its picture in `file`. No `rows`, no `pictures`. `say` is one sentence: which one you would take, and why.
 
-Never wait for a picture or a sound. Name its file, show the sheet, and run `framevise show intent` again once it is there: it comes into its place, and the user is asked nothing twice.
+Never wait for a picture or a sound. Name its file and show the sheet: what the sheet names and is not there yet may still be made while the user looks, and nothing else. Each one comes into its place by itself. Do not show the sheet again for it.
 
 When they answer, `wait` prints the rows they changed, with the old and the new value. Those are their words now. If they want another round, show the new values and draw the pictures again for them.
 

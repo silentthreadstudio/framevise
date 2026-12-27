@@ -226,8 +226,12 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     const { step, state, who, closed, lines } = film.steps.now();
     if (!step) return lines.join("\n");
     const step_ = STEP_NAMES[step];
-    if (state === "waiting") {
-      return `${step_} was shown and waits for the user's answer. Nobody works until then.`;
+    const late = state === "waiting" ? film.steps.missing() : [];
+    if (state === "waiting" && !late.some((file) => text.includes(basename(file)))) {
+      return late.length === 0
+        ? `${step_} was shown and waits for the user's answer. Nobody works until then.`
+        : `${step_} was shown and waits for the user's answer. Until then only what it still misses is made: ` +
+            `${late.join(", ")}. For these, name the file in the message.`;
     }
     const then = closed.length > 0 ? ` Closed until the user's yes: ${closed.join(", ")}.` : "";
     if (who.length === 0) {

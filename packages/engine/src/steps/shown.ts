@@ -188,6 +188,7 @@ export async function copyShown(
   const media: ShownMedia[] = [];
   const notes: string[] = [];
   const copies = new Map<string, string>();
+  const late: NonNullable<Shown["late"]> = [];
   // What an engine that stopped half way left there was never shown.
   rmSync(filmPath(dir, folder), { recursive: true, force: true });
   try {
@@ -206,9 +207,7 @@ export async function copyShown(
       if (!statSync(from, { throwIfNoEntry: false })?.isFile()) {
         if (piece.late) {
           copies.set(file, path);
-          notes.push(
-            `${of}: ${file} is not there yet. The user sees its place; run framevise show again once it is made.`,
-          );
+          late.push({ file, path });
         } else {
           misses.push({
             message: `${of}: ${file} is not there. Make it, or write its right name.`,
@@ -246,8 +245,20 @@ export async function copyShown(
     rmSync(filmPath(dir, folder), { recursive: true, force: true });
     throw e;
   }
-  return { shown: { round, sheet: named(sheet, copies), media }, notes };
+  // A file named twice is shown from the last of its copies.
+  const places = late.filter(({ file, path }) => copies.get(file) === path);
+  return {
+    shown: {
+      ...{ round, sheet: named(sheet, copies), media },
+      ...(places.length > 0 ? { late: places } : {}),
+    },
+    notes,
+  };
 }
+
+/** What `shown` still misses. */
+export const missingOf = ({ late = [], media }: Shown): NonNullable<Shown["late"]> =>
+  late.filter(({ path }) => !media.some((m) => m.path === path));
 
 /** `sheet` with the copies in place of the files it names. */
 function named(sheet: Sheet, copies: ReadonlyMap<string, string>): Sheet {
@@ -270,63 +281,55 @@ function named(sheet: Sheet, copies: ReadonlyMap<string, string>): Sheet {
   };
 }
 
-/**
- * The same round with the pictures and sounds that were missing, when `sheet` differs in nothing
- * else from what `last` showed; undefined when this is something new to look at.
- */
-export async function fillShown(
-  dir: string,
-  step: StepId,
-  last: Shown,
-  sheet: Sheet,
-): Promise<{ shown: Shown; notes: string[] } | undefined> {
+/** Whether `sheet` and its files are what `last` showed, with nothing in it that is new. */
+export function sameShown(dir: string, step: StepId, last: Shown, sheet: Sheet): boolean {
   const folder = `shown/${step}/${last.round}`;
-  const all = pieces(sheet, step).map((piece) => ({
-    ...piece,
-    path: `${folder}/${piece.as}${extname(piece.file).toLowerCase()}`,
+  const all = pieces(sheet, step).map(({ file, as }) => ({
+    file,
+    path: `${folder}/${as}${extname(file).toLowerCase()}`,
   }));
   const same = named(sheet, new Map(all.map(({ file, path }) => [file, path])));
-  if (!isDeepStrictEqual(same, last.sheet)) return undefined;
+  if (!isDeepStrictEqual(same, last.sheet)) return false;
   const bytes = (path: string) => {
     const at = filmPath(dir, path);
     return statSync(at, { throwIfNoEntry: false })?.isFile() ? readFileSync(at) : undefined;
   };
-  // A file named twice is shown from the last of its copies.
-  const used = all.filter(({ file }, i) => all.findLastIndex((one) => one.file === file) === i);
+  return last.media.every(({ path }) => {
+    const now = bytes(all.findLast((one) => one.path === path)?.file ?? path);
+    return now !== undefined && bytes(path)?.equals(now);
+  });
+}
+
+/**
+ * The same round with those of its missing files that are there by now; undefined with none. One that
+ * does not open is told and stays missing: it may still be on its way.
+ */
+export async function fillShown(
+  dir: string,
+  last: Shown,
+): Promise<{ shown: Shown | undefined; notes: string[] }> {
   const media: ShownMedia[] = [];
   const notes: string[] = [];
-  const made: (typeof used)[number][] = [];
-  for (const piece of used) {
-    const now = bytes(piece.file);
-    if (last.media.some((m) => m.path === piece.path)) {
-      if (!now || !bytes(piece.path)?.equals(now)) return undefined;
-    } else if (now) made.push(piece);
-    else notes.push(`${piece.of}: ${piece.file} is not there yet.`);
-  }
-  if (made.length === 0) return undefined;
-  const misses: Miss[] = [];
-  for (const { file, path, of } of made) {
+  for (const { file, path } of missingOf(last)) {
     const kind = KINDS[extname(path)];
-    if (!kind) return undefined;
+    const from = filmPath(dir, file);
+    if (!kind || !statSync(from, { throwIfNoEntry: false })?.isFile()) continue;
     const to = filmPath(dir, path);
     mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(filmPath(dir, file), to, constants.COPYFILE_FICLONE);
-    const found = await measured(path, to, kind, (line) => notes.push(`${file}: ${line}`));
-    if (typeof found === "string")
-      misses.push({ message: `${of}: ${file} ${found}. Make it again.` });
-    else {
-      chmodSync(to, 0o444);
-      media.push(found);
+    rmSync(to, { force: true });
+    copyFileSync(from, to, constants.COPYFILE_FICLONE);
+    const told: string[] = [];
+    const found = await measured(path, to, kind, (line) => told.push(`${file}: ${line}`));
+    if (typeof found === "string") {
+      rmSync(to, { force: true });
+      notes.push(`${file} ${found}. Make it again.`);
+      continue;
     }
+    chmodSync(to, 0o444);
+    notes.push(...told);
+    media.push(found);
   }
-  if (misses.length > 0) {
-    for (const { path } of made) rmSync(filmPath(dir, path), { force: true });
-    throw new RefusalError({
-      error: "validation",
-      message: `${STEP_NAMES[step]} cannot be shown yet.`,
-      misses,
-    });
-  }
+  if (media.length === 0) return { shown: undefined, notes };
   return { shown: { ...last, media: [...last.media, ...media] }, notes };
 }
 

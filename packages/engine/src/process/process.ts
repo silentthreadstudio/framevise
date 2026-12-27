@@ -110,8 +110,12 @@ export interface Process {
   decide(gateId: string, verdict: Verdict, note?: string, pick?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
   putNote(note: unknown): Note;
-  /** Refuses a job kind the current step does not allow, or any job once the step is submitted. */
-  checkJob(kind: string): void;
+  /**
+   * Refuses a job kind the current step does not allow, or any job once the step is submitted. A new
+   * film's step that was shown before all of it was made still takes a job for a file it misses,
+   * `path` in the film.
+   */
+  checkJob(kind: string, path?: string): void;
   /**
    * In `film` mode, reopens the first gate skipped in lab mode once the stages before it are done,
    * and puts back to `skipped: lab` any later gate lab mode opened ahead (not one D32 reopened), so

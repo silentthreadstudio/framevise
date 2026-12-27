@@ -121,13 +121,21 @@ export type ShownMedia = z.infer<typeof ShownMedia>;
 /**
  * What a step showed the user in one round. Every path in it is of a copy in `shown/<step>/<n>/`,
  * so it stays as it was while the makers write on. A picture or a sound that was not made yet has its
- * path and no `media`: it is copied there once the step is shown again with it.
+ * path and no `media`: it is copied there as soon as the team has made it.
  */
 export const Shown = z.strictObject({
   /** 1 for the first time the step is shown. */
   round: z.int().positive(),
   sheet: Sheet,
   media: z.array(ShownMedia),
+  /**
+   * Those that were not made yet when it was shown: the file the team makes, and the copy's `path` in
+   * the sheet. One is there once `media` has its path.
+   */
+  late: z
+    .array(z.strictObject({ file: FilePath, path: FilePath }))
+    .min(1)
+    .optional(),
 });
 export type Shown = z.infer<typeof Shown>;
 
