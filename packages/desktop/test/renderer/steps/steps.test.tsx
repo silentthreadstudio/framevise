@@ -85,9 +85,40 @@ describe("which screen", () => {
         <FilmList films={[summary, { ...summary, film: "b", gate: null }]} onOpen={() => {}} />,
       ),
     );
-    expect(html).toContain("Thirty Hours Intent Look at Intent");
+    expect(html).toContain("Thirty Hours Intent Go to Intent");
     // With nothing waiting it still opens, to look back.
     expect(html).toContain("Thirty Hours Intent Open");
+  });
+
+  test("a later version stands right after the first, and says which one it is", () => {
+    const { answer } = all[0] as (typeof all)[number];
+    const one = (film: string, more: object = {}) => ({
+      ...{ film, title: film, mode: "film" as const, stage: "intent", job: null },
+      gate: null,
+      approvals: { done: 0, of: 6, now: "intent", steps: [] },
+      steps: true as const,
+      ...more,
+    });
+    const list = [
+      one("bread-3", { after: "bread-2", title: "Bread, but loud" }),
+      one("apple"),
+      one("bread-2", { after: "bread", gate: answer.gates[0]?.gate ?? null }),
+      one("bread", { title: "Bread", stage: null }),
+      // Its first version is no longer here, and two that name each other are no order.
+      one("lost-2", { after: "lost" }),
+      one("x", { after: "y" }),
+      one("y", { after: "x" }),
+    ];
+    const html = renderToStaticMarkup(<FilmList films={list} onOpen={() => {}} />);
+    const rows = html.split("<li").slice(1).map(read);
+    const starts = ["Bread Finished", "Version 2 of Bread Intent", "Bread, but loud Version 3 of"];
+    for (const [i, start] of starts.entries()) expect(rows[i]?.split("> ")[1]).toStartWith(start);
+    expect(rows.slice(3).map((row) => row.split("> ")[1]?.split(" ")[0])).toEqual([
+      "apple",
+      "lost-2",
+      "x",
+      "y",
+    ]);
   });
 });
 
