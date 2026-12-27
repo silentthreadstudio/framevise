@@ -254,10 +254,21 @@ module.exports = async ({ app, win }) => {
     same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
   };
 
+  /** The film's small pictures fill the line of time from end to end, one beside the other. */
+  const filled = async () => {
+    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    const gaps = `(() => {
+      const c = document.querySelector('.film-strip canvas');
+      const { data } = c.getContext('2d').getImageData(0, Math.floor(c.height / 2), c.width, 1);
+      return Array.from({ length: c.width }, (_, x) => x).filter((x) => data[x * 4 + 3] < 250).length;
+    })()`;
+    same(await js(gaps), 0, "no gap in the strip");
+  };
+
   parts.film = async () => {
     await make("versions");
     await opened("post", "cut");
-    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    await filled();
     await both("film-first");
     // With a note, even a half-written one, the film cannot be ended by accident.
     await key("ArrowRight", undefined, true);
@@ -284,10 +295,15 @@ module.exports = async ({ app, win }) => {
     await until("document.querySelector('.track-play:not(:disabled)')", "his last round");
     await both("film-again");
 
+    await make("film-square");
+    await opened("square-post", "cut");
+    await filled();
+    await both("film-square");
+
     // Two rounds: a thing he asked for plays at its second in both.
     await make("film");
     await opened("whole", "cut");
-    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    await filled();
     await both("film-second");
     await press(".asked button", { nth: 1 });
     await until(
@@ -323,7 +339,7 @@ module.exports = async ({ app, win }) => {
     await until(files, "both files and the line of the song");
     await opened("whole", "cut");
     await until(files, "they stay");
-    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    await filled();
     await both("film-done-wide");
     await make("finish");
     await opened("post", "cut");

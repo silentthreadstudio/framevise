@@ -1,7 +1,8 @@
 /**
  * What the room's timeline draws for one video: the peaks of its sound, on one scale for all its
- * lanes, and a sheet of small pictures made from its full pictures alone. Every program runs at low priority on one thread, so that it gives way to a render, and
- * reads its input as the container named, so that a hostile file cannot pose as a list of others.
+ * lanes, and a sheet of small pictures. Every program runs at low priority on one thread, so that it
+ * gives way to a render, and reads its input as the container named, so that a hostile file cannot
+ * pose as a list of others.
  */
 import { PEAKS_MAX, PICTURES_MAX, type RoomLane, type RoomPictures } from "@framevise/spec";
 import { type Exec, localExec, run } from "./exec.ts";
@@ -18,6 +19,10 @@ const SILENT_PEAK = 0.001;
 /** The short side of a small picture, px, and the most of them in a row of the sheet. */
 const PICTURE_SHORT = 160;
 const COLUMNS = 11;
+/** The line of time in a large window, as its width over its height: what the pictures must fill. */
+const LINE = 1440 / 46;
+/** The most pictures of a video that is decoded whole for them: a minute and a half. */
+const SHORT_MAX = 2700;
 /** A picture longer than this many times its other side would make a sheet without bound. */
 const SHAPE_MAX = 8;
 
@@ -159,10 +164,10 @@ export async function lanesOf(
 }
 
 /**
- * When each full picture of the video is shown, in seconds from the file's start, read from its
- * packets: nothing is decoded.
+ * When each picture of the video is shown, in seconds from the file's start, and when the full ones
+ * are, read from its packets: nothing is decoded.
  */
-async function fullPictures(file: string, exec: Exec): Promise<number[]> {
+async function pictureTimes(file: string, exec: Exec): Promise<{ all: number[]; full: number[] }> {
   const { lines } = await run(exec, [
     ...QUIETLY,
     ...["ffprobe", "-v", "error", "-select_streams", "v:0"],
@@ -170,17 +175,20 @@ async function fullPictures(file: string, exec: Exec): Promise<number[]> {
     ...input("mov", file),
   ]);
   let start = 0;
+  const all: number[] = [];
   const full: number[] = [];
   for (const line of lines) {
     const from = /^format\|.*start_time=(-?[\d.]+)/.exec(line);
     if (from) start = Number(from[1]);
     const packet = /^packet\|pts_time=(-?[\d.]+)\|flags=([^|]*)/.exec(line);
     const [, pts, flags = ""] = packet ?? [];
-    if (pts !== undefined && flags.includes("K") && !flags.includes("D")) full.push(Number(pts));
+    if (pts === undefined || flags.includes("D")) continue;
+    all.push(Number(pts));
+    if (flags.includes("K")) full.push(Number(pts));
   }
-  return full
-    .map((at) => Math.max(0, Math.round((at - start) * 1000) / 1000))
-    .sort((a, b) => a - b);
+  const inFile = (times: readonly number[]) =>
+    times.map((at) => Math.max(0, Math.round((at - start) * 1000) / 1000)).sort((a, b) => a - b);
+  return { all: inFile(all), full: inFile(full) };
 }
 
 /** Why a video can have no small pictures, however often it is asked: its `message` says it. */
@@ -194,8 +202,9 @@ function sum(terms: readonly string[]): string {
 }
 
 /**
- * Writes to `sheet` small pictures of at most `PICTURES_MAX` of the video's full pictures, spread
- * over them, and says where each is; no other picture is decoded.
+ * Writes to `sheet` small pictures of the video, spread over it, and says where each is. They are
+ * its full pictures, at most `PICTURES_MAX`, and nothing else is decoded; a short video has too few
+ * of these to fill a line of time, so there as many of all its pictures are taken as do.
  */
 export async function picturesOf(
   file: string,
@@ -206,13 +215,16 @@ export async function picturesOf(
   if (Math.max(picture.w, picture.h) > SHAPE_MAX * Math.min(picture.w, picture.h)) {
     throw new NoPictures("the picture is too narrow to make small pictures of");
   }
-  const full = await fullPictures(file, exec);
-  const count = Math.min(PICTURES_MAX, full.length);
+  const { all, full } = await pictureTimes(file, exec);
+  const enough = Math.min(PICTURES_MAX, Math.ceil((LINE * picture.h) / picture.w));
+  const short = full.length > 0 && full.length < enough && all.length <= SHORT_MAX;
+  const from = short ? all : full;
+  const count = Math.min(short ? enough : PICTURES_MAX, from.length);
   if (count === 0) {
     throw new NoPictures("the video has no full picture to make small pictures of");
   }
   const chosen = Array.from({ length: count }, (_, i) =>
-    count === full.length ? i : Math.round((i * (full.length - 1)) / (count - 1)),
+    count === from.length ? i : Math.round((i * (from.length - 1)) / (count - 1)),
   );
   const columns = Math.min(COLUMNS, count);
   const rows = Math.ceil(count / columns);
@@ -220,7 +232,8 @@ export async function picturesOf(
   const size = [`lte(iw,ih),${PICTURE_SHORT},-2`, `lte(iw,ih),-2,${PICTURE_SHORT}`];
   await run(exec, [
     ...QUIETLY,
-    ...["ffmpeg", "-v", "error", "-y", "-threads", "1", "-skip_frame", "nokey"],
+    ...["ffmpeg", "-v", "error", "-y", "-threads", "1"],
+    ...["-skip_frame", short ? "default" : "nokey"],
     ...input("mov", file),
     ...["-map", "0:v:0", "-vf"],
     `select='${select}',scale='if(${size[0]})':'if(${size[1]})',tile=${columns}x${rows}`,
@@ -237,6 +250,6 @@ export async function picturesOf(
     w: width / columns,
     h: height / rows,
     columns,
-    times: chosen.map((n) => full[n] as number),
+    times: chosen.map((n) => from[n] as number),
   };
 }

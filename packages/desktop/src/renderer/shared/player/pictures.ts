@@ -71,23 +71,31 @@ export function tiles(
 }
 
 /**
- * A film of one piece as pictures on a strip: each stands once, where it is in the film. There may
- * be seconds between two that the sheet has, and one drawn again there would tell of a moment that
- * it is not from.
+ * A film of one piece as pictures on a strip: as many as fit at its shape, side by side and all of
+ * one width, each the one nearest the moment at its own middle.
  */
-export function placed(
+export function cells(
   sheet: Pick<Sheet, "w" | "h" | "times">,
   total: number,
   { width, height }: { width: number; height: number },
 ): { index: number; x: number; w: number }[] {
-  const w = (height * sheet.w) / sheet.h;
-  let free = 0;
-  return sheet.times.flatMap((time, index) => {
-    const x = (time / total) * width;
-    if (x < free - 1 || x >= width) return [];
-    free = x + w;
-    return [{ index, x, w }];
-  });
+  if (!(width > 0 && height > 0)) return [];
+  const count = Math.max(1, Math.round(width / ((height * sheet.w) / sheet.h)));
+  const w = width / count;
+  return Array.from({ length: count }, (_, i) => {
+    const index = nearest(sheet.times, 0, Number.POSITIVE_INFINITY, ((i + 0.5) / count) * total);
+    return index === undefined ? [] : [{ index, x: i * w, w }];
+  }).flat();
+}
+
+/** The part of a picture, from its middle, that fills a place of `ratio` without being stretched. */
+export function filling(
+  [x, y, w, h]: readonly [number, number, number, number],
+  ratio: number,
+): [number, number, number, number] {
+  const across = Math.min(w, h * ratio);
+  const down = Math.min(h, w / ratio);
+  return [x + (w - across) / 2, y + (h - down) / 2, across, down];
 }
 
 /** Where picture `index` lies on the sheet: its left, top, width and height. */

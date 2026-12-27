@@ -43,7 +43,7 @@ import { filmRoot, openFilmFile, serveMedia } from "./media.ts";
 export const KEPT_MAX = 64;
 export const KEPT_BYTES = 200 * 1024 * 1024;
 /** Raised when what is kept changes its shape, so an older engine's entries are made again. */
-const SHAPE = 2;
+const SHAPE = 3;
 /** How many videos may wait to be made; one asked for past this is queued when asked again. */
 const WAITING_MAX = 16;
 /** The longest one video may take, and the longest video drawn. */

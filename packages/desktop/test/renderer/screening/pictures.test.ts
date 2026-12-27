@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { RoomTimeline, RoomTimelineResponse } from "@framevise/spec";
 import { NO_ANSWER } from "../../../src/renderer/shared/engine/index.ts";
 import {
+  cells,
+  filling,
   followPictures,
   LOST,
   nearest,
@@ -63,6 +65,24 @@ describe("the picture of a moment", () => {
     expect(rest).toEqual([]);
     expect(only?.index).toBe(2);
     expect((only?.x ?? 0) + (only?.w ?? 0) / 2).toBeCloseTo(4);
+  });
+
+  test.each([
+    ["upright", 160, 284, 39],
+    ["square", 160, 160, 22],
+    ["wide", 284, 160, 12],
+  ])("an %s film of one piece fills its strip, one picture in each place", (_, w, h, count) => {
+    const sheet = { w, h, times: Array.from({ length: 60 }, (_, i) => i / 4) };
+    const found = cells(sheet, 15, { width: 1000, height: 46 });
+    expect(found).toHaveLength(count);
+    for (const [i, { x, w }] of found.entries()) expect(x).toBeCloseTo(i * w);
+    expect(found.length * (found[0]?.w ?? 0)).toBeCloseTo(1000);
+    expect(new Set(found.map(({ index }) => index)).size).toBe(count);
+  });
+
+  test("a picture fills its place from its middle, and is not stretched", () => {
+    expect(filling([160, 200, 160, 200], 1)).toEqual([160, 220, 160, 160]);
+    expect(filling([0, 0, 160, 200], 0.4)).toEqual([40, 0, 80, 200]);
   });
 
   test("lies on the sheet row by row", () => {
