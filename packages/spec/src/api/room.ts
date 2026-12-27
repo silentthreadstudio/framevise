@@ -275,6 +275,46 @@ export const RoomGate = z.strictObject({
 });
 export type RoomGate = z.infer<typeof RoomGate>;
 
+/** The most helpers and files of the work at hand that the room lists. */
+export const WORK_HELPERS_MAX = 40;
+export const WORK_FILES_MAX = 24;
+/** The most characters kept of what the Director wrote. */
+export const WORK_TEXT_MAX = 4_000;
+
+/** One helper that the Director called in the step that is open now. */
+export const RoomHelper = z.strictObject({
+  /** The helper's name in the host: `fv-researcher`. */
+  agent: z.string().min(1),
+  /** What it was asked for, in the few words the Director gave the call; empty when it gave none. */
+  task: z.string(),
+  /** When it was called, or called again to go on. */
+  since: z.iso.datetime({ offset: true }),
+  /**
+   * `working`; `back`: it ended, at `until`; `silent`: nothing was heard of it for a long time and
+   * no end was told, so nobody knows whether it still works.
+   */
+  state: z.enum(["working", "back", "silent"]),
+  until: z.iso.datetime({ offset: true }).optional(),
+});
+export type RoomHelper = z.infer<typeof RoomHelper>;
+
+/** What happens in a new film between a yes and the next thing to judge. */
+export const RoomWork = z.strictObject({
+  /** Those of the open step alone, the last one called first. */
+  helpers: z.array(RoomHelper).max(WORK_HELPERS_MAX),
+  /** What the Director last wrote to the user in the chat, as Markdown, and when. */
+  told: z
+    .strictObject({ text: z.string().min(1), at: z.iso.datetime({ offset: true }) })
+    .optional(),
+  /**
+   * Pictures and clips that the team saved while it worked, the newest first: of a folder full of
+   * pictures only the newest few. They are the team's own files and may change or go; what the user
+   * judges is a gate's `submission`.
+   */
+  files: z.array(RoomFile.extend({ at: z.iso.datetime({ offset: true }) })).max(WORK_FILES_MAX),
+});
+export type RoomWork = z.infer<typeof RoomWork>;
+
 /** `GET /room/v0/films/<id>`, where the id is the film's slug. */
 export const RoomFilmResponse = z.strictObject({
   film: Slug,
@@ -288,6 +328,8 @@ export const RoomFilmResponse = z.strictObject({
   /** As in the list. */
   steps: z.literal(true).optional(),
   after: Slug.optional(),
+  /** On a new film that is not finished. */
+  work: RoomWork.optional(),
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 
@@ -404,5 +446,7 @@ export const RoomEvent = z.discriminatedUnion("type", [
   GateEvent.extend({ film: Slug }),
   JobEvent.extend({ film: Slug }),
   NoteEvent.extend({ film: Slug }),
+  /** The `work` of a new film changed: a helper was called or came back, or the Director wrote. */
+  z.strictObject({ type: z.literal("work"), film: Slug, seq: z.int().nonnegative() }),
 ]);
 export type RoomEvent = z.infer<typeof RoomEvent>;
