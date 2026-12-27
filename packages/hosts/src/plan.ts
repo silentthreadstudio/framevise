@@ -12,6 +12,9 @@ import { Profile } from "./profile.ts";
 
 const ADAPTERS = { claude: planClaude, opencode: planOpenCode } as const;
 
+/** Where each host keeps the skills, from the project folder. */
+const SKILLS = { claude: ".claude/skills", opencode: ".opencode/skills" } as const;
+
 /** A Claude path variable no other host substitutes (research § 2). */
 const CLAUDE_TOKEN = "${CLAUDE_";
 
@@ -42,13 +45,13 @@ function order(a: FileWrite, b: FileWrite): number {
 
 export function plan(host: Host, profile: Profile, source: Source): FileWrite[] {
   const checked = Profile.parse(profile);
-  const writes = ADAPTERS[host](parseSource(source, checked), checked);
+  const writes = ADAPTERS[host](parseSource(source, checked, SKILLS[host]), checked);
   for (const w of writes) check(w);
   // A stable sort keeps the adapter's order among merges into one array (rule order matters).
   return writes.sort(order);
 }
 
-/** Plans one host from the source in this repo (`agents/`, `skills/`, the loop template). */
+/** Plans one host from a source root: this repo (`agents/`, `skills/`, the loop template) or its `steps/`. */
 export function generate(host: Host, profile: Profile, root?: string): Files {
   return plan(host, profile, root === undefined ? readSource() : readSource(root));
 }

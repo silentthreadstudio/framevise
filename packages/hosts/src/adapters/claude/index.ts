@@ -2,7 +2,8 @@
  * Claude Code (plan § 5.2): the source rendered with the profile under `.claude/`, each agent told to
  * load its skills first; the loop rules as a framevise-owned rule file (D26); the CLI allowed in
  * `.claude/settings.json` unless the owner declined; and the Stop hook only when the profile opts
- * in (D6).
+ * in (D6). A source with an agent that answers the user also gets that agent as the folder's own and
+ * the hooks that ask the engine before a step is skipped.
  */
 import type { Canon } from "../../canon/parse.ts";
 import type { FileWrite } from "../../files.ts";
@@ -10,6 +11,16 @@ import { splitMarkdown } from "../../frontmatter.ts";
 import type { Profile } from "../../profile.ts";
 
 const SETTINGS = ".claude/settings.json";
+
+/**
+ * What `framevise hook guard` is asked about: every message of the user, every tool with which a step
+ * could be skipped, and every skill that was opened. Reading and searching ask nothing.
+ */
+const GUARDED = [
+  ["UserPromptSubmit", undefined],
+  ["PreToolUse", "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit"],
+  ["PostToolUse", "Skill"],
+] as const;
 
 /**
  * Puts a line telling the agent to load `skills` first at the top of its body, as its own paragraph.
@@ -88,6 +99,19 @@ export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
       pointer: "/permissions/allow",
       value: `Bash(${bin}:*)`,
     });
+  }
+  const lead = canon.agents.find((a) => a.answers);
+  if (lead) {
+    out.push({ kind: "merge", file: SETTINGS, pointer: "/agent", value: lead.id, single: true });
+    for (const [event, matcher] of GUARDED) {
+      const hooks = [{ type: "command", command: `${profile.cli.name} hook guard` }];
+      out.push({
+        kind: "merge",
+        file: SETTINGS,
+        pointer: `/hooks/${event}`,
+        value: matcher === undefined ? { hooks } : { matcher, hooks },
+      });
+    }
   }
   // `framevise hook stop` honours `stop_hook_active`, so the hook cannot loop.
   if (profile.stopHook) {

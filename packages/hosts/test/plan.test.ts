@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { parse } from "yaml";
 import {
@@ -12,7 +12,7 @@ import {
   plan,
   sha256,
 } from "../src/index.ts";
-import { agentMd, agentSource, fileAt, HOSTS, merges, profiles, source } from "./helpers.ts";
+import { agentMd, agentSource, fileAt, HOSTS, merges, profiles, STEPS, source } from "./helpers.ts";
 
 const GOLDEN = join(import.meta.dirname, "golden");
 
@@ -79,6 +79,88 @@ describe("golden plans from the repo source", () => {
         assert.ok(!text.includes("{{"), `${host}: a template tag is left`);
         assert.ok(!text.includes("${CLAUDE_"), `${host}: a Claude variable is left`);
       }
+    }
+  });
+});
+
+describe("the new set, for the six steps of a film", () => {
+  const steps = (host: (typeof HOSTS)[number]) => generate(host, profiles.plain, STEPS);
+  const files = (host: (typeof HOSTS)[number]) => steps(host).filter((w) => w.kind === "file");
+
+  test("installs 7 agents and 29 skills, every one of them text", () => {
+    for (const host of HOSTS) {
+      const paths = files(host).map((f) => f.path);
+      assert.equal(paths.filter((p) => dirname(p) === `.${host}/agents`).length, 7, host);
+      assert.equal(paths.filter((p) => basename(p) === "SKILL.md").length, 29, host);
+      for (const p of paths) assert.match(p, /\.(md|js|py|html)$/, p);
+    }
+  });
+
+  test("the Director's page holds the process of fv-directing, whole and from one source", () => {
+    const written = readFileSync(join(STEPS, "skills/fv-directing/SKILL.md"), "utf8");
+    const process = written.slice(written.indexOf("## What it is")).trim();
+    for (const host of HOSTS) {
+      const { content } = fileAt(steps(host), `.${host}/agents/fv-director.md`);
+      const link = `(.${host}/skills/fv-directing/references/`;
+      assert.ok(content.includes("## The steps"), host);
+      assert.ok(content.includes(process.replaceAll("(references/", link)), host);
+      assert.equal(frontOf(content).tools, undefined);
+      assert.doesNotMatch(content, /Before you start, load/, "no host preloads for who answers");
+    }
+  });
+
+  test("every link and every file a page names is installed", () => {
+    for (const host of HOSTS) {
+      const paths = new Set(files(host).map((f) => f.path));
+      for (const { path, content } of files(host)) {
+        if (!path.endsWith(".md")) continue;
+        const root = path.split("/").slice(0, 3).join("/");
+        for (const [, to = ""] of content.matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
+          const target = to.startsWith(`.${host}/`) ? to : join(dirname(path), to);
+          assert.ok(paths.has(target), `${path} links ${to}`);
+        }
+        if (!path.includes("/skills/")) continue;
+        const named = content.matchAll(/`((?:scripts|references|examples)\/[\w./-]+\.\w+)`/g);
+        for (const [line, to = ""] of named) {
+          const at = content.indexOf(line);
+          const elsewhere = /^`? of `(fv-[a-z0-9-]+)`/.exec(content.slice(at + line.length))?.[1];
+          const from = elsewhere ? `.${host}/skills/${elsewhere}` : root;
+          assert.ok(paths.has(join(from, to)), `${path} names ${to}`);
+        }
+      }
+    }
+  });
+
+  test("names no command but those of the six steps, and nobody's folder", () => {
+    const known = "new next show yes change wait picture clip say python".split(" ");
+    for (const host of HOSTS) {
+      for (const { path, content } of files(host)) {
+        for (const [, name = ""] of content.matchAll(/`framevise ([a-z]+)/g)) {
+          assert.ok(known.includes(name), `${path} names framevise ${name}`);
+        }
+        assert.doesNotMatch(content, /tools\/|`fv |python3|\/Users\/|~\/|videos\//, path);
+      }
+    }
+  });
+
+  test("Claude: the Director answers, and message, tool and skill ask the guard", () => {
+    const entries = merges(steps("claude"));
+    const agent = entries.find((m) => m.pointer === "/agent");
+    assert.deepEqual([agent?.value, agent?.single], ["fv-director", true]);
+    const guard = [{ type: "command", command: "framevise hook guard" }];
+    const hook = (event: string) => entries.find((m) => m.pointer === `/hooks/${event}`)?.value;
+    assert.deepEqual(hook("UserPromptSubmit"), { hooks: guard });
+    assert.deepEqual(hook("PostToolUse"), { matcher: "Skill", hooks: guard });
+    assert.deepEqual(hook("PreToolUse"), {
+      matcher: "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit",
+      hooks: guard,
+    });
+  });
+
+  test("the set of today sets no agent and no guard", () => {
+    for (const host of HOSTS) {
+      const text = JSON.stringify(merges(generate(host, profiles.plain)));
+      assert.doesNotMatch(text, /fv-director|guard/, host);
     }
   });
 });

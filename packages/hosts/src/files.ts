@@ -30,7 +30,18 @@ export interface MergeEntry {
   file: FilePath;
   pointer: string;
   value: JsonValue;
+  /**
+   * True when `pointer` names the value itself (`/agent`) and not a list: it is set only when the
+   * user has none, recorded under the same pointer, and removed only while it is still ours.
+   */
+  single?: true;
 }
+
+/**
+ * The list a recorded entry sits in (`/permissions/allow/3` → `/permissions/allow`), or the pointer
+ * itself for a single value: what a planned entry's `pointer` names.
+ */
+export const plannedPointer = (recorded: string): string => recorded.replace(/\/\d+$/, "");
 
 export type FileWrite = FileEntry | MergeEntry;
 

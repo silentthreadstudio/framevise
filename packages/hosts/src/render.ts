@@ -1,17 +1,33 @@
 /**
- * The small Handlebars subset source text may use: `{{profile.<path>}}` inserts a profile string and
- * `{{! … }}` is a comment. Anything else between braces fails, so a typo never ships as literal text.
+ * The small Handlebars subset source text may use: `{{profile.<path>}}` inserts a profile string,
+ * `{{! … }}` is a comment, and in an agent `{{skill.<id>}}` inserts the body of a skill: no host
+ * preloads one for the agent the user talks to. Anything else between braces fails, so a typo never
+ * ships as literal text.
  */
 import type { Profile } from "./profile.ts";
 
 const TAG = /\{\{([\s\S]*?)\}\}/g;
 
-/** Renders `text` with the profile. `where` names the source file in errors. */
-export function render(text: string, profile: Profile, where: string): string {
+/**
+ * Renders `text` with the profile. `where` names the source file in errors; `skills` holds the
+ * bodies an agent may insert, by skill id.
+ */
+export function render(
+  text: string,
+  profile: Profile,
+  where: string,
+  skills: ReadonlyMap<string, string> = new Map(),
+): string {
   const withoutLineComments = text.replace(/^\{\{![\s\S]*?\}\}\n/gm, "");
   return withoutLineComments.replace(TAG, (_, inner: string) => {
     const tag = inner.trim();
     if (tag.startsWith("!")) return "";
+    const skill = /^skill\.([a-z0-9-]+)$/.exec(tag)?.[1];
+    if (skill !== undefined) {
+      const body = skills.get(skill);
+      if (body === undefined) throw new Error(`${where}: {{${tag}}} names no skill it may insert`);
+      return body;
+    }
     const m = /^profile((?:\.[A-Za-z]\w*)+)$/.exec(tag);
     if (!m?.[1]) throw new Error(`${where}: unknown template tag {{${tag}}}`);
     let value: unknown = profile;
