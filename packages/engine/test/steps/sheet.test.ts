@@ -173,6 +173,14 @@ test("the film is shown in full size and with its sound, or with the user's own 
   r.clip("film/film.mp4", true, 540);
   const film = { film: r.dir, step: "cut" } as const;
   const sheet = { say: "The film.", file: "film/film.mp4" };
+  r.put(
+    "show/cut.json",
+    JSON.stringify({ ...sheet, say: "Then it opens, and one hears it. ".repeat(6) }),
+  );
+  assert.match(
+    await refusal(r.client.stepShow(film)),
+    /two short sentences, at most 160 letters, and it has 197\. The rest belongs in the chat\. Write: "say": "The whole film/,
+  );
   r.put("show/cut.json", JSON.stringify(sheet));
   assert.match(
     await refusal(r.client.stepShow(film)),

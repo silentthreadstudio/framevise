@@ -584,6 +584,15 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
   if (step === "cut" && sheet.file === undefined) {
     misses.push(write("The film itself is missing.", line("file", "film/film.mp4")));
   }
+  const letters = oneLine(sheet.say).length;
+  if (step === "cut" && letters > HEADLINE) {
+    misses.push(
+      write(
+        `"say" stands beside the film: two short sentences, at most ${HEADLINE} letters, and it has ${letters}. The rest belongs in the chat.`,
+        line("say", "The whole film with its song. Look at second 8, where the crust opens."),
+      ),
+    );
+  }
   return misses;
 }
 

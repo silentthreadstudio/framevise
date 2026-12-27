@@ -64,7 +64,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `plan` | Film Plan | `moments`, each with its seconds, what one sees and a grey sketch; `rows`; `sound`, the song cut to them. Write it whole first, then the sketches come in one by one. `fv-plan` has the whole sheet |
 | `looks` | Tests: the look | two or three `answers`, each a clip of the same seconds (or a picture) with its `colours` and `letters`: `fv-tests` says how. `"alsoMoment": true` if the same clips also settle the big moment |
 | `moment` | Tests: the big moment | one or two `answers`, each a clip; `title` and `say` as `fv-tests` says |
-| `cut` | Film | `file`: the whole film, one clip with its sound. If they want none, `silent` with their words. `credit`: the line that names the song, on every round, if its licence asks for one. After "change this", `asked`: each thing they asked for, in a few of their words, with `time`, `done`, and `why` if it is not done |
+| `cut` | Film | `file`: the whole film, one clip with its sound. `say`: two short sentences, the rest belongs in the chat. If they want none, `silent` with their words. `credit`: the line that names the song, on every round, if its licence asks for one. After "change this", `asked`: each thing they asked for, in a few of their words, with `time`, `done`, and `why` if it is not done |
 
 ## Where to begin
 
