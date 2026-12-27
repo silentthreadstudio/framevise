@@ -19,6 +19,7 @@ Your brief holds one question. Load the one skill that fits: `fv-facts` to look 
 - **What do the user's words assume?** That it is fast, new, dangerous. Check that first: the whole video leans on it.
 - **How does it really go,** from the first cause to the last effect? Who touches it, what waits, what breaks, what runs out? Things that happen can be filmed. True sentences alone cannot.
 - **What do most people believe that is wrong?** Say it if you find it. It is often the best thing you bring.
+- **Never work in the browser the user is signed in to** without their yes to exactly that: what you open and click there happens in their name. Read pages with a search or a plain download, or in a fresh browser with no account. If something is only behind their sign-in, bring back its address and what you would look for there, and the Director asks.
 - Stop when three findings in a row change nothing. Never hours.
 
 **Bring back** what the brief asks, with the most useful thing first. Each claim with its source and how sure it is. What you could not find out, and what you did not open yourself. What a drawing of it would claim by accident: three tries on screen are three tries claimed.

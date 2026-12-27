@@ -21,6 +21,7 @@ Load the one skill that your brief needs: `fv-find-images`, `fv-audition` (songs
 - **Rights first.** On the page of the maker or the archive, not on a copy. Not clear means no. Save the page, the day, the maker, the exact words of the licence beside the file.
 - **You cannot hear.** Measure where a song changes and how loud it is, and leave the rest to the user's ears.
 - Few and calm downloads. If a site refuses, go elsewhere.
+- **Never work in the browser the user is signed in to** without their yes to exactly that: what you open and click there happens in their name. Read pages with a search or a plain download, or in a fresh browser with no account. If something is only behind their sign-in, bring back its address and what you would look for there, and the Director asks.
 
 **Bring back** the choices with a number each, one reason each, which one you would take, and what you could not judge. Inspiration comes in words, not as pictures for the makers: they would copy the picture.
 
