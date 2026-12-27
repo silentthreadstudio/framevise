@@ -20,7 +20,7 @@ const probed = (path, entries, more = []) =>
   ).trim();
 
 module.exports = async ({ app, win }) => {
-  const { until, expect, go, shot, pause } = lib({ app, win });
+  const { js, until, expect, go, shot, pause } = lib({ app, win });
   const { key, type, press, hover, tabTo, allInReach, home, size } = await hand(win(), pause);
   await home();
   const same = (seen, wanted, what) => {
@@ -88,13 +88,21 @@ module.exports = async ({ app, win }) => {
         '<div id="drop" style="position:absolute;left:44%;width:12%;aspect-ratio:1;border-radius:50%;background:#e8c65a"></div>' +
         `<script>window.ready = true; window.draw = (t) => { drop.style.top = 8 + 24 * t + "%"; ${more} };</script></body>`,
     );
+  const at = (step) => `document.querySelector('.step')?.dataset.step === '${step}'`;
+  /** After his yes the page goes on by itself, and the bar says what the team does there. */
+  const led = async (step, words) => {
+    await until(at(step), `led on to ${step}`);
+    await until(
+      `document.querySelector('.bar-title').textContent.includes('${words}')`,
+      `the bar says: ${words}`,
+    );
+  };
   const show = async (step, sheet) => {
     put(`show/${step}.json`, JSON.stringify(sheet));
     await director("show", step);
-    await go(
-      `rain.${step}`,
-      `document.querySelector('.step')?.dataset.film === 'rain' && document.querySelector('.step').dataset.step === '${step}' && document.querySelector('.bar-yes, .bar-write')`,
-    );
+    // Nobody leads him there: the page went on after his last yes, and fills in.
+    if (step === "intent") await go("rain.intent", "document.querySelector('.step')");
+    await until(`${at(step)} && document.querySelector('.bar-yes')`, `${step} is ready`);
     await pause(500);
     await allInReach(step);
     await shot(`six-${step}`, ...size);
@@ -111,7 +119,10 @@ module.exports = async ({ app, win }) => {
       ...(file ? { file: file(id) } : {}),
     }));
   const pick = (n) => key(String(n), String(n));
-  const yes = () => press(".bar-yes");
+  const yes = async () => {
+    await until("document.querySelector('.bar-yes:not(:disabled)')", "a yes can be given");
+    await press(".bar-yes");
+  };
 
   mkdirSync(WORK, { recursive: true });
   await director("new", "rain");
@@ -141,7 +152,8 @@ module.exports = async ({ app, win }) => {
   const kettle = { kind: "inspiration", title: "A yellow lamp in the rain", file: "tried/b.png" };
   put("explore.md", "# We look for: what one drop can do\n");
   put("finds/lamp.json", JSON.stringify(kettle));
-  await go("rain.explore", "document.querySelector('[data-thing=\"lamp\"] button')");
+  await led("explore", "The team is looking");
+  await until("document.querySelector('[data-thing=\"lamp\"] button')", "the find on the table");
   await press('[data-thing="lamp"] button');
   await until("document.querySelector('.bar-like')", "the find open");
   await press(".bar-like");
@@ -182,11 +194,61 @@ module.exports = async ({ app, win }) => {
   execFileSync("ffmpeg", [
     ...["-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=3", "-ar", "48000", tone],
   ]);
+  await led("plan", "The plan is being drawn");
+  await shot("six-plan-drawn", ...size);
+  // He looks back at Explore; the plan becomes ready, and he is taken there.
+  await press(".approvals button[title=Explore]");
+  await until(at("explore"), "back at Explore");
+  await pause(1500);
+  await expect(at("explore"), "he stays where he went by himself");
   await show("plan", plan);
+  // The sketches play with the song, and the sketch on screen is the one of that second.
+  const sound = "document.querySelector('.film-plan audio')";
+  await until(`${sound}?.readyState >= 2`, "the song");
+  await press(".strip-key");
+  await until(`!${sound}.paused && ${sound}.currentTime > 1.1`, "the song is heard");
+  same(
+    await js("document.querySelector('.playing-one[data-now]').textContent"),
+    "The fall",
+    "what plays",
+  );
+  await press(".strip-key");
+  await until(`${sound}.paused`, "the song stops");
+  await key("Escape");
+  await key("Escape");
+  await until("document.querySelectorAll('.moment-key').length === 3", "the whole film again");
+  // He writes on the big moment, and then takes the street before the drop.
+  await press(".moment-key", { nth: 1 });
+  await until("document.activeElement.matches('.bar-text')", "the bar on the moment");
+  await type("Slower here.");
+  await key("Enter");
+  await until("document.activeElement.matches('[data-chosen] .moment-key')", "the moment again");
+  await key("ArrowRight");
+  await until("document.activeElement.textContent.includes('The street')", "the next moment");
+  await key("ArrowLeft", undefined, true);
+  await key("ArrowLeft", undefined, true);
+  await until("document.querySelector('.moment-key').textContent.includes('The street')", "moved");
+  await pause(400);
+  await shot("six-plan-moved", ...size);
+  same(
+    await js("document.querySelector('.bar-yes').textContent"),
+    "Yes, with 1 change and 1 note",
+    "the yes",
+  );
   await yes();
-  same(await heard(), ["Film Plan: yes, in the app."], "the plan");
+  same(
+    await heard(),
+    [
+      "Film Plan: yes, in the app.",
+      "The user changed the moments, and it counts from now on:",
+      "- The street: moment 1, at 0:00 (it was moment 3, at 0:02)",
+      "show/plan.json has them so already. Its sound is not cut to them yet.",
+      "Note on moment 2 (The fall): Slower here.",
+    ],
+    "the plan",
+  );
   const written = readFileSync(join(DIR, "plan.md"), "utf8");
-  if (!written.includes("| 0:01 to 0:02, 1 second | The fall (the big moment) |")) {
+  if (!written.includes("| 0:02 to 0:03, 1 second | The fall (the big moment) |")) {
     throw new Error(`the plan for the makers: ${written}`);
   }
 

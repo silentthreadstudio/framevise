@@ -39,6 +39,7 @@ export async function send({
     sent(note.key);
   }
   // Words on the whole of it are his answer's own; what is on a thing is a note there.
+  const { order } = draft;
   let words = draft.note.trim();
   const placed: Mark[] = [];
   const changes: { row: number; value: string }[] = [];
@@ -62,6 +63,7 @@ export async function send({
     ...(words ? { note: words } : {}),
     ...(pick ? { pick } : {}),
     ...(changes.length > 0 ? { changes } : {}),
+    ...(order ? { moments: order.put } : {}),
     ...(round === undefined ? {} : { round }),
   });
 }

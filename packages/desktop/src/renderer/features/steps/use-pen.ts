@@ -118,8 +118,8 @@ export function usePen(props: {
   });
   useEffect(() => {
     if (!news) return;
-    // After the press, not while the mouse is down: the bar gets narrower, and its buttons move.
     const done = () => setNews(false);
+    // Once the press is done: a bar that gets shorter before would take the button from under it.
     addEventListener("click", done);
     addEventListener("keydown", done);
     return () => {
@@ -188,7 +188,9 @@ export function usePen(props: {
   const tell = (mark: Mark) =>
     once(async () => {
       const { step } = mark.at;
-      const round = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
+      const last = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
+      // A moment of the plan that is being written is of no round yet.
+      const round = mark.at.moment === undefined ? last : undefined;
       const text = mark.text.trim();
       const { id } = await client.note(
         isWhole(mark) ? { film, text } : markRequest(film, mark, round),
@@ -241,7 +243,7 @@ export function usePen(props: {
       });
       setSent({});
       // The step may already read as answered, which moved the words aside.
-      update(({ pick: _, ...d }) => ({
+      update(({ pick: _, order: __, ...d }) => ({
         ...d,
         marks: d.marks?.filter(({ key }) => !keys.has(key)) ?? [],
         earlier: d.earlier.filter(({ key }) => !keys.has(key)),

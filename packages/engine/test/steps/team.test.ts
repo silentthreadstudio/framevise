@@ -1,7 +1,7 @@
 /** Notes that the user writes while the team works: they reach the Director once, and no step opens. */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach } from "node:test";
-import type { HostAnswer, Note, RoomFilmResponse } from "@framevise/spec";
+import type { HostAnswer, Note, RoomFilmResponse, RoomFilmsResponse } from "@framevise/spec";
 import { serve } from "../../src/api/index.ts";
 import { clientOn } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
@@ -56,9 +56,14 @@ test("notes come with the Director's next call, once and in order, and are read 
 
 test("a note wakes a Director at rest, and the app can tell who listens", async () => {
   const director = async () => (await detail()).work?.director;
+  /** The list of films says it too, for the line under the film's name. */
+  const away = async () =>
+    ((await r.app("films")).body as unknown as RoomFilmsResponse).films[0]?.away;
   assert.equal(await director(), "away");
+  assert.equal(await away(), true);
   await runs();
   assert.equal(await director(), "working");
+  assert.equal(await away(), undefined);
   await r.client.host({ ...main(), kind: "rested", text: "Two helpers are looking." });
   assert.equal(await director(), "away", "its turn is over and nothing listens");
 

@@ -9,10 +9,12 @@ import {
   rowValues,
   type Sheet,
   type SheetRow,
+  type StepId,
   shapeOf,
+  withShape,
 } from "@framevise/spec";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
-import { type Mark, type Update, writeMark } from "../../shared/review/draft.ts";
+import { type About, type Mark, type Update, writeMark } from "../../shared/review/draft.ts";
 import { Icon } from "../../shared/ui/index.ts";
 import { struck } from "./model.ts";
 import { Notes } from "./Pencil.tsx";
@@ -30,6 +32,7 @@ const SIGNS = {
 export const changeKey = (row: number) => `change-${row}`;
 
 export function Rows(props: {
+  step: StepId;
   sheet: Sheet;
   rows: readonly SheetRow[];
   /** What was made of a value's sound; none until it is there. */
@@ -41,8 +44,16 @@ export function Rows(props: {
   update?: Update | undefined;
   open: number | undefined;
   onOpen(row: number | undefined): void;
+  /** Where the row is of one moment, and not of the film: what it is now, and where a press goes. */
+  own?:
+    | { now: string | undefined; take(value: string): void; about: About | undefined }
+    | undefined;
 }) {
-  const { sheet, rows, heard, before, pen, update, open, onOpen } = props;
+  const { step, own } = props;
+  // One that was shown before the engine named the shape has it as the Director wrote it.
+  const sheet = withShape({ ...props.sheet, rows: [...props.rows] });
+  const { rows = [] } = sheet;
+  const { heard, before, pen, update, open, onOpen } = props;
   const list = useRef<HTMLUListElement>(null);
   const shut = useRef(() => {});
   shut.current = () => {
@@ -65,8 +76,9 @@ export function Rows(props: {
   }, [open, onOpen]);
 
   const take = (row: number, { name, value: was }: SheetRow, value: string) => {
+    if (own) return own.take(value);
     const mark: Mark = {
-      ...{ key: changeKey(row), at: { step: "intent", row }, on: name, was },
+      ...{ key: changeKey(row), at: { step, row }, on: name, was },
       text: value === was ? "" : value,
     };
     update?.((draft) => writeMark(draft, mark));
@@ -76,9 +88,13 @@ export function Rows(props: {
       {rows.map((row, i) => {
         const at = i + 1;
         const { name, value, file } = row;
-        const mark = update && pen.marks.find(({ key }) => key === changeKey(at));
-        const was = mark ? { from: value, to: mark.text } : before(row);
-        const values = rowValues(sheet, row);
+        const mark = own ? undefined : update && pen.marks.find(({ key }) => key === changeKey(at));
+        const mine = own?.now ?? mark?.text;
+        const was = mine === undefined ? before(row) : { from: value, to: mine };
+        const all = rowValues(sheet, row);
+        const values = own
+          ? all.toSorted((a, b) => Number.parseFloat(a.value) - Number.parseFloat(b.value))
+          : all;
         const now = was?.to ?? value;
         const isOpen = open === at && update !== undefined;
         const sound = values.find((one) => one.value === now)?.file ?? (now === value ? file : "");
@@ -91,7 +107,7 @@ export function Rows(props: {
             className="trait"
             data-open={isOpen ? "" : undefined}
             data-changed={was && !isOpen ? "" : undefined}
-            data-written={pen.open?.at.row === at ? "" : undefined}
+            data-written={!own && pen.open?.at.row === at ? "" : undefined}
             onKeyDown={(event: KeyboardEvent) => {
               if (event.key !== "Escape" || !isOpen) return;
               event.stopPropagation();
@@ -125,10 +141,10 @@ export function Rows(props: {
                   aria-label={`${isOpen ? "Close" : "Change"} ${says}`}
                   onClick={() => (isOpen ? shut.current() : onOpen(at))}
                 >
-                  {!mark || isOpen ? (isOpen ? "Close" : "Change") : null}
+                  {mine === undefined || isOpen ? (isOpen ? "Close" : "Change") : null}
                 </button>
               )}
-              {mark && !isOpen && (
+              {update && mine !== undefined && !isOpen && (
                 <button
                   type="button"
                   className="trait-undo"
@@ -158,14 +174,14 @@ export function Rows(props: {
                     }}
                   />
                 ))}
-                {pen.write && (
+                {pen.write && (!own || own.about) && (
                   <button
                     type="button"
                     className="value"
                     data-else=""
                     onClick={() => {
                       onOpen(undefined);
-                      pen.write?.({ at: { step: "intent", row: at }, on: name });
+                      pen.write?.(own?.about ?? { at: { step, row: at }, on: name });
                     }}
                   >
                     <Icon name="pencil" />
@@ -174,7 +190,7 @@ export function Rows(props: {
                 )}
               </div>
             )}
-            {!isOpen && <Notes at={{ step: "intent", row: at }} pen={pen} sent={[]} />}
+            {!isOpen && !own && <Notes at={{ step, row: at }} pen={pen} sent={[]} />}
           </li>
         );
       })}

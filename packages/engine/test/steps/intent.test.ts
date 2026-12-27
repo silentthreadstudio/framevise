@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test as quick } from "node:test";
-import { type RoomFilmResponse, rowValues, type Sheet } from "@framevise/spec";
+import {
+  type FormatId,
+  type RoomFilmResponse,
+  rowValues,
+  type Sheet,
+  withShape,
+} from "@framevise/spec";
 import { test } from "../helpers/spawning.ts";
 import { png, refusal, rig } from "./rig.ts";
 
@@ -227,6 +233,18 @@ quick("a length offers the next ones, in the words of the sheet", () => {
     "60 seconds",
     "A minute",
   ]);
+  // The app has one word for a shape, whatever the sheet says.
+  const named = (value: string, film?: FormatId, format?: FormatId) => {
+    const sheet = { rows: [{ name: "Shape", value }], ...(format ? { format } : {}) };
+    const { rows, format: is } = withShape(sheet, film);
+    return [rows?.[0]?.value, is];
+  };
+  assert.deepEqual(named("16x9"), ["Wide", "16x9"]);
+  assert.deepEqual(named("1080 x 1920, vertical", "16x9"), ["Tall", "9x16"]);
+  assert.deepEqual(named("tall 9:16"), ["Tall", "9x16"]);
+  assert.deepEqual(named("Cuadrado", "1x1"), ["Square", "1x1"]);
+  assert.deepEqual(named("Vertical", "16x9", "9x16"), ["Tall", "9x16"]);
+  assert.deepEqual(named("As the poster"), ["As the poster", undefined]);
   assert.deepEqual(values("Vertical", { kind: "shape" }, { format: "9x16" }), [
     "Wide",
     "Vertical",

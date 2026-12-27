@@ -1,0 +1,713 @@
+/*
+ * The film plan: the film fills its side of the window, sketches over their time. The sketches are
+ * grey and light, so what is written on them stands on the dark ground.
+ */
+.step-page.plan {
+  --side: 384px;
+  --lead: 25px;
+  --edge-in: 20px;
+}
+
+.plan .pane {
+  padding: 24px 6px calc(var(--clear) + var(--space-4)) 20px;
+  font-size: 16px;
+}
+
+.plan .pane h1 {
+  line-height: 1.22;
+  text-wrap: pretty;
+}
+
+.plan .traits {
+  margin-top: 20px;
+}
+
+.plan .trait-head {
+  padding: 0 12px;
+}
+
+.plan .trait-name {
+  width: 68px;
+}
+
+.plan .ask {
+  margin-top: 22px;
+}
+
+.plan .ask h2 {
+  font-size: 19px;
+}
+
+.plan .at-work {
+  margin-top: var(--space-4);
+}
+
+.unsure {
+  position: relative;
+  margin-top: 20px;
+  padding-left: 19px;
+  line-height: 1.4;
+}
+
+.unsure::before {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--agent);
+  content: "";
+}
+
+.unsure strong {
+  display: block;
+  color: var(--agent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* One moment */
+
+.pane .plan-back {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 40px;
+  margin-bottom: 22px;
+  padding: 0 14px 0 8px;
+  border-radius: var(--radius-choice);
+  font-size: 15px;
+}
+
+.plan-back > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.plan-facts {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0 0;
+}
+
+.plan-facts dt {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.plan-facts dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.plan .pane .pencil-said {
+  align-self: flex-start;
+  margin-top: 16px;
+  font-size: 15px;
+}
+
+.plan-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 26px;
+}
+
+.plan-keys button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  border-radius: var(--radius-choice);
+  font-size: 16px;
+}
+
+.plan-keys .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* The film */
+
+.film-plan {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--edge-in) 0 var(--clear);
+  overflow: hidden;
+  background: var(--well);
+}
+
+.board {
+  position: relative;
+  min-height: 0;
+}
+
+.board > ul {
+  position: absolute;
+  inset: 0 var(--edge-in);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moment {
+  position: absolute;
+  border-radius: 7px;
+}
+
+.moment .moment-key {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--text);
+  text-align: left;
+  touch-action: none;
+  transform: none;
+}
+
+/* A dark sketch still ends somewhere on the dark table. */
+.moment-key > img {
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+  border-radius: 7px;
+}
+
+:is(.moment-key, .playing-one) > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.moment-words {
+  display: block;
+  height: 100%;
+  margin: 0;
+  padding: 12px 12px 40px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.moment-words[data-drawing] {
+  border: 2px dashed color-mix(in srgb, var(--agent) 45%, transparent);
+}
+
+.moment-name {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--tag);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.moment-name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.moment-name i {
+  margin-left: 7px;
+  color: var(--text-2);
+  font-style: normal;
+  font-weight: 500;
+}
+
+.moment[data-narrow] .moment-name {
+  bottom: 4px;
+  left: 4px;
+  max-width: calc(100% - 8px);
+  padding: 3px 7px;
+  font-size: 13px;
+}
+
+.moment[data-big]:not([data-narrow]) .moment-name {
+  bottom: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  padding: 6px 13px;
+  font-size: 18px;
+}
+
+.moment-signs {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 12px);
+  pointer-events: none;
+}
+
+.moment-sign {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--owner);
+  color: var(--deck);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.moment-sign[data-big] {
+  background: var(--text);
+}
+
+.moment[data-narrow] .moment-sign {
+  gap: 6px;
+  padding: 3px 7px;
+  font-size: 13px;
+}
+
+:is(.moment-sign, .moment[data-gone]) button {
+  min-width: 0;
+  min-height: 24px;
+  margin: -3px -4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  pointer-events: auto;
+  transform: none;
+}
+
+.moment-sign button:focus-visible {
+  outline-color: var(--deck);
+  outline-offset: -2px;
+}
+
+.moment[data-gone] {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px;
+  overflow: hidden;
+  border: 2px dashed var(--owner);
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.moment[data-gone] b {
+  color: var(--owner);
+  font-weight: 600;
+}
+
+.moment[data-gone] button {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.moment[data-changed] {
+  outline: 3px solid var(--owner);
+  outline-offset: 2px;
+}
+
+.moment[data-chosen] {
+  z-index: 2;
+  outline: 4px solid var(--owner);
+  outline-offset: 3px;
+}
+
+.moment .moment-key:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+.moment[data-held] {
+  z-index: 5;
+  box-shadow: 0 14px 34px var(--shade-choice);
+  cursor: grabbing;
+  rotate: -1.5deg;
+}
+
+/* Between two, a new one: it shows where his hand is. */
+.moment .moment-add {
+  position: absolute;
+  top: 50%;
+  left: -6px;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-width: 0;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 4px var(--well);
+  color: var(--deck);
+  opacity: 0;
+  transform: none;
+  translate: -50% -50%;
+}
+
+.moment[data-first] .moment-add {
+  left: 12px;
+}
+
+.moment-add > .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+}
+
+.board:not([data-held]) .moment:hover > .moment-add,
+.board:not([data-held]) .moment:hover + .moment > .moment-add {
+  opacity: 1;
+}
+
+.board-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 0;
+  padding: 0 var(--edge-in);
+}
+
+.board-empty > * {
+  flex: 0 1 min(33%, 320px);
+  aspect-ratio: var(--ratio);
+  margin: 0;
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.board-empty > p {
+  display: grid;
+  place-content: center;
+  border: 2px dashed color-mix(in srgb, var(--agent) 45%, transparent);
+  background: none;
+  color: var(--agent);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* While it plays */
+
+.playing {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.playing-one {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--panel);
+  opacity: 0.3;
+}
+
+.playing-one[data-now] {
+  opacity: 1;
+}
+
+.playing-one > .moment-words {
+  font-size: 22px;
+}
+
+/* His sign lies over them. */
+.moment[data-changed] .moment-words {
+  padding-top: 42px;
+}
+
+.playing-one > span {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  max-width: calc(100% - 28px);
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--tag);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.playing .playing-key {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.playing .playing-key:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+
+/* The time */
+
+.strip {
+  display: flex;
+  gap: 16px;
+  height: 58px;
+  padding: 0 var(--edge-in);
+}
+
+.strip .strip-key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 58px;
+  min-width: 0;
+  height: 58px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.strip-key > .icon {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+.strip-line {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.strip-part {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  color: var(--edge);
+}
+
+.strip-part::before {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 38px;
+  background: var(--lit);
+  content: "";
+}
+
+.strip-part > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--text-2);
+  font: 500 13px / 16px var(--mono);
+  white-space: nowrap;
+}
+
+.strip-part > svg {
+  position: absolute;
+  bottom: 0;
+  left: 2px;
+  width: calc(100% - 4px);
+  height: 36px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+/* No sound: the time itself. */
+.strip-plain {
+  position: absolute;
+  right: 2px;
+  bottom: 17px;
+  left: 2px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--lit);
+}
+
+.strip-part[data-big],
+.strip-part[data-big] > span,
+.strip[data-playing] .strip-part {
+  color: var(--text);
+}
+
+.strip-part[data-big] > .strip-plain,
+.strip[data-playing] .strip-plain {
+  background: var(--edge);
+}
+
+.strip-part[data-changed] > span,
+.strip-part[data-chosen],
+.strip-part[data-chosen] > span {
+  color: var(--owner);
+  font-weight: 600;
+}
+
+.strip-part[data-chosen] > .strip-plain {
+  background: var(--owner);
+}
+
+.strip-rest {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: 38px;
+  background: color-mix(in srgb, var(--well) 62%, transparent);
+}
+
+.strip-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--text);
+}
+
+.strip-line input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.strip-line:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moment:not([data-held]) {
+    transition:
+      left 0.22s ease-out,
+      top 0.22s ease-out,
+      width 0.22s ease-out,
+      height 0.22s ease-out;
+  }
+
+  .playing-one {
+    transition:
+      transform 0.36s cubic-bezier(0.3, 0.1, 0.2, 1),
+      width 0.36s cubic-bezier(0.3, 0.1, 0.2, 1),
+      height 0.36s cubic-bezier(0.3, 0.1, 0.2, 1),
+      opacity 0.36s;
+  }
+
+  .moment-add {
+    transition: opacity var(--time);
+  }
+}
+
+@media (max-width: 1200px) {
+  .step-page.plan {
+    --side: 320px;
+    --lead: 21px;
+    --row: 40px;
+    --edge-in: 16px;
+  }
+
+  .plan .pane {
+    padding: 18px 0 calc(var(--clear) + var(--space-3)) 14px;
+    font-size: 15px;
+  }
+
+  .plan .traits {
+    margin-top: 14px;
+    font-size: 14px;
+  }
+
+  .plan .trait-head {
+    padding: 0 9px;
+  }
+
+  .plan .trait-head > .icon {
+    margin-right: 7px;
+  }
+
+  .plan .trait-name {
+    width: 52px;
+  }
+
+  .plan .ask {
+    margin-top: 16px;
+  }
+
+  .plan .ask h2 {
+    font-size: 17px;
+  }
+
+  .unsure {
+    margin-top: 14px;
+  }
+
+  .pane .plan-back {
+    margin-bottom: 14px;
+  }
+
+  .strip,
+  .strip .strip-key {
+    height: 52px;
+  }
+
+  .strip .strip-key {
+    width: 52px;
+  }
+}
+
+@media (max-width: 760px) {
+  .film-plan {
+    order: -1;
+    height: min(118vw, 78vh);
+    padding-bottom: var(--space-4);
+  }
+
+  .plan .pane {
+    padding: 20px 18px var(--space-6);
+  }
+}

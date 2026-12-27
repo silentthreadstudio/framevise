@@ -237,6 +237,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       maxBody: PAGE_MAX_BODY,
       log,
       work: (film) => workIn(journal, memory, film, making.of(film.slug)),
+      away: ({ slug }) => memory.team.director(slug) === "away",
       finished,
     });
     const page = await listen(

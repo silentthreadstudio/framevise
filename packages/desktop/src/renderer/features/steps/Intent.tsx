@@ -30,7 +30,7 @@ import { Stage } from "./Stage.tsx";
 import type { Pen } from "./use-pen.ts";
 import { Ways } from "./Ways.tsx";
 
-const ratioOf = (format: FormatId = "16x9") => {
+export const ratioOf = (format: FormatId = "16x9") => {
   const [w = 16, h = 9] = format.split("x").map(Number);
   return w / h;
 };
@@ -113,7 +113,7 @@ export function Intent(
         )}
         {rows.length > 0 && (
           <Rows
-            {...{ sheet, rows, before, pen, update, open }}
+            {...{ step, sheet, rows, before, pen, update, open }}
             heard={(path) =>
               there(path) ? client.mediaUrl(detail.film, path, revision) : undefined
             }
@@ -122,7 +122,7 @@ export function Intent(
         )}
         {answers.length > 0 && !ways && (
           <Ask
-            {...{ sheet, answers, draft, update, pen }}
+            {...{ step, sheet, answers, draft, update, pen }}
             picked={decision?.pick}
             still={open !== undefined}
           />

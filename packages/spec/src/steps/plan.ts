@@ -56,7 +56,10 @@ export function addedTitle(see: string | undefined): string {
 }
 
 /** `order` on the film's time. */
-export function momentsNow(moments: readonly SheetMoment[], order: MomentOrder): MomentNow[] {
+export function momentsNow(
+  moments: readonly SheetMoment[],
+  order: readonly MomentPut[],
+): MomentNow[] {
   const starts: number[] = [];
   let end = 0;
   for (const { seconds } of moments) {
@@ -88,11 +91,15 @@ export const lengthOf = (moments: readonly { seconds: number }[]): number =>
 export const stamp = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
+/** `value` with the film's new length in place of the old number, as it is written. */
+export const withLength = (value: string, seconds: number): string =>
+  value.replace(/\d+(?:[.,]\d+)?/, String(seconds));
+
 export const inSeconds = (seconds: number): string =>
   `${Math.round(seconds * 100) / 100} ${seconds === 1 ? "second" : "seconds"}`;
 
 /** Whether the plan's moments follow each other as before, those he moved himself left out. */
-export const holdsOrder = (order: MomentOrder): boolean => {
+export const holdsOrder = (order: readonly MomentPut[]): boolean => {
   const kept = order.flatMap((put) => ("of" in put && !put.moved ? [put.of] : []));
   return kept.every((of, i) => i === 0 || of > (kept[i - 1] ?? 0));
 };
@@ -108,7 +115,10 @@ export interface MomentChange {
 }
 
 /** What he changed, each thing once, in the film's order; those he took out come last. */
-export function momentChanges(moments: readonly SheetMoment[], order: MomentOrder): MomentChange[] {
+export function momentChanges(
+  moments: readonly SheetMoment[],
+  order: readonly MomentPut[],
+): MomentChange[] {
   const now = momentsNow(moments, order);
   const place = (n: number, at: number) => `moment ${n}, at ${stamp(at)}`;
   const changes = now.flatMap((one, i): MomentChange[] => {
@@ -149,7 +159,7 @@ export function momentChanges(moments: readonly SheetMoment[], order: MomentOrde
 }
 
 /** Puts the thing at `from` in the order at `to`, and says of each whether he moved it. */
-export function putMoment(order: MomentOrder, from: number, to: number): MomentPut[] {
+export function putMoment(order: readonly MomentPut[], from: number, to: number): MomentPut[] {
   const next = [...order];
   const [put] = next.splice(from, 1);
   if (!put) return next;

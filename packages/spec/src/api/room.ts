@@ -49,6 +49,8 @@ export const RoomFilmSummary = z.strictObject({
   approvals: RoomApprovals,
   /** Present on a film that goes through the six steps: `stage` is then a `StepId` or null. */
   steps: z.literal(true).optional(),
+  /** The team has a step of it, and nobody works on it now: it goes on in the chat. */
+  away: z.literal(true).optional(),
   /** The film this one is a new version of. */
   after: Slug.optional(),
 });
