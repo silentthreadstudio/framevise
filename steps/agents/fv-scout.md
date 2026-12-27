@@ -26,10 +26,10 @@ Load the one skill that your brief needs: `fv-find-images`, `fv-audition` (songs
 **Save each find the moment you have it,** not at the end: the user watches a table that fills. One small file each, `finds/<name>.json` in the folder of the video:
 
 ```json
-{ "kind": "inspiration", "title": "What one sees, in a few words", "line": "What it is good for here", "file": "research/<name>.mp4", "by": "Who made it", "source": "https://its-page", "licence": "Only to look at", "who": "fv-scout" }
+{ "kind": "inspiration", "title": "What one sees, in a few words", "line": "What it is good for here", "text": "All else there is to say", "by": "Who made it", "source": "https://its-page", "licence": "Only to look at", "who": "fv-scout" }
 ```
 
-`kind` is `film` (one like ours), `inspiration`, `picture`, `song`, `voice`, `font` or `fact`. `line` is one short sentence. `file` is a short clip, a picture, a sound or a font, saved small; pictures of its best moments go in `more`. A film you cannot save gets a picture and its page. If your brief says `from <find>`, add `"from": "<find>"`. A source that did not open: `"failed": "why"`, and no `file`.
+`kind` is `film` (one like ours), `inspiration`, `picture`, `song`, `voice`, `font` or `fact`. **Bring what can be seen or heard:** the user looks, and reads little. `title` has at most 40 letters and `line` 60; what is longer goes into `text`. Of a film its page in `source` is enough, the app shows the page's own picture. Of everything else, and where a page has no good picture, `file`: a picture, a sound, a font, or a quick grey sketch of yours. If your brief says `from <find>`, add `"from": "<find>"`. A source that did not open: `"failed": "why"`, and no `file`.
 
 **Bring back** in words: which one you would take and why, and what you could not judge. What inspires is for the user to see. To the makers it goes in words: they would copy the picture.
 
