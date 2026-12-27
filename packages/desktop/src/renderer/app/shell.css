@@ -217,6 +217,15 @@
     width: 24px;
   }
 
+  .approvals button {
+    position: absolute;
+    inset: -9px 0;
+  }
+
+  .approvals button::after {
+    inset: 0;
+  }
+
   .approval-name {
     position: absolute;
     width: 1px;
