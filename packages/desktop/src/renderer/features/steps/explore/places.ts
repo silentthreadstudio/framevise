@@ -36,31 +36,38 @@ export interface Layout {
   lines: Line[];
 }
 
-/** The two columns: what is read and heard at the left, what is watched beside it. */
-const LEFT = { x: 32, w: 352 };
-const RIGHT = { x: 424, w: 1340 };
-const TOP = 56;
-/** Between two groups: the room for the name of the lower one is in it. */
-const APART = 64;
+/** Where the first thing lies, with the name of its group over it. */
+const START = { x: 32, y: 56 };
+/** Between two groups: under one the name of the next has its room. */
+const APART = { x: 44, y: 60 };
 /** What the words under a picture take. */
 const WORDS = 44;
+/** A card, and between two of them. */
+const CARD = { w: 267, h: 150 };
+const GAP = 14;
+/** As wide as this, two stand beside each other and not three. */
+const WIDE = 330;
+/** The part of the window that the table is seen in, as wide by as high. */
+const SHAPE = 1.5;
+/** A group goes on where it is until that makes the whole table this much smaller to look at. */
+const STAYS = 1.12;
 
 /** How a group lies: how high its things are, how far apart, and what their words take. */
 const LIES: Record<Group, { high: number; gap: number; words: number }> = {
-  yours: { high: 150, gap: 14, words: 62 },
-  film: { high: 150, gap: 14, words: WORDS },
+  yours: { high: CARD.h, gap: 14, words: 62 },
+  film: { high: CARD.h, gap: 18, words: WORDS },
   song: { high: 58, gap: 8, words: 0 },
   voice: { high: 58, gap: 8, words: 0 },
-  fact: { high: 66, gap: 14, words: 0 },
+  fact: { high: CARD.h, gap: 14, words: 0 },
   font: { high: 128, gap: 12, words: 0 },
-  inspiration: { high: 150, gap: 24, words: WORDS },
-  picture: { high: 150, gap: 24, words: WORDS },
-  test: { high: 265, gap: 24, words: WORDS },
+  inspiration: { high: CARD.h, gap: 18, words: WORDS },
+  picture: { high: CARD.h, gap: 18, words: WORDS },
+  test: { high: 265, gap: 18, words: WORDS },
 };
-/** Under one another in the left column, before the next ones stand beside them. */
-const KEEPS: Partial<Record<Group, number>> = { song: 3, voice: 3, fact: 3, font: 3 };
-const isRight = (group: Group) =>
-  group === "inspiration" || group === "test" || group === "picture";
+/** Sounds are a list: the room for three is kept, and after four they go on beside it. */
+const LISTED = 4;
+const KEPT = 3;
+const isList = (group: Group) => group === "song" || group === "voice";
 
 const within = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
 
@@ -69,93 +76,125 @@ function sizeOf({ first }: Pick<Thing, "first">): { w: number; h: number } {
   const { kind, files } = first;
   const { high } = LIES[kind];
   // Its page's own picture may come yet: they are wide.
-  if (files === 0 && (isRight(kind) || kind === "film")) return { w: 267, h: 150 };
-  if (!isRight(kind) && kind !== "yours" && kind !== "film") return { w: LEFT.w, h: high };
+  if (files === 0 || isList(kind) || kind === "fact" || kind === "font") {
+    return { w: CARD.w, h: Math.min(high, CARD.h) };
+  }
   const ratio = within(first.w && first.h ? first.w / first.h : 1.2, 0.5, 2.4);
-  if (kind === "film" && files > 3) return { w: LEFT.w, h: high };
   // A wide test needs no more room than a tall one.
-  const h = kind === "test" && ratio > 1.2 ? 190 : high;
-  const most = isRight(kind) ? 430 : LEFT.w;
-  return { w: Math.round(within(h * ratio * Math.max(1, Math.min(files, 3)), 120, most)), h };
+  const h = kind === "test" && ratio > 1.2 ? CARD.h : high;
+  return { w: Math.round(within(h * ratio * Math.max(1, Math.min(files, 3)), 120, 430)), h };
 }
 
-/** One group: where its next thing goes. */
-interface Own {
-  y: number;
-  /** How many it holds, and where the last one in a row ends. */
-  n: number;
-  next: number;
+/** Some of a group, one line under the other. */
+interface Block extends Box {
+  group: Group;
+  /** The line that is being filled: where it is, how high, how many it holds and where it ends. */
+  line: { y: number; h: number; n: number; end: number };
 }
+
+const over = (a: Box, b: Box) =>
+  a.x < b.x + b.w + APART.x &&
+  b.x < a.x + a.w + APART.x &&
+  a.y < b.y + b.h + APART.y &&
+  b.y < a.y + a.h + APART.y;
 
 /**
- * Each group has one place, and grows to where nothing else ever comes: at the left out to the left, a
- * row at the right on to the right, and our own tests, which are many, down.
+ * Each group lies as a block, three across, and the blocks beside and under each other so that all
+ * of them have the shape of the window. A block grows down; where another one lies there already, or
+ * the table would become long and thin, its group goes on in a block of the same name.
  */
 class Table {
   readonly labels: Label[];
-  private readonly groups: Map<Group, Own>;
-  private readonly edge: { left: number; above: number; below: number };
+  private readonly blocks: Block[];
+  /** How far it reaches. */
+  private size: { w: number; h: number };
 
   constructor(from?: Table) {
     this.labels = [...(from?.labels ?? [])];
-    this.groups = new Map([...(from?.groups ?? [])].map(([id, own]) => [id, { ...own }]));
-    this.edge = { ...(from?.edge ?? { left: 0, above: 0, below: 0 }) };
+    this.blocks = (from?.blocks ?? []).map((one) => ({ ...one, line: { ...one.line } }));
+    this.size = { ...(from?.size ?? { w: 0, h: 0 }) };
   }
 
   place(group: Group, w: number, h: number): Box {
-    const own = this.groups.get(group) ?? this.open(group);
-    const { high, gap, words } = LIES[group];
-    const n = own.n++;
-    if (!isRight(group)) {
-      if (group === "film") {
-        // One beside the other, each as wide as it is.
-        const x = n === 0 ? LEFT.x : own.next - 28 - w;
-        own.next = x;
-        return { x, y: own.y, w, h };
-      }
-      const keeps = KEEPS[group] ?? 1;
-      const x = LEFT.x - Math.floor(n / keeps) * (LEFT.w + 2 * 14);
-      return { x, y: own.y + (n % keeps) * (high + words + gap), w, h };
+    const { gap, words } = LIES[group];
+    const own = this.blocks.findLast((one) => one.group === group);
+    const fresh = this.open(group, w, h);
+    if (!own) return this.begin(group, fresh, words);
+    const { line } = own;
+    const most = isList(group) ? 1 : Math.max(w, line.end - own.x) > 3 * WIDE ? 2 : 3;
+    const beside = { x: line.end + GAP, y: line.y, w, h };
+    const under = { x: own.x, y: line.y + line.h + words + gap, w, h };
+    const ways = [
+      {
+        box: beside,
+        n: line.n + 1,
+        fits: line.n < most && h <= line.h && beside.x + w - own.x <= across(w),
+      },
+      { box: under, n: 1, fits: !isList(group) || (under.y - own.y) / (h + gap) < LISTED },
+    ].filter(({ box, fits }) => fits && this.isFree(box, words, own));
+    const way = ways.toSorted((a, b) => this.reach(a.box, words) - this.reach(b.box, words))[0];
+    if (!way || this.reach(way.box, words) > this.reach(fresh, words) * STAYS) {
+      return this.begin(group, fresh, words);
     }
-    if (group === "test" && own.next > RIGHT.x && own.next + w > RIGHT.x + RIGHT.w) {
-      own.next = RIGHT.x;
-      own.y += high + words + gap;
-    }
-    const x = own.next;
-    own.next += w + 14;
-    return { x, y: own.y, w, h };
+    return this.put(own, way.box, words, way.n);
   }
 
-  private open(group: Group): Own {
-    const { high, gap, words } = LIES[group];
-    const { edge } = this;
-    let y: number;
-    if (!isRight(group)) {
-      const keeps = KEEPS[group] ?? 1;
-      y = edge.left === 0 ? TOP : edge.left + APART;
-      edge.left = y + keeps * (high + words) + (keeps - 1) * gap;
-    } else if (edge.below === 0) {
-      y = TOP;
-      edge.above = y;
-      // Nothing is ever put under the tests.
-      edge.below = group === "test" ? Number.POSITIVE_INFINITY : y + high + words;
-    } else if (group === "test") {
-      y = edge.below + APART;
-      edge.below = Number.POSITIVE_INFINITY;
-    } else if (edge.below < Number.POSITIVE_INFINITY) {
-      y = edge.below + APART;
-      edge.below = y + high + words;
-    } else {
-      y = edge.above - APART - high - words;
-      edge.above = y;
+  /** How small the whole table is seen when it reaches as far as `box` too. */
+  private reach({ x, y, w, h }: Box, words: number): number {
+    return Math.max(this.size.w / SHAPE, (x + w) / SHAPE, this.size.h, y + h + words);
+  }
+
+  private isFree({ x, y, w, h }: Box, words: number, own?: Block): boolean {
+    const box = { x, y, w, h: h + words };
+    return !this.blocks.some((one) => one !== own && over(box, one));
+  }
+
+  /** The free place for a new block that keeps the table's shape best, near its beginning. */
+  private open(group: Group, w: number, h: number): Box {
+    const kept = this.keeps(group, w, h);
+    const xs = [START.x, ...this.blocks.flatMap((b) => [b.x, b.x + b.w + APART.x])];
+    const ys = [START.y, ...this.blocks.flatMap((b) => [b.y, b.y + b.h + APART.y])];
+    let best: { box: Box; cost: number } | undefined;
+    for (const x of new Set(xs)) {
+      for (const y of new Set(ys)) {
+        if (!this.isFree({ x, y, ...kept }, 0)) continue;
+        const cost = this.reach({ x, y, ...kept }, 0) + (x / SHAPE + y) / 50;
+        if (!best || cost < best.cost) best = { box: { x, y, w, h }, cost };
+      }
     }
-    const { x } = isRight(group) ? RIGHT : LEFT;
-    const own = { y, n: 0, next: x };
-    this.groups.set(group, own);
+    return best?.box ?? { x: START.x, y: this.size.h + APART.y, w, h };
+  }
+
+  /** The room a block has from its beginning. */
+  private keeps(group: Group, w: number, h: number): { w: number; h: number } {
+    const { gap, words } = LIES[group];
+    const lines = isList(group) ? KEPT : 1;
+    return { w, h: lines * (h + words) + (lines - 1) * gap };
+  }
+
+  private begin(group: Group, box: Box, words: number): Box {
+    const { x, y, w, h } = box;
+    const block: Block = {
+      ...{ group, x, y, ...this.keeps(group, w, h) },
+      line: { y, h, n: 0, end: x },
+    };
+    this.blocks.push(block);
     this.labels.push({ group, name: groupName(group), x, y });
-    return own;
+    return this.put(block, box, words, 1);
+  }
+
+  private put(block: Block, box: Box, words: number, n: number): Box {
+    const { x, y, w, h } = box;
+    block.line = { y, h: n === 1 ? h : block.line.h, n, end: x + w };
+    block.w = Math.max(block.w, x + w - block.x);
+    block.h = Math.max(block.h, y + h + words - block.y);
+    this.size = { w: Math.max(this.size.w, x + w), h: Math.max(this.size.h, y + h + words) };
+    return box;
   }
 }
+
+/** How wide a line of things as wide as `w` may be. */
+const across = (w: number) => (w > WIDE ? 2 * 430 + GAP : 3 * WIDE + 2 * GAP);
 
 /** The things, and beside them those that somebody is at work on now. */
 export function layOut(things: readonly Thing[], helpers: readonly RoomHelper[]): Layout {
@@ -170,10 +209,8 @@ export function layOut(things: readonly Thing[], helpers: readonly RoomHelper[])
   const slots = helpers.map((helper): Slot => {
     const group = helper.brings ?? "inspiration";
     const { high } = LIES[group];
-    const size = isRight(group)
-      ? { w: group === "test" ? 212 : 220, h: high }
-      : { w: LEFT.w, h: high };
-    return { helper, key: `${helper.agent} ${helper.since}`, ...next.place(group, size.w, size.h) };
+    const w = group === "test" ? 212 : CARD.w;
+    return { helper, key: `${helper.agent} ${helper.since}`, ...next.place(group, w, high) };
   });
   const there = new Map(things.filter(({ gone }) => !gone).map((thing) => [thing.id, thing]));
   const lines: Line[] = [];
@@ -192,14 +229,14 @@ export function layOut(things: readonly Thing[], helpers: readonly RoomHelper[])
 export function layOutSome(things: readonly Thing[]): Layout {
   const at = new Map<string, Box>();
   const [wide, gap] = [1180, 28];
-  let [x, y, high] = [LEFT.x, TOP, 0];
+  let [x, y, high] = [START.x, START.y, 0];
   for (const thing of things) {
     const own = sizeOf(thing);
     // Larger than on the table, where there is something to look at.
     const by = looksOf(thing).length > 0 ? 250 / own.h : 1;
     const [w, h] = [Math.round(own.w * by), Math.round(own.h * by)];
-    if (x > LEFT.x && x + w > LEFT.x + wide) {
-      x = LEFT.x;
+    if (x > START.x && x + w > START.x + wide) {
+      x = START.x;
       y += high + WORDS + gap;
       high = 0;
     }

@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { around, type Box, layOut } from "../../../src/renderer/features/steps/explore/places.ts";
 import { countOf, thingsOf } from "../../../src/renderer/features/steps/explore/things.ts";
-import { edgeOf, fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
+import {
+  edgeOf,
+  fit,
+  opening,
+  WHOLE,
+  zoomed,
+} from "../../../src/renderer/features/steps/explore/view.ts";
 import { films } from "./app/film.ts";
 
 const KINDS = ["song", "inspiration", "test", "film", "fact", "picture", "font", "voice"] as const;
@@ -54,17 +60,42 @@ describe("the table of Explore", () => {
     expect(countOf(own.slice(1))).toBe(6);
   });
 
-  test("whoever comes to it for the first time sees where it begins, and what lies left of that", () => {
-    const from = (things: typeof own) =>
-      opening(around([...layOut(things, []).at.values()]), 1120, 700, 900);
-    const films = many.filter(({ kind }) => kind === "film").slice(0, 2);
-    expect(from(own)).toMatchObject({ x: 0, y: 0 });
-    for (const { x, w } of layOut(films, []).at.values()) {
-      const view = from(films);
-      expect(view.x + x * view.z).toBeGreaterThanOrEqual(0);
-      expect(view.x + (x + w) * view.z).toBeLessThanOrEqual(1120);
+  test("the whole table has the shape of the window, so that few things are seen large", () => {
+    /** What nine finds were with a cheap model, what a real table has, and one of every kind. */
+    const mixes = [
+      ["fact", "fact", "fact", "fact", ...Array(5).fill("inspiration")],
+      ["film", "fact", "inspiration", "song", "test", "inspiration", "fact", "font", "picture"],
+      KINDS,
+    ] as const;
+    const seen = (kinds: readonly (typeof KINDS)[number][], n: number, h: number) => {
+      const things = Array.from({ length: n }, (_, i) => {
+        const kind = kinds[i % kinds.length] ?? "fact";
+        const own = kind === "film" ? { w: 1920, h: 1080 } : { w: h === 1080 ? 1920 : 1080, h };
+        return { ...sample, id: `t-${i}`, kind, first: { kind, files: 1, ...own } };
+      });
+      const all = around([...layOut([own[0] ?? sample, ...things], []).at.values()]);
+      // The table's part of a window of 1440 by 900, over the bar.
+      return Math.round((fit(all, 1120, 756).z / WHOLE) * 100);
+    };
+    for (const h of [1080, 1920]) {
+      for (const kinds of mixes) {
+        expect(seen(kinds, 9, h)).toBeGreaterThanOrEqual(70);
+        expect(seen(kinds, 20, h)).toBeGreaterThanOrEqual(45);
+        expect(seen(kinds, 40, h)).toBeGreaterThanOrEqual(30);
+      }
     }
-    expect(from(many)).toMatchObject({ x: 0, y: 0 });
+  });
+
+  test("whoever comes to it for the first time sees all of it, as long as it can be read", () => {
+    const from = (n: number) => {
+      const all = around([...layOut(many.slice(0, n), []).at.values()]);
+      return { all, view: opening(all, 1120, 756, 900) };
+    };
+    const { all, view } = from(9);
+    expect(all.x * view.z + view.x).toBeGreaterThanOrEqual(0);
+    expect((all.x + all.w) * view.z + view.x).toBeLessThanOrEqual(1120);
+    expect((all.y + all.h) * view.z + view.y).toBeLessThanOrEqual(756);
+    expect(from(40).view).toMatchObject({ x: 0, y: 0, z: 1120 / 900 });
   });
 
   test("a thing out of sight is told at the edge it lies behind, and one in sight is not", () => {

@@ -166,7 +166,7 @@
   background: var(--panel);
 }
 
-.thing:is([data-shape="sound"], [data-shape="fact"], [data-shape="font"]) .thing-new {
+.thing:is([data-shape="sound"], [data-shape="font"]) .thing-new {
   top: 6px;
   right: 8px;
   left: auto;
@@ -255,7 +255,7 @@
 }
 
 /* "New" beside the words, never over them. */
-.thing[data-shape="words"] .thing-new {
+.thing:is([data-shape="words"], [data-shape="fact"]) .thing-new {
   top: calc(var(--high) - 6px);
   right: 6px;
   left: auto;
@@ -309,19 +309,20 @@
   font-weight: 600;
 }
 
-/* A fact */
+/* A fact: the number, or the claim, over all of the card */
 
 .thing[data-shape="fact"] .thing-face {
-  flex-direction: row;
-  align-items: center;
-  gap: 14px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 14px 16px 12px;
+  background: var(--panel);
 }
 
 .thing[data-shape="fact"] .thing-face p > * {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: 15px;
+  line-height: 1.3;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
@@ -332,27 +333,19 @@
 }
 
 .thing-face[data-number] .thing-open {
-  flex: none;
-  font-size: 40px;
-  letter-spacing: -0.03em;
+  font-size: 58px;
+  letter-spacing: -0.04em;
   line-height: 1;
 }
 
-.thing[data-shape="fact"] .thing-face:not([data-number]) {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-
-.thing-face:not([data-number]) > button.thing-open {
-  font-size: 18px;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+.thing[data-shape="fact"] .thing-face:not([data-number]) > button.thing-open {
+  display: -webkit-box;
+  font-size: 23px;
+  letter-spacing: -0.015em;
+  line-height: 1.18;
   white-space: normal;
-}
-
-.thing[data-shape="fact"]:has(.thing-new) .thing-face {
-  padding-right: calc(58px * min(var(--back), 1.5));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
 }
 
 /* From afar only the names stay, as large as before; then they too would be dots, and the pictures

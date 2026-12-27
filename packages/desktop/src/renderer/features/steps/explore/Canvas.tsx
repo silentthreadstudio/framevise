@@ -194,6 +194,9 @@ export function Canvas(props: CanvasProps) {
     if (to.x !== x || to.y !== y) eye.go(to);
   };
 
+  /** A group that goes on in another place is counted once. */
+  const isFirst = (group: Group, i: number) =>
+    layout.labels.findIndex((one) => one.group === group) === i;
   const count = (group: Group) => countOf(inGroup(things, group));
   return (
     <section
@@ -224,11 +227,11 @@ export function Canvas(props: CanvasProps) {
             <path key={`${from} ${to}`} d={d} pathLength={1} />
           ))}
         </svg>
-        {layout.labels.map(({ group, name, x, y }) => (
-          <h2 key={group} className="group-name" style={{ left: x, top: y }}>
+        {layout.labels.map(({ group, name, x, y }, i) => (
+          <h2 key={`${x} ${y}`} className="group-name" style={{ left: x, top: y }}>
             <span>
               {name}
-              {group !== "yours" && count(group) > 0 && (
+              {group !== "yours" && isFirst(group, i) && count(group) > 0 && (
                 <span className="muted"> {count(group)}</span>
               )}
             </span>
