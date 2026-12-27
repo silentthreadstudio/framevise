@@ -37,7 +37,7 @@ export function Said(props: {
         <ul className="said-notes" aria-label="Your notes">
           {notes.map((one) => (
             <li key={one.id} dir="auto">
-              <span className="muted">{place(one) ?? "Note"}</span> {one.text}
+              <span className="muted">{place(one) ?? "Note"}:</span> {one.text}
             </li>
           ))}
         </ul>

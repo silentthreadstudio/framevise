@@ -197,7 +197,7 @@ describe("a step on screen", () => {
     const asked = read(page("asked.plan"));
     expect(asked).toContain("You asked for a change in the app");
     // The page of the plan, which names its rows, comes a moment later.
-    expect(asked).toContain("Row 7 Too long. I am asleep before the dough is.");
+    expect(asked).toContain("Row 7: Too long. I am asleep before the dough is.");
   });
 
   test("shown again, it says what was asked and what came of it", () => {

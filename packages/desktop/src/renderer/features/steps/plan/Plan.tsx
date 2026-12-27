@@ -286,8 +286,8 @@ export function Plan(
               />
             )}
             {uncut && sheet.sound ? (
-              <Unsure head="The song is not cut yet">
-                The Director cuts it to the new order. Until then the sketches play without it.
+              <Unsure head="The sound does not fit yet">
+                The Director fits it to your changes. Until then the sketches play without it.
               </Unsure>
             ) : (
               weak && <Unsure head="The Director is not sure">{weak}</Unsure>
