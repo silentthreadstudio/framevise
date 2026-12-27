@@ -73,7 +73,7 @@ describe("the user's words", () => {
       await r.begin();
       await r.show("intent");
       await r.host.said(said);
-      assert.equal((await r.yes("intent", quoted)).answer.decision.note, said);
+      assert.equal((await r.yes("intent", quoted, { pick: "a" })).answer.decision.note, said);
     });
   }
 
@@ -108,13 +108,22 @@ describe("a step", () => {
   });
 
   test("that the user brought along is skipped with their words, but no look or film", async () => {
-    await r.host.said("here is my script, make it");
+    await r.host.said("here is my script.md, make it");
     await r.begin();
     const brought = { brought: true };
     assert.match(await refusal(r.yes("intent", "here is my script", brought)), /intent\.md is not/);
     r.put("intent.md", "An old man sells umbrellas.");
     const { answer } = await r.yes("intent", "here is my script", brought);
     assert.equal(answer.decision.brought, true);
+    // One message brings one step, and an idea brings none.
+    r.put("explore.md", "Two ways.");
+    const more = refusal(r.yes("explore", "here is my script", brought));
+    assert.match(await more, /brought another step already/);
+    await r.host.said("make it about a snail");
+    assert.match(
+      await refusal(r.yes("explore", "about a snail", brought)),
+      /brought no explore\.md/,
+    );
     await r.through("explore");
     await r.through("plan");
     assert.match(
@@ -133,6 +142,15 @@ describe("a step", () => {
     const bare = await r.decide("looks", { verdict: "approve", note: "nice" });
     assert.deepEqual([bare.status, bare.body.message], [422, "Pick one first."]);
     assert.equal((await r.yes("looks", "A with some changes", { pick: "a" })).now.step, "moment");
+  });
+
+  test("asks for the pick in the chat wherever answers were shown", async () => {
+    await r.begin();
+    await r.through("intent");
+    await r.show("explore");
+    await r.host.said("lovely, go on");
+    assert.match(await refusal(r.yes("explore", "lovely, go on")), /--pick with a and b/);
+    assert.equal((await r.yes("explore", "lovely, go on", { pick: "b" })).now.step, "plan");
   });
 
   test("of one clip settles the look and the big moment with one yes", async () => {
@@ -179,6 +197,16 @@ describe("a finished film", () => {
     assert.equal((await r.client.next({ film: r.dir }))?.step, null);
   });
 
+  test("lets its conversation go, and names a version that is free", async () => {
+    await r.host.bash("framevise next");
+    assert.equal(await r.host.bash("git status && cp film/film.mp4 ~/Desktop"), "");
+    assert.equal(await r.host.write("../notes.txt"), "");
+    assert.match(await r.host.go("fv-animator"), /Every step has its yes/);
+    await r.client.newFilm({ slug: "lio-2", root: r.folder, after: "lio" });
+    const { lines } = (await r.client.next({ film: r.dir })) as { lines: string[] };
+    assert.match(lines.join("\n"), /framevise new lio-3 --after lio/);
+  });
+
   test("opens again from the app with his notes, and never for a second yes", async () => {
     const twice = await r.decide("cut", { verdict: "approve" });
     assert.match(String(twice.body.message), /has its answer already/);
@@ -223,7 +251,7 @@ describe("the ways round the lock", () => {
       await r.client.gateLink({ gate_id: "lio.intent" }),
       await r.client.status({ film: r.dir }),
       await r.host.said("yes, a"),
-      await r.yes("intent", "yes, a"),
+      await r.yes("intent", "yes, a", { pick: "a" }),
       await r.client.stepWait({ film: r.dir }),
     ];
     const all = JSON.stringify(answers);
@@ -291,6 +319,8 @@ describe("the host's question", () => {
     ]) {
       assert.match(await r.host.bash(command), /only these commands/, command);
     }
+    assert.match(await r.host.may("Monitor", { command: "rm -rf x" }), /only these commands/);
+    assert.equal(await r.host.may("Monitor", { command: "framevise wait" }), "");
     for (const path of ["intent.md", "tests/notes.md", "show/intent.json"]) {
       assert.equal(await r.host.write(path), "", path);
     }
@@ -362,6 +392,24 @@ describe("the host's question", () => {
     journal.close();
   });
 
+  test("makes no leader of who only asks how a command is used", async () => {
+    await r.client.newFilm({ slug: "lio", root: r.folder });
+    assert.equal(await r.host.bash("framevise next --help"), "");
+    assert.equal(await r.host.bash("git status"), "");
+  });
+
+  test("lets the helpers of a film with the earlier steps pass", async () => {
+    await r.client.newFilm({ slug: "old", root: r.folder, pages: "hyperframes" });
+    const other = { session: "other" };
+    const maker = (prompt: string) =>
+      r.host.may("Agent", { subagent_type: "fv-animator", prompt }, other);
+    assert.equal(await maker("Step concept. Draw the storyboard."), "");
+    await r.begin();
+    assert.equal(await maker("Video: old\nDraw it."), "");
+    assert.equal(await maker(`Step concept, folder ${join(r.folder, "old")}`), "");
+    assert.match(await maker("Make a film."), /No film is open for this helper/);
+  });
+
   test("asks which film is meant when another one was worked on last", async () => {
     await r.begin();
     await r.host.bash("framevise next");
@@ -378,6 +426,9 @@ test("a new version stands beside the old film, at Intent, and the app tells the
   const made = await r.client.newFilm({ slug: "lio-2", root: "/nowhere", after: "lio" });
   assert.equal(made.dir, join(r.folder, "lio-2"));
   const { film, steps, after, stage } = (await r.app("films/lio-2")).body;
+  // The rig's films are square, and nothing is said of the shape of this one.
+  const { formats } = JSON.parse(readFileSync(join(made.dir, "film.json"), "utf8"));
+  assert.deepEqual(Object.keys(formats), ["1x1"]);
   assert.deepEqual([film, steps, after, stage], ["lio-2", true, "lio", "intent"]);
   assert.equal((await r.client.next({ film: r.dir }))?.step, "explore");
   assert.ok(!existsSync(join(made.dir, "idea.md")));

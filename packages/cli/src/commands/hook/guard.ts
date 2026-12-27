@@ -75,7 +75,7 @@ export function plainlyAFilms(event: HostEvent): boolean {
   if (event.kind !== "may") return false;
   const { input, cwd } = event;
   const tool = event.tool.toLowerCase();
-  if (/^(?:bash|shell)$/.test(tool)) {
+  if (/^(?:bash|shell|monitor)$/.test(tool)) {
     return /(?:^|[\s;&|(/])(?:framevise|fv)\s+[a-z]/.test(text(input.command));
   }
   if (/^(?:agent|task|sendmessage)$/.test(tool)) {

@@ -68,7 +68,7 @@ export function heardIn(journal: Journal, memory: HostMemory, film: string): Sai
   return said.sort((a, b) => a.seq - b.seq);
 }
 
-const SHELLS = new Set(["bash", "shell"]);
+const SHELLS = new Set(["bash", "shell", "monitor"]);
 const HELPERS = new Set(["agent", "task", "sendmessage"]);
 const WRITERS = new Set(["write", "edit", "multiedit", "notebookedit", "patch", "apply_patch"]);
 
@@ -77,17 +77,21 @@ const COMMANDS = DIRECTOR.map((name) => `framevise ${name}`).join(", ");
 export function openHost({ journal, films, home, memory }: HostOptions): Host {
   const { unled } = memory;
 
-  const stepsFilm = (find: () => Film): NewFilm | undefined => {
+  const found = (find: () => Film): Film | undefined => {
     try {
-      const film = find();
-      return film.steps ? (film as NewFilm) : undefined;
+      return find();
     } catch (e) {
       if (e instanceof RefusalError) return undefined;
       throw e;
     }
   };
-  const named = (slug: string) =>
-    Slug.safeParse(slug).success ? stepsFilm(() => films.byGate(`${slug}.intent`)) : undefined;
+  const stepsFilm = (find: () => Film): NewFilm | undefined => {
+    const film = found(find);
+    return film?.steps ? (film as NewFilm) : undefined;
+  };
+  const called = (slug: string) =>
+    Slug.safeParse(slug).success ? found(() => films.byGate(`${slug}.intent`)) : undefined;
+  const named = (slug: string) => stepsFilm(() => films.byGate(`${slug}.intent`));
 
   /** The conversation's memory, the oldest conversation forgotten where there are too many. */
   const remembered = (session: string): Unled => {
@@ -117,14 +121,20 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     memory.led.set(session, film.slug);
   };
 
-  const which: Host["which"] = (folder) => {
+  /** Every film `folder` lies in or holds, the earlier ones too. */
+  const near = (folder: string): Film[] => {
     const at = real(folder);
-    const found = registeredDirs(home).flatMap((stored) => {
+    return registeredDirs(home).flatMap((stored) => {
       const dir = real(stored);
-      const near = dir === at || inside(dir, at) || dirname(dir) === at;
-      const film = near ? stepsFilm(() => films.byDir(stored)) : undefined;
+      if (dir !== at && !inside(dir, at) && dirname(dir) !== at) return [];
+      const film = found(() => films.byDir(stored));
       return film ? [film] : [];
     });
+  };
+
+  const which: Host["which"] = (folder) => {
+    const at = real(folder);
+    const found = near(folder).flatMap((film) => (film.steps ? [film as NewFilm] : []));
     // The folder it is called in, or one above, is a film's own.
     const own = found.find((f) => f.dir === at || inside(f.dir, at));
     if (own) return own;
@@ -145,15 +155,25 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     agent: string | undefined,
     led: NewFilm | undefined,
     session: string,
+    cwd: string,
   ): string | undefined => {
     const name = /^\s*Video:\s*(?:\S*\/)?([\w-]+)/.exec(text)?.[1];
+    if (name === undefined && !led) {
+      // The helpers of a film with the earlier steps have the same names and no such line.
+      const films = near(cwd);
+      const earlier = films.filter((film) => !film.steps);
+      const only = earlier.length === films.length;
+      if (earlier.some((film) => only || text.includes(film.slug))) return undefined;
+    }
     if (name === undefined) {
       return led
         ? `Every message to a helper begins with the line: Video: ${led.slug}`
         : "No film is open for this helper. Start one with framevise new <name>; every message to a helper then begins with the line: Video: <name>";
     }
-    const film = named(name);
-    if (!film) return `There is no video ${name}. Start it: framevise new ${name}`;
+    const any = called(name);
+    if (!any) return `There is no video ${name}. Start it: framevise new ${name}`;
+    if (!any.steps) return undefined;
+    const film = any as NewFilm;
     if (led && film.slug !== led.slug) {
       return `This conversation leads ${led.slug}. To work on ${name}, run framevise next --film ${name} first.`;
     }
@@ -199,7 +219,10 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     const command = text(input.command);
     if (who === "main" && SHELLS.has(tool)) {
       const order = orderIn(command);
-      const before = ledBy(session);
+      if (order?.help) return undefined;
+      const own = ledBy(session);
+      // A finished film lets go: its conversation may copy it, send it or go on to other work.
+      const before = own?.steps.now().step ? own : undefined;
       if (!order) {
         if (before) {
           return (
@@ -233,7 +256,7 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     }
     const led = ledBy(session);
     if (who === "helper") {
-      if (!led && !ours) return undefined;
+      if (!led && !(ours && which(cwd))) return undefined;
       if (SHELLS.has(tool) && NOT_A_HELPERS.test(command)) {
         return "Only the Director starts a film, shows a step and writes down the user's answer. Hand back your work instead.";
       }
@@ -248,11 +271,13 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       const said = text(input.prompt) || text(input.message);
       const agent = text(input.subagent_type).split(":").at(-1) || undefined;
       if (led || agent?.startsWith("fv-") || /^\s*Video:/.test(said)) {
-        return brief(said, agent, led, session);
+        const plain = !agent?.startsWith("fv-") && !/^\s*Video:/.test(said);
+        if (plain && !led?.steps.now().step) return undefined;
+        return brief(said, agent, led, session, cwd);
       }
       return undefined;
     }
-    if (led && WRITERS.has(tool)) {
+    if (led?.steps.now().step && WRITERS.has(tool)) {
       const path = pathOf(input, cwd);
       const names = path === undefined ? [] : within(led, path);
       const [first = "", ...rest] = names;

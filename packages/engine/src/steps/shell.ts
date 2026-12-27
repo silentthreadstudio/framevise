@@ -78,6 +78,8 @@ export interface Order {
   rest: string[];
   /** What `--film` names. */
   film?: string;
+  /** It only asks how the command is used. */
+  help?: true;
 }
 
 /** Options of the six commands that take a word. */
@@ -99,7 +101,12 @@ export function orderIn(line: string): Order | undefined {
       if (arg === "--film") film = args[i];
     } else if (!arg.startsWith("--")) rest.push(arg);
   }
-  return { name: known, rest, ...(film === undefined ? {} : { film }) };
+  const help = args.some((arg) => arg === "--help" || arg === "-h");
+  return {
+    ...{ name: known, rest },
+    ...(film === undefined ? {} : { film }),
+    ...(help ? { help } : {}),
+  };
 }
 
 /** What a helper may not run: the Director's commands but `next` and `wait`, and the approvals. */
