@@ -103,6 +103,7 @@ export function workOf(
     .slice(0, WORK_HELPERS_MAX);
   const told = rows.findLast(({ row }) => row.what === "told")?.row;
   return {
+    director: "away",
     helpers,
     ...(told?.what === "told" ? { told: { text: told.text, at: told.at } } : {}),
     files: filesIn(dir, EARLY.has(step) ? FOLDERS : LATER_FOLDERS),

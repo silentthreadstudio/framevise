@@ -108,5 +108,7 @@ export const NoteAt = z.strictObject({
   answer: Slug.optional(),
   /** A row of the film plan's table, from 1; its head is not counted. */
   row: z.int().positive().optional(),
+  /** While the team works: one of the pictures and clips it saved (`RoomWork.files`). */
+  file: FilePath.optional(),
 });
 export type NoteAt = z.infer<typeof NoteAt>;

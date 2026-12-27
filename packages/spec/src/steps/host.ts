@@ -15,6 +15,10 @@ const Asked = z.strictObject({
   helper: z.string().optional(),
   /** The folder the conversation is in. */
   cwd: z.string().min(1),
+  /** The host's own process: while it lives, the conversation may be going on. */
+  pid: z.int().positive().optional(),
+  /** The agent reads what `say` answers, so notes from the app may come with it. */
+  reads: z.literal(true).optional(),
 });
 
 export const HostEvent = z.discriminatedUnion("kind", [
@@ -37,6 +41,10 @@ export const HostEvent = z.discriminatedUnion("kind", [
     started: z.string().optional(),
     ended: z.boolean(),
   }),
+  /** The agent used a tool that nothing is asked about. */
+  Asked.extend({ kind: z.literal("used") }),
+  /** The notes that an answer held have reached the agent. */
+  Asked.extend({ kind: z.literal("handed"), notes: z.array(z.string().min(1)).min(1) }),
   /** The helper that tells it has ended. */
   Asked.extend({ kind: z.literal("ended") }),
   /**
@@ -47,6 +55,8 @@ export const HostEvent = z.discriminatedUnion("kind", [
     kind: z.literal("rested"),
     text: z.string().optional(),
     running: z.array(z.strictObject({ id: z.string(), agent: z.string().optional() })).optional(),
+    /** The conversation was closed. */
+    closed: z.literal(true).optional(),
   }),
 ]);
 export type HostEvent = z.infer<typeof HostEvent>;
@@ -55,5 +65,31 @@ export type HostEvent = z.infer<typeof HostEvent>;
 export const HostAnswer = z.strictObject({
   deny: z.string().min(1).optional(),
   say: z.string().min(1).optional(),
+  /** The ids of the notes that `say` or `deny` holds: `handed` tells that they arrived. */
+  notes: z.array(z.string().min(1)).min(1).optional(),
 });
 export type HostAnswer = z.infer<typeof HostAnswer>;
+
+/**
+ * `POST /v0/host/listen`: a conversation at rest, held until there is a note for it, its turn goes on
+ * or `maxMs` is over.
+ */
+export const HostListenRequest = z.strictObject({
+  session: z.string().min(1),
+  pid: z.int().positive().optional(),
+  maxMs: z.int().positive().optional(),
+});
+export type HostListenRequest = z.infer<typeof HostListenRequest>;
+
+export const HostListenResponse = z.discriminatedUnion("status", [
+  /** Nothing yet: ask again. */
+  z.strictObject({ status: z.literal("pending") }),
+  /** Nobody has to listen any more: the turn goes on, or the conversation leads no film. */
+  z.strictObject({ status: z.literal("over") }),
+  z.strictObject({
+    status: z.literal("notes"),
+    say: z.string().min(1),
+    notes: z.array(z.string().min(1)).min(1),
+  }),
+]);
+export type HostListenResponse = z.infer<typeof HostListenResponse>;

@@ -389,7 +389,7 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       return {};
     }
     // Only the conversation the user writes in: a helper reads what the Director sent it.
-    if (event.who !== "main") return {};
+    if (event.who !== "main" || event.kind === "used" || event.kind === "handed") return {};
     const { session } = event;
     if (event.kind === "opened") {
       const skill = event.skill.split(":").at(-1) ?? "";

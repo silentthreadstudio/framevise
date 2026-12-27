@@ -209,6 +209,13 @@ export const Note = z.strictObject({
   fix: Path.optional(),
   /** The agent's one line on what it changed, which the owner reads. */
   reply: TextLine.optional(),
+  /**
+   * On a new film, a note written while the team works, and not with an answer to what was shown. It
+   * is handed to the Director's conversation by itself.
+   */
+  to: z.literal("team").optional(),
+  /** When a note to the team was handed over; absent while nobody has it. */
+  read: z.iso.datetime({ offset: true }).optional(),
 });
 export type Note = z.infer<typeof Note>;
 

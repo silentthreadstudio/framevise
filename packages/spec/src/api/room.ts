@@ -300,6 +300,12 @@ export type RoomHelper = z.infer<typeof RoomHelper>;
 
 /** What happens in a new film between a yes and the next thing to judge. */
 export const RoomWork = z.strictObject({
+  /**
+   * Who reads a note to the team now. `working`: the Director is in its turn and gets it at one of its
+   * next calls; `resting`: its turn is over and the note wakes it; `away`: nobody is listening, and
+   * the note waits until a conversation goes on with this film.
+   */
+  director: z.enum(["working", "resting", "away"]),
   /** Those of the open step alone, the last one called first. */
   helpers: z.array(RoomHelper).max(WORK_HELPERS_MAX),
   /** What the Director last wrote to the user in the chat, as Markdown, and when. */
@@ -373,7 +379,11 @@ export const RoomNoteRequest = z
     format: FormatId.optional(),
     /** In the format's source pixels. */
     region: Box.optional(),
-    /** On a new film: what was shown that the note is on. Its region is in that picture's pixels. */
+    /**
+     * On a new film: what was shown that the note is on. Its region is in that picture's pixels.
+     * While a step is made (not shown and waiting) the note goes to the team, and `at` may also name
+     * an earlier step, or a `file` of the team's; without `at` it is on the whole open step.
+     */
     at: NoteAt.optional(),
   })
   .refine((note) => !note.region || note.format !== undefined || note.at !== undefined, {
