@@ -59,7 +59,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `<id>` | Step | On the sheet |
 |---|---|---|
 | `intent` | Intent | `title` and `format` (`16x9`, `9x16`, `1x1` or `4x5`); for a raw idea three `answers`, each with its picture |
-| `explore` | Explore | two or three `answers` in words; `found`, with sources |
+| `explore` | Explore | two or three `answers` in words; `found`, with sources. What was tried for real stands beside them in `file`, a picture or a clip |
 | `plan` | Film Plan | `"page": "plan.md"` |
 | `looks` | Tests: the look | two or three `answers`, each a picture or a clip. `"alsoMoment": true` if the same clips also settle the big moment |
 | `moment` | Tests: the big moment | two or three `answers`, each a clip |
@@ -86,7 +86,9 @@ How to brief them, how many at once, how to judge what comes back and send it ba
 
 ## Showing
 
-In the app, always. What a skill calls sending goes on the sheet; in the chat one line says that it is there, with the link.
+In the app, always. What a skill calls sending goes on the sheet; in the chat one line says that it is there, with the link. **What your team tried for real is shown, never only told.**
+
+While your team works, the app shows who works on what, in the few words you give each call, and what you last wrote in the chat. So let those words say what is being found out, in the user's language: "How a wave goes through a wall", not "research 2".
 
 What they get, what is weak and at which second, one question. Each picture or clip has a label: what it is, what to judge, what to ignore. With two answers, first both without your opinion; after they have seen them, one sentence with the one you would take.
 

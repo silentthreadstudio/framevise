@@ -155,3 +155,36 @@ test("the film is shown in full size and with its sound, or with the user's own 
   assert.equal((await r.app("notes", { film: "lio", text: "x", time: 3, at })).status, 422);
   assert.equal((await r.app("notes", { film: "lio", text: "x", time: 0.5, at })).status, 200);
 });
+
+test("what was tried in Explore is made there, shown beside the words, and missed when it is not", async () => {
+  await r.through("intent");
+  const page = {
+    film: r.dir,
+    folder: r.dir,
+    page: "tried/none.html",
+    out: "tried/x.mp4",
+    from: 0,
+    to: 1,
+  };
+  assert.doesNotMatch(await refusal(r.client.makeClip(page)), /no clip is made yet/);
+
+  r.clip("tried/wave.mp4");
+  r.clip("tried/wall.mp4");
+  const way = (id: string, file?: string) => ({ id, title: `Way ${id}`, line: "So.", file });
+  const found = [{ title: "Waves bend", line: "Only how it moves.", file: "tried/wave.mp4" }];
+  const first = await r.show("explore", { answers: [way("a"), way("b")], found });
+  const untold = (lines: string[]) => lines.filter((line) => /not on the sheet/.test(line));
+  assert.match(untold(first.notes).join("\n"), /^tried\/wall\.mp4: tried/);
+
+  await r.decide("explore", { verdict: "changes", note: "Show me the wall." });
+  const answers = [way("a", "tried/wall.mp4"), way("b")];
+  const { shown, notes } = await r.show("explore", { answers, found });
+  assert.deepEqual(untold(notes), []);
+  assert.deepEqual(
+    shown.media.map((m) => [m.path, m.seconds]),
+    [
+      ["shown/explore/2/a.mp4", 1],
+      ["shown/explore/2/found-1.mp4", 1],
+    ],
+  );
+});

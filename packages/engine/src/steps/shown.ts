@@ -73,7 +73,7 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
   const only: readonly Kind[] =
     step === "moment" || sheet.alsoMoment
       ? ["clip"]
-      : step === "looks"
+      : step === "looks" || step === "explore"
         ? ["picture", "clip"]
         : ["picture"];
   return [

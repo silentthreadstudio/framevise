@@ -48,13 +48,15 @@ Send them at the same time when they do not need each other. Two or three at onc
 
 A direction is not a style. It says what the video **is**, so that somebody who reads it sees their own film. How to write one, and how to see that two are the same: [directions](references/directions.md).
 
-Give words, not pictures. The first picture becomes the film: everybody who sees it draws it again, and the other directions are dead. The same goes for a finished video sent along as "the concept". Pictures come in Tests, when a direction is chosen.
+Give words, and draw no picture to make a direction look good. The first picture becomes the film: everybody who sees it draws it again, and the other directions are dead. The same goes for a finished video sent along as "the concept". Designed pictures come in Tests, when a direction is chosen.
+
+**What you tried for real is shown, never only told.** A clip that proves something can be made, a recording, a measured picture: on the sheet it goes in `file`, on the thing in `found` that it proves, or on the direction it is a try of. Its `line` says what to judge and what to ignore: "Only how the water moves. The colours mean nothing."
 
 For the user, about 50 words for each, in a message they can read on a phone. The long version stays in the file. Say which one you would take, and why. Then ask which one, or which parts of which.
 
 ## What you save
 
-`explore.md` in the video's folder: what was found, each with its source; the directions; the choice, in the user's words; and **what we must not do,** because everybody does it. At most two pages. Files with a licence go into `material/` with the licence next to them, small tests that worked into `tried/`: the next step builds on them.
+`explore.md` in the video's folder: what was found, each with its source; the directions; the choice, in the user's words; and **what we must not do,** because everybody does it. At most two pages. Files with a licence go into `material/` with the licence next to them, small tests into `tried/`: the user sees them in the app while you work, and the next step builds on those that worked. Try movement with `framevise clip`, not with hundreds of single pictures.
 
 ## How it goes wrong
 

@@ -37,6 +37,7 @@ import { STEPS } from "./order.ts";
 import { PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
+import { triedClips } from "./work.ts";
 
 /** One thing the user wrote, by its place in the journal. */
 export interface Said {
@@ -309,6 +310,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
       if (step === "intent") nameFilm(sheet);
+      if (step === "explore") notes.push(...untold(sheet));
       ask(step, shown);
       const link = `framevise://gate/${gateOf(step)}`;
       const lines = [
@@ -319,6 +321,18 @@ export function openStepsFilm(options: StepsFilmOptions): {
       ];
       return { film: slug, step, shown, link, notes, lines };
     });
+
+  /** What was tried in motion and is not on `sheet`. */
+  const untold = ({ answers = [], found = [] }: Sheet): string[] => {
+    const told = new Set([...answers, ...found].map((item) => item.file));
+    const clips = triedClips(dir).filter((path) => !told.has(path));
+    if (clips.length === 0) return [];
+    const more = clips.length > 3 ? ` and ${clips.length - 3} more` : "";
+    return [
+      `${clips.slice(0, 3).join(", ")}${more}: tried, but not on the sheet, so the user does not see ` +
+        'it. Put what still counts in "file" beside what it proves, and show it again.',
+    ];
+  };
 
   /** How wide the film's own picture is. */
   const wide = () => {

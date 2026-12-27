@@ -147,4 +147,8 @@ function filesIn(dir: string, within: readonly string[]): RoomWork["files"] {
   return found.sort(newest).slice(0, WORK_FILES_MAX);
 }
 
+/** The clips in `tried/`, the newest first. */
+export const triedClips = (dir: string): string[] =>
+  filesIn(dir, ["tried"]).flatMap(({ kind, path }) => (kind === "video" ? [path] : []));
+
 const newest = (a: { at: string }, b: { at: string }) => Date.parse(b.at) - Date.parse(a.at);
