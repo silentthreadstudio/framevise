@@ -22,6 +22,7 @@ import {
 } from "./browser.ts";
 import { chromeFor } from "./chrome.ts";
 import type { PageElement } from "./elements.ts";
+import { drawing, runUp } from "./run-up.ts";
 
 export { PageStopped };
 
@@ -34,12 +35,16 @@ export interface PageDrawing {
   version: string;
   w: number;
   h: number;
+  /** The rate of the film, at which a page that remembers runs before a second. */
+  fps: number;
   seconds: readonly number[];
   /** What was unpainted: a page that draws its letters on a canvas is told to leave them out. */
   unpaint: "text" | "shapes" | "pictures" | "none";
   /** A folder to work in; nothing is left there. */
   scratch: string;
-  limits?: { noPictureMs?: number };
+  limits?: { noPictureMs?: number } | undefined;
+  /** Resolves once the browser may start, where `exec` has it wait for its turn. */
+  turn?: Promise<void> | undefined;
 }
 
 export interface DrawnPage {
@@ -109,12 +114,22 @@ async function drawnOnce(
 }
 
 async function pictures(
-  { page, seconds, unpaint }: PageDrawing,
+  { page, fps, seconds, unpaint }: PageDrawing,
   browser: OpenPage,
 ): Promise<DrawnPage[]> {
+  const drawn = await drawing(browser, fps);
   await browser.open(page);
+  const back = await runUp(browser, fps);
+  /** The first picture the page has not drawn yet. */
+  let next = 0;
   const out: DrawnPage[] = [];
   for (const second of seconds) {
+    const at = Math.round(second * fps);
+    const from = Math.max(next, at - back);
+    if (from < at) {
+      await drawn(from, () => browser.ask(`__fvPage.before(${from}, ${at}, ${fps})`));
+    }
+    next = at + 1;
     browser.at = `at ${secondOf(second)}`;
     const picture = async (): Promise<DrawnPage> => {
       await browser.draw(second, unpaint !== "text");

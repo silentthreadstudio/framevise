@@ -21,7 +21,7 @@ import {
 } from "./browser.ts";
 import { chromeFor } from "./chrome.ts";
 import { STAGE_PAGE } from "./gate.ts";
-import { TELL } from "./in-page.ts";
+import { drawing, runUp } from "./run-up.ts";
 import { STAGE, type Staged, type Unlike } from "./stage.ts";
 
 /** Near-lossless (ADR 003): the film is packed once more, by ffmpeg, when it is put together. */
@@ -34,9 +34,6 @@ const PACKING_MS = 20_000;
 const OFF_MAX = 0.01;
 /** From here on a page looks different where it was opened: one that remembers nothing has 0. */
 const OFF_SEEN = 0.0002;
-
-/** Only for a film: Chrome else waits for the screen's next picture before it paints the stage. */
-const UNHELD = ["--disable-frame-rate-limit", "--disable-gpu-vsync"];
 
 export interface SceneFilming {
   /** The page's own copy of the project: the browser can read all of it and nothing else. */
@@ -81,12 +78,10 @@ export async function filmScene(
   }
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(scratch, "browser-"));
-  const unheld: Exec = ([program = "", ...rest], options) =>
-    exec([program, ...UNHELD, ...rest], options);
   try {
     return await inBrowser(
       { root, w, h, work, chrome, limits, stage: STAGE, turn },
-      unheld,
+      exec,
       (browser) => filmed(scene, browser, progress),
     );
   } finally {
@@ -193,38 +188,4 @@ function remembered({ share }: Unlike, second: number): string[] {
     "such as window.film = { before: 2 }";
   if (share > OFF_MAX) throw new PageStopped(why + mend);
   return [why + mend];
-}
-
-/**
- * How to wait for pictures that are drawn, from the first of them on: the browser is told which one
- * is begun, so that a stop can name it and each has the whole limit for itself.
- */
-async function drawing(browser: OpenPage, fps: number) {
-  await browser.send("Runtime.addBinding", { name: TELL });
-  let next = 0;
-  const now = (picture: number) => {
-    browser.at = `at ${secondOf(picture / fps)}`;
-  };
-  browser.begun = (picture) => {
-    // Any script of the page can tell this too, so only the picture that comes next counts.
-    if (picture !== next) return false;
-    next++;
-    now(picture);
-    return true;
-  };
-  return <T>(first: number, drawn: () => Promise<T>): Promise<T> => {
-    next = first;
-    now(first);
-    return browser.within(drawn(), browser.still("window.draw"));
-  };
-}
-
-/** How many pictures a page that remembers what it drew wants drawn before any that is kept. */
-async function runUp(browser: OpenPage, fps: number): Promise<number> {
-  const before = await browser.ask("window.film?.before ?? 0");
-  if (typeof before === "number" && before >= 0) return Math.ceil(before * fps);
-  throw new PageStopped(
-    "the page's window.film.before is no number of seconds: write how long the page has to run " +
-      "before a scene, such as window.film = { before: 2 }",
-  );
 }

@@ -115,7 +115,10 @@ export async function inBrowser<T>(
 
   const profile = mkdtempSync(join(work, "profile-"));
   const gate = await pageGate(root, (what) => stop(deniedSentence(what, at)), stage);
-  const browser = launch({ chrome, profile, gate: gate.port, w, h }, exec);
+  const browser = launch(
+    { chrome, profile, gate: gate.port, w, h, films: stage !== undefined },
+    exec,
+  );
   const ended = new AbortController();
   void browser.exited.then(({ error, code, signal, stderr }) => {
     ended.abort();

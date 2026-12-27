@@ -17,7 +17,7 @@ test("a message of any length comes over whole, both ways", real, (t) =>
   onGpu(t, async () => {
     const profile = mkdtempSync(join(tmp.dir, "profile-"));
     // It is asked for nothing, so the gate it is given need not be there.
-    const browser = launch({ chrome: CHROME, profile, gate: 9, ...SIZE }, localExec);
+    const browser = launch({ chrome: CHROME, profile, gate: 9, ...SIZE, films: false }, localExec);
     try {
       const ended = new AbortController();
       void browser.exited.then(() => ended.abort());

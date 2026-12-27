@@ -158,7 +158,7 @@ async function ownCopy(
     const { copy, leftOut } = unpaintedCopy(page, unpaint, scratch);
     const seconds = frames.map(([, frame]) => frame / fps);
     const drawn = await drawPage(
-      { root: copy, page: page.composition, version, w, h, seconds, unpaint, scratch, limits },
+      { root: copy, page: page.composition, version, w, h, fps, seconds, unpaint, scratch, limits },
       exec,
     ).catch((e) => {
       // A file the page asks for and does not get stops it, and may be there as one left out.

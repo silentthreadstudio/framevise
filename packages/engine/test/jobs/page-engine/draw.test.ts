@@ -74,6 +74,16 @@ window.draw = (t) => {
     }),
   );
 
+  test("runs a page that remembers for as long as it says before each second", real, (t) =>
+    onGpu(t, async () => {
+      const counting = "let n = 0; window.draw = () => { a.textContent = 'drawn ' + ++n; };";
+      const files = { "index.html": page(`window.film = { before: 0.5 }; ${counting}`) };
+      const drawn = await draw(tmp.dir, files, { seconds: [3, 1, 1.2] });
+      // Half a second and the picture itself; then no picture twice.
+      assert.deepEqual(drawn.map(words), ["drawn 38", "drawn 16", "drawn 22"]);
+    }),
+  );
+
   test("tells the page to leave its canvas letters out of the text copy alone", real, (t) =>
     onGpu(t, async () => {
       const files = {
@@ -634,7 +644,7 @@ test("one picture of a flat page takes at most 2 s, both drawings included", rea
       await drawPage(
         {
           ...{ root, page: "index.html", version: VERSION, w: 1080, h: 1350, seconds: [1] },
-          ...{ unpaint: "none", scratch: join(tmp.dir, "work") },
+          ...{ fps: 30, unpaint: "none", scratch: join(tmp.dir, "work") },
         },
         localExec,
       );
