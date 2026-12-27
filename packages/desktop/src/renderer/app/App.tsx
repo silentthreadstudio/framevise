@@ -1,10 +1,11 @@
-/** The app shell: the bar, over the films or one gate, which is watched in the screening room or
- * read on the board, and over both the screen for when no engine answers. */
+/** The app shell: the bar, over the films or one gate, which is a new film's step, is watched in the
+ * screening room or is read on the board, and over both the screen for when no engine answers. */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { FrameviseBridge } from "../../preload/bridge.ts";
 import { Films } from "../features/films/index.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
+import { Steps, stepOf } from "../features/steps/index.ts";
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
 import { stepTitle, words } from "../shared/words.ts";
 import { Bar } from "./Bar.tsx";
@@ -72,6 +73,8 @@ export function App({
       <div className="screens" inert={offline}>
         {gateId === null ? (
           <Films connection={connection} onOpen={route.open} />
+        ) : stepOf(gateId) ? (
+          <Steps key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
         ) : screened ? (
           <ScreeningRoom
             key={gateId}

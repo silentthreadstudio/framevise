@@ -1,0 +1,935 @@
+/*
+ * One step of a new film. What was made takes the page; the answer is held at the bottom of the
+ * window, in the same place on every step.
+ */
+.step {
+  --page: 1240px;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--bar-height));
+}
+
+.step-page {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-5);
+  width: 100%;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+}
+
+/* What takes the keyboard is never left under the bar or behind the answer. */
+.step-page :is(button, a, textarea, input) {
+  scroll-margin: calc(var(--bar-height) + var(--space-5)) 0 200px;
+}
+
+.step-skip {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.step-skip:focus {
+  z-index: 2;
+  clip-path: none;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--key);
+  color: var(--text);
+}
+
+.step-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.step-head > * {
+  max-width: 76ch;
+  text-wrap: pretty;
+}
+
+/* A sheet alone: its question stands over it, at its own edge. */
+.step[data-sheet] :is(.step-head, .look-back) {
+  justify-self: center;
+  width: 100%;
+  max-width: 680px;
+}
+
+.step .file {
+  margin-top: 0;
+}
+
+.step .prose > :first-child {
+  margin-top: 0;
+}
+
+.step-head h1 {
+  font-size: clamp(22px, 1.2vw + 16px, 30px);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.step-round {
+  color: var(--text-2);
+  font-size: var(--type-mono);
+  font-weight: 600;
+}
+
+.before {
+  justify-self: stretch;
+}
+
+.before ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.reply-line {
+  color: var(--agent);
+}
+
+.weak {
+  padding: var(--space-1) var(--space-3);
+  border-left: 3px solid var(--agent);
+}
+
+.weak strong {
+  color: var(--agent);
+}
+
+/* The Director's words */
+
+.say {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.say .prose {
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.say-words[data-short] {
+  max-height: 6.2lh;
+  overflow: hidden;
+}
+
+/* More follows: the last line fades. */
+.say-words[data-cut] {
+  mask-image: linear-gradient(to bottom, var(--mark-edge) 60%, transparent);
+}
+
+.say > button {
+  margin-left: calc(-1 * var(--space-2));
+}
+
+/* Words that are themselves what was made: a sheet, its first sentence large. */
+.step[data-step] .paper {
+  padding-block: var(--space-6);
+}
+
+.paper-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-5);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--ink-2);
+}
+
+.paper-head p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-2);
+}
+
+.paper-head h2 {
+  font-size: var(--type-title);
+}
+
+/* The film's shape, drawn. */
+.shape {
+  width: 24px;
+  aspect-ratio: 16 / 9;
+  border: 2px solid var(--ink);
+  border-radius: 2px;
+}
+
+.shape[data-format="9x16"] {
+  width: 14px;
+  aspect-ratio: 9 / 16;
+}
+
+.shape[data-format="1x1"] {
+  width: 20px;
+  aspect-ratio: 1;
+}
+
+.shape[data-format="4x5"] {
+  width: 18px;
+  aspect-ratio: 4 / 5;
+}
+
+:where(.step[data-step="intent"] .paper .prose) > p:first-child {
+  font-size: var(--type-title);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* The answers side by side */
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(var(--choices), minmax(0, 1fr));
+  grid-template-rows: auto auto 1fr auto;
+  gap: 0 var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choices[data-pictures] {
+  grid-template-rows: auto auto auto 1fr auto;
+}
+
+.choice {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+
+.choices[data-pictures] > .choice {
+  grid-row: span 4;
+}
+
+.choice[data-open] {
+  cursor: pointer;
+}
+
+.choice[data-open]:hover {
+  background: var(--raise);
+}
+
+/* His pick: a yellow line all round it, and the words beside its name. */
+.choice[data-picked] {
+  background: var(--raise);
+  box-shadow: 0 0 0 2px var(--owner);
+}
+
+.choice-made {
+  display: grid;
+  align-items: center;
+  background: var(--well);
+}
+
+.choice-made :is(img, video) {
+  display: block;
+  /* As large as leaves its name and its line in view under it. */
+  --tallest: clamp(220px, 100vh - 440px, 640px);
+  width: min(100%, calc(var(--tallest) * var(--ratio, 1.78)));
+  height: auto;
+  max-height: var(--tallest);
+  margin: 0 auto;
+  aspect-ratio: var(--ratio, auto);
+  object-fit: contain;
+}
+
+.choice-made .file-mark {
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.choice h2 {
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.choice-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--control-hero);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius-choice);
+  font-size: var(--type-heading);
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.choice-number {
+  flex: none;
+  min-width: 26px;
+  padding: 0 var(--space-1);
+  border-radius: 4px;
+  background: var(--deck);
+  font: 600 var(--type-mono) / 26px var(--mono);
+  text-align: center;
+}
+
+.choice[data-picked] .choice-number {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.choice-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.choice-state {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--type-body);
+}
+
+.choice[data-picked] .choice-state {
+  color: var(--owner);
+}
+
+.choice-name:hover .choice-state {
+  color: var(--text);
+}
+
+.choice[data-picked] .choice-name:hover .choice-state {
+  color: var(--owner);
+}
+
+.choice-line {
+  padding: var(--space-3) var(--space-5) 0;
+  font-size: var(--type-heading);
+  line-height: 1.55;
+}
+
+.choice-foot {
+  display: grid;
+  justify-items: start;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+
+/* His pencil */
+
+.pencil {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pencil-note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-1);
+  width: 100%;
+}
+
+.pencil-text,
+.pencil-said {
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-left: 4px solid var(--ink-2);
+  border-radius: var(--radius-paper);
+  background: var(--owner);
+  color: var(--ink);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.pencil-text,
+.reply-words {
+  field-sizing: content;
+  resize: none;
+}
+
+.pencil-text::placeholder {
+  color: var(--ink);
+}
+
+.pencil-text:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.paper .pencil-text:focus-visible {
+  outline-color: var(--ink);
+}
+
+.pencil-said .reply-line {
+  margin-top: var(--space-1);
+  color: var(--ink);
+}
+
+/* The film plan */
+
+.step[data-step="plan"] .paper {
+  max-width: none;
+  padding-top: var(--space-4);
+  padding-inline: clamp(var(--space-4), 3%, var(--space-6));
+}
+
+.plan ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-head,
+.plan-row {
+  display: grid;
+  grid-template-columns: 64px 140px minmax(0, 1.7fr) repeat(var(--more), minmax(0, 1fr)) 76px;
+  gap: 0 var(--space-4);
+}
+
+.plan-head {
+  position: sticky;
+  top: var(--bar-height);
+  z-index: 1;
+  padding: var(--space-2) 0;
+  border-bottom: 2px solid var(--ink-2);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.plan-row {
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--paper-2);
+}
+
+.plan-row[data-open] {
+  cursor: text;
+}
+
+.plan-row[data-open]:hover {
+  background: var(--paper-2);
+}
+
+.plan-when {
+  font: 600 var(--type-body) / 1.5 var(--mono);
+}
+
+.plan-row h2 {
+  font-size: var(--type-heading);
+  line-height: 1.35;
+}
+
+.plan-cell {
+  font-size: var(--type-body);
+  line-height: 1.5;
+}
+
+/* What is seen is the film; the other columns say why. */
+.plan-cell:nth-of-type(1) {
+  font-size: var(--type-heading);
+  line-height: 1.5;
+}
+
+.plan-cell:nth-of-type(n + 2) {
+  color: var(--ink-2);
+}
+
+.plan-cell strong {
+  color: var(--ink);
+}
+
+.plan-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.plan-note:has(.pencil-note, .pencil-said) {
+  grid-column: 3 / -1;
+  margin-top: var(--space-2);
+}
+
+.paper button.quiet {
+  color: var(--ink-2);
+}
+
+.paper button.quiet:hover:not(:disabled) {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.paper button.quiet:active:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.paper a {
+  color: var(--ink);
+}
+
+.plan-rest {
+  max-width: 72ch;
+  margin-top: var(--space-6);
+}
+
+.plan-rest .prose {
+  font-size: var(--type-body);
+}
+
+/* What was found */
+
+.found {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.found > h2 {
+  font-size: var(--type-title);
+}
+
+.found > h2 .muted {
+  font-size: var(--type-body);
+  font-weight: 400;
+}
+
+.found-kind {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.found-kind h3 {
+  font-size: var(--type-body);
+}
+
+.found-kind ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.found-kind li {
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+
+.found-kind ul[data-kind="sound"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.found-kind ul:is([data-kind="font"], [data-kind="word"]) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+}
+
+.found-words {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.found-words h4 {
+  margin: 0;
+  font-size: var(--type-heading);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.found-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  color: var(--text-2);
+  font-size: var(--type-mono);
+}
+
+.found-from a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-small);
+  color: var(--text);
+}
+
+.found-from a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.found-kind :is(img, video) {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+.song {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.song-key {
+  display: grid;
+  place-items: center;
+  width: var(--control-hero);
+  height: var(--control-hero);
+  padding: 0;
+  border-radius: 50%;
+}
+
+.song-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-right: var(--space-4);
+}
+
+.song-line input {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-small);
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.song-line input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--text) var(--at), var(--lit) var(--at));
+}
+
+.song-line input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.song-time {
+  color: var(--text-2);
+  font: var(--type-mono) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.letters {
+  display: grid;
+  gap: var(--space-2);
+  min-height: 116px;
+  padding: var(--space-5) var(--space-4) 0;
+  overflow: hidden;
+}
+
+.letters[data-state="loading"] {
+  visibility: hidden;
+}
+
+.letters-name {
+  font-size: 44px;
+  line-height: 1.1;
+}
+
+.letters-all {
+  color: var(--text-2);
+  font-size: 18px;
+}
+
+.letters.file-mark {
+  display: block;
+}
+
+.look-back {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The answer */
+
+.reply {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.reply-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2) var(--space-3);
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-5);
+}
+
+.reply-inner > :is(.notice, .reply-why) {
+  grid-column: 1 / -1;
+}
+
+.reply-words {
+  min-height: var(--control-hero);
+  max-height: 30vh;
+  padding: 12px var(--space-3);
+  border-radius: var(--radius-choice);
+  font-size: var(--type-heading);
+}
+
+.reply-keys {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.reply-keys button {
+  min-height: var(--control-hero);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-choice);
+  font-size: var(--type-heading);
+}
+
+.reply-keys .reply-yes {
+  min-width: 128px;
+}
+
+.reply-why {
+  color: var(--text-2);
+}
+
+.reply-kept {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.reply-kept summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reply-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.said-inner {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+.said-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.said-head:focus-visible {
+  outline: none;
+}
+
+.said-where {
+  display: grid;
+  font-weight: 600;
+}
+
+.said-when {
+  font-size: var(--type-mono);
+  font-weight: 400;
+}
+
+.said-words {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 24vh;
+  overflow-y: auto;
+}
+
+.said-words .said {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--owner);
+  font-size: var(--type-heading);
+  font-weight: 500;
+}
+
+.said-notes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 0 var(--space-3);
+  border-left: 3px solid var(--owner);
+  list-style: none;
+}
+
+.said-next {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  max-width: 260px;
+  color: var(--text-2);
+}
+
+/* A small window: everything stands under everything, and the answer keeps to two lines. */
+@media (max-width: 719px) {
+  .step-page {
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-4) var(--space-5);
+  }
+
+  .choices,
+  .choices[data-pictures] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    gap: var(--space-3);
+  }
+
+  .choices > .choice,
+  .choices[data-pictures] > .choice {
+    display: block;
+    grid-row: auto;
+  }
+
+  .choice-line {
+    padding-inline: var(--space-4);
+  }
+
+  /* An upright picture leaves room beside it: the words go there, and more of them are in view. */
+  .choices[data-pictures="tall"] > .choice {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 152px minmax(0, 1fr);
+  }
+
+  .choices[data-pictures="tall"] .choice-made {
+    grid-row: 1 / -1;
+    align-items: start;
+  }
+
+  .choices[data-pictures="tall"] .choice-made > * {
+    height: 100%;
+  }
+
+  .song {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .song-line {
+    grid-column: 1 / -1;
+    padding-bottom: var(--space-3);
+  }
+
+  /* A row of the plan is a card on the sheet, and each part says what it is. */
+  .step[data-step="plan"] .paper {
+    padding-block: var(--space-2) var(--space-4);
+  }
+
+  .plan-head {
+    display: none;
+  }
+
+  .plan-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-4);
+    border-bottom-color: var(--ink-2);
+  }
+
+  .plan-row:first-child {
+    padding-top: var(--space-2);
+  }
+
+  .plan-cell {
+    grid-column: 1 / -1;
+  }
+
+  .plan-cell:nth-of-type(n + 2) {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: baseline;
+  }
+
+  .plan-cell:nth-of-type(n + 2) .plan-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    font-size: var(--type-label);
+    font-weight: 600;
+  }
+
+  /* The pencil is beside the row's name, and what is written stands under it all. */
+  .plan-note {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .plan-note:has(.pencil-note, .pencil-said) {
+    grid-row: auto;
+    grid-column: 1 / -1;
+  }
+
+  .reply-inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .reply-keys button {
+    flex: 1;
+  }
+
+  .reply-keys .reply-yes {
+    flex: 1.4;
+  }
+
+  .said-inner {
+    align-items: start;
+  }
+
+  .said-words {
+    max-height: 30vh;
+  }
+
+  .said-next {
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .choice {
+    transition: background-color var(--time);
+  }
+}
