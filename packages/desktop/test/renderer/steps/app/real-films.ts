@@ -1,0 +1,230 @@
+/**
+ * The invented film "Thirty Hours" taken through its steps by the real engine: the Director's side
+ * by its commands, and the yes of the steps that are not looked at here by the app's own door.
+ * Usage: bun real-films.ts <what> <root>
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { connect } from "@framevise/engine/client";
+import type { RoomDecideRequest, RoomNoteRequest, Sheet, StepId } from "@framevise/spec";
+import { type Clip, clip, picture } from "./clips.ts";
+import { films as invented } from "./film.ts";
+
+const [what = "", root = ""] = process.argv.slice(2);
+const home = join(root, "home");
+const work = join(root, "work");
+mkdirSync(work, { recursive: true });
+const engine = await connect({ home });
+const page = () => {
+  const lock = JSON.parse(readFileSync(join(home, "engine.lock"), "utf8")) as { page: number };
+  const token = readFileSync(join(home, "page.token"), "utf8").trim();
+  return { port: lock.page, token };
+};
+
+const sheetOf = (
+  film: string,
+  step: StepId,
+): { sheet: Sheet; files: Record<string, string | Uint8Array> } => {
+  const one = invented().find(({ slug }) => slug === film);
+  const row = one?.answer.gates.find(({ gate }) => gate.stage === step);
+  if (!one || !row?.submission?.shown) throw new Error(`no ${film} ${step}`);
+  // Where the Director has them, not where the engine keeps its copies.
+  const own = (text: string) => text.replaceAll(`shown/${step}/1/`, step === "plan" ? "" : "made/");
+  return {
+    sheet: JSON.parse(own(JSON.stringify(row.submission.shown.sheet))),
+    files: Object.fromEntries(
+      Object.entries(one.files)
+        .filter(([path]) => path.startsWith(`shown/${step}/`))
+        .map(([path, data]) => [own(path), data]),
+    ),
+  };
+};
+
+function film(slug: string) {
+  const dir = join(work, slug);
+  const put = (path: string, data: string | Uint8Array) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), data);
+  };
+  const show = async (step: StepId, sheet: Sheet) => {
+    put(`show/${step}.json`, JSON.stringify(sheet));
+    await engine.stepShow({ film: dir, step });
+  };
+  /** What the app would send. */
+  const send = async (path: string, body: object) => {
+    const { port, token } = page();
+    const url = `http://127.0.0.1:${port}/room/v0/${path}?token=${token}`;
+    const reply = await fetch(url, { method: "POST", body: JSON.stringify(body) });
+    if (!reply.ok) throw new Error(`${path}: ${await reply.text()}`);
+  };
+  const decide = (step: StepId, body: RoomDecideRequest) =>
+    send(`gates/${slug}.${step}/decide`, body);
+  /** Shows a step as the stand-in's film has it. */
+  const invent = async (step: StepId, over: Partial<Sheet> = {}) => {
+    const { sheet, files } = sheetOf("plan", step);
+    for (const [path, data] of Object.entries(files)) put(path, data);
+    const { found: _, ...rest } = sheet;
+    await show(step, { ...rest, ...over });
+  };
+  const toPlan = async (title: string, format: Sheet["format"]) => {
+    await invent("intent", { title, ...(format ? { format } : {}) });
+    await decide("intent", { verdict: "approve", pick: "dough" });
+    await invent("explore");
+    await decide("explore", { verdict: "approve", pick: "clock" });
+    await invent("plan");
+  };
+  return {
+    dir,
+    note: (body: Omit<RoomNoteRequest, "film">) => send("notes", { film: slug, ...body }),
+    show,
+    decide,
+    invent,
+    begin: (after?: string) =>
+      engine.newFilm({ slug, root: work, ...(after ? { after } : {}) }).then(() => {}),
+    /** To the first step that is watched. */
+    toLooks: async (title: string, format: Sheet["format"]) => {
+      await toPlan(title, format);
+      await decide("plan", { verdict: "approve" });
+    },
+    toPlan,
+    clip: (path: string, of: Clip) => clip(join(dir, path), of),
+  };
+}
+
+const WARM: Clip["tint"] = [1, 0.74, 0.48];
+const COLD: Clip["tint"] = [0.72, 0.86, 1];
+const LIGHTS = [
+  ["warm", WARM],
+  ["cold", COLD],
+  ["grey", [1, 1, 1] as Clip["tint"]],
+] as const;
+const answer = (id: string, title: string, line: string, file: string) => ({
+  ...{ id, title, line },
+  file,
+});
+const LOOKS = [
+  answer("warm", "Oven light", "All light comes from the oven. The street stays black.", ""),
+  answer("cold", "Four in the morning", "Blue from the street, and one warm spot: the bread.", ""),
+  answer("grey", "Flour", "No colour at all until the crust opens.", ""),
+];
+const looks = (ext: string, more: Partial<Sheet> = {}): Sheet => ({
+  say: "The same seconds three times, only the light is another. I would take **Oven light**: it is the only one where one waits for the door.",
+  answers: LOOKS.map((one) => ({ ...one, file: `tests/${one.id}.${ext}` })),
+  ...more,
+});
+const moment = (more: Partial<Sheet> = {}): Sheet => ({
+  say: "Second 31 of the film: the crust opens. In the first the light comes at once and the song stops with it. In the second it takes its time.",
+  ask: "How does the crust open?",
+  answers: [
+    answer(
+      "cut",
+      "At once",
+      "Dark, dark, dark, and then all of it in one picture.",
+      "tests/cut.mp4",
+    ),
+    answer(
+      "slow",
+      "Like a sunrise",
+      "Two seconds of light, and we see it coming.",
+      "tests/slow.mp4",
+    ),
+  ],
+  ...more,
+});
+const cut = (more: Partial<Sheet> = {}): Sheet => ({
+  say: "The whole film, with its song. The silence is at 0:08, when the crust opens.",
+  file: "film/film.mp4",
+  weak: "Second 4 to 6: the dough rises, and nothing else happens.",
+  ...more,
+});
+
+/** Two looks and the big moment in one, still to be chosen. */
+async function upright(slug: string, title: string, w: number, h: number) {
+  const one = film(slug);
+  await one.begin();
+  await one.toLooks(title, w === h ? "1x1" : w > h ? "16x9" : "9x16");
+  for (const [id, tint] of [
+    ["warm", WARM],
+    ["cold", COLD],
+  ] as const) {
+    const notes = id === "warm" ? ([110, 165] as [number, number]) : undefined;
+    one.clip(`tests/${id}.mp4`, {
+      ...{ w, h, seconds: 3, light: [1.5, 0.4] as [number, number], tint },
+      ...(notes ? { notes } : {}),
+    });
+  }
+  const { answers = [] } = looks("mp4");
+  await one.show("looks", looks("mp4", { answers: answers.slice(0, 2), alsoMoment: true }));
+  return one;
+}
+
+const FILM = { seconds: 12, tint: WARM, notes: [110, 165] as [number, number], full: 24 };
+
+const make: Record<string, () => Promise<unknown>> = {
+  // A film whose first step waits, and one at its table.
+  words: async () => {
+    const one = film("words");
+    await one.begin();
+    await one.invent("intent");
+    const plan = film("table");
+    await plan.begin();
+    await plan.toPlan("Thirty Hours, its plan", "16x9");
+  },
+  // Three looks as pictures, still to be chosen.
+  looks: async () => {
+    const one = film("looks");
+    await one.begin();
+    await one.toLooks("Thirty Hours, its look", "16x9");
+    for (const [id, tint] of LIGHTS) {
+      const from = `tests/${id}.mp4`;
+      one.clip(from, { w: 1280, h: 720, seconds: 3, light: [1, 0.5], tint });
+      picture(join(one.dir, `tests/${id}.png`), join(one.dir, from), 2.5);
+    }
+    await one.show("looks", looks("png"));
+  },
+  // The same, moving, and then the big moment: two clips of another length, end and song.
+  moment: async () => {
+    const one = film("hours");
+    await one.begin();
+    await one.toLooks("Thirty Hours", "16x9");
+    const size = { w: 1280, h: 720, tint: WARM };
+    for (const [id, tint] of LIGHTS) {
+      one.clip(`tests/${id}.mp4`, { ...size, tint, seconds: 3, light: [1.5, 0.5] });
+    }
+    await one.show("looks", looks("mp4"));
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.clip("tests/cut.mp4", { ...size, seconds: 5, light: [3, 0], notes: [110, 165] });
+    one.clip("tests/slow.mp4", {
+      ...{ ...size, seconds: 6, fps: 60 },
+      ...{ light: [2.5, 2] as [number, number], notes: [220, 330] as [number, number] },
+    });
+    await one.show("moment", moment());
+  },
+  tall: () => upright("tall", "Thirty Hours, upright", 720, 1280),
+  square: () => upright("square", "Thirty Hours, square", 960, 960),
+  // The whole film: shown, sent back with two notes, and shown again.
+  film: async () => {
+    const one = await upright("whole", "Thirty Hours", 1280, 720);
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.clip("film/film.mp4", { ...FILM, w: 1280, h: 720, light: [8, 0] });
+    await one.show("cut", cut());
+    await one.note({
+      text: "The light comes too hard here.",
+      at: { step: "cut" },
+      time: 8.1,
+      region: { x: 420, y: 100, w: 440, h: 400 },
+    });
+    await one.decide("cut", { verdict: "changes", note: "Almost. The crust needs more time." });
+    one.clip("film/film.mp4", { ...FILM, w: 1280, h: 720, light: [8, 1.5] });
+    await one.show("cut", cut({ say: "The crust now takes a second and a half to light up." }));
+  },
+  // An upright film that is finished, and its second version.
+  versions: async () => {
+    const one = await upright("post", "Bread, the post", 720, 1280);
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.clip("film/film.mp4", { ...FILM, w: 720, h: 1280, light: [8, 1] });
+    await one.show("cut", cut());
+    await film("post-2").begin("post");
+  },
+};
+await make[what]?.();
