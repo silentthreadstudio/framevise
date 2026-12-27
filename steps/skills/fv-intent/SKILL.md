@@ -9,13 +9,13 @@ metadata:
 
 ## What it is
 
-The intent says what the video is, who tells it, for whom, and what they understand at the end. It is not the idea yet, and not the look. It is a few lines that the user can read on a phone and correct in one minute, and everything after it is held against it.
+The intent says what the video is, who tells it, for whom, and what they understand at the end. It is not the idea yet, and not the look. It is two sentences and a few quick pictures that the user can judge at a glance and correct with a press, and everything after it is held against it.
 
 It ends when the user says yes. Then others work from the file you save, without having read the chat.
 
 ## First: is there an idea, or the beginning of one?
 
-Can you say with their words **who tells this** and **what people understand at the end**? Then go on below, and be quick. If you had to invent one of the two, the idea is still raw, however much they wrote. Then you help them find it before anything else: three readings of the same idea, each with one quick picture. The same when they ask for help with a simple idea. See [give it form](references/give-it-form.md).
+Can you say with their words **who tells this** and **what people understand at the end**? Then go on below, and be quick. If you had to invent one of the two, the idea is still raw, however much they wrote. Then you help them find it before anything else: up to three readings of the same idea, each with one quick picture. The same when they ask for help with a simple idea. See [give it form](references/give-it-form.md).
 
 ## The five moves
 
@@ -28,31 +28,43 @@ Can you say with their words **who tells this** and **what people understand at 
    - you cannot find it out, and a wrong guess would be costly to undo.
 
    Usually none is left. **One is the most.** The rest become guesses they can correct.
-5. **Write it back,** and say what you want to find out next.
+5. **Show it back,** and begin with what you want to find out next.
 
 ## Do not fill the hole with a picture
 
 It is tempting to answer with a finished film: the message in a tunnel, the beans in slow motion. The first picture that comes to you came to everybody, and once it is written down, the whole video follows it. So:
 
-- The three quick pictures of a raw idea are no exception: they show who and what is in the frame, in grey, never a scene or a look.
+- The quick pictures are no exception: they show who and what is in the frame, in grey, never a look.
 - If the user brought a picture, an idea or an ending, it goes in, in their words.
-- A guess about the tone or the sound is fine. A scene is not.
-- If they brought none, write what is still open: "How we show it is open. I bring two or three ways after I look into it." The ideas come in `fv-explore`, from what was found.
-- If they are far ahead already (length, colours, order, last picture), do not hold them up. One sentence that shows you understood, the few things you still had to guess, and what comes next. Do not list back what they told you.
+- A guess about the tone or the sound is fine. A clever idea for the whole film is not: if they brought none, it is still open, and comes in `fv-explore`, from what was found.
+- If they are far ahead already (length, colours, order, last picture), do not hold them up. One sentence that shows you understood, and as rows the few things you still had to guess. Do not list back what they told you.
 
 ## What you send
 
-As short as it can be, 150 words at the very most, in their language and in the tone they used. No words of the trade. These are the parts; leave out each one that would only say the obvious:
+Almost no words. The app shows the film at the left in two sentences, and at the right what it could look like. All of it is on the sheet, `show/intent.json`:
 
-- **The video in one sentence.**
-- **Who tells it, for whom, and what they understand at the end.**
-- **Clear in the first seconds:** the one thing nobody may miss.
-- **Length, shape, sound.**
-- **My guesses:** the ones that matter, each with a few words of why. What they said and what you guessed must never look the same.
-- **One question,** or none. Add the answer you would give, so that a "yes" is enough. "Shall I go?" and asking for permission do not count.
-- **What I find out next:** the facts, the test, the material. If something needs their yes (a test on their computer, money, a file only they have), this is the place.
+```json
+{ "title": "Why the wifi is bad in my kitchen", "format": "16x9",
+  "say": "We follow the signal from the router through a home, and see how little is left in the kitchen.",
+  "pictures": [{ "title": "Beginning", "file": "tried/beginning.png" }],
+  "rows": [
+    { "name": "Length", "value": "60 seconds" }, { "name": "Shape", "value": "Wide" },
+    { "name": "Voice", "value": "Calm", "file": "tried/calm.mp3", "others": [{ "value": "Dry", "file": "tried/dry.mp3" }] }],
+  "ask": "How should it end?",
+  "answers": [{ "id": "bar", "title": "The phone has one bar left", "suggested": true }, { "id": "fix", "title": "We show how to fix it" }] }
+```
 
-A request for material is not a question, but it is work for them. Ask for the one thing you cannot start without, and say what happens if it does not come: a real shop without a name can wait for it at the end, a series without its earlier videos cannot start.
+- **`say`:** one or two sentences, in their language. What they said and what you guessed must never look the same, so a guess that matters is a row or the question.
+- **`pictures`:** three quick grey sketches at most, such as beginning, middle and end, made by the Art Director in minutes and saved in `tried/`. The user sees each one as soon as it is saved, under the name of its file.
+- **`rows`:** only what matters to this film and could be otherwise, six at most. The app offers other lengths and shapes by itself; for the rest write one to three `others`. In another language give the row its `kind`: `length`, `shape`, `voice`, `sound` or `language`.
+- **`ask` and `answers`:** one question, only if the answer changes the film. The one you would take has `"suggested": true`, so that a yes is enough. Otherwise leave both out. "Shall I go?" does not count.
+- **A raw idea:** two or three `answers` instead, each with a `line` and its picture in `file`. No `rows`, no `pictures`. `say` is one sentence: which one you would take, and why.
+
+Never wait for a picture or a sound. Name its file, show the sheet, and run `framevise show intent` again once it is there: it comes into its place, and the user is asked nothing twice.
+
+When they answer, `wait` prints the rows they changed, with the old and the new value. Those are their words now. If they want another round, show the new values and draw the pictures again for them.
+
+A real shop, product or person whose facts are missing: say in one line in the chat what you need and what happens without it. If you need a yes for money or for a test on their computer, that is the place too.
 
 ## What you save
 
@@ -72,6 +84,7 @@ Two whole ones are in `examples/`.
 
 | What happens | Why it hurts |
 |---|---|
+| Rows for everything that can be set | It is a form again. A row that nobody would change is left out. |
 | "Who is it for? Where will it play? How long?" | It feels like a form. They came for somebody who thinks along. |
 | You guessed who tells it and why, and went on | Every scene can be good and the film is still another one. They find out when it is finished. |
 | A question about something they said | They feel nobody listened. |

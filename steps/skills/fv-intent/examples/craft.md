@@ -1,20 +1,19 @@
-# An intent to show craft with an invented product: the message, the answer, the file
+# An intent to show craft with an invented product: the message, the sheet, the file
 
 **They wrote:** "i want to do an ad for a fake umbrella brand, i want people to ask me how i did it. it opens before the rain starts"
 
-**We answered:**
+**We showed:**
 
-> An ad for an umbrella that knows before you do: it opens, and then the rain comes.
->
-> **For** people who might hire you or steal your idea. They should watch it twice, to see how it was done.
-> **Clear at once:** it opens under a dry sky, and nobody touched it.
-> **My guesses:** 20 to 30 s, upright (4:5), no voice, so that it works muted in a feed. We show the idea, not a list of functions. I invent the name and the logo, and say in small letters that it is fictional, so nobody tries to buy it.
->
-> The moment it opens is yours and stays. The world around it is open: I come back with two or three that do not look like the umbrella ads people know.
->
-> One question: should people laugh, or hold their breath?
+> **An umbrella that knows before you do** (upright)
+> It opens under a dry sky, and nobody touched it. Then the rain comes.
 
-**They answered:** "laugh!! but it should look expensive"
+- **Pictures:** the dry street; the umbrella open, alone; the first drop.
+- **Rows:** Length, 20 seconds. Shape, 4:5, for a feed. Sound, no voice, so that it works muted; the other one is a song.
+- **One question:** "How should people feel?" They laugh (suggested), or they hold their breath.
+
+The moment it opens is theirs and stays. The world around it is open, and comes in the next step.
+
+**They answered:** yes, they laugh, with a note: "but it should look expensive"
 
 **We saved:**
 

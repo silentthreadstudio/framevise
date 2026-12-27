@@ -1,19 +1,17 @@
-# An intent to explain something: the message, the answer, the file
+# An intent to explain something: the message, the sheet, the file
 
 **They wrote:** "a video about why the sea is salty but rivers aren't"
 
-**We answered:**
+**We showed:**
 
-> A video that lets people finally tell a child why the sea is salty and rivers are not.
->
-> **For** curious people with no science behind them. After it they should say "oh, that's all?"
-> **Clear at once:** both are the same water. That is the puzzle.
-> **My guesses:** about 60 s, because it is one idea with one turn. Upright, because most people will meet it on a phone. A calm voice, because the reason takes a few steps.
->
-> How we show it is open.
-> **Next I find out** the real numbers: how much salt a river carries, and how long the sea has been collecting it. I want to weigh the salt in one litre, so people can see it.
->
-> Shall I go?
+> **Why the sea is salty** (tall)
+> Rivers and the sea are the same water, and only one of them is salty. We follow one grain of salt until anybody could tell it to a child.
+
+- **Pictures:** two glasses that look the same; a grain of salt in a river; the sea, very full.
+- **Rows:** Length, 60 seconds: one idea with one turn. Shape, tall: most people will meet it on a phone. Voice, calm, or curious: both recorded, because the reason takes a few steps.
+- **No question.** Nothing was left that only they could know.
+
+In the chat, one line with the link: it is there, and next we find out how much salt a river really carries.
 
 **We saved:**
 

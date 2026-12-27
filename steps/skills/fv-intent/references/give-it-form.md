@@ -15,9 +15,9 @@ A long message can still be raw. Characters, jokes and effects say what happens 
 
 ## Three readings
 
-Bring three ways to understand **the same idea**. Not three looks and not three plots: three different answers to the two sentences above. Test them on each other: if a viewer would go home with the same sentence from two of them, you have two readings.
+Bring two or three ways to understand **the same idea**. Not three looks and not three plots: three different answers to the two sentences above. Test them on each other: if a viewer would go home with the same sentence from two of them, you have two readings.
 
-For each, no more than this:
+For each, find these three. On the sheet they become a short `title`, one `line` and one picture:
 
 - **who tells it,** and in what mood;
 - **what people understand at the end,** as the sentence they would say;
@@ -25,7 +25,7 @@ For each, no more than this:
 
 Keep everything the user said in at least one of them, and say in which one something of theirs falls away. Say which you would take and why. They pick, mix, or correct you, and the correction is often the best part: it is the first time they see what they meant.
 
-**The pictures** are three rough sketches made in minutes, all in the same plain grey, by the Art Director. They show who is in the frame, how big, and where the eye goes. No colours, no style: a pretty picture gets chosen for being pretty. Words alone are not enough here. People agree to a sentence and find out in front of the finished film that they had seen something else.
+**The pictures** are rough sketches made in minutes, all in the same plain grey, by the Art Director. They show who is in the frame, how big, and where the eye goes. No colours, no style: a pretty picture gets chosen for being pretty. Words alone are not enough here. People agree to a sentence and find out in front of the finished film that they had seen something else.
 
 ## An example
 
@@ -37,10 +37,10 @@ Keep everything the user said in at least one of them, and say in which one some
 | 2 | the umbrella, offended | "I bought the wrong one for years." | one umbrella on a stage, in the wind |
 | 3 | somebody who counts | "We throw away a mountain of them." | one bin after a storm, filling up |
 
-"I'd take 1 and let the umbrella be a little dramatic while it happens. In 3 your dramatic umbrella falls away."
+`say`: "I'd take the hinge and let the umbrella be a little dramatic while it bends."
 
 ## Then
 
-Write the answer into the intent and send it back as usual. One round is normal. After a second one, stop asking and show something bigger.
+Write the answer into the intent and show it as a clear idea: title, two sentences, rows, pictures. One round is normal. After a second one, stop asking and show something bigger.
 
 **Where it ends:** here you find out **what the video says and who says it**. How it is told, with which world, surprise and order, is for `fv-explore` and the plan.

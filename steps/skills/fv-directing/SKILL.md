@@ -15,7 +15,7 @@ How one video goes from a sentence to a film, with several people making it and 
 
 | Step | Load | You bring the user | It ends when they say yes to | Who works |
 |---|---|---|---|---|
-| **1. Intent** | `fv-intent` | what the video says and who tells it | a few lines; for a raw idea first three readings | Art Director, only for the quick grey pictures |
+| **1. Intent** | `fv-intent` | the film in two sentences, with quick pictures | that film; for a raw idea first one of up to three ways | Art Director, only for the quick grey pictures |
 | **2. Explore** | `fv-explore` | what is true, what was found, two or three ways to tell it | one way | Researcher, Scout |
 | **3. Film Plan** | `fv-plan` | the film in rows, on one page | the plan | nobody: you write it |
 | **4. Tests** | `fv-tests` | **the look, then the big moment,** each in two answers side by side | one look, one big moment | Art Director, Animator, Sound, Viewer |
@@ -56,11 +56,11 @@ What the user judges is one file, `show/<id>.json` in the folder of the video. Y
 
 Only `say` is always needed. If something is wrong, `show` prints the line as it should be.
 
-The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that number and their title, never by a letter.
+The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that number and their title, never by a letter; on Intent, where they are pictures or short answers, by the title alone.
 
 | `<id>` | Step | On the sheet |
 |---|---|---|
-| `intent` | Intent | `title` and `format` (`16x9`, `9x16`, `1x1` or `4x5`); for a raw idea three `answers`, each with its picture |
+| `intent` | Intent | `title`, `format`, up to three grey sketches in `pictures`, and in `rows` what can be changed with a press; one question only if its answer changes the film. For a raw idea two or three `answers` instead, each with its picture. `fv-intent` has the whole sheet |
 | `explore` | Explore | two or three `answers` in words; `found`, with sources. What was tried for real stands beside them in `file`, a picture or a clip |
 | `plan` | Film Plan | `"page": "plan.md"` |
 | `looks` | Tests: the look | two or three `answers`, each a picture or a clip. `"alsoMoment": true` if the same clips also settle the big moment |
