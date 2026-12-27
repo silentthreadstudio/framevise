@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { EngineClient } from "@framevise/engine/client";
+import { type EngineClient, EngineUnavailableError } from "@framevise/engine/client";
 import type { MakeStarted } from "@framevise/spec";
 import { escaped, quoted } from "../control/index.ts";
 import { linkFilm } from "../engine-link/index.ts";
@@ -57,6 +57,11 @@ export async function make(
       }
     }
   } catch (e) {
+    if (stopping && e instanceof EngineUnavailableError) {
+      // Its job ended with it. In plain words, for a maker who may not know that it runs at all.
+      const again = "framevise stopped while it worked, and nothing was made: run it again.";
+      return told(new EngineUnavailableError(again));
+    }
     return told(e);
   } finally {
     for (const signal of SIGNALS) if (stopping) process.off(signal, stopping);

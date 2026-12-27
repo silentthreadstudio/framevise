@@ -13,6 +13,8 @@ import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
+import { runtimeSpawn } from "../jobs/proc/index.ts";
+import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
 import { heardIn, openHost, openMemory } from "../steps/host.ts";
 import { openFilms } from "./films.ts";
@@ -166,6 +168,10 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     } catch (e) {
       log(`${scratch} could not be cleared: ${e instanceof Error ? e.message : e}`);
     }
+    // Nor does a program of its jobs run on for nobody.
+    const running = join(paths.home, "running.json");
+    const ended = endLeft(running);
+    if (ended > 0) log(`${ended} program(s) that an earlier engine left running were ended`);
     const token = randomBytes(32).toString("base64url");
     const tokenFile = privateName();
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
@@ -211,7 +217,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     listeners.push(page);
     pagePort = page.port ?? 0;
     const hyperframes = { scratch, ...options.work?.hyperframes };
-    work = createWork({ journal, log, ...options.work, hyperframes });
+    const spawn = writtenDown(options.work?.spawn ?? runtimeSpawn, running);
+    work = createWork({ journal, log, ...options.work, spawn, hyperframes });
     const api = createApi({
       info,
       journal,
