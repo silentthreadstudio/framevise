@@ -14,10 +14,10 @@ import { RefusalError } from "../process/index.ts";
 import { filmPath } from "./confine.ts";
 import { DELIVERABLE_RENDERS, DRAWS, fileDigest as printDigest } from "./fingerprint.ts";
 import {
-  beatRoots,
   contentHash,
   type Digests,
   drawnFiles,
+  drawnPart,
   engineWritten,
   fileDigest,
   Moved,
@@ -132,9 +132,7 @@ function videosOf(spec: Film): Map<string, Video> {
 
 /** The parts of a film or of one beat of it, each with the roots that draw it. */
 function drawing(dir: string, spec: Film, beat: string | undefined) {
-  const own = parts(spec).map((part) =>
-    "beats" in spec ? { ...part, roots: beatRoots(dir, part) } : part,
-  );
+  const own = parts(spec).map((part) => drawnPart(dir, spec, part));
   return beat === undefined ? own : own.filter((part) => part.id === beat);
 }
 

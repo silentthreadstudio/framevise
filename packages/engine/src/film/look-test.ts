@@ -26,10 +26,10 @@ import { RefusalError } from "../process/index.ts";
 import { codeOf, inside } from "./confine.ts";
 import { madeRecord, recordOf } from "./made.ts";
 import {
-  beatRoots,
   contentHash,
   type Digests,
   drawnFiles,
+  drawnPart,
   engineWritten,
   fileDigest,
   identity,
@@ -297,7 +297,7 @@ export async function testSources(
   for (const { beat, from, to } of cut) {
     const own = all.find((p) => p.id === beat);
     if (!own) throw refuse(`the film has no scene "${beat}"`);
-    const part = { ...own, roots: beatRoots(root, own) };
+    const part = drawnPart(root, spec, own);
     for (let pass = 1; ; pass++) {
       try {
         const inputs = pictureInputs(root, spec, part, format);

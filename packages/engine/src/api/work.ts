@@ -66,10 +66,10 @@ import { strayFiles } from "../film/look-copy.ts";
 import { drawTime, LOOK_TEST, type ScenePicture, timeSentence } from "../film/look-test.ts";
 import {
   ANY_STILL,
-  beatRoots,
   blackFrames,
   contentHash,
   type Digests,
+  drawnPart,
   engineWritten,
   fileDigest,
   framesFolder,
@@ -998,9 +998,7 @@ function plan(dir: string, spec: FilmSpec, request: RenderRequest): Unit[] {
     throw refuse(`the film has no format ${request.format}; it has ${declared.join(", ")}`);
   }
   const formats = request.format ? [request.format] : declared;
-  const all = parts(spec).map((part) =>
-    "composition" in spec ? part : { ...part, roots: beatRoots(dir, part) },
-  );
+  const all = parts(spec).map((part) => drawnPart(dir, spec, part));
   const find = (id: string, what: string) => {
     const part = all.find((p) => p.id === id);
     if (part) return part;

@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { FormatId } from "@framevise/spec";
 import {
-  beatRoots,
+  drawnPart,
   engineWritten,
   framesFolder,
   framesStamp,
@@ -30,7 +30,7 @@ export async function keepFrames(
   const { dir, film: spec } = readFilm(film.dir);
   const part = parts(spec).find((p) => p.id === beat);
   assert.ok(part);
-  const own = { ...part, roots: beatRoots(dir, part) };
+  const own = drawnPart(dir, spec, part);
   for (const format of formats ?? (Object.keys(spec.formats) as FormatId[])) {
     const folder = join(dir, framesFolder(beat, format));
     mkdirSync(folder, { recursive: true });

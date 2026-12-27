@@ -56,7 +56,7 @@ import {
   unreadable,
 } from "../film/fingerprint.ts";
 import type { Origin, SoundOrigin } from "../film/made.ts";
-import { beatRoots, parts, sources } from "../film/picture.ts";
+import { drawnPart, parts, sources } from "../film/picture.ts";
 import { type FilmFolder, measureTakes, readFilm } from "../film/read.ts";
 import { type PageCopies, type PageFrame, pageCopiesOf } from "../jobs/page-copies.ts";
 import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
@@ -539,8 +539,7 @@ async function pagesOf(
         (p) => p.offset + p.first <= frame && frame < p.offset + p.first + p.count,
       );
       if (!part) return { why: "no beat of the film holds this frame" };
-      const roots = part.dir === undefined ? part.roots : beatRoots(dir, part);
-      const drawn = sources(dir, { ...part, roots }, format);
+      const drawn = sources(dir, drawnPart(dir, film, part), format);
       const many = Object.keys(film.formats).length > 1;
       // A window, which has no folder of its own, counts its frames from the film's start.
       const ofFilm = part.dir === undefined;

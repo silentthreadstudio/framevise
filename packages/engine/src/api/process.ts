@@ -21,9 +21,9 @@ import {
 import { GREY_GATE } from "../film/lock.ts";
 import { LOOK_TEST } from "../film/look-test.ts";
 import {
-  beatRoots,
   contentHash,
   type Digests,
+  drawnPart,
   engineWritten,
   framesStand,
   keptFrames,
@@ -158,8 +158,7 @@ export async function greyScenes(
   const written = sceneWritten(journal, film);
   const formats = Object.keys(spec.formats) as FormatId[];
   for (const listedPart of parts(spec)) {
-    const part =
-      "beats" in spec ? { ...listedPart, roots: beatRoots(dir, listedPart) } : listedPart;
+    const part = drawnPart(dir, spec, listedPart);
     let same = 0;
     for (const format of formats) {
       const before = grey.get(`${part.id} ${format}`);
@@ -188,8 +187,7 @@ async function scenes(
   const undrawn: { id: string; formats: FormatId[]; standIns: string[] }[] = [];
   const asGrey: string[] = [];
   for (const listedPart of parts(spec)) {
-    const part =
-      "beats" in spec ? { ...listedPart, roots: beatRoots(dir, listedPart) } : listedPart;
+    const part = drawnPart(dir, spec, listedPart);
     const missing: FormatId[] = [];
     const standIns: string[] = [];
     for (const format of formats) {

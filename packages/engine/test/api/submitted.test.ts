@@ -41,9 +41,9 @@ import { writeRegistry } from "../../src/client/index.ts";
 import { fileDigest } from "../../src/film/fingerprint.ts";
 import { pictureOf } from "../../src/film/made.ts";
 import {
-  beatRoots,
   contentHash,
   countingBeatWhole,
+  drawnPart,
   engineWritten,
   parts,
   pictureInputs,
@@ -889,7 +889,7 @@ function drawing(dir: string, beat: string, format: Format) {
   const spec = readFilm(dir).film;
   const part = parts(spec).find((p) => p.id === beat);
   assert.ok(part);
-  return pictureInputs(dir, spec, { ...part, roots: beatRoots(dir, part) }, format);
+  return pictureInputs(dir, spec, drawnPart(dir, spec, part), format);
 }
 
 /** A done render of `beat` in every format: its job row and its kept frames. */

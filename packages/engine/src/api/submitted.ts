@@ -14,10 +14,10 @@ import { inside } from "../film/confine.ts";
 import { ANIMATIC, DELIVERABLE_RENDERS } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, madeTogether, pictureOf, staleDraw } from "../film/made.ts";
 import {
-  beatRoots,
   contentHash,
   countingBeatWhole,
   type Digests,
+  drawnPart,
   FRAMES,
   identity,
   Moved,
@@ -106,7 +106,7 @@ async function savedSince(
     if (beat !== undefined && part.id !== beat) continue;
     const last = drawn.get(`${part.id} ${format}`);
     if (last === undefined) continue;
-    const own = { ...part, roots: beatRoots(film.dir, part) };
+    const own = drawnPart(film.dir, spec, part);
     const inputs = pictureInputs(film.dir, spec, own, format);
     // A render recorded before `beat.json` counted without its areas counted it whole.
     const whole = countingBeatWhole(digests);

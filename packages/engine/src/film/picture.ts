@@ -76,10 +76,14 @@ export function parts(spec: FilmSpec): Part[] {
   });
 }
 
-/** A beat's roots, from its `beat.json`, which `readFilm` has validated. */
-export function beatRoots(dir: string, part: Part): Part["roots"] {
+/**
+ * One of the film's `parts` with the pages that draw it: a beat's from its `beat.json`, which
+ * `readFilm` has validated; a window has them already.
+ */
+export function drawnPart(dir: string, spec: FilmSpec, part: Part): Part {
+  if ("composition" in spec) return part;
   const file = `${part.dir?.replace(/\/?$/, "/")}beat.json`;
-  return (readFilmJson(dir, file) as { roots: Part["roots"] }).roots;
+  return { ...part, roots: (readFilmJson(dir, file) as { roots: Part["roots"] }).roots };
 }
 
 /**

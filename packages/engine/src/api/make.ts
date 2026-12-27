@@ -28,8 +28,8 @@ import { filmPath } from "../film/confine.ts";
 import { ANIMATIC, CUE_LEFTOVER, DELIVERABLE_RENDERS, fileDigest } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, pictureOf, recordOf, staleDraw, TO_BEATS } from "../film/made.ts";
 import {
-  beatRoots,
   type Digests,
+  drawnPart,
   engineWritten,
   framesFolder,
   framesStand,
@@ -139,7 +139,7 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     const misses: Miss[] = [];
     for (const part of parts(spec)) {
       if (beat !== undefined && part.id !== beat) continue;
-      const own = { ...part, roots: beatRoots(film.dir, part) };
+      const own = drawnPart(film.dir, spec, part);
       const kept = await keptFrames(film.dir, spec, own, format, written, digests);
       if (framesStand(kept)) continue;
       const { current, asked, replaced, standIns } = kept;
