@@ -78,7 +78,7 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
   const { reload } = detail;
   const waits =
     detail.data?.stage === step &&
-    ((step === "intent" && detail.data.gates.length === 0) ||
+    (step === "intent" ||
       (step === "explore" && !asksNow(detail.data, gateId)) ||
       misses(detail.data, gateId));
   useEffect(() => {

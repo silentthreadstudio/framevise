@@ -8,10 +8,11 @@ import {
   copyFileSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
 } from "node:fs";
-import { dirname, extname } from "node:path";
+import { basename, dirname, extname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   type Miss,
@@ -215,6 +216,7 @@ export async function copyShown(
         }
         continue;
       }
+      if (step === "intent" && !options.brought) late.push({ file, path });
       const to = filmPath(dir, path);
       mkdirSync(dirname(to), { recursive: true });
       copyFileSync(from, to, constants.COPYFILE_FICLONE);
@@ -300,21 +302,30 @@ export function sameShown(dir: string, step: StepId, last: Shown, sheet: Sheet):
   });
 }
 
+/** Whether `file` is there and is another than its copy, which was made before it. */
+function isNewer(file: string, copy: string): boolean {
+  const [now, then] = [file, copy].map((at) => statSync(at, { throwIfNoEntry: false }));
+  if (!now?.isFile() || !then) return now?.isFile() ?? false;
+  return now.ctimeMs > then.ctimeMs && !readFileSync(file).equals(readFileSync(copy));
+}
+
 /**
- * The same round with those of its missing files that are there by now; undefined with none. One that
- * does not open is told and stays missing: it may still be on its way.
+ * The files of the round on screen that were made since, each beside the copy it goes in for: `take`
+ * puts them there and gives the round with them, `leave` forgets them. One that does not open is told
+ * and changes nothing: it may still be on its way.
  */
-export async function fillShown(
+export async function madeSince(
   dir: string,
   last: Shown,
-): Promise<{ shown: Shown | undefined; notes: string[] }> {
+): Promise<{ take(): Shown; leave(): void; notes: string[] } | undefined> {
   const media: ShownMedia[] = [];
   const notes: string[] = [];
-  for (const { file, path } of missingOf(last)) {
+  const beside = (path: string) => filmPath(dir, `${dirname(path)}/next-${basename(path)}`);
+  for (const { file, path } of last.late ?? []) {
     const kind = KINDS[extname(path)];
     const from = filmPath(dir, file);
-    if (!kind || !statSync(from, { throwIfNoEntry: false })?.isFile()) continue;
-    const to = filmPath(dir, path);
+    if (!kind || !isNewer(from, filmPath(dir, path))) continue;
+    const to = beside(path);
     mkdirSync(dirname(to), { recursive: true });
     rmSync(to, { force: true });
     copyFileSync(from, to, constants.COPYFILE_FICLONE);
@@ -329,9 +340,23 @@ export async function fillShown(
     notes.push(...told);
     media.push(found);
   }
-  if (media.length === 0) return { shown: undefined, notes };
-  return { shown: { ...last, media: [...last.media, ...media] }, notes };
+  if (media.length === 0) return notes.length === 0 ? undefined : { ...nothing(last), notes };
+  const take = () => {
+    for (const { path } of media) renameSync(beside(path), filmPath(dir, path));
+    const kept = last.media.map((was) => {
+      const one = media.find(({ path }) => path === was.path);
+      return one ? { ...one, again: (was.again ?? 0) + 1 } : was;
+    });
+    const first = media.filter(({ path }) => !kept.some((one) => one.path === path));
+    return { ...last, media: [...kept, ...first] };
+  };
+  const leave = () => {
+    for (const { path } of media) rmSync(beside(path), { force: true });
+  };
+  return { take, leave, notes };
 }
+
+const nothing = (last: Shown) => ({ take: () => last, leave() {} });
 
 /** The sheet of a step that the user brought along: his page alone. */
 export function broughtSheet(step: StepId): Sheet | undefined {

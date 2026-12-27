@@ -120,13 +120,16 @@ export const ShownMedia = z.strictObject({
   seconds: z.number().positive().optional(),
   /** Whether a clip has sound. */
   sound: z.boolean().optional(),
+  /** How often it was made again while the step waited: its path stays, and its bytes are others. */
+  again: z.int().positive().optional(),
 });
 export type ShownMedia = z.infer<typeof ShownMedia>;
 
 /**
  * What a step showed the user in one round. Every path in it is of a copy in `shown/<step>/<n>/`,
  * so it stays as it was while the makers write on. A picture or a sound that was not made yet has its
- * path and no `media`: it is copied there as soon as the team has made it.
+ * path and no `media`: it is copied there as soon as the team has made it. Of Intent each file may be
+ * made again until the user answers.
  */
 export const Shown = z.strictObject({
   /** 1 for the first time the step is shown. */
@@ -134,8 +137,9 @@ export const Shown = z.strictObject({
   sheet: Sheet,
   media: z.array(ShownMedia),
   /**
-   * Those that were not made yet when it was shown: the file the team makes, and the copy's `path` in
-   * the sheet. One is there once `media` has its path.
+   * Those the team may still make while the step waits: the file, and the copy's `path` in the sheet.
+   * They were not there when it was shown; of Intent it is every file. One is there once `media` has
+   * its path.
    */
   late: z
     .array(z.strictObject({ file: FilePath, path: FilePath }))

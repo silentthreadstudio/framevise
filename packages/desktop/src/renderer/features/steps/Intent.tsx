@@ -45,7 +45,9 @@ export function Intent(
   const round = shown?.round;
   const decision = gate.status === "decided" ? gate.decision : undefined;
   const update = decision ? undefined : props.update;
-  const revision = `${version}.${round ?? 0}`;
+  // One that is made again comes under the name it had.
+  const again = shown?.media.reduce((sum, one) => sum + (one.again ?? 0), 0);
+  const revision = `${version}.${round ?? 0}.${again ?? 0}`;
   const [loads, report] = useLoads(revision);
   const source: Source = { client, film: detail.film, revision, report, loads };
   const files: Files = { files: submission?.files ?? [], media: shown?.media ?? [] };

@@ -42,7 +42,7 @@ import { RefusalError } from "../process/refusal.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { PAGES, readSheet, tableRows } from "./sheet.ts";
-import { broughtSheet, copyShown, fillShown, missingOf, sameShown } from "./shown.ts";
+import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
 
@@ -74,8 +74,11 @@ export interface StepsFilm {
   letters(): { say: string; notes: string[] } | undefined;
   /** These notes have reached the Director's conversation. */
   read(notes: readonly string[]): void;
-  /** The files that the step on screen names and that are still to be made. */
-  missing(): string[];
+  /**
+   * The files that may be made while the step on screen waits: those it names and still misses, and
+   * of Intent every one, so that a maker can mend what he sees.
+   */
+  toMake(): string[];
   /** Puts those that were made meanwhile into their places, in the same round. */
   fill(): Promise<void>;
   /** What the team found, on the table of Explore. */
@@ -200,7 +203,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const lines = [`Video ${slug}. Step: ${name}.`];
     if (state === "waiting" && shown) {
       lines.push(
-        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? "Nobody works until then."}`,
+        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? (step === "intent" ? "Only a file it names may be made again until then." : "Nobody works until then.")}`,
         "Run framevise wait in the background: it ends when the user answers in the app.",
         inChat(step, shown.shown),
       );
@@ -371,24 +374,32 @@ export function openStepsFilm(options: StepsFilmOptions): {
       return { film: slug, step, shown, link, notes, lines };
     });
 
-  /** The files the step on screen misses, while it waits for its answer. */
-  const missing = (): string[] => {
+  const toMake = (): string[] => {
     const cur = current();
     const last = cur?.state === "waiting" ? lastShown(cur.step) : undefined;
-    return last ? missingOf(last.shown).map(({ file }) => file) : [];
+    if (!last) return [];
+    const { late = [] } = last.shown;
+    return (cur?.step === "intent" ? late : missingOf(last.shown)).map(({ file }) => file);
   };
 
   /**
-   * Puts what was missing into its place: the user goes on where he is, and nothing is asked anew. A
-   * step that has its answer by then stays as it was answered.
+   * Puts what was made since into its place: the user goes on where he is, and nothing is asked anew.
+   * A step that has its answer by then stays as it was answered, with the files it had.
    */
   const filled = async (step: StepId): Promise<string[]> => {
     const last = current()?.state === "waiting" ? lastShown(step) : undefined;
     const stage = journal.submissions(slug).findLast((s) => s.stage.id === step)?.stage;
-    if (!last || !stage || missingOf(last.shown).length === 0) return [];
+    if (!last || !stage || toMake().length === 0) return [];
     const before = journal.decisions(slug).length;
-    const { shown, notes } = await fillShown(dir, last.shown);
-    if (!shown || journal.decisions(slug).length !== before) return notes;
+    const made = await madeSince(dir, last.shown);
+    if (!made) return [];
+    if (journal.decisions(slug).length !== before) {
+      made.leave();
+      return [];
+    }
+    const { notes } = made;
+    const shown = made.take();
+    if (shown === last.shown) return notes;
     journal.transaction(() => {
       journal.appendStage(slug, { ...stage, shown });
       // Nothing about it is new, but the app reads the step again for it.
@@ -400,18 +411,19 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const fill = () =>
     inTurn(async () => {
       const cur = current();
-      if (cur && missing().length > 0) await filled(cur.step);
+      if (cur && toMake().length > 0) await filled(cur.step);
     });
 
-  /** The step as the user has it, when `sheet` only shows again what was shown before it was whole. */
+  /** The step as the user has it, when `sheet` only shows again what may still be made. */
   const unchanged = async (step: StepId, sheet: Sheet): Promise<StepShowResponse | undefined> => {
     const last = current()?.state === "waiting" ? lastShown(step) : undefined;
-    if (!last?.shown.late || !sameShown(dir, step, last.shown, sheet)) return undefined;
+    if (!last?.shown.late) return undefined;
     const notes = await filled(step);
     const shown = lastShown(step)?.shown ?? last.shown;
+    if (!sameShown(dir, step, shown, sheet)) return undefined;
     const link = `framevise://gate/${gateOf(step)}`;
     const lines = [
-      `${STEP_NAMES[step]} is on screen as it was, and still waits for the answer. What was missing comes into its place by itself: it need not be shown again.`,
+      `${STEP_NAMES[step]} is on screen as it was, and still waits for the answer. What is made for it comes into its place by itself: it need not be shown again.`,
       `The user sees it in the app: ${link}`,
       ...[stillToMake(missingOf(shown)) ?? []].flat(),
       "A framevise wait that runs goes on.",
@@ -918,12 +930,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const { step, state } = cur;
       const name = STEP_NAMES[step];
       if (state === "waiting") {
-        const files = missing();
+        const files = toMake();
         if (path !== undefined && files.includes(path)) return;
         throw early(
           files.length === 0
             ? `${name} was shown and waits for the user's answer. Nothing is made until then.`
-            : `${name} was shown and waits for the user's answer. Until then only what it still misses is made: ${listed(files)}.`,
+            : `${name} was shown and waits for the user's answer. Until then only these files of it are made: ${listed(files)}.`,
         );
       }
       const { jobs } = STEPS[step];
@@ -948,7 +960,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ missing, fill, table, beganAt },
+      ...{ toMake, fill, table, beganAt },
     },
     process,
   };

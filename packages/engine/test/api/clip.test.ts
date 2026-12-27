@@ -67,8 +67,12 @@ test("a picture that Intent was shown without is made while it waits, and comes 
     const one = await ended(await picture("tried/beginning.png", [1]));
     assert.ok(one.status === "done", JSON.stringify(one));
     // Nobody looked since, and no show was run.
-    assert.ok(existsSync(join(r.dir, "shown/intent/1/picture-1.png")));
-    assert.match(await refusal(picture("tried/beginning.png", [2])), /Nothing is made until then/);
+    const copy = () => readFileSync(join(r.dir, "shown/intent/1/picture-1.png"));
+    const first = copy();
+    // Made again while he looks, it takes the place of the first; nothing else is made.
+    assert.equal((await ended(await picture("tried/beginning.png", [2]))).status, "done");
+    assert.ok(!copy().equals(first));
+    assert.match(await refusal(picture("tried/other.png", [2])), /only these files of it are made/);
   }),
 );
 
