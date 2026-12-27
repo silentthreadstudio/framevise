@@ -31,6 +31,7 @@ import { Choices } from "./Choices.tsx";
 import { Found } from "./Found.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
+import { Look } from "./Look.tsx";
 import {
   answered,
   askedFor,
@@ -147,7 +148,12 @@ export function StepView(props: StepViewProps) {
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
-  const two = step === "intent" && (here ? sheet && isPaned(sheet) : detail.stage === step);
+  const two =
+    step === "intent"
+      ? here
+        ? sheet && isPaned(sheet)
+        : detail.stage === step
+      : step === "looks" && sheet;
   // Read at the top, whatever film or step was on screen before.
   useEffect(() => {
     scrollTo(0, 0);
@@ -190,7 +196,13 @@ export function StepView(props: StepViewProps) {
       data-two={two ? "" : undefined}
     >
       {two ? (
-        here ? (
+        here && step === "looks" ? (
+          <Look
+            key={here.submission?.shown?.round}
+            {...props}
+            {...{ detail, row: here, draft, update, pen }}
+          />
+        ) : here ? (
           <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
         ) : (
           <Making {...props} detail={detail} />

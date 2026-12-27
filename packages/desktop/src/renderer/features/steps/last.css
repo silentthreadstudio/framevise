@@ -1,0 +1,562 @@
+/*
+ * Look, the big moment and the film: the words keep a quarter of the window, and what is watched has
+ * all the rest, over its one line of time. Built on the two panes of Intent (intent.css).
+ */
+.step[data-step] .step-page.two:has(.judge) {
+  --side: 384px;
+  gap: 0;
+  padding: 0;
+}
+
+.judge {
+  padding-right: 20px;
+}
+
+.judge .say {
+  margin-top: var(--space-2);
+}
+
+.judge h2 {
+  margin: var(--space-5) 0 var(--space-2);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.judge-line {
+  margin-top: var(--space-2);
+}
+
+.judge .judge-back {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 40px;
+  margin-bottom: 22px;
+  padding: 0 14px 0 var(--space-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.doubt {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-5);
+  padding-left: 19px;
+  background: radial-gradient(circle at 5px 0.72em, var(--agent) 4.5px, transparent 5px);
+}
+
+.doubt strong {
+  color: var(--agent);
+  font-weight: 600;
+}
+
+/* The versions by their names */
+
+.versions {
+  display: grid;
+  gap: 6px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pane .versions button {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  width: 100%;
+  padding: 11px var(--space-3);
+  border-radius: var(--radius-choice);
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+.pane .versions button:disabled {
+  opacity: 1;
+}
+
+.pane .versions button:hover:not(:disabled) {
+  background: var(--raise);
+}
+
+.pane .versions button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--owner);
+}
+
+.version-number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--key);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+[aria-pressed="true"] > .version-number {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.versions strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.version-line {
+  display: block;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.versions em {
+  align-self: start;
+  margin-top: 3px;
+  color: var(--agent);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+/* What is watched */
+
+.judged {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 20px var(--clear);
+  overflow: hidden;
+  background: var(--well);
+}
+
+.judged .frame {
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-choice);
+}
+
+.looks {
+  display: flex;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  gap: 20px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: size;
+}
+
+.looks > li {
+  --told: 0px;
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: 10px;
+}
+
+.looks[data-told] > li {
+  --told: 210px;
+}
+
+.looks:not([data-tall], [data-large]) > li {
+  --high: calc((100cqh - 20px * (var(--n) - 1)) / var(--n));
+  width: min(calc(var(--high) * var(--ratio)), 100cqw);
+}
+
+/* One is large, and the edges of the others say that there are more. */
+.looks[data-large] {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  margin: -8px -20px;
+}
+
+.looks[data-large] > li {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: min(calc((100cqh - 16px) * var(--ratio)), 76cqw);
+  translate: -50% -50%;
+}
+
+.looks[data-large] > li:not([data-place="now"]) {
+  opacity: 0.42;
+}
+
+.looks[data-large] > [data-place="next"] {
+  translate: calc(50% + 28px) -50%;
+}
+
+.looks[data-large] > [data-place="before"] {
+  translate: calc(-150% - 28px) -50%;
+}
+
+.looks[data-large] :is(.look-side, .look-told, .look-number, .look-large) {
+  display: none;
+}
+
+/* Upright: side by side, each over its letters and colours. */
+.looks[data-tall]:not([data-large]) > li {
+  width: min(
+    calc((100cqw - 20px * (var(--n) - 1)) / var(--n)),
+    calc((100cqh - var(--told)) * var(--ratio))
+  );
+}
+
+/* Wide: one under the other, each beside its letters and colours. */
+.looks:not([data-tall], [data-large]) {
+  flex-direction: column;
+}
+
+.looks[data-told]:not([data-tall], [data-large]) > li {
+  grid-template-columns: min(calc(var(--high) * var(--ratio)), calc(100cqw - 220px)) minmax(0, 1fr);
+  gap: 20px;
+  width: 100cqw;
+  height: var(--high);
+}
+
+.look-side {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.looks > [data-picked] .frame {
+  outline: 4px solid var(--owner);
+  outline-offset: 3px;
+}
+
+.look-told {
+  position: relative;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-choice);
+}
+
+.look-told:has(.look-letters):has(.look-colours) {
+  grid-template-rows: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+
+.looks[data-tall] .look-told {
+  height: calc(var(--told) - 10px);
+}
+
+.look-colours {
+  display: flex;
+  min-height: 0;
+}
+
+.look-colours > span {
+  flex: 1;
+}
+
+.look-letters {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.look-number {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+  padding: 5px var(--space-3);
+  border-radius: 6px;
+  background: var(--tag);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.look-name .look-number {
+  position: static;
+}
+
+.looks [data-picked] .look-number {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.look-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.judged .look-large {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  background: var(--tag);
+  box-shadow: none;
+}
+
+.pane .look-colours {
+  height: 96px;
+  overflow: hidden;
+  border-radius: var(--radius-choice);
+}
+
+.pane .look-letters {
+  height: 150px;
+  border-radius: var(--radius-choice);
+}
+
+.look-keys {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-3);
+  pointer-events: none;
+}
+
+.judged .look-key {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--tag);
+  pointer-events: auto;
+}
+
+.looks[data-large],
+.looks[data-large] ~ .look-keys {
+  grid-area: 1 / 1;
+}
+
+/* The one line of time */
+
+.track {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-4);
+}
+
+.judged .track-play {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 2px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.track-play .icon {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+.track-now {
+  min-width: 4ch;
+  margin-bottom: 19px;
+  font: 500 17px / 24px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.track-line {
+  position: relative;
+  min-width: 0;
+  border-radius: 5px;
+}
+
+.track-line:has(.scrubber:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.track .timeline {
+  --names: 0px;
+  --lane: 34px;
+  padding-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  background: none;
+}
+
+.track .tl-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.track :is(.tl-name, .tick) {
+  display: none;
+}
+
+.track .tl-track {
+  background: none;
+  box-shadow: none;
+}
+
+/* The slider is for the keyboard: the hand takes the line itself. */
+.track .tl-ruler {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.track .tl-notes {
+  order: -1;
+  height: 30px;
+}
+
+.track .pin {
+  top: 0;
+}
+
+.track .tl-scenes {
+  height: 46px;
+  margin-bottom: 5px;
+}
+
+.track:not([data-strip]) .tl-scenes {
+  display: none;
+}
+
+.track .film-strip {
+  inset: 0;
+}
+
+.track .tl-over {
+  top: 26px;
+  bottom: 12px;
+}
+
+.track .playhead {
+  width: 3px;
+  margin-left: -1px;
+  border-radius: 2px;
+}
+
+.track .playhead::before {
+  display: none;
+}
+
+/* Nothing to hear, or not drawn yet: the line is only time. */
+.track[data-silent] .tl-lane .tl-track::before {
+  position: absolute;
+  inset: 15px 0;
+  border-radius: 3px;
+  background: var(--lit);
+  content: "";
+}
+
+.track[data-silent] .tl-lane :is(p, .unplayed, .played) {
+  display: none;
+}
+
+@media (max-width: 1200px) {
+  .step[data-step] .step-page.two:has(.judge) {
+    --side: 320px;
+  }
+
+  .judge {
+    padding-right: var(--space-3);
+  }
+
+  .judged {
+    padding: 16px 16px var(--clear) var(--space-2);
+  }
+
+  .versions {
+    margin-top: 16px;
+  }
+
+  .pane .versions button {
+    column-gap: 9px;
+    padding: var(--space-2) 9px;
+  }
+
+  .versions strong {
+    font-size: 15px;
+  }
+
+  .version-line {
+    font-size: 14px;
+  }
+
+  .looks {
+    gap: 14px;
+  }
+
+  .looks[data-told] > li {
+    --told: 150px;
+  }
+
+  .look-name {
+    font-size: 16px;
+  }
+
+  .judged .track-play {
+    width: 52px;
+    height: 52px;
+  }
+
+  .track {
+    gap: var(--space-3);
+  }
+
+  .track-now {
+    margin-bottom: 16px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 760px) {
+  .judged {
+    --clear: 0px;
+    order: -1;
+    height: 82vh;
+    padding: 12px 12px 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .looks[data-large] > li {
+    transition:
+      translate 180ms ease-out,
+      opacity 180ms ease-out;
+  }
+}

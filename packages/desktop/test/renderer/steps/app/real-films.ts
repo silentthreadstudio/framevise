@@ -75,6 +75,7 @@ function film(slug: string) {
   };
   return {
     dir,
+    put,
     note: (body: Omit<RoomNoteRequest, "film">) => send("notes", { film: slug, ...body }),
     show,
     decide,
@@ -138,6 +139,40 @@ const cut = (more: Partial<Sheet> = {}): Sheet => ({
   ...more,
 });
 
+const COLOURS = [
+  ["#1d1410", "#ff9a3c", "#f5dcc0"],
+  ["#0d1522", "#7fa8d8", "#e8eef5", "#ff9a3c"],
+  ["#161616", "#7d7d7d", "#f2f2f2"],
+];
+const FONTS = ["Georgia", "Helvetica", "Courier"];
+/** Three looks with their letters and colours, still to be chosen. */
+async function told(slug: string, title: string, w: number, h: number) {
+  const one = film(slug);
+  await one.begin();
+  await one.toLooks(title, w > h ? "16x9" : "9x16");
+  for (const [i, [id, tint]] of LIGHTS.entries()) {
+    const light: Clip["light"] = [1.5, 0.4];
+    const notes = i === 0 ? { notes: [110, 165] as [number, number] } : {};
+    one.clip(`tests/${id}.mp4`, { w, h, seconds: 6, light, tint, ...notes });
+    const [ground, , ink] = COLOURS[i] as string[];
+    one.put(
+      `tests/${id}-letters.svg`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="${ground}"/>` +
+        `<text x="400" y="255" font-family="${FONTS[i]}" font-size="150" text-anchor="middle" fill="${ink}">Bread</text></svg>`,
+    );
+  }
+  const { answers = [] } = looks("mp4");
+  await one.show("looks", {
+    say: "The same seconds, three ways. Click the one you like.",
+    answers: answers.map((answer, i) => ({
+      ...answer,
+      colours: COLOURS[i],
+      letters: `tests/${answer.id}-letters.svg`,
+      ...(i === 1 ? { suggested: true as const } : {}),
+    })),
+  });
+}
+
 /** Two looks and the big moment in one, still to be chosen. */
 async function upright(slug: string, title: string, w: number, h: number) {
   const one = film(slug);
@@ -200,6 +235,8 @@ const make: Record<string, () => Promise<unknown>> = {
     });
     await one.show("moment", moment());
   },
+  "look-tall": () => told("look-tall", "Bread", 720, 1280),
+  "look-wide": () => told("look-wide", "Bread", 1280, 720),
   tall: () => upright("tall", "Thirty Hours, upright", 720, 1280),
   square: () => upright("square", "Thirty Hours, square", 960, 960),
   // The whole film: shown, sent back with two notes, and shown again.

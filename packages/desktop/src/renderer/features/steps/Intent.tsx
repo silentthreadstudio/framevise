@@ -176,7 +176,7 @@ function cutTo(sheet: Sheet, at: number, draft: Draft, decision: Decision | unde
   return to === undefined ? undefined : shapeOf(sheet, row, to);
 }
 
-const SkipToAnswer = () => (
+export const SkipToAnswer = () => (
   <button
     type="button"
     className="step-skip"
@@ -201,7 +201,7 @@ const Idea = ({ text }: { text: string | undefined }) =>
   ) : null;
 
 /** What he wrote on the round before. The rows he changed say so themselves. */
-function Asked(props: { asked: Decision; notes: readonly Note[]; sheet: Sheet }) {
+export function Asked(props: { asked: Decision; notes: readonly Note[]; sheet: Sheet }) {
   const { asked, notes, sheet } = props;
   if (!asked.note && notes.length === 0) return null;
   return (

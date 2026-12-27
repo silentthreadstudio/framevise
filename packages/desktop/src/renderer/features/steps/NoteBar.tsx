@@ -102,7 +102,7 @@ export function NoteBar(props: {
       const on = event.target as Element;
       if (!latest.current.bar.open || box.current?.contains(on)) return;
       // He may play and look around with words in the bar. A press beside it all puts it away.
-      const uses = on.closest("button, a, input, .frame, .deck, [data-open]");
+      const uses = on.closest("button, a, input, .frame, .deck, .track, [data-open]");
       if (!uses || !latest.current.half) latest.current.bar.close();
     };
     addEventListener("keydown", type);

@@ -231,7 +231,7 @@ describe("the rules", () => {
 
   test("a look or a clip is picked by its picture: words alone leave open which one", () => {
     const said = draft({ marks: [whole("Nice.")] });
-    expect(lacksPick("looks", three, said)).toBe("Pick one to say yes");
+    expect(lacksPick("looks", three, said)).toBe("Pick one first");
     expect(lacksPick("moment", three, draft({ pick: "a" }))).toBeUndefined();
     expect(lacksPick("intent", three, said)).toBeUndefined();
     expect(lacksPick("intent", three, draft({ writing: whole("The first.") }))).toBeUndefined();
@@ -243,12 +243,12 @@ describe("the rules", () => {
     const yes = (more: Partial<Draft>, step: StepId = "intent") =>
       yesWords(step, three, draft(more));
     const marks = [whole("One."), whole("Two.")];
-    expect(yes({ pick: "b" }, "looks")).toBe("Yes, number 2");
     // On Intent the picture says which one, and a question is not what the yes is about.
     expect(yes({ pick: "b" })).toBe("Yes, go on");
     expect(yes({})).toBe("Yes, go on");
     const ways = { ...three, answers: three.answers?.map((one) => ({ ...one, file: "a.svg" })) };
     expect(yesWords("intent", ways, draft({ pick: "b" }))).toBe("Yes, this one");
+    expect(yesWords("looks", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     const changed = { ...whole("Tall"), was: "Wide" };
     expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
     expect(yes({ marks: [changed, ...marks] })).toBe("Yes, with 1 change and 2 notes");
@@ -274,6 +274,10 @@ describe("the rules", () => {
     expect(pickOf(sheet, draft())).toBe("a");
     expect(pickOf(sheet, draft({ pick: "b" }))).toBe("b");
     expect(pickOf(sheet, draft({ writing: own }))).toBeUndefined();
+    // What he picks by eye is only suggested; of one clip there is nothing to pick.
+    const clips = (sheet.answers ?? []).map((one) => ({ ...one, file: "a.mp4" }));
+    expect(pickOf({ ...sheet, answers: clips }, draft())).toBeUndefined();
+    expect(pickOf({ ...sheet, answers: clips.slice(0, 1) }, draft())).toBe("a");
     expect(lacksPick("intent", sheet, draft({ marks: [own] }))).toBeUndefined();
   });
 
@@ -458,15 +462,22 @@ describe("what is watched", () => {
   const trade =
     /\b(scenes?|takes?|sketch(es)?|animatic|styleframes?|beat|gate|stage|submission)\b/i;
 
-  test("clips stand side by side, each with its sound, a pencil and its pick", () => {
-    const html = read(
-      page("plan.looks", watched("looks", { say: "Two.", answers, alsoMoment: true })),
+  test("looks play together, each over its colours and letters, when the sheet has them", () => {
+    const told = answers.map((one, i) =>
+      i === 0
+        ? { ...one, colours: ["#1f35f2", "#fbf0dc"], letters: "a.png", suggested: true as const }
+        : one,
     );
-    expect(html).toContain("Your pick settles two things: the look, and the big moment.");
-    expect(html).toContain("No sound of Like a sunrise");
-    expect(html).toContain("Note on At once");
-    expect(html).toContain("Pick one to say yes");
-    expect(html).not.toMatch(trade);
+    const html = page("plan.looks", watched("looks", { say: "Two.", answers: told }));
+    expect(read(html)).toContain("How should it look?");
+    expect(read(html)).toContain("Dark, and then light. Suggested");
+    expect(read(html)).toContain("Pick one first");
+    expect(html).toContain('aria-label="Play both"');
+    expect(html.match(/look-colours/g)).toHaveLength(1);
+    expect(read(html)).not.toMatch(trade);
+    const plain = page("plan.looks", watched("looks", { say: "Two.", answers, alsoMoment: true }));
+    expect(read(plain)).toContain("Your pick settles two things: the look, and the big moment.");
+    expect(plain).not.toMatch(/look-told|Suggested/);
   });
 
   test("the film offers the round before, and no word of how it is made", () => {
