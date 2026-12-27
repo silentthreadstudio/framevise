@@ -32,6 +32,20 @@ export interface Pin {
   text: string;
 }
 
+/**
+ * A note on a picture or a clip that a new film's step showed: on all of it, at one of its seconds,
+ * on a place in it, or both. There may be many on one.
+ */
+export interface Mark {
+  key: string;
+  at: NoteAt;
+  /** Seconds of the clip. */
+  time?: number | undefined;
+  /** In the picture's own pixels. */
+  region?: Box | undefined;
+  text: string;
+}
+
 export const pinKey = ({ step, answer, row }: NoteAt) =>
   [step, answer && `answer-${answer}`, row && `row-${row}`].filter(Boolean).join(".");
 
@@ -42,6 +56,7 @@ export interface Earlier {
   moment?: string;
   format?: FormatId;
   at?: NoteAt;
+  time?: number;
 }
 
 export interface Draft {
@@ -51,6 +66,7 @@ export interface Draft {
   pick?: string;
   notes: DraftNote[];
   pins?: Pin[];
+  marks?: Mark[];
   open?: OpenNote;
   earlier: Earlier[];
   /** Numbers the earlier words, so a number is never used twice. */
@@ -97,6 +113,12 @@ export function moveAside(draft: Draft, on: string): Draft {
       text: s.text,
     })),
     ...(draft.pins ?? []).filter((p) => p.text.trim()).map(({ at, text }) => ({ at, text })),
+    ...(draft.marks ?? [])
+      .filter((mark) => mark.text.trim())
+      .map(({ key, at, time, text }) => ({
+        ...{ key, at, text },
+        ...(time === undefined ? {} : { time }),
+      })),
   ];
   const from = draft.next ?? 0;
   return {
@@ -122,6 +144,7 @@ export function settle(stored: unknown, on: string): Draft {
     notes: Array.isArray(kept.notes) ? kept.notes : [],
     earlier: Array.isArray(kept.earlier) ? kept.earlier : [],
     ...(Array.isArray(kept.pins) ? { pins: kept.pins } : {}),
+    ...(Array.isArray(kept.marks) ? { marks: kept.marks } : {}),
     next: typeof kept.next === "number" ? kept.next : 0,
   };
   return draft.on === on ? draft : moveAside(draft, on);
@@ -144,6 +167,29 @@ export function putBack(draft: Draft, key: string, time?: number): Draft {
 export function writePin(draft: Draft, at: NoteAt, text: string): Draft {
   const others = (draft.pins ?? []).filter((pin) => pinKey(pin.at) !== pinKey(at));
   return { ...draft, pins: text ? [...others, { at, text }] : others };
+}
+
+/** Puts a mark as it is now in place of itself. No words take it away. */
+export function writeMark(draft: Draft, mark: Mark): Draft {
+  const marks = draft.marks ?? [];
+  if (!mark.text) return { ...draft, marks: marks.filter(({ key }) => key !== mark.key) };
+  const known = marks.some(({ key }) => key === mark.key);
+  return {
+    ...draft,
+    marks: known ? marks.map((one) => (one.key === mark.key ? mark : one)) : [...marks, mark],
+  };
+}
+
+/** What a mark is sent as, about the round he saw. */
+export function markRequest(film: string, mark: Mark, round: number | undefined): RoomNoteRequest {
+  const { at, time, region, text } = mark;
+  return {
+    film,
+    text: text.trim(),
+    ...(time === undefined ? {} : { time }),
+    ...(region ? { region } : {}),
+    at: round === undefined ? at : { ...at, round },
+  };
 }
 
 export function noteRequest(film: string, draft: DraftNote): RoomNoteRequest {
