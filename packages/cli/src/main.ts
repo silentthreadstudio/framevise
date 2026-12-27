@@ -78,6 +78,10 @@ export const COMMANDS: Record<string, Listed> = {
     () => import("./commands/change/index.ts"),
   ),
   check: command("run the checks over the film folder", () => import("./commands/check/index.ts")),
+  clip: command(
+    "make a clip of a page with its sound, for a test or the whole film",
+    () => import("./commands/clip/index.ts"),
+  ),
   cues: command(
     "write the time of every cue the beats name",
     () => import("./commands/cues/index.ts"),
@@ -121,6 +125,7 @@ export const COMMANDS: Record<string, Listed> = {
     "render one beat, every beat or the styleframes",
     () => import("./commands/render/index.ts"),
   ),
+  say: command("speak a text with the free English voice", () => import("./commands/say/index.ts")),
   show: command("show the user the step that is open", () => import("./commands/show/index.ts")),
   status: command(
     "show where a film stands and what waits on you",
@@ -243,6 +248,13 @@ const OPTIONS: Record<string, string> = {
   "--author": "who made it",
   "--fix": "the file you changed, from the film folder",
   "--say": "one line on what you changed, which the owner reads",
+  "--from": "the first second it shows, on the page's own clock; 0 without it",
+  "--to": "the second it ends at",
+  "--sound":
+    "a finished sound file, the sound of the page's whole clock: with --from 12 it is heard from its second 12",
+  "--draft": "half the size and quick, to look at once",
+  "say --voice":
+    "which English voice, such as af_heart, am_michael or bm_george; af_heart without it",
   "--host": "the agent app: claude or opencode",
   "--scope": "project (this folder, the default) or user (your own config)",
   "--check": "write nothing; list what differs from a fresh install",

@@ -7,6 +7,7 @@ import {
   AssembleRequest,
   AssetAddRequest,
   CheckRequest,
+  ClipRequest,
   CuesBuildRequest,
   type CuesBuildResponse,
   type EngineInfo,
@@ -30,6 +31,7 @@ import {
   NoteReadyRequest,
   PictureRequest,
   RenderRequest,
+  SayRequest,
   StatusRequest,
   type StatusResponse,
   StepChangeRequest,
@@ -42,6 +44,7 @@ import {
   VoiceJobRequest,
 } from "@framevise/spec";
 import { measureTakes } from "../film/read.ts";
+import type { LocalVoiceOptions } from "../jobs/local-voice.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Host } from "../steps/host.ts";
@@ -68,6 +71,8 @@ export interface ApiOptions {
    * `assemble`, `mix` or `job` route.
    */
   work?: Work;
+  /** How the local voice is run; the audio worker when absent. */
+  voice?: LocalVoiceOptions | undefined;
   /** The engine home: a new or imported film joins its registry. */
   home: string;
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
@@ -80,7 +85,7 @@ export interface ApiOptions {
 }
 
 export function createApi(options: ApiOptions): Handler {
-  const { info, journal, films, work, home, page, log, host, earlierFilms } = options;
+  const { info, journal, films, work, voice, home, page, log, host, earlierFilms } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
@@ -231,10 +236,18 @@ export function createApi(options: ApiOptions): Handler {
   }
 
   if (work) {
-    const makers = createMakers({ journal, scheduler: work.scheduler });
+    const makers = createMakers({ journal, scheduler: work.scheduler, voice });
     routes["make/picture"] = (body) => {
       const request = parseRecord(PictureRequest, body, "request");
       return makers.picture(films.byDir(request.film), request);
+    };
+    routes["make/clip"] = (body) => {
+      const request = parseRecord(ClipRequest, body, "request");
+      return makers.clip(films.byDir(request.film), request);
+    };
+    routes["make/say"] = (body) => {
+      const request = parseRecord(SayRequest, body, "request");
+      return makers.say(films.byDir(request.film), request);
     };
     routes["make/wait"] = (body) => {
       const request = parseRecord(MakeWaitRequest, body, "request");
