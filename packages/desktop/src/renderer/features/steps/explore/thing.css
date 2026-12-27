@@ -230,7 +230,6 @@
 /* Words alone */
 
 .thing[data-shape="words"] .thing-face {
-  justify-content: center;
   padding: 14px 16px;
   background: var(--panel);
   font-size: 15px;
@@ -241,7 +240,16 @@
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 4;
+}
+
+/* "New" beside the words, never over them. */
+.thing[data-shape="words"] .thing-new {
+  top: calc(var(--high) - 6px);
+  right: 6px;
+  left: auto;
+  translate: 0 -100%;
+  transform-origin: 100% 100%;
 }
 
 .thing[data-thing="yours"] .thing-words small {
@@ -327,6 +335,10 @@
 
 .thing-face:not([data-number]) p > b {
   font-weight: 400;
+}
+
+.thing[data-shape="fact"]:has(.thing-new) .thing-face {
+  padding-right: calc(58px * min(var(--back), 1.5));
 }
 
 /* From afar only the names stay, as large as before; then they too would be dots, and the pictures
