@@ -31,7 +31,7 @@ import {
   pictureInputs,
 } from "../film/picture.ts";
 import { type FilmFolder, readFilm } from "../film/read.ts";
-import { HYPERFRAMES_KIND } from "../jobs/index.ts";
+import { rendersScene } from "../jobs/scene-video.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { REPORT_MAX_BYTES } from "./checks.ts";
@@ -116,7 +116,7 @@ function everyFinding(findings: readonly string[]): string {
 export function drawnPictures(jobs: ReturnType<Journal["jobs"]>) {
   const drawn = new Map<string, string>();
   for (const job of jobs) {
-    if (job.kind !== HYPERFRAMES_KIND || job.status !== "done") continue;
+    if (!rendersScene(job.kind) || job.status !== "done") continue;
     const of = Drew.safeParse(job.drew).data?.of;
     if (of) drawn.set(`${of.beat} ${of.format}`, of.picture);
   }

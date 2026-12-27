@@ -21,6 +21,7 @@ import type { Film as FilmSpec, FormatId } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
 import { askedAbout, CLIP_FRAME_FORMAT, frameFile } from "../jobs/hyperframes.ts";
+import { renderOf } from "../jobs/scene-video.ts";
 import type { Journal } from "../journal/index.ts";
 import { readManifest } from "../manifest/index.ts";
 import { beatSpans } from "../media/assemble.ts";
@@ -603,9 +604,12 @@ export const contentHash = (
   digests: Digests,
 ) => hashInputs(inputs, written, digests, false);
 
-/** Why a part's kept frames in a format may not stand for its picture; all good when they may. */
+/**
+ * Why a part's kept frames, or its kept video, in a format may not stand for its picture; all good
+ * when they may.
+ */
 export interface KeptFrames {
-  /** Every frame of the part is there, and they are stamped with the picture it has now. */
+  /** The render of the part is all there, and it is stamped with the picture the part has now. */
   current: boolean;
   /** Drawn with their pages asked about their fonts. */
   asked: boolean;
@@ -619,8 +623,9 @@ export const framesStand = (k: KeptFrames) =>
   k.current && k.asked && k.replaced.length === 0 && k.standIns.length === 0;
 
 /**
- * The frames kept for `part` (with its roots) in `format`. `assemble` and `submit build` both ask
- * for a render by this. A still is one frame of many, and so no render of a part.
+ * The frames or the video (`renderOf`) kept for `part` (with its roots) in `format`. `assemble` and
+ * `submit build` both ask for a render by this. A still is one frame of many, and so no render of a
+ * part.
  */
 export async function keptFrames(
   dir: string,
@@ -635,15 +640,19 @@ export async function keptFrames(
   const stamped = lstatSync(stamp, { throwIfNoEntry: false })?.isFile()
     ? readFileSync(stamp, "utf8")
     : undefined;
-  const whole = Array.from({ length: part.count }, (_, f) => frameFile(part.first + f)).every(
-    (file) => existsSync(join(folder, file)),
-  );
+  const render = renderOf({ dir, film: spec }, part, format);
+  const video = "video" in render;
+  const files = video
+    ? [render.video]
+    : Array.from({ length: part.count }, (_, f) => join(folder, frameFile(part.first + f)));
+  const whole = files.every((file) => existsSync(file));
   const now = whole
     ? await pictureHash(dir, spec, part, format, written, digests, undefined)
     : undefined;
   return {
     current: now !== undefined && (stamped === now.hash || stamped === now.whole),
-    asked: askedAbout(folder),
+    // framevise's own pages get no font from outside the film: one that is missing stops them.
+    asked: video || askedAbout(folder),
     replaced: replacedSince(dir, folder),
     standIns: drawnWith(folder).standIns,
   };

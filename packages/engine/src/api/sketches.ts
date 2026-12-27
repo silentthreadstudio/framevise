@@ -10,9 +10,10 @@ import { renameSync, rmSync } from "node:fs";
 import type { BeatFilm, Film as FilmSpec, FormatId, RenderRequest } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { filmPath } from "../film/confine.ts";
-import { FRAMES, framesFolder, type Part, sources } from "../film/picture.ts";
+import { FRAMES, type Part, sources } from "../film/picture.ts";
 import { readFilmFile } from "../film/read.ts";
 import { ASSEMBLE_KIND, type AssembleJob } from "../jobs/assemble.ts";
+import { renderOf } from "../jobs/scene-video.ts";
 import type { createScheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import { localExec, run as runProgram } from "../media/exec.ts";
@@ -243,7 +244,6 @@ async function encodeSketch(
   const path = sketchFile(id, SKETCH.video);
   // Encoded beside the frames, so that the job's own file is no change to the sketch's folder.
   const encoded = `${FRAMES}/.sketches/${id}/${format}.mp4`;
-  const frames = filmPath(film.dir, framesFolder(part.id, format));
   // The film with the sketch as its one beat, which is what the job encodes.
   const { composition: _, ...shared } = spec as FilmSpec & { composition?: unknown };
   const one = { ...shared, beats: [{ id, dur: seconds, dir: `${SKETCHES}${id}` }] } as BeatFilm;
@@ -251,7 +251,7 @@ async function encodeSketch(
     dir: film.dir,
     spec: one,
     format,
-    renders: { [id]: { frames, start: 0 } },
+    renders: { [id]: renderOf({ dir: film.dir, film: spec }, part, format) },
     path: encoded,
     from: { picture: hash, sound: SILENT },
     unchanged: async () => {

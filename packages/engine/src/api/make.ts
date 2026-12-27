@@ -46,6 +46,7 @@ import {
   type MixJobOutput,
   type MixRunnerOptions,
 } from "../jobs/mix.ts";
+import { renderOf } from "../jobs/scene-video.ts";
 import type { Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import type { BeatRender } from "../media/assemble.ts";
@@ -307,7 +308,7 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     const renders = Object.fromEntries(
       parts(spec).map((part): [string, BeatRender] => [
         part.id,
-        { frames: filmPath(film.dir, framesFolder(part.id, format)), start: part.first },
+        renderOf({ dir: film.dir, film: spec }, part, format),
       ]),
     );
     const unchanged = async () => {
