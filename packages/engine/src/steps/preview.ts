@@ -17,6 +17,8 @@ export interface PagePicture {
 export type PictureOf = (url: string) => Promise<PagePicture | undefined>;
 
 const MAX_MS = 10_000;
+/** The site's first page is only asked to compare, so it may not use up the time. */
+const FRONT_MS = 3_000;
 const PAGE_MAX = 3 * 1024 * 1024;
 const PICTURE_MAX = 8 * 1024 * 1024;
 const REDIRECTS = 5;
@@ -170,6 +172,28 @@ export function pictureIn(html: string, base: string): string | undefined {
   return address ? askable(plain(address), base)?.href : undefined;
 }
 
+/** The address as it is meant: some pages name a picture inside the address of one that resizes it. */
+function meant(address: string): string {
+  try {
+    const { pathname } = new URL(address);
+    return decodeURIComponent(decodeURIComponent(pathname));
+  } catch {
+    return address;
+  }
+}
+
+/** Whether a picture's address says that it is the site's own sign, and not what is on the page. */
+export const isSign = (address: string): boolean => {
+  const name = meant(address).split("/").pop() ?? "";
+  return /(?:^|[^a-z])(?:logo|logotype|favicon|icon|placeholder)s?(?:[^a-z]|$)/i.test(name);
+};
+
+/** Whether the site led to another page than the one asked for: its consent, sign-in or first page. */
+export const isAside = (asked: URL, got: URL): boolean =>
+  /^(?:consent|guce|login|signin|accounts?)\./i.test(got.hostname) ||
+  /(?:^|\/)(?:consent|collectconsent|sorry|login|signin|sign-in)(?:\/|$)/i.test(got.pathname) ||
+  (got.pathname === "/" && asked.pathname !== "/");
+
 /** What the page names, as soon as that part of it is here. */
 async function namedIn(answer: IncomingMessage, base: string): Promise<string | undefined> {
   let html = "";
@@ -180,6 +204,22 @@ async function namedIn(answer: IncomingMessage, base: string): Promise<string | 
       answer.destroy();
       return found;
     }
+  }
+  return undefined;
+}
+
+/** The picture of the site's first page: one that a page has in common with it says nothing of it. */
+async function frontOf(
+  { origin, pathname }: URL,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (pathname === "/") return undefined;
+  try {
+    const got = await answerOf(new URL(origin), signal);
+    if (got && /^text\/html/i.test(got.type)) return await namedIn(got.answer, got.url.href);
+    got?.answer.destroy();
+  } catch {
+    // A first page that does not answer tells nothing.
   }
   return undefined;
 }
@@ -198,8 +238,16 @@ export const pictureOfPage: PictureOf = async (address) => {
   try {
     let got = await answerOf(start, signal);
     if (got && /^text\/html|^application\/xhtml/i.test(got.type)) {
-      const named = await namedIn(got.answer, got.url.href);
-      got = named ? await answerOf(new URL(named), signal) : undefined;
+      const page = got.url;
+      if (isAside(start, page)) {
+        got.answer.destroy();
+        return undefined;
+      }
+      const named = await namedIn(got.answer, page.href);
+      if (!named || isSign(named)) return undefined;
+      const front = await frontOf(page, AbortSignal.any([signal, AbortSignal.timeout(FRONT_MS)]));
+      if (front && meant(front) === meant(named)) return undefined;
+      got = await answerOf(new URL(named), signal);
     }
     if (!got) return undefined;
     if (!/^image\//i.test(got.type)) {
