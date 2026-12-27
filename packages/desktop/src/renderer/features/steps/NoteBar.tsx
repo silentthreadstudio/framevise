@@ -23,7 +23,16 @@ import type { RoomClient } from "../../shared/engine/index.ts";
 import { type About, bringBack, isWhole, type Mark, writeMark } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
-import { counted, lacksPick, onYes, struck, waiting, wider, yesWords } from "./model.ts";
+import {
+  changeWords,
+  counted,
+  lacksPick,
+  onYes,
+  struck,
+  waiting,
+  wider,
+  yesWords,
+} from "./model.ts";
 import type { BarState } from "./use-pen.ts";
 
 /** How long "Sent" is there to be read. */
@@ -215,7 +224,7 @@ export function NoteBar(props: {
   const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
   const lacks = shown && lacksPick(step, shown.sheet, draft);
   const answers = turn === "answer" || turn === "change";
-  const news = turn === "elsewhere" || bar.news;
+  const news = turn === "elsewhere" || (turn === "answer" && bar.news);
   const plain = draft.earlier.length + marks.length === 0;
   // Before the first thing is shown he adds to his idea.
   const first = team && step === "intent" && !shown;
@@ -223,9 +232,14 @@ export function NoteBar(props: {
     ? "Add something"
     : team
       ? "Write to the team"
-      : plain
-        ? "Write a note"
-        : "Write";
+      : turn === "change" && plain
+        ? "Ask for one more change"
+        : plain
+          ? "Write a note"
+          : "Write";
+  /** The film ends with a yes, so with notes that wait only the change is offered. */
+  const film = step === "cut";
+  const owed = film ? waiting(draft) : marks.length;
   const send = (verdict: Verdict) => () => {
     setListed(false);
     bar.answer(verdict);
@@ -317,12 +331,17 @@ export function NoteBar(props: {
             </button>
           )}
           {list && <span className="bar-gap" />}
-          {answers && marks.length > 0 && (
-            <Button className="bar-change" disabled={off} onClick={send("changes")}>
-              Change this
+          {answers && owed > 0 && (
+            <Button
+              {...(film ? { variant: "decide" } : {})}
+              className="bar-change"
+              disabled={off}
+              onClick={send("changes")}
+            >
+              {film ? changeWords(owed) : "Change this"}
             </Button>
           )}
-          {turn === "answer" && shown && (
+          {turn === "answer" && shown && !(film && owed > 0) && (
             <Button
               variant="decide"
               className="bar-yes"

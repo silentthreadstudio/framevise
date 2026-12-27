@@ -134,6 +134,8 @@ module.exports = async ({ app, win }) => {
   await type("More flour in this light.");
   await key("Enter");
   await expect("!document.querySelector('.track-play')", "no player for pictures");
+  // A place is no pick: he takes one by its number.
+  await key("1", "1");
   await send("yes");
   same(
     await heard("looks"),

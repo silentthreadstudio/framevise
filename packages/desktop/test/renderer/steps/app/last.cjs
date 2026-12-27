@@ -57,8 +57,11 @@ module.exports = async ({ app, win }) => {
       const r = document.querySelectorAll(${JSON.stringify(selector)})[${i}].getBoundingClientRect();
       return { x: r.x, y: r.y, w: r.width, h: r.height };
     })()`);
+  const text = (selector) =>
+    js(`document.querySelector(${JSON.stringify(selector)}).textContent.trim()`);
   const spot = (at, x, y) => [at.x + at.w * x, at.y + at.h * y];
   const send = async (button) => {
+    await until(`document.querySelector('.bar-${button}:not(:disabled)')`, `the ${button} key`);
     await js(`document.querySelector('.bar-${button}').click()`);
     await until("document.querySelector('#said')", "the answer sent");
   };
@@ -232,6 +235,106 @@ module.exports = async ({ app, win }) => {
     await until("document.querySelector('.watch video').paused", "a press stops it");
     await send("yes");
     same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
+  };
+
+  parts.film = async () => {
+    await make("versions");
+    await opened("post", "cut");
+    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    await both("film-first");
+    // With a note, even a half-written one, the film cannot be ended by accident.
+    const picture = await box(".frame");
+    await key("ArrowRight", undefined, true);
+    await drag(spot(picture, 0.25, 0.25), spot(picture, 0.75, 0.5));
+    await until("document.activeElement.matches('.bar-text')", "a note on the film");
+    await type("Too dark.");
+    await expect("!document.querySelector('.bar-yes')", "no yes while he writes");
+    await key("Enter");
+    same(await text(".bar-change"), "Make this change", "one note, one button");
+    await key("ArrowRight", undefined, true);
+    await key("T", "T");
+    await type("oo still.");
+    await key("Enter");
+    same(await text(".bar-change"), "Make these 2 changes", "two notes, one button");
+    await expect("!document.querySelector('.bar-yes')", "no yes with notes");
+    await both("film-noted");
+    await send("change");
+    same((await heard("post"))[0], "Film: change this, in the app.", "the changes of the film");
+    // While it is made again he sees the round he wrote on.
+    await until(
+      "document.body.innerText.includes('Nobody works on your film now')",
+      "his answer is there",
+    );
+    await until("document.querySelector('.track-play:not(:disabled)')", "his last round");
+    await both("film-again");
+
+    // Two rounds: a thing he asked for plays at its second in both.
+    await make("film");
+    await opened("whole", "cut");
+    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    await both("film-second");
+    await js("document.querySelectorAll('.asked button')[1].click()");
+    await until(
+      "document.querySelectorAll('.watch video').length === 2 && [...document.querySelectorAll('.watch video')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
+      "both rounds play from there",
+    );
+    await apart("two rounds, asked for", 50);
+    await key(" ", " ");
+    await stopped();
+    await pause(200);
+    const at = Number(await js("document.querySelector('.track-now').dataset.frame"));
+    same(await numbers(), [at, at], "both rounds on the same picture");
+    await both("film-both");
+    await key("0", "0");
+    await until("document.querySelectorAll('.looks > li:not([hidden])').length === 1", "one round");
+    await expect(
+      `document.querySelector('.track-now').dataset.frame === '${at}'`,
+      "the same second",
+    );
+    await both("film-round");
+    const wide = await box(".looks > li:not([hidden]) .frame");
+    await drag(spot(wide, 0.5, 0.25), spot(wide, 0.75, 0.5));
+    await until("document.activeElement.matches('.bar-text')", "a note on this round");
+    await type("Warmer, less white.");
+    await key("Enter");
+    await send("change");
+    same((await heard("whole"))[0], "Film: change this, in the app.", "a change of round 2");
+
+    // The third round has its yes: the files stand beside the film.
+    await make("film-last");
+    await until("document.querySelector('.bar-yes:not(:disabled)')", "round 3");
+    await send("yes");
+    const files = "document.querySelectorAll('.card .card-key').length === 3";
+    await until(files, "both files and the line of the song");
+    await opened("whole", "cut");
+    await until(files, "they stay");
+    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
+    await both("film-done-wide");
+    await make("finish");
+    await opened("post", "cut");
+    await send("yes");
+    await until("document.querySelector('.film-room > .phone-copy .card-key')", "the phone copy");
+    await until("document.querySelector('.phone-copy video').readyState >= 2", "its picture");
+    await both("film-done");
+    // He may still write: then only the change can be sent.
+    await key("T", "T");
+    await type("oo dark here.");
+    await key("Enter");
+    same(await text(".bar-change"), "Make this change", "one more change");
+    await expect("!document.querySelector('.bar-yes')", "no second yes");
+
+    await make("wait");
+    await go(
+      "wait.cut",
+      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('progress')?.value > 0 && document.querySelector('.track-play:not(:disabled)')",
+    );
+    await both("film-wait");
+    if (process.env.SHOTS) {
+      // Known only once the speed was steady for a while.
+      await pause(30_000);
+      await until("document.body.innerText.includes(' left')", "the time that is left");
+      await both("film-wait-left");
+    }
   };
 
   for (const [name, walk] of Object.entries(parts)) if (!PART || PART === name) await walk();

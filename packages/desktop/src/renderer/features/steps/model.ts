@@ -161,6 +161,8 @@ export function pickOf(sheet: Sheet, draft: Draft): string | undefined {
 
 /** Why a yes cannot be given yet: what he sees in its place. */
 export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
+  // Notes on an earlier round were never sent: a yes would lose them.
+  if (step === "cut" && draft.earlier.length > 0) return "Use or delete your notes first";
   if (!sheet.answers || pickOf(sheet, draft) || saysElse(draft)) return undefined;
   // What is seen side by side is chosen by its picture: words alone leave open which one.
   if (step === "looks" || step === "moment") return "Pick one first";
@@ -183,6 +185,10 @@ export const askedFor = ({ decisions }: RoomFilmResponse, gateId: string): Decis
   decisions.findLast((one) => one.gate_id === gateId && one.decision.verdict === "changes")
     ?.decision;
 
+/** The words on the one button of the film while notes wait. */
+export const changeWords = (n: number) =>
+  n === 1 ? "Make this change" : `Make these ${n} changes`;
+
 /** The words on the yes: which one, and what goes with it. */
 export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
   const at = sheet.answers?.findIndex(({ id }) => id === pickOf(sheet, draft)) ?? -1;
@@ -201,6 +207,7 @@ export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
     ...(at < 0 || !which ? [] : [which]),
     ...(along.length > 0 ? [`with ${along.join(" and ")}`] : []),
   ];
+  if (step === "cut") return "Yes, it is done";
   if (parts.length === 0) {
     // The first yes that sets the team to making something.
     if (step === "explore") parts.push("plan the film");

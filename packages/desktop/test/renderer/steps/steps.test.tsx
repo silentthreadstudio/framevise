@@ -5,6 +5,7 @@ import { FilmList } from "../../../src/renderer/features/films/index.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
+  changeWords,
   kindOf,
   lacksPick,
   onYes,
@@ -248,6 +249,12 @@ describe("the rules", () => {
     expect(yes({})).toBe("Yes, go on");
     const ways = { ...three, answers: three.answers?.map((one) => ({ ...one, file: "a.svg" })) };
     expect(yesWords("intent", ways, draft({ pick: "b" }))).toBe("Yes, this one");
+    // The film ends with a yes: with notes there is none, and words from before are not lost.
+    expect(yesWords("cut", { say: "", file: "film.mp4" }, draft())).toBe("Yes, it is done");
+    expect([changeWords(1), changeWords(4)]).toEqual(["Make this change", "Make these 4 changes"]);
+    expect(
+      lacksPick("cut", { say: "" }, draft({ earlier: [{ key: "e", text: "Lower." }] })),
+    ).toBeDefined();
     expect(yesWords("looks", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     const changed = { ...whole("Tall"), was: "Wide" };
     expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
@@ -482,10 +489,34 @@ describe("what is watched", () => {
 
   test("the film offers the round before, and no word of how it is made", () => {
     const sheet = { say: "The whole film.", file: "film.mp4" };
-    const html = read(page("plan.cut", watched("cut", sheet, true)));
-    expect(html).toContain("Round 1 Round 2");
+    const asked = [
+      { time: 1, what: "Less to read", done: true },
+      { time: 2, what: "Lighter honey", done: false, why: "Lighter looked like plastic." },
+    ];
+    const html = read(page("plan.cut", watched("cut", { ...sheet, asked }, true)));
+    expect(html).toContain("Round 1 Round 2 Both");
+    expect(html).toContain("You asked for 0:01 Less to read Done");
+    expect(html).toContain("0:02 Lighter honey Not done Lighter looked like plastic.");
+    expect(html).toContain("Yes, it is done");
     expect(html).not.toMatch(trade);
     expect(read(page("plan.cut", watched("cut", sheet)))).not.toContain("Round 1");
+  });
+
+  test("while the film is made he reads its seconds, and the time only when it is known", () => {
+    const making = (more: object) => {
+      const detail = watched("cut", { say: "", file: "film.mp4" });
+      detail.gates.pop();
+      detail.work = { director: "working", helpers: [], files: [], ...more };
+      return read(page("plan.cut", detail));
+    };
+    const html = making({ making: { seconds: 26, of: 42 } });
+    expect(html).toContain("Your film is being made 26 of 42 seconds ready Until then");
+    expect(html).toContain("Write to the team");
+    expect(making({ making: { seconds: 26, of: 42, left: 890 } })).toContain(
+      "ready About 15 minutes left",
+    );
+    expect(making({})).not.toContain("ready");
+    expect(making({})).not.toMatch(trade);
   });
 
   test("after the last yes it takes notes and a change, and no second yes", () => {
@@ -496,11 +527,17 @@ describe("what is watched", () => {
     const decision: Decision = { verdict: "approve", at: "2026-12-20T19:42:10.000Z", from: "app" };
     detail.gates[at] = { ...row, gate: { gate_id, stage, status: "decided", decision } };
     detail.stage = null;
+    detail.finished = {
+      folder: "~/Movies/bread/finished",
+      film: { path: "finished/Bread.mp4", bytes: 90e6, seconds: 42 },
+      phone: { path: "finished/Bread, small.mp4", bytes: 8.2e6 },
+    };
     const html = page("plan.cut", detail);
-    expect(read(html)).toContain("The film is finished");
+    expect(read(html)).toContain("Your film is done You can still ask for one more change.");
+    expect(read(html)).toContain("Bread.mp4 42 seconds, in your Movies folder Show in Finder");
+    expect(read(html)).toContain("Small copy for the phone 8 MB, easy to send Show in Finder");
     expect(read(html)).toContain("You said yes in the app");
-    expect(read(html)).toContain("Drag on the picture to mark a place.");
-    expect(read(html)).toContain("Write a note");
+    expect(read(html)).toContain("Ask for one more change");
     expect(html).not.toContain("bar-yes");
   });
 });

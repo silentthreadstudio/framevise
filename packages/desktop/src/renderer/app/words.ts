@@ -60,6 +60,12 @@ export function agentLine(
   if (status === "silent") return { words: "framevise is not answering", tone: "still" };
   const jobs = films.flatMap((film) => film.job ?? []);
   const job = jobs.find((j) => j.status === "running") ?? jobs[0];
+  const film = films.find((one) => one.job === job);
+  // The film's page counts its seconds, which are not the job's percent.
+  const last = film?.steps && film.approvals.done === film.approvals.of - 1;
+  if (last && job?.kind === "page-film" && job.status === "running") {
+    return { words: "The film is being made", tone: "agent" };
+  }
   if (job) return jobLine(job);
   const waiting = films.filter((film) => film.gate);
   if (waiting.length > 0) {

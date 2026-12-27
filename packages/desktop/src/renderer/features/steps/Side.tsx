@@ -64,6 +64,8 @@ export function Side(props: {
   instead?: ReactNode;
   /** Says what he asked for last time, where the step does not. */
   asks?: boolean;
+  /** Says how he answered, over it all, where the step does not. */
+  said?: boolean;
   children?: ReactNode;
 }) {
   const { page, of, heading, instead, children } = props;
@@ -76,7 +78,7 @@ export function Side(props: {
     <div className="pane judge">
       <SkipToAnswer />
       <Told stale={page.stale} failed={of.failed} onRetry={page.onRetry} online={online} />
-      {decision && (
+      {decision && props.said !== false && (
         <Said
           decision={decision}
           picked={picked}
@@ -129,6 +131,7 @@ export function Versions(props: {
         <li key={id}>
           <button
             type="button"
+            className="version"
             id={pickId(id)}
             aria-pressed={picked === id}
             aria-keyshortcuts={String(i + 1)}

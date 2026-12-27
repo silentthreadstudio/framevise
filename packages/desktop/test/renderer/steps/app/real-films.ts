@@ -196,6 +196,13 @@ async function upright(slug: string, title: string, w: number, h: number) {
 
 const FILM = { seconds: 12, tint: WARM, notes: [110, 165] as [number, number], full: 24 };
 
+const ASKED = [
+  { time: 2, what: "Show the street longer", done: true },
+  { time: 8.1, what: "Softer light on the crust", done: true },
+  { time: 10, what: "A louder ending", done: false, why: "Louder sounded like an alarm." },
+];
+const CREDIT = "A Night at the Oven, an invented song, CC BY 4.0";
+
 const make: Record<string, () => Promise<unknown>> = {
   // A film whose first step waits, and one at its table.
   words: async () => {
@@ -265,18 +272,42 @@ const make: Record<string, () => Promise<unknown>> = {
     });
     await one.decide("cut", { verdict: "changes", note: "Almost. The crust needs more time." });
     one.clip("film/film.mp4", { ...FILM, w: 1920, h: 1080, light: [8, 1.5] });
-    await one.show("cut", cut({ say: "The crust now takes a second and a half to light up." }));
+    await one.show("cut", cut({ say: "The crust takes more time now.", asked: ASKED }));
+  },
+  // Its third round, which takes the yes.
+  "film-last": async () => {
+    const asked = [{ time: 8.1, what: "Warmer, less white", done: true }];
+    await film("whole").show("cut", cut({ say: "The light is warmer.", asked, credit: CREDIT }));
+  },
+  // A film whose pictures are still being drawn, slowly, by a real page.
+  wait: async () => {
+    const one = await upright("wait", "Bread", 720, 1280);
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.put(
+      "film/index.html",
+      '<body style="margin:0;background:#1d1410"><script>window.ready = true; window.draw = (t) => {' +
+        " const from = performance.now(); while (performance.now() - from < 120);" +
+        " document.body.style.background = 'hsl(' + t * 8 + ' 60% 20%)'; };</script></body>",
+    );
+    await engine.makeClip({
+      ...{ film: one.dir, folder: one.dir, page: "film/index.html", out: "film/film.mp4" },
+      ...{ from: 0, to: 42 },
+    });
   },
   // An upright film that is finished, and its second version.
   versions: async () => {
     const one = await upright("post", "Bread, the post", 720, 1280);
     await one.decide("looks", { verdict: "approve", pick: "warm" });
     one.clip("film/film.mp4", { ...FILM, w: 1080, h: 1920, light: [8, 1] });
-    await one.show("cut", cut());
+    await one.show("cut", cut({ credit: CREDIT }));
   },
   // What came of a change to the finished film, and then a second version of it.
   finish: async () => {
-    await film("post").show("cut", cut({ say: "The first second is lighter now." }));
+    const asked = [{ time: 1, what: "Lighter", done: true }];
+    await film("post").show(
+      "cut",
+      cut({ say: "The first second is lighter now.", asked, credit: CREDIT }),
+    );
   },
   "second-version": () => film("post-2").begin("post"),
 };

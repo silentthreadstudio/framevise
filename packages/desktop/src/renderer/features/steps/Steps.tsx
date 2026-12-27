@@ -27,7 +27,9 @@ import {
   ToTheTeam,
   useHeading,
 } from "./Around.tsx";
+import { BeingMade } from "./BeingMade.tsx";
 import { Choices } from "./Choices.tsx";
+import { Film } from "./Film.tsx";
 import { Found } from "./Found.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
@@ -48,7 +50,6 @@ import { PlanPage } from "./PlanPage.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import { type Pen, usePen } from "./use-pen.ts";
-import { type Before as BeforeRound, Watch } from "./Watch.tsx";
 
 /** How often the first sketches are looked for. */
 const LOOK_MS = 3_000;
@@ -149,7 +150,10 @@ export function StepView(props: StepViewProps) {
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
-  const Judged = { looks: Look, moment: Moment }[step as string];
+  const Judged = { looks: Look, moment: Moment, cut: Film }[step as string];
+  /** Not yet shown, or sent back. */
+  const making =
+    step === "cut" && detail.stage === step && (!sheet || row?.gate.status === "decided");
   const two =
     step === "intent" ? (here ? sheet && isPaned(sheet) : detail.stage === step) : Judged && sheet;
   // Read at the top, whatever film or step was on screen before.
@@ -182,8 +186,6 @@ export function StepView(props: StepViewProps) {
     size.observe(at);
     return () => size.disconnect();
   }, []);
-  /** Where the player stands, over the bar. */
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   pen.chosen.current = undefined;
   return (
     <div
@@ -191,9 +193,11 @@ export function StepView(props: StepViewProps) {
       className="step"
       data-step={step}
       data-film={detail.film}
-      data-two={two ? "" : undefined}
+      data-two={two || making ? "" : undefined}
     >
-      {two ? (
+      {making ? (
+        <BeingMade {...props} detail={detail} pen={pen} />
+      ) : two ? (
         here && Judged ? (
           <Judged
             key={here.submission?.shown?.round}
@@ -206,15 +210,7 @@ export function StepView(props: StepViewProps) {
           <Making {...props} detail={detail} />
         )
       ) : here ? (
-        <Step
-          {...props}
-          detail={detail}
-          row={here}
-          draft={draft}
-          update={update}
-          pen={pen}
-          slot={slot}
-        />
+        <Step {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
       ) : (
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
           <p>It is being made, and opens here by itself once there is something to see.</p>
@@ -223,7 +219,6 @@ export function StepView(props: StepViewProps) {
         </Waiting>
       )}
       <div className="step-foot" ref={foot}>
-        <div ref={setSlot} />
         {bar && (
           <NoteBar
             bar={bar}
@@ -245,11 +240,10 @@ function Step(
     draft: Draft;
     update: Update;
     pen: Pen;
-    slot: HTMLElement | null;
   },
 ) {
   const { gateId, step, title, detail, client, online, version, row, onOpen, onRetry } = props;
-  const { draft, update, pen, slot } = props;
+  const { draft, update, pen } = props;
   const { film } = detail;
   const { gate, submission } = row;
   const shown = submission?.shown;
@@ -265,8 +259,6 @@ function Step(
   const table = read.text === undefined ? undefined : firstTable(read.text);
   const rows = table?.rows ?? [];
 
-  /** The film has its last yes. A change still opens it again, until something new is shown. */
-  const finished = step === "cut" && detail.stage === null && decision?.verdict === "approve";
   const round = shown?.round;
   // A new version of the step: its question is where reading starts again.
   const heading = useHeading(round);
@@ -286,13 +278,6 @@ function Step(
   const before = mine.filter(({ where }) => (where.at?.round ?? round) === (round ?? 1) - 1);
   /** With no picture and no page, his words are what was made: they are read on paper. */
   const paper = !shown || (answers.length === 0 && !page && !sheet.file);
-  const watched = shown && isWatched(step);
-  const earlier = (step === "cut" ? (row.earlier ?? []) : []).flatMap(
-    ({ files: list, shown: was }): BeforeRound[] =>
-      was?.sheet.file
-        ? [{ round: was.round, path: was.sheet.file, files: { files: list, media: was.media } }]
-        : [],
-  );
   const failed = [...loads.values()].some((load) => load !== "ready" && load !== "unchecked");
 
   return (
@@ -308,13 +293,7 @@ function Step(
       <header className="step-head">
         {round !== undefined && round > 1 && <p className="step-round">Round {round}</p>}
         <h1 ref={heading} tabIndex={-1} dir="auto">
-          {finished
-            ? "The film is finished"
-            : shown
-              ? question(step, sheet)
-              : decision
-                ? answered(decision)
-                : STEP_NAMES[step]}
+          {shown ? question(step, sheet) : decision ? answered(decision) : STEP_NAMES[step]}
         </h1>
         {decision && (
           <Said decision={decision} picked={picked} notes={now} place={(note) => place(note.where)}>
@@ -337,7 +316,6 @@ function Step(
             <strong>The Director is not sure:</strong> {sheet.weak}
           </p>
         )}
-        {sheet.alsoMoment && <p>Your pick settles two things: the look, and the big moment.</p>}
       </header>
       {shown && paper && (
         <Paper>
@@ -355,25 +333,7 @@ function Step(
           <Markdown text={sheet.say} rich />
         </Paper>
       )}
-      {watched && (
-        <Watch
-          // Another round is another set of clips, seen from its start.
-          key={round}
-          step={step}
-          round={shown.round}
-          answers={answers}
-          film={sheet.file}
-          files={files}
-          source={source}
-          earlier={earlier}
-          picked={pick}
-          onPick={onPick}
-          pen={pen}
-          notes={mine}
-          foot={slot}
-        />
-      )}
-      {answers.length > 0 && !watched && (
+      {answers.length > 0 && (
         <Choices
           step={step}
           answers={answers}
