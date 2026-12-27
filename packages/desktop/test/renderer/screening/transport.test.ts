@@ -14,7 +14,7 @@ function fake() {
   let time = 0;
   const video = {
     duration: 10,
-    paused: true,
+    paused: true as boolean,
     seeking: false,
     readyState: 4,
     get currentTime() {
@@ -170,4 +170,20 @@ test("a rate learnt before anything is on screen seeks again at that rate", () =
   transport.attach(video);
   transport.attach(video, 75, 25);
   expect(sought.at(-1)).toBe(0.5 / 25);
+});
+
+test("a file that is ready only once it plays still goes to the frame it is stopped on", () => {
+  const { video, sought, present } = fake();
+  const events = new Map<string, () => void>();
+  video.addEventListener = (type: string, listener: () => void) => events.set(type, listener);
+  const transport = createTransport(30);
+  transport.attach(video, 300);
+  present(0);
+  transport.play();
+  video.paused = false;
+  events.get("loadeddata")?.();
+  present(41);
+  video.paused = true;
+  transport.go(40);
+  expect(sought.at(-1)).toBe(40.5 / 30);
 });
