@@ -28,6 +28,9 @@ export const inSteps = (stages: readonly string[]): boolean => stages.join() ===
 /** Words over several lines with something on them to read. */
 const Words = z.string().max(8_000).regex(VISIBLE, "must have a visible character");
 
+/** A colour as a page writes it: #1f35f2. */
+const Colour = z.string().regex(/^#[0-9a-f]{6}$/i, "must be a colour such as #1f35f2");
+
 /** One of the answers the user picks from. */
 export const SheetAnswer = z.strictObject({
   id: Slug,
@@ -36,8 +39,14 @@ export const SheetAnswer = z.strictObject({
   line: TextLine.optional(),
   /** Its picture or clip. */
   file: FilePath.optional(),
-  /** The one the Director would take, on Intent's question: it is chosen until he takes another. */
+  /**
+   * The one the Director would take. On Intent's question it is chosen until he takes another; where
+   * he picks by eye it is only said.
+   */
   suggested: z.literal(true).optional(),
+  /** Look: its colours, the most used first, and a picture of its letters. */
+  colours: z.array(Colour).min(2).max(8).optional(),
+  letters: FilePath.optional(),
 });
 export type SheetAnswer = z.infer<typeof SheetAnswer>;
 

@@ -195,3 +195,22 @@ test("what was tried in Explore is made there, shown beside the words, and misse
     ],
   );
 });
+
+test("a look has its colours and a picture of its letters, and one of them is suggested", async () => {
+  for (const step of ["intent", "explore", "plan"] as const) await r.through(step);
+  const look = (id: string, more = {}) => ({
+    ...{ id, title: `Look ${id}`, line: "One line.", file: `tests/${id}.png` },
+    ...more,
+  });
+  r.put("tests/letters.png", png(40));
+  const a = { colours: ["#1f35f2", "#fbf0dc"], letters: "tests/letters.png", suggested: true };
+  const { shown } = await r.show("looks", { answers: [look("a", a), look("b")] });
+  const [first, second] = shown.sheet.answers ?? [];
+  assert.deepEqual([first?.colours, first?.suggested], [a.colours, true]);
+  assert.equal(first?.letters, "shown/looks/1/a-letters.png");
+  assert.ok(shown.media.some(({ path }) => path === first?.letters));
+  assert.equal(second?.colours, undefined);
+  const wrong = [look("a", { ...a, colors: a.colours }), look("b", a)];
+  const said = await refusal(r.show("looks", { answers: wrong }));
+  assert.match(said, /no "colors"\. Write: "colours": \["#1f35f2","#fbf0dc"\]/);
+});

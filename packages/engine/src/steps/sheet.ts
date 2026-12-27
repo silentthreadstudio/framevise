@@ -63,6 +63,11 @@ const MEANT: Record<string, string> = {
   values: "others",
   sound: "file",
   name: "title",
+  colors: "colours",
+  palette: "colours",
+  font: "letters",
+  fonts: "letters",
+  type: "letters",
 };
 
 const short = (value: unknown) => {
@@ -170,7 +175,7 @@ function faults(raw: Json, issue: Issue): Miss[] {
 
 /** What one thing in a list may hold. */
 const INSIDE: Record<string, readonly string[]> = {
-  answers: ["id", "title", "line", "file", "suggested"],
+  answers: ["id", "title", "line", "file", "suggested", "colours", "letters"],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
@@ -234,6 +239,12 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return "voice";
     case "suggested":
       return true;
+    case "colours": {
+      const found = JSON.stringify(value ?? "").match(/#[0-9a-f]{6}\b/gi) ?? [];
+      return found.length > 1 ? found.slice(0, 8) : ["#1f35f2", "#fbf0dc"];
+    }
+    case "letters":
+      return "tests/letters-a.png";
     case "rows":
       return Array.isArray(value) && value.length > 0
         ? value.slice(0, 6)
@@ -355,10 +366,22 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     }
   }
   const ways = step === "intent" && answers.length > 1 && answers.some((a) => a.file);
+  const byEye = step === "looks" || step === "moment";
+  if (byEye && answers.filter((a) => a.suggested).length > 1) {
+    misses.push({
+      message: 'Only one answer has "suggested": the one you would take. Take the others out.',
+    });
+  }
   for (const [i, a] of answers.entries()) {
-    if (step !== "intent" && a.suggested) {
+    if (step !== "intent" && !byEye && a.suggested) {
       misses.push({
-        message: `In "answers", number ${i + 1}: "suggested" belongs to Intent's question. Take it out.`,
+        message: `In "answers", number ${i + 1}: "suggested" does not belong to ${STEP_NAMES[step]}. Take it out.`,
+      });
+    }
+    for (const field of ["colours", "letters"] as const) {
+      if (step === "looks" || a[field] === undefined) continue;
+      misses.push({
+        message: `In "answers", number ${i + 1}: "${field}" belongs to Look, not to ${STEP_NAMES[step]}: take it out.`,
       });
     }
     if (a.line === undefined && (step !== "intent" || ways)) {
@@ -367,7 +390,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       );
     }
   }
-  const needsFile = ways || step === "looks" || step === "moment";
+  const needsFile = ways || byEye;
   for (const [i, a] of needsFile ? answers.entries() : []) {
     if (a.file !== undefined) continue;
     const ext = step === "moment" ? "mp4" : "png";

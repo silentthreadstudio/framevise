@@ -92,6 +92,16 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
           ]
         : [],
     ),
+    ...(sheet.answers ?? []).flatMap(({ id, title, letters }) =>
+      letters
+        ? [
+            {
+              ...{ file: letters, as: `${id}-letters`, kinds: ["picture"] as const },
+              of: `The letters of "${title}"`,
+            },
+          ]
+        : [],
+    ),
     ...(sheet.pictures ?? []).map(({ file, title }, i) => ({
       ...{ file, as: `picture-${i + 1}`, kinds: ["picture", "clip"] as const, ...LATE },
       of: `The picture ${i + 1}, "${title}"`,
@@ -266,7 +276,14 @@ function named(sheet: Sheet, copies: ReadonlyMap<string, string>): Sheet {
     item.file === undefined ? item : { ...item, file: copies.get(item.file) ?? item.file };
   return {
     ...copied(sheet),
-    ...(sheet.answers ? { answers: sheet.answers.map(copied) } : {}),
+    ...(sheet.answers
+      ? {
+          answers: sheet.answers.map((a) => ({
+            ...copied(a),
+            ...(a.letters ? { letters: copies.get(a.letters) ?? a.letters } : {}),
+          })),
+        }
+      : {}),
     ...(sheet.found ? { found: sheet.found.map(copied) } : {}),
     ...(sheet.pictures ? { pictures: sheet.pictures.map(copied) } : {}),
     ...(sheet.rows
