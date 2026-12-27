@@ -98,7 +98,11 @@ describe("a sheet that cannot be shown", () => {
     ],
     ["a comma too many", '{ "say": "x",\n "ask": "Which?",\n}', 'Line 2 is not JSON. Write: "ask"'],
     ["a shape of its own", '{ "say": "x", "format": "16:9" }', 'Write: "format": "16x9"'],
-    ["one reading", '{"say":"x","answers":[{"id":"a","title":"t","line":"l"}]}', "three readings"],
+    [
+      "one reading",
+      '{"say":"x","answers":[{"id":"a","title":"t","line":"l"}]}',
+      "two or three ways",
+    ],
     [
       "an id with spaces",
       '{"say":"x","answers":[{"id":"The Old Man","title":"t","line":"l"}]}',
@@ -106,12 +110,15 @@ describe("a sheet that cannot be shown", () => {
     ],
     ["the field of another step", '{ "say": "x", "page": "plan.md" }', "belongs to Film Plan"],
     [
-      "a picture that is not there",
+      "a way without its picture",
       JSON.stringify({
         say: "x",
-        answers: ["a", "b", "c"].map((id) => ({ id, title: id, line: "l", file: `${id}.png` })),
+        answers: ["a", "b"].map((id) => ({
+          ...{ id, title: id, line: "l" },
+          ...(id === "a" ? { file: "a.png" } : {}),
+        })),
       }),
-      "a.png is not there",
+      'number 2: its picture is missing. Write: "file": "tried/b.png"',
     ],
   ] as const) {
     test(`with ${name} says what to write`, async () => {

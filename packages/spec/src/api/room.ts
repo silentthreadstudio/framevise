@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { ConceptCritic } from "../concept/concept.ts";
-import { Box, FilePath, FormatId, Slug } from "../film/common.ts";
+import { Box, FilePath, FormatId, Slug, TextLine } from "../film/common.ts";
 import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
@@ -306,6 +306,8 @@ export const RoomWork = z.strictObject({
    * the note waits until a conversation goes on with this film.
    */
   director: z.enum(["working", "resting", "away"]),
+  /** What the user wrote that the film began with, in his words. */
+  idea: z.string().min(1).optional(),
   /** Those of the open step alone, the last one called first. */
   helpers: z.array(RoomHelper).max(WORK_HELPERS_MAX),
   /** What the Director last wrote to the user in the chat, as Markdown, and when. */
@@ -355,6 +357,12 @@ export const RoomDecideRequest = z.strictObject({
   pick: Slug.optional(),
   /** On a new film: the round he saw, so that he approves nothing that was shown since. */
   round: z.int().positive().optional(),
+  /** On a new film: rows of its sheet, from 1, and which of their values he took instead. */
+  changes: z
+    .array(z.strictObject({ row: z.int().positive(), value: TextLine }))
+    .min(1)
+    .max(6)
+    .optional(),
 });
 export type RoomDecideRequest = z.infer<typeof RoomDecideRequest>;
 

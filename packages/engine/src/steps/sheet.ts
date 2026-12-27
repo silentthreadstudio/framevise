@@ -2,7 +2,15 @@
  * Reads `show/<step>.json` and says everything that is wrong with it at once, each fault with the
  * line to write in its place. It checks the sheet alone; the files it names are `shown.ts`'s.
  */
-import { FormatId, type Miss, Sheet, STEP_NAMES, type StepId, VISIBLE } from "@framevise/spec";
+import {
+  FormatId,
+  type Miss,
+  rowKind,
+  Sheet,
+  STEP_NAMES,
+  type StepId,
+  VISIBLE,
+} from "@framevise/spec";
 import { readFilmFile } from "../film/read.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { STEPS } from "./order.ts";
@@ -18,6 +26,8 @@ const FIELDS = Object.keys(Sheet.shape) as Field[];
 const OWN: Partial<Record<Field, readonly StepId[]>> = {
   answers: ["intent", "explore", "looks", "moment"],
   found: ["explore"],
+  pictures: ["intent"],
+  rows: ["intent"],
   title: ["intent"],
   format: ["intent"],
   page: ["plan"],
@@ -47,6 +57,11 @@ const MEANT: Record<string, string> = {
   image: "file",
   picture: "file",
   description: "line",
+  sketches: "pictures",
+  images: "pictures",
+  settings: "rows",
+  values: "others",
+  sound: "file",
   name: "title",
 };
 
@@ -137,7 +152,7 @@ function faults(raw: Json, issue: Issue): Miss[] {
     .slice(0, issue.code === "unrecognized_keys" ? undefined : -1)
     .reduce<unknown>((v, key) => (v as Json | undefined)?.[key], raw) as Json | undefined;
   if (issue.code === "unrecognized_keys") {
-    const known = inside ? (path[0] === "found" ? FOUND_FIELDS : ANSWER_FIELDS) : FIELDS;
+    const known = inside ? (INSIDE[path.length > 2 ? "others" : (path[0] ?? "")] ?? []) : FIELDS;
     return (issue.keys ?? []).map((key) => {
       const meant = near(key, known);
       return meant
@@ -153,8 +168,14 @@ function faults(raw: Json, issue: Issue): Miss[] {
   ];
 }
 
-const ANSWER_FIELDS = ["id", "title", "line", "file"];
-const FOUND_FIELDS = ["title", "line", "file", "source", "licence"];
+/** What one thing in a list may hold. */
+const INSIDE: Record<string, readonly string[]> = {
+  answers: ["id", "title", "line", "file", "suggested"],
+  found: ["title", "line", "file", "source", "licence"],
+  pictures: ["title", "file"],
+  rows: ["name", "value", "file", "others", "kind"],
+  others: ["value", "file"],
+};
 
 /** The field that `key` was meant for. */
 function near(key: string, known: readonly string[]): string | undefined {
@@ -205,6 +226,26 @@ function better(field: string, value: unknown, inside: boolean): unknown {
     }
     case "page":
       return "plan.md";
+    case "name":
+      return text ? oneLine(text).slice(0, 40) : "Length";
+    case "value":
+      return text ? oneLine(text).slice(0, 60) : "60 seconds";
+    case "kind":
+      return "voice";
+    case "suggested":
+      return true;
+    case "rows":
+      return Array.isArray(value) && value.length > 0
+        ? value.slice(0, 6)
+        : [{ name: "Length", value: "60 seconds" }];
+    case "others":
+      return Array.isArray(value) && value.length > 0
+        ? value.slice(0, 3)
+        : [{ value: "Another one" }];
+    case "pictures":
+      return Array.isArray(value) && value.length > 0
+        ? value.slice(0, 8)
+        : [{ title: "Beginning", file: "tried/beginning.png" }];
     case "alsoMoment":
       return value === "true";
     case "say":
@@ -235,21 +276,66 @@ function misplaced(raw: Json, step: StepId): Miss[] {
   });
 }
 
+/** What Intent shows: ways to choose from, each with its picture, or one question in words. */
+function intentFaults(sheet: Sheet): Miss[] {
+  const { answers = [], rows = [], pictures, ask, format } = sheet;
+  const misses: Miss[] = [];
+  const pictured = answers.some((a) => a.file);
+  const suggested = answers.filter((a) => a.suggested).length;
+  if (answers.length === 1) {
+    misses.push(
+      write(
+        "Intent shows two or three ways to choose from, or one question with two or three answers; here is one answer.",
+        `"answers": [${["a", "b", "c"].map((id) => example(id, `tried/${id}.png`)).join(", ")}]`,
+      ),
+    );
+  } else if (pictured) {
+    if (rows.length > 0 || pictures) {
+      misses.push({
+        message:
+          'With ways to choose from there is no film yet, so no "rows" and no "pictures": take them out.',
+      });
+    }
+    if (suggested > 0) {
+      misses.push({
+        message:
+          'A way is his to choose: take "suggested" out, and say in "say" which you would take.',
+      });
+    }
+  } else if (answers.length > 0 && suggested !== 1) {
+    misses.push({
+      message:
+        `Are these the answers to one question? Then ${suggested === 0 ? "one" : "only one"} of them has "suggested": true, the one you would take. ` +
+        `Are they ways to tell a raw idea? Then each has its picture, such as "file": "tried/${answers[0]?.id}.png".`,
+    });
+  } else if (answers.length > 0 && ask === undefined) {
+    misses.push(
+      write("The question to these answers is missing.", line("ask", "How should it end?")),
+    );
+  }
+  for (const [i, row] of rows.entries()) {
+    if (rowKind(row) !== "shape") continue;
+    if (format === undefined) {
+      misses.push(write("A row with the shape needs the film's format.", line("format", "16x9")));
+    }
+    if (row.others) {
+      misses.push({
+        message: `In "rows", number ${i + 1}: the app offers the shapes by itself. Take "others" out.`,
+      });
+    }
+  }
+  return misses;
+}
+
+const example = (id: string, file: string) =>
+  `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file ? `, "file": "${file}"` : ""} }`;
+
 /** How many answers a step takes, and what else it cannot be shown without. */
 function counts(sheet: Sheet, step: StepId): Miss[] {
   const { answers = [] } = sheet;
   const misses: Miss[] = [];
   const said = answers.length === 1 ? "one answer" : `${answers.length || "no"} answers`;
-  const one = (id: string, file: string) =>
-    `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file ? `, "file": "${file}"` : ""} }`;
-  if (step === "intent" && answers.length !== 0 && answers.length !== 3) {
-    misses.push(
-      write(
-        `Intent shows three readings, or none when the idea is clear; here ${answers.length === 1 ? "is" : "are"} ${said}.`,
-        `"answers": [${["a", "b", "c"].map((id) => one(id, `tests/${id}.png`)).join(", ")}]`,
-      ),
-    );
-  }
+  if (step === "intent") misses.push(...intentFaults(sheet));
   const several = step === "explore" || step === "looks" || step === "moment";
   if (several && answers.length < 2) {
     const ext = step === "moment" ? "mp4" : "png";
@@ -257,7 +343,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     misses.push(
       write(
         `${STEP_NAMES[step]} shows two or three answers to choose from; here ${answers.length === 1 ? "is" : "are"} ${said}.`,
-        `"answers": [${["a", "b"].map((id) => one(id, file(id))).join(", ")}]`,
+        `"answers": [${["a", "b"].map((id) => example(id, file(id))).join(", ")}]`,
       ),
     );
   }
@@ -268,7 +354,20 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       misses.push(write(`Two answers have the id "${id}".`, line("id", free)));
     }
   }
-  const needsFile = step === "intent" || step === "looks" || step === "moment";
+  const ways = step === "intent" && answers.length > 1 && answers.some((a) => a.file);
+  for (const [i, a] of answers.entries()) {
+    if (step !== "intent" && a.suggested) {
+      misses.push({
+        message: `In "answers", number ${i + 1}: "suggested" belongs to Intent's question. Take it out.`,
+      });
+    }
+    if (a.line === undefined && (step !== "intent" || ways)) {
+      misses.push(
+        write(`In "answers", number ${i + 1}: "line" is missing.`, line("line", "One sentence.")),
+      );
+    }
+  }
+  const needsFile = ways || step === "looks" || step === "moment";
   for (const [i, a] of needsFile ? answers.entries() : []) {
     if (a.file !== undefined) continue;
     const ext = step === "moment" ? "mp4" : "png";
@@ -276,7 +375,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     misses.push(
       write(
         `In "answers", number ${i + 1}: its ${what} is missing.`,
-        line("file", `tests/${a.id}.${ext}`),
+        line("file", `${ways ? "tried" : "tests"}/${a.id}.${ext}`),
       ),
     );
   }

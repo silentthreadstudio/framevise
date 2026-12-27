@@ -149,7 +149,10 @@ export function createRoom(options: RoomOptions): Handler {
           const before = submissions.flatMap(({ stage: { id, shown } }) =>
             id === gate.stage && shown ? [shown] : [],
           );
-          const earlier = before.slice(0, -1).map((shown) => shownFiles(film, shown));
+          // A round that was filled in is there more than once, the last time whole.
+          const earlier = before
+            .filter(({ round }, i) => i < before.length - 1 && before[i + 1]?.round !== round)
+            .map((shown) => shownFiles(film, shown));
           return {
             gate,
             ...(options ? { options } : {}),
@@ -180,10 +183,14 @@ export function createRoom(options: RoomOptions): Handler {
   };
 
   const decide = async (gateId: string, body: unknown): Promise<GateDecideResponse> => {
-    const { verdict, note, pick, round } = parseRecord(RoomDecideRequest, body, "decision");
+    const { verdict, note, pick, round, changes } = parseRecord(
+      RoomDecideRequest,
+      body,
+      "decision",
+    );
     const { steps, process } = films.byGate(gateId);
     const words = note?.trim() || undefined;
-    if (steps) return steps.decide(gateId, { verdict, note: words, pick, round });
+    if (steps) return steps.decide(gateId, { verdict, note: words, pick, round, changes });
     return process.decide(gateId, verdict, words, pick);
   };
 

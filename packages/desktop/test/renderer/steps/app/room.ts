@@ -150,8 +150,18 @@ async function answer(request: Request, path: string): Promise<Response | undefi
   const row = film?.answer.gates.find(({ gate }) => gate.gate_id === gateId);
   if (!film || !row) return undefined;
   // The round says what he looked at; it is no part of his answer.
-  const { round: _, ...answer } = RoomDecideRequest.parse(body);
-  const decision: Decision = { ...answer, at: at(), from: "app" };
+  const { round: _, changes, ...answer } = RoomDecideRequest.parse(body);
+  const rows = row.submission?.shown?.sheet.rows ?? [];
+  const decision: Decision = {
+    ...{ ...answer, at: at(), from: "app" },
+    ...(changes
+      ? {
+          changes: changes.map(({ row, value }) => ({
+            ...{ name: rows[row - 1]?.name ?? "", from: rows[row - 1]?.value ?? "", to: value },
+          })),
+        }
+      : {}),
+  };
   row.gate = { gate_id: gateId, stage: row.gate.stage, status: "decided", decision };
   film.answer.decisions.push({ gate_id: gateId, decision });
   if (answer.verdict === "approve") {

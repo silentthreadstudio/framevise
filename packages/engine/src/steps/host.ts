@@ -25,7 +25,7 @@ import type { Said, StepsFilm } from "./film.ts";
 import { STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
-import { fromTheUser } from "./words.ts";
+import { fromTheUser, ideaIn } from "./words.ts";
 import { helpersIn, workOf } from "./work.ts";
 
 /** A film that goes through the six steps. */
@@ -79,7 +79,13 @@ export function workIn(journal: Journal, memory: HostMemory, film: Film): RoomWo
   const step = film.steps?.now().step;
   if (!step) return undefined;
   const director = memory.team.director(film.slug);
-  return { director, ...workOf(journal.host(film.slug), step, film.dir, memory.seen) };
+  const rows = journal.host(film.slug);
+  const idea = rows.find(({ row }) => row.what === "idea")?.row;
+  return {
+    director,
+    ...(idea?.what === "idea" ? { idea: idea.text } : {}),
+    ...workOf(rows, step, film.dir, memory.seen),
+  };
 }
 
 /** All the user wrote in the conversations that lead `film`, oldest first. */
@@ -153,6 +159,11 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     if (kept) delete kept.makes;
     if (memory.led.get(session) === film.slug) return;
     journal.appendHost(film.slug, { session, what: "leads" });
+    const idea = ideaIn(kept?.said.map(({ text }) => text) ?? []);
+    if (idea && !journal.host(film.slug).some(({ row }) => row.what === "idea")) {
+      const text = idea.slice(0, WORK_TEXT_MAX);
+      journal.appendHost(film.slug, { session, what: "idea", text });
+    }
     memory.led.set(session, film.slug);
   };
 

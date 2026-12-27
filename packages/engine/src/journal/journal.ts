@@ -55,6 +55,8 @@ export type HostRow =
   | { session: string; what: "ended"; call?: string; helper?: string; at: string }
   /** What the Director last wrote to the user. */
   | { session: string; what: "told"; text: string; at: string }
+  /** What the user wrote that made the Director begin the film. */
+  | { session: string; what: "idea"; text: string }
   | { session: ""; what: "began" };
 
 export interface Journal {

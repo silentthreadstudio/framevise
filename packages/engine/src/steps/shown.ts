@@ -12,6 +12,7 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, extname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   type Miss,
   type Sheet,
@@ -66,7 +67,11 @@ interface Piece {
   kinds: readonly Kind[];
   /** Where the sheet names it, for a refusal. */
   of: string;
+  /** Its place is shown without it, until it is made. */
+  late?: true;
 }
+
+const LATE = { late: true } as const;
 
 /** Every file of the sheet, with what it has to be in this step. */
 function pieces(sheet: Sheet, step: StepId): Piece[] {
@@ -79,8 +84,29 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
   return [
     ...(sheet.answers ?? []).flatMap((a, i) =>
       a.file
-        ? [{ file: a.file, as: a.id, kinds: only, of: `The answer ${i + 1}, "${a.title}"` }]
+        ? [
+            {
+              ...{ file: a.file, as: a.id, kinds: only, of: `The answer ${i + 1}, "${a.title}"` },
+              ...(step === "intent" ? LATE : {}),
+            },
+          ]
         : [],
+    ),
+    ...(sheet.pictures ?? []).map(({ file, title }, i) => ({
+      ...{ file, as: `picture-${i + 1}`, kinds: ["picture", "clip"] as const, ...LATE },
+      of: `The picture ${i + 1}, "${title}"`,
+    })),
+    ...(sheet.rows ?? []).flatMap((row, i) =>
+      [row, ...(row.others ?? [])].flatMap(({ file, value }, n) =>
+        file
+          ? [
+              {
+                ...{ file, as: `row-${i + 1}-${n + 1}`, kinds: ["sound"] as const, ...LATE },
+                of: `The row "${row.name}", ${value}`,
+              },
+            ]
+          : [],
+      ),
     ),
     ...(sheet.found ?? []).flatMap((f, i) =>
       f.file
@@ -176,11 +202,20 @@ export async function copyShown(
         continue;
       }
       const from = filmPath(dir, file);
+      const path = `${folder}/${as}${ending}`;
       if (!statSync(from, { throwIfNoEntry: false })?.isFile()) {
-        misses.push({ message: `${of}: ${file} is not there. Make it, or write its right name.` });
+        if (piece.late) {
+          copies.set(file, path);
+          notes.push(
+            `${of}: ${file} is not there yet. The user sees its place; run framevise show again once it is made.`,
+          );
+        } else {
+          misses.push({
+            message: `${of}: ${file} is not there. Make it, or write its right name.`,
+          });
+        }
         continue;
       }
-      const path = `${folder}/${as}${ending}`;
       const to = filmPath(dir, path);
       mkdirSync(dirname(to), { recursive: true });
       copyFileSync(from, to, constants.COPYFILE_FICLONE);
@@ -211,15 +246,88 @@ export async function copyShown(
     rmSync(filmPath(dir, folder), { recursive: true, force: true });
     throw e;
   }
+  return { shown: { round, sheet: named(sheet, copies), media }, notes };
+}
+
+/** `sheet` with the copies in place of the files it names. */
+function named(sheet: Sheet, copies: ReadonlyMap<string, string>): Sheet {
   const copied = <T extends { file?: string | undefined }>(item: T): T =>
     item.file === undefined ? item : { ...item, file: copies.get(item.file) ?? item.file };
-  const kept: Sheet = {
+  return {
     ...copied(sheet),
     ...(sheet.answers ? { answers: sheet.answers.map(copied) } : {}),
     ...(sheet.found ? { found: sheet.found.map(copied) } : {}),
+    ...(sheet.pictures ? { pictures: sheet.pictures.map(copied) } : {}),
+    ...(sheet.rows
+      ? {
+          rows: sheet.rows.map((row) => ({
+            ...copied(row),
+            ...(row.others ? { others: row.others.map(copied) } : {}),
+          })),
+        }
+      : {}),
     ...(sheet.page ? { page: copies.get(sheet.page) ?? sheet.page } : {}),
   };
-  return { shown: { round, sheet: kept, media }, notes };
+}
+
+/**
+ * The same round with the pictures and sounds that were missing, when `sheet` differs in nothing
+ * else from what `last` showed; undefined when this is something new to look at.
+ */
+export async function fillShown(
+  dir: string,
+  step: StepId,
+  last: Shown,
+  sheet: Sheet,
+): Promise<{ shown: Shown; notes: string[] } | undefined> {
+  const folder = `shown/${step}/${last.round}`;
+  const all = pieces(sheet, step).map((piece) => ({
+    ...piece,
+    path: `${folder}/${piece.as}${extname(piece.file).toLowerCase()}`,
+  }));
+  const same = named(sheet, new Map(all.map(({ file, path }) => [file, path])));
+  if (!isDeepStrictEqual(same, last.sheet)) return undefined;
+  const bytes = (path: string) => {
+    const at = filmPath(dir, path);
+    return statSync(at, { throwIfNoEntry: false })?.isFile() ? readFileSync(at) : undefined;
+  };
+  // A file named twice is shown from the last of its copies.
+  const used = all.filter(({ file }, i) => all.findLastIndex((one) => one.file === file) === i);
+  const media: ShownMedia[] = [];
+  const notes: string[] = [];
+  const made: (typeof used)[number][] = [];
+  for (const piece of used) {
+    const now = bytes(piece.file);
+    if (last.media.some((m) => m.path === piece.path)) {
+      if (!now || !bytes(piece.path)?.equals(now)) return undefined;
+    } else if (now) made.push(piece);
+    else notes.push(`${piece.of}: ${piece.file} is not there yet.`);
+  }
+  if (made.length === 0) return undefined;
+  const misses: Miss[] = [];
+  for (const { file, path, of } of made) {
+    const kind = KINDS[extname(path)];
+    if (!kind) return undefined;
+    const to = filmPath(dir, path);
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(filmPath(dir, file), to, constants.COPYFILE_FICLONE);
+    const found = await measured(path, to, kind, (line) => notes.push(`${file}: ${line}`));
+    if (typeof found === "string")
+      misses.push({ message: `${of}: ${file} ${found}. Make it again.` });
+    else {
+      chmodSync(to, 0o444);
+      media.push(found);
+    }
+  }
+  if (misses.length > 0) {
+    for (const { path } of made) rmSync(filmPath(dir, path), { force: true });
+    throw new RefusalError({
+      error: "validation",
+      message: `${STEP_NAMES[step]} cannot be shown yet.`,
+      misses,
+    });
+  }
+  return { shown: { ...last, media: [...last.media, ...media] }, notes };
 }
 
 /** The sheet of a step that the user brought along: his page alone. */

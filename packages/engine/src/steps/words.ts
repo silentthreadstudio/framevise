@@ -16,6 +16,12 @@ export function fromTheUser(text: string): string | undefined {
   return /\S/.test(own) ? own.trimEnd() : undefined;
 }
 
+/** What a film began with: the last of `said` that is more than an "ok", without a command before it. */
+export function ideaIn(said: readonly string[]): string | undefined {
+  const bare = said.map((text) => text.replace(/^\s*\/[\w:-]+\s*/, "").trim()).filter(Boolean);
+  return bare.findLast((text) => text.split(/\s+/).length > 3) ?? bare.at(-1);
+}
+
 const APOSTROPHES = /['’‘‛`´ʼ′＇]/gu;
 /** Alphabets that write no space between words. */
 const UNSPACED =

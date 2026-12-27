@@ -32,9 +32,12 @@ const Words = z.string().max(8_000).regex(VISIBLE, "must have a visible characte
 export const SheetAnswer = z.strictObject({
   id: Slug,
   title: TextLine,
-  line: TextLine,
+  /** One sentence. Only an answer to Intent's question goes without. */
+  line: TextLine.optional(),
   /** Its picture or clip. */
   file: FilePath.optional(),
+  /** The one the Director would take, on Intent's question: it is chosen until he takes another. */
+  suggested: z.literal(true).optional(),
 });
 export type SheetAnswer = z.infer<typeof SheetAnswer>;
 
@@ -52,12 +55,40 @@ export const SheetFound = z.strictObject({
 });
 export type SheetFound = z.infer<typeof SheetFound>;
 
+/** A picture or a clip to look at beside the words: a sketch of the film, or something that inspires it. */
+export const SheetPicture = z.strictObject({ title: TextLine.max(40), file: FilePath });
+export type SheetPicture = z.infer<typeof SheetPicture>;
+
+/** What a row is, or could be; `file` is what it sounds like. */
+export const SheetValue = z.strictObject({
+  value: TextLine.max(60),
+  file: FilePath.optional(),
+});
+export type SheetValue = z.infer<typeof SheetValue>;
+
+/** The rows that the app draws a sign for. It offers other lengths and shapes by itself. */
+export const RowKind = z.enum(["length", "shape", "voice", "sound", "language"]);
+export type RowKind = z.infer<typeof RowKind>;
+
+/** One thing the film is made with, which he can change with a press. */
+export const SheetRow = SheetValue.extend({
+  /** What it is about, where its name does not say so in English. */
+  kind: RowKind.optional(),
+  name: TextLine.max(40),
+  /** What it could be instead. */
+  others: z.array(SheetValue).min(1).max(3).optional(),
+});
+export type SheetRow = z.infer<typeof SheetRow>;
+
 /** The sheet of every step. The engine says which fields and how many answers a step takes. */
 export const Sheet = z.strictObject({
   /** What the user reads first, in plain words; Markdown. */
   say: Words,
   answers: z.array(SheetAnswer).max(3).optional(),
   found: z.array(SheetFound).max(40).optional(),
+  /** What he looks at beside the words, the first one large. */
+  pictures: z.array(SheetPicture).min(1).max(8).optional(),
+  rows: z.array(SheetRow).min(1).max(6).optional(),
   /** What the Director finds weak, with its second. */
   weak: Words.optional(),
   /** The one question. */
@@ -89,7 +120,8 @@ export type ShownMedia = z.infer<typeof ShownMedia>;
 
 /**
  * What a step showed the user in one round. Every path in it is of a copy in `shown/<step>/<n>/`,
- * so it stays as it was while the makers write on.
+ * so it stays as it was while the makers write on. A picture or a sound that was not made yet has its
+ * path and no `media`: it is copied there once the step is shown again with it.
  */
 export const Shown = z.strictObject({
   /** 1 for the first time the step is shown. */
@@ -106,9 +138,15 @@ export const NoteAt = z.strictObject({
   round: z.int().positive().optional(),
   /** The id of an answer. */
   answer: Slug.optional(),
-  /** A row of the film plan's table, from 1; its head is not counted. */
+  /** A row of the sheet, or of the film plan's table, from 1; its head is not counted. */
   row: z.int().positive().optional(),
+  /** The sheet's one question. */
+  ask: z.literal(true).optional(),
   /** While the team works: one of the pictures and clips it saved (`RoomWork.files`). */
   file: FilePath.optional(),
 });
 export type NoteAt = z.infer<typeof NoteAt>;
+
+/** A row that the user changed with his answer: what it was, and what it is now. */
+export const RowChange = z.strictObject({ name: TextLine, from: TextLine, to: TextLine });
+export type RowChange = z.infer<typeof RowChange>;

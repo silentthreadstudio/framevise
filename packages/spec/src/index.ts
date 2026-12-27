@@ -26,5 +26,6 @@ export * from "./schema.ts";
 export * from "./steps/commands.ts";
 export * from "./steps/host.ts";
 export * from "./steps/makers.ts";
+export * from "./steps/rows.ts";
 export * from "./steps/sheet.ts";
 export * from "./workers/workers.ts";

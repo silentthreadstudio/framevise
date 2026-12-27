@@ -30,11 +30,15 @@ export const STEPS: Record<StepId, StepOf> = {
   intent: {
     skill: "fv-intent",
     gets:
-      "what the video says, who tells it and what people understand; for a raw idea three " +
-      "readings, each with a quick picture",
+      "the film in one or two sentences, with quick grey pictures and what it is made with; for a " +
+      "raw idea up to three ways to choose from, each with a quick picture",
     who: ["fv-art-director"],
     jobs: PICTURE,
-    example: sheet('"title": "The film\'s name", "format": "9x16", "ask": "Is this it?"'),
+    example: sheet(
+      '"title": "The film\'s name", "format": "9x16", ' +
+        '"pictures": [{ "title": "Beginning", "file": "tried/beginning.png" }], ' +
+        '"rows": [{ "name": "Length", "value": "60 seconds" }]',
+    ),
   },
   explore: {
     skill: "fv-explore",
