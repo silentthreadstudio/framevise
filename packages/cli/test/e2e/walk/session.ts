@@ -110,6 +110,8 @@ export interface Film {
 export async function newFilm(session: Session, slug: string): Promise<Film> {
   const idea = join(FIXTURE, "idea.md");
   const args = ["new", slug, "--format", "9x16", "--idea", idea, "--dir", session.films, "--json"];
+  // Its fixture is of HyperFrames pages.
+  args.push("--pages", "hyperframes");
   const made = await framevise(args, session.films, session.home);
   assert.equal(made.code, 0, made.stdout + made.stderr);
   const { dir } = made.json as { dir: string };
