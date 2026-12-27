@@ -80,6 +80,7 @@ module.exports = async ({ app, win }) => {
     ["begun-drawn", "intent"],
     ["words", "intent"],
     ["ways", "explore"],
+    ["ways-tall", "explore"],
     ["looking", "explore"],
     ["plan", "plan"],
     ["again", "plan"],
@@ -350,6 +351,13 @@ module.exports = async ({ app, win }) => {
   await until(`${songs}.every((song) => song.paused)`, "it stops");
 
   // The films it could be: none is picked for him, and the table waits behind them.
+  // Words that need more than the window go up past the bar, with air between.
+  await opened("ways-tall", "explore");
+  await js("document.querySelector('.ways-room').scrollTo(0, 1e6)");
+  const air = await js(
+    "document.querySelector('.note-bar').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.answer-weak')].map((one) => one.getBoundingClientRect().bottom))",
+  );
+  if (air < 24) throw new Error(`${air} px between the last doubt and the bar`);
   await opened("ways", "explore");
   await expect(`${yes}.disabled`, "no film is picked for him");
   await press(".side-back");

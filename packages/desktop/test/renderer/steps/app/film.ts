@@ -445,6 +445,31 @@ const note = (id: string, text: string, where: Note["where"], reply?: string): N
 });
 
 /** A film whose table fills: two songs, a clip's picture, a test because of it, and a closed door. */
+/** Upright sketches of three films, with what they grew from and as many words as there may be. */
+function waysTall(before: Step): Film {
+  const from = ["window", "dough"];
+  const weak = "One photograph of a real street, and none of a dog at night.";
+  const answers = (ways.answers ?? []).map((one, i) => ({
+    ...{ ...one, from, weak },
+    file: ["a.svg", "b.svg", "c.svg"][i],
+  }));
+  const table = looking("ways-tall", before);
+  const one = film("ways-tall", "Thirty Hours", [
+    { ...before, sheet: { ...before.sheet, format: "9x16" }, decision: yes({ from: "app" }) },
+    {
+      step: "explore",
+      sheet: { say: ways.say, ask: ways.ask, answers },
+      files: pictures(720, 1280),
+      tall: true,
+    },
+  ]);
+  return {
+    ...one,
+    files: { ...table.files, ...one.files },
+    answer: { ...one.answer, table: table.answer.table },
+  };
+}
+
 function looking(slug: string, before: Step): Film {
   const one = film(slug, "Thirty Hours", [before]);
   const files: Put = {
@@ -643,6 +668,7 @@ export function films(sans: Uint8Array = new Uint8Array(1), mono = sans): Film[]
       { step: "plan", sheet: { ...plan, say: longWords.say }, files: { "plan.md": longPlan } },
     ]),
     film("ways", "Thirty Hours", [{ ...threeWide, decision: inApp }, waysStep]),
+    waysTall(threeWide),
     looking("looking", { ...threeWide, decision: inApp }),
     film("plan", "Thirty Hours", [
       { ...threeWide, decision: inApp },
