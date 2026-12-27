@@ -27,6 +27,8 @@ import { STAGE, type Staged, type Unlike } from "./stage.ts";
 
 /** Near-lossless (ADR 003): the film is packed once more, by ffmpeg, when it is put together. */
 const QUALITY = 14;
+/** A draft is packed once and thrown away: a third of the size, and still clear to look at. */
+const DRAFT_QUALITY = 24;
 /** Pictures asked for at a time: asked for one by one, each costs 17 ms more. */
 const TOGETHER = 10;
 /** How long the chip may take for one picture, ms: it needs a few. */
@@ -120,7 +122,7 @@ async function filmed(
   const packingMs = Math.min(PACKING_MS, (limits?.noPictureMs ?? PACKING_MS) / 2);
   const staged: Staged = {
     ...{ ...(draft ?? { w, h }), page: { w, h }, draft: draft !== undefined },
-    ...{ fps, quality: QUALITY, packingMs },
+    ...{ fps, quality: draft ? DRAFT_QUALITY : QUALITY, packingMs },
   };
   const stage = async () => {
     await browser.load(STAGE_PAGE);
