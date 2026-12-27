@@ -59,6 +59,8 @@ export interface Clips {
   heard: Item | undefined;
   /** Hears this one, or nothing when it is the one he hears. */
   onHear(item: Item): void;
+  /** Hears the one with this key. */
+  hear(key: string): void;
   /** Its picture or clip, with his marks. */
   picture(item: Item, over?: ReactNode): ReactNode;
   pins: readonly Pin[];
@@ -310,6 +312,10 @@ export function useClips(props: {
     ready: ready.size > 0,
     onHear: ({ key }) => {
       setQuiet(heard?.key === key);
+      setAsked(key);
+    },
+    hear: (key) => {
+      setQuiet(false);
       setAsked(key);
     },
     onPin: ({ note }) => {

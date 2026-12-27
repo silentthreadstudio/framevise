@@ -168,6 +168,20 @@ module.exports = async ({ app, win }) => {
     await apart("two clips from the start");
     await press(".hear", { nth: 1 });
     same(await js(sound), [false, true], "the other is heard");
+    await expect("!document.querySelector('.version[aria-pressed=true]')", "to hear is no pick");
+    // The one he picks is the one he hears, by a key, on the picture and in the list.
+    await key("1", "1");
+    same(await js(sound), [true, false], "a key picks, and is heard");
+    await press(".frame", { nth: 1, at: [0.5, 0.2] });
+    same(await js(sound), [false, true], "a press on the picture picks, and is heard");
+    await press(".hear");
+    same(await js(sound), [true, false], "the other is heard alone");
+    await expect(
+      "document.querySelectorAll('.version')[1].getAttribute('aria-pressed') === 'true'",
+      "the pick stays",
+    );
+    await press(".version", { nth: 1 });
+    same(await js(sound), [false, true], "his pick again, and it is heard");
     // A press on the line of time jumps to its second.
     const now = "Number(document.querySelector('.track-now').dataset.frame)";
     await drag(".track .tl-lane .tl-track", [0.8, 0.5], [0.8, 0.5]);
