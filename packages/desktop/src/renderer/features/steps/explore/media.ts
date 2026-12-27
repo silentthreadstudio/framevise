@@ -86,7 +86,11 @@ export function useSmall(source: Source, file: ThingFile, version: string, w: nu
 /** The bars of a sound, each from 0 to 1. */
 const BARS = 520;
 const waves = memory<number[]>();
-export function useWave(source: Source, file: ThingFile | undefined, version: string) {
+export function useWave(
+  source: Source,
+  file: Pick<ThingFile, "path"> | undefined,
+  version: string,
+) {
   const { client, film } = source;
   const key = file && `${film}/${file.path}@${version}`;
   const made = useMade(waves, key, async () => {

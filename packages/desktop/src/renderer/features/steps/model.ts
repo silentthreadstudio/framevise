@@ -9,7 +9,13 @@ import {
   STEP_NAMES,
   StepId,
 } from "@framevise/spec";
-import { type About, type Draft, isWhole, stampOf } from "../../shared/review/draft.ts";
+import {
+  type About,
+  type Draft,
+  isWhole,
+  orderChanges,
+  stampOf,
+} from "../../shared/review/draft.ts";
 import { safeAddress } from "../../shared/review/Markdown.tsx";
 import { count } from "../../shared/review/model.ts";
 import { clock, moment } from "../../shared/words.ts";
@@ -112,8 +118,10 @@ export function standing(detail: RoomFilmResponse, gateId: string): Standing | u
 }
 
 /** The notes that go with the answer, the unfinished one with them. */
-export const waiting = ({ marks = [], writing }: Draft) =>
-  marks.filter(({ key }) => key !== writing?.key).length + (writing?.text.trim() ? 1 : 0);
+export const waiting = ({ marks = [], writing, order }: Draft) =>
+  marks.filter(({ key }) => key !== writing?.key).length +
+  orderChanges({ order }).length +
+  (writing?.text.trim() ? 1 : 0);
 
 const written = ({ marks = [], writing }: Draft) =>
   [...marks.filter(({ was }) => was === undefined), ...(writing ? [writing] : [])].filter((mark) =>
@@ -147,13 +155,17 @@ export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | un
 }
 
 /** What waits, by its name: rows he changed, notes, or both. */
-export function counted({ marks = [], writing }: Pick<Draft, "marks" | "writing">): {
+export function counted({
+  marks = [],
+  writing,
+  order,
+}: Pick<Draft, "marks" | "writing" | "order">): {
   changes: number;
   notes: number;
 } {
   const own = marks.filter(({ key }) => key !== writing?.key);
   const changes = own.filter(({ was }) => was !== undefined).length;
-  return { changes, notes: own.length - changes };
+  return { changes: changes + orderChanges({ order }).length, notes: own.length - changes };
 }
 
 /** What he asked for last time, when what is on screen was made for it. */
@@ -175,8 +187,8 @@ export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
     ...(changes ? [count(changes, "change")] : []),
     ...(half ? ["this note"] : notes ? [count(notes, "note")] : []),
   ];
-  const intent = step === "intent";
-  // Where he picks by eye it is seen which one, and Intent's question is not what the yes is about.
+  const intent = step === "intent" || step === "plan";
+  // Where he picks by eye it is seen which one, and these questions are not what the yes is about.
   const byEye = intent || step === "explore" || isWatched(step);
   const seen = step === "explore" || areWays(sheet);
   const which = !byEye ? `number ${at + 1}` : seen ? "this one" : undefined;
@@ -226,6 +238,7 @@ export function spotOf(
 export function placeOf(at: NoteAt, sheet: Sheet, rows: readonly string[][]): string | undefined {
   if (at.ask) return "The question";
   if (at.row !== undefined && sheet.rows) return sheet.rows[at.row - 1]?.name;
+  if (at.moment !== undefined) return sheet.moments?.[at.moment - 1]?.title;
   if (at.answer) return sheet.answers?.find(({ id }) => id === at.answer)?.title;
   if (at.row === undefined) return undefined;
   const [when, name] = rows[at.row - 1] ?? [];

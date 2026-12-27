@@ -185,10 +185,51 @@ module.exports = async ({ app, win }) => {
     ...["-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=3", "-ar", "48000", tone],
   ]);
   await show("plan", plan);
+  // The sketches play with the song, and the sketch on screen is the one of that second.
+  const sound = "document.querySelector('.film-plan audio')";
+  await until(`${sound}?.readyState >= 2`, "the song");
+  await js("document.querySelector('.strip-key').click()");
+  await until(`!${sound}.paused && ${sound}.currentTime > 1.1`, "the song is heard");
+  same(
+    await js("document.querySelector('.playing-one[data-now]').textContent"),
+    "The fall",
+    "what plays",
+  );
+  await js("document.querySelector('.strip-key').click()");
+  await until(`${sound}.paused`, "the song stops");
+  await key("Escape");
+  await key("Escape");
+  await until("document.querySelectorAll('.moment-key').length === 3", "the whole film again");
+  // He writes on the big moment, and then takes the street before the drop.
+  await js("document.querySelectorAll('.moment-key')[1].click()");
+  await until("document.activeElement.matches('.bar-text')", "the bar on the moment");
+  await type("Slower here.");
+  await key("Enter");
+  await js("document.querySelectorAll('.moment-key')[2].focus()");
+  await key("ArrowLeft", undefined, true);
+  await key("ArrowLeft", undefined, true);
+  await until("document.querySelector('.moment-key').textContent.includes('The street')", "moved");
+  await pause(400);
+  await shot("six-plan-moved", 1440, 900);
+  same(
+    await js("document.querySelector('.bar-yes').textContent"),
+    "Yes, with 1 change and 1 note",
+    "the yes",
+  );
   await yes();
-  same(await heard(), ["Film Plan: yes, in the app."], "the plan");
+  same(
+    await heard(),
+    [
+      "Film Plan: yes, in the app.",
+      "The user changed the moments, and it counts from now on:",
+      "- The street: moment 1, at 0:00 (it was moment 3, at 0:02)",
+      "show/plan.json has them so already. Its sound is not cut to them yet.",
+      "Note on moment 2 (The fall): Slower here.",
+    ],
+    "the plan",
+  );
   const written = readFileSync(join(DIR, "plan.md"), "utf8");
-  if (!written.includes("| 0:01 to 0:02, 1 second | The fall (the big moment) |")) {
+  if (!written.includes("| 0:02 to 0:03, 1 second | The fall (the big moment) |")) {
     throw new Error(`the plan for the makers: ${written}`);
   }
 

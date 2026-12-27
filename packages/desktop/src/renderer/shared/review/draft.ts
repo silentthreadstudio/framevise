@@ -3,7 +3,17 @@
  * was on screen when they were made. When the round or the files change, the pick is cleared and the
  * words are kept apart, never sent unless the person puts them back.
  */
-import type { Box, FormatId, NoteAt, RoomFilmResponse, RoomNoteRequest } from "@framevise/spec";
+import {
+  type Box,
+  type FormatId,
+  type MomentChange,
+  type MomentPut,
+  momentChanges,
+  type NoteAt,
+  type RoomFilmResponse,
+  type RoomNoteRequest,
+  type SheetMoment,
+} from "@framevise/spec";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setAside } from "./model.ts";
 
@@ -42,13 +52,26 @@ export interface Mark {
   text: string;
   /** Of a row he changed: what it was. `text` is the value he took instead, and no words of his. */
   was?: string | undefined;
+  /** Not on a moment of the plan but what we see in one he added: which of these, from 1. */
+  fresh?: number | undefined;
 }
+
+/** What the plan takes of a moment. */
+const SEE_MAX = 300;
 
 export type About = Omit<Mark, "key" | "text" | "was">;
 
 /** On nothing in particular: words about the whole of it. */
-export const isWhole = ({ at, time, region }: About) =>
-  !at.answer && !at.row && !at.ask && !at.file && !at.find && time === undefined && !region;
+export const isWhole = ({ at, time, region, fresh }: About) =>
+  fresh === undefined &&
+  !at.answer &&
+  !at.row &&
+  !at.moment &&
+  !at.ask &&
+  !at.file &&
+  !at.find &&
+  time === undefined &&
+  !region;
 
 /** Words written about an earlier version. A region is not carried: it marked another picture. */
 export interface Earlier {
@@ -69,6 +92,8 @@ export interface Draft {
   notes: DraftNote[];
   /** Of a new film's step: the notes that go with his answer. */
   marks?: Mark[];
+  /** Of the film plan: its moments as he wants them, and those of the plan he saw. */
+  order?: { put: MomentPut[]; of: readonly SheetMoment[] };
   /** The one he has not finished. It never goes by itself, and nothing but he takes it away. */
   writing?: Mark;
   open?: OpenNote;
@@ -110,6 +135,18 @@ export function stampOf(detail: RoomFilmResponse, gateId: string): string {
   return `${text.length}.${hash >>> 0}`;
 }
 
+/** What he changed of the film plan. */
+export const orderChanges = ({ order }: { order?: Draft["order"] | undefined }): MomentChange[] =>
+  order ? momentChanges(order.of, order.put) : [];
+
+/** One change as he reads it, also when the plan is another one by then. */
+const sentence = ({ what, name, from, to }: MomentChange): string =>
+  what === "added" ? `${name}: ${to}` : `${name}: ${to}, not ${from}`;
+
+/** The one he added as number `fresh`, in his order. */
+const freshIn = (draft: Pick<Draft, "order">, fresh: number | undefined) =>
+  draft.order?.put.filter((put) => !("of" in put))[(fresh ?? 0) - 1];
+
 /** What a note says when what it was on is no longer on screen. */
 const named = ({ on, text }: { on?: string | undefined; text: string }) =>
   on ? `${on}: ${text}` : text;
@@ -125,6 +162,10 @@ export function moveAside(draft: Draft, on: string): Draft {
       format: s.format,
       text: s.text,
     })),
+    // His order was of the moments he saw; as words he can still send it.
+    ...(draft.order
+      ? [{ at: { step: "plan" as const }, text: orderChanges(draft).map(sentence).join("\n") }]
+      : []),
     ...(draft.marks ?? [])
       .filter((mark) => mark.text.trim() && mark.key !== draft.writing?.key)
       .map(({ key, at, on, time, text }) => ({
@@ -192,7 +233,16 @@ export function writeMark(draft: Draft, mark: Mark): Draft {
 
 /** The open note joins those that wait. Without words it is gone, and so is the one it was. */
 export function addNote({ writing, ...draft }: Draft): Draft {
-  return writing ? writeMark(draft, { ...writing, text: writing.text.trim() }) : draft;
+  if (!writing) return draft;
+  const text = writing.text.trim();
+  const fresh = freshIn(draft, writing.fresh);
+  const { order } = draft;
+  if (fresh && order) {
+    const { see: _, ...bare } = fresh as { see?: string; seconds: number };
+    const own = text ? { ...bare, see: text.replace(/\s+/g, " ").slice(0, SEE_MAX) } : bare;
+    return { ...draft, order: { ...order, put: order.put.map((p) => (p === fresh ? own : p)) } };
+  }
+  return writeMark(draft, { ...writing, text });
 }
 
 /**
@@ -202,7 +252,11 @@ export function addNote({ writing, ...draft }: Draft): Draft {
 export function begin(draft: Draft, about: About, adds: boolean): Draft {
   const { writing } = draft;
   const done = adds && writing?.text.trim() && !isWhole(writing);
-  const { key, text } = (!done && writing) || { key: `mark-${crypto.randomUUID()}`, text: "" };
+  const fresh = freshIn(draft, about.fresh);
+  const { key, text } = (!done && writing) || {
+    key: `mark-${crypto.randomUUID()}`,
+    text: (fresh && "see" in fresh && fresh.see) || "",
+  };
   return { ...(done ? addNote(draft) : draft), writing: { ...about, key, text } };
 }
 

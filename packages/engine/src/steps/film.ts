@@ -47,12 +47,15 @@ import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
-import { applyOrder, openDrafts, sketched, writePage } from "./plan.ts";
+import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
 import { ASKED, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
+
+/** The fewest moments of a plan, but for what the user takes out. */
+const FEWEST = 3;
 
 /** One thing the user wrote, by its place in the journal. */
 export interface Said {
@@ -365,6 +368,16 @@ export function openStepsFilm(options: StepsFilmOptions): {
       only(step);
       const read = readSheet(dir, step);
       const sheet = read.moments ? { ...read, moments: sketched(dir, read.moments) } : read;
+      if ((sheet.moments?.length ?? FEWEST) < FEWEST && !planAnswer()?.moments) {
+        throw refuse(
+          "The film plan has three moments or more. Fewer only where the user took them out.",
+        );
+      }
+      if (step === "plan" && isUncut(sheet.sound)) {
+        throw refuse(
+          `${sheet.sound} is still cut to the moments as they were before the user changed them. Have it cut to the new ones first.`,
+        );
+      }
       if (sheet.silent !== undefined && !heard().some((s) => holds(s.text, sheet.silent ?? ""))) {
         throw refuse(
           'The user never wrote the words in "silent". A film without sound needs their own words; ' +
@@ -420,6 +433,17 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return [
       `The sound lasts ${inSeconds(Math.round(sound * 10) / 10)}, and the moments ${inSeconds(all)} together: cut it to them.`,
     ];
+  };
+
+  /** What the user last said to the plan. */
+  const planAnswer = (): Decision | undefined => {
+    const gate = gates.get(gateOf("plan"));
+    return gate?.status === "decided" ? gate.decision : undefined;
+  };
+  /** Whether `sound` was made before the user last changed the moments. */
+  const isUncut = (sound: string | undefined): boolean => {
+    const last = planAnswer();
+    return last?.moments !== undefined && sound !== undefined && madeBefore(dir, sound, last.at);
   };
 
   const toMake = (): string[] => {
@@ -1074,7 +1098,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const { table } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
-    return cur?.step === "plan" && cur.state !== "waiting" ? drafts.read() : undefined;
+    if (cur?.step !== "plan" || cur.state === "waiting") return undefined;
+    const now = await drafts.read();
+    return now && isUncut(now.sound) ? { ...now, uncut: true } : now;
   };
   return {
     steps: {

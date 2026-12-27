@@ -55,7 +55,7 @@ One file, `show/plan.json`. Write it **whole, before the first sketch exists:** 
 
 1. **`say`** is the film in one sentence, with a beginning and an end. The seconds of the moments together are the length.
 2. **A sketch for every moment, in minutes.** One brief to the Art Director: all moments with their `see` and the names of their files, in the film's shape, **grey, flat, thick lines, no look.** They write each one straight as an `.svg` with a `viewBox`, one after the other, and save it at once: nothing is rendered or converted. A sketch shows who is in the frame, how near, and what happens; its words are the film's own.
-3. **The song on the film's time,** if there is one: `fv-sound-maker` cuts it to the moments into one file that begins with the film, and says where a hit or a rest falls beside a moment's start. Then move the seconds to the song, not the song to the seconds. A voice goes the same way. Agents cannot hear: the user judges.
+3. **The song on the film's time,** if there is one: `fv-sound-maker` cuts it to the moments into one file that begins with the film, and says where a hit or a rest falls beside a moment's start. Then move the seconds to the song, not the song to the seconds. A voice goes the same way. Cannot be cut now? Then `"sound"` is the song as it is, and `weak` says that it is not cut yet. Agents cannot hear: the user judges.
 4. **`weak`** is the one thing you are least sure of, in one line. **`ask`** with two or three `answers`, one of them `"suggested": true`, only if the answer changes the film.
 5. When every sketch is there: `framevise show plan`. Look at each one first. A sketch that nobody understands without its title is drawn again.
 

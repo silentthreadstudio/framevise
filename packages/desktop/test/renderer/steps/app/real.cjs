@@ -90,17 +90,17 @@ module.exports = async ({ app, win }) => {
     "Intent, as the Director hears it",
   );
 
-  // The plan in moments: what he writes on it goes to the Director.
+  // The plan: the moment he presses in the app is the moment that the Director is told.
   await opened("table", "plan");
-  await js("document.querySelector('.bar-write').click()");
-  await until(writing, "the bar on the plan");
+  await js("document.querySelectorAll('.moment-key')[1].click()");
+  await until(writing, "the bar on the second moment");
   await type("Leave the light on.");
   await key("Enter");
   await send("change");
   same(
     await heard("table"),
-    ["Film Plan: change this, in the app.", "The user's words: Leave the light on."],
-    "a note on the plan, as the Director hears it",
+    ["Film Plan: change this, in the app.", "Note on moment 2 (It sleeps): Leave the light on."],
+    "a note on a moment, as the Director hears it",
   );
 
   // Three looks as pictures: a place on one, without a second.
