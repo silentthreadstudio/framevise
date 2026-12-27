@@ -4,10 +4,12 @@
  * always fits above the bar. One that is not made yet has its place already.
  */
 import type { RoomFile } from "@framevise/spec";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useEffect, useRef, useState } from "react";
 import { FileMedia, type Source } from "../../shared/review/Files.tsx";
 import { shownAs } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
+import { clock } from "../../shared/words.ts";
+import { useSpace } from "./use-space.ts";
 
 export interface StageItem {
   title: string;
@@ -31,8 +33,12 @@ export function Stage(props: {
   cut?: { ratio: number; why: React.ReactNode } | undefined;
   /** What the place of a picture says until it is there. */
   empty: string;
+  /** A clip plays as soon as it is large, with its keys under it. */
+  plays?: boolean;
+  /** Past the last picture, and before the first. */
+  onBeyond?: ((by: number) => void) | undefined;
 }) {
-  const { items, source, cut, empty } = props;
+  const { items, source, cut, empty, plays = false, onBeyond } = props;
   const stage = useRef<HTMLElement>(null);
   const small = useRef<HTMLUListElement>(null);
   const [chosen, setChosen] = useState(0);
@@ -47,7 +53,8 @@ export function Stage(props: {
 
   const go = useRef((_: number) => {});
   go.current = (by) => {
-    if (known > 1) setChosen((now + by + known) % known);
+    if (onBeyond && !items[now + by]) onBeyond(by);
+    else if (known > 1) setChosen((now + by + known) % known);
   };
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -64,10 +71,13 @@ export function Stage(props: {
   }, []);
   useEffect(() => {
     // A clip that is no longer large goes on for nobody.
-    for (const clip of stage.current?.querySelectorAll("video") ?? []) clip.pause();
+    const clips = stage.current?.querySelectorAll<HTMLVideoElement>("video:not([data-now])");
+    for (const clip of clips ?? []) clip.pause();
     small.current?.children[now]?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [now]);
 
+  const large = items[now]?.file;
+  const clip = plays && large && shownAs(large) === "video" ? large : undefined;
   const sized = {
     "--ratio": ratio,
     "--n": Math.min(items.length, 3),
@@ -77,9 +87,10 @@ export function Stage(props: {
       <div
         className="sight-in"
         style={sized}
-        data-tall={ratio < TALL ? "" : undefined}
+        data-tall={ratio < TALL && !plays ? "" : undefined}
         data-one={many ? undefined : ""}
-        data-more={items.length > 3 ? "" : undefined}
+        data-more={items.length > 3 && !plays ? "" : undefined}
+        data-plays={plays ? "" : undefined}
       >
         <div
           className="sight-big"
@@ -101,7 +112,14 @@ export function Stage(props: {
                 data-fill={cut || Math.abs(mine / ratio - 1) < 0.06 ? "" : undefined}
                 aria-hidden={i !== now}
               >
-                {item.file ? (
+                {item.file && plays && shownAs(item.file) === "video" ? (
+                  <Running
+                    file={item.file}
+                    url={source.client.mediaUrl(source.film, item.file.path, source.revision)}
+                    name={item.title}
+                    now={i === now}
+                  />
+                ) : item.file ? (
                   <FileMedia
                     file={item.file}
                     source={item.version ? { ...source, revision: item.version } : source}
@@ -114,16 +132,20 @@ export function Stage(props: {
             );
           })}
           {cut && <p className="sight-cut">{cut.why}</p>}
-          {known > 1 && (
+          {(known > 1 || onBeyond) && (
             <>
               <Button
                 className="sight-key"
-                aria-label="Picture before"
+                aria-label={onBeyond ? "Before" : "Picture before"}
                 onClick={() => go.current(-1)}
               >
                 <Icon name="left" />
               </Button>
-              <Button className="sight-key" aria-label="Next picture" onClick={() => go.current(1)}>
+              <Button
+                className="sight-key"
+                aria-label={onBeyond ? "Next" : "Next picture"}
+                onClick={() => go.current(1)}
+              >
                 <Icon name="right" />
               </Button>
             </>
@@ -134,6 +156,9 @@ export function Stage(props: {
             </span>
           )}
         </div>
+        {plays && (
+          <div className="sight-keys">{clip && <Keys key={clip.path} stage={stage} />}</div>
+        )}
         {many && (
           <ul ref={small} className="sight-small">
             {items.map((item, i) => (
@@ -159,6 +184,95 @@ export function Stage(props: {
         )}
       </div>
     </section>
+  );
+}
+
+/** A clip that starts by itself: he opened it to see it. */
+function Running(props: { file: RoomFile; url: string; name: string; now: boolean }) {
+  const { url, name, now } = props;
+  const clip = useRef<HTMLVideoElement>(null);
+  const toggle = () => {
+    const tag = clip.current;
+    if (tag?.paused) tag.play().catch(() => {});
+    else tag?.pause();
+  };
+  useEffect(() => {
+    if (now && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      clip.current?.play().catch(() => {});
+    }
+  }, [now]);
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: what was found is shown as it is
+    <video
+      ref={clip}
+      src={url}
+      crossOrigin="anonymous"
+      loop
+      playsInline
+      disablePictureInPicture
+      aria-label={name}
+      data-now={now ? "" : undefined}
+      onClick={toggle}
+    />
+  );
+}
+
+/** Plays, stops and moves the clip that is large. */
+function Keys({ stage }: { stage: RefObject<HTMLElement | null> }) {
+  const [at, setAt] = useState({ now: 0, length: 0, playing: false });
+  const clip = () => stage.current?.querySelector<HTMLVideoElement>("video[data-now]") ?? undefined;
+  const clipNow = useRef(clip);
+  clipNow.current = clip;
+  useEffect(() => {
+    const tag = clipNow.current();
+    if (!tag) return;
+    const look = () =>
+      setAt({
+        now: tag.currentTime,
+        length: Number.isFinite(tag.duration) ? tag.duration : 0,
+        playing: !tag.paused,
+      });
+    look();
+    const told = ["play", "pause", "timeupdate", "loadedmetadata", "seeking"];
+    for (const one of told) tag.addEventListener(one, look);
+    return () => {
+      for (const one of told) tag.removeEventListener(one, look);
+    };
+  }, []);
+  const toggle = useRef(() => {});
+  toggle.current = () => {
+    const tag = clip();
+    if (tag?.paused) tag.play().catch(() => {});
+    else tag?.pause();
+  };
+  useSpace(() => toggle.current());
+  return (
+    <>
+      <Button
+        variant="light"
+        className="play-key"
+        aria-label={at.playing ? "Stop" : "Play"}
+        onClick={() => toggle.current()}
+      >
+        <Icon name={at.playing ? "pause" : "play"} />
+      </Button>
+      <span>{clock(at.now)}</span>
+      <input
+        type="range"
+        aria-label="Where in the clip"
+        aria-valuetext={`${clock(at.now)} of ${clock(at.length)}`}
+        min={0}
+        max={at.length || 1}
+        step="any"
+        value={at.now}
+        style={{ "--at": `${at.length ? (at.now / at.length) * 100 : 0}%` } as CSSProperties}
+        onChange={(event) => {
+          const tag = clip();
+          if (tag) tag.currentTime = Number(event.target.value);
+        }}
+      />
+      <span>{clock(at.length)}</span>
+    </>
   );
 }
 
