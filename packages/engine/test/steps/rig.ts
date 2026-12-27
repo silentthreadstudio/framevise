@@ -146,7 +146,7 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     client.stepYes({ film: dir, step, words, ...more });
 
   return {
-    ...{ root, home, folder, dir, engine, client, host, app, decide, put, clip },
+    ...{ root, home, folder, dir, engine, token, client, host, app, decide, put, clip },
     ...{ sheet, show, through, yes },
     /** The Director starts the film, as the hook sees it. */
     begin: async () => {

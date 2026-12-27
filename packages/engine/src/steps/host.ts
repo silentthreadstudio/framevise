@@ -57,6 +57,8 @@ export interface HostOptions {
   films: Films;
   home: string;
   memory: HostMemory;
+  /** The Director's turn on a film goes on or is over. */
+  changed?: (film: string) => void;
 }
 
 /** The words of conversations before they lead a film, read by the films (`heard`). */
@@ -81,7 +83,8 @@ export function workIn(
   journal: Journal,
   memory: HostMemory,
   film: Film,
-  making?: RoomWork["making"],
+  making: RoomWork["making"],
+  away: boolean,
 ): RoomWork | undefined {
   const step = film.steps?.now().step;
   if (!step) return undefined;
@@ -90,6 +93,7 @@ export function workIn(
   const idea = rows.find(({ row }) => row.what === "idea")?.row;
   return {
     director,
+    ...(away ? { away: true } : {}),
     ...(idea?.what === "idea" ? { idea: idea.text } : {}),
     ...workOf(rows, step, film.dir, memory.seen),
     ...(making ? { making } : {}),
@@ -123,7 +127,7 @@ const LATER = new Set(["croncreate", "schedulewakeup"]);
 
 const COMMANDS = DIRECTOR.map((name) => `framevise ${name}`).join(", ");
 
-export function openHost({ journal, films, home, memory }: HostOptions): Host {
+export function openHost({ journal, films, home, memory, changed }: HostOptions): Host {
   const { unled } = memory;
 
   const found = (find: () => Film): Film | undefined => {
@@ -503,9 +507,11 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     if (!led?.steps.now().step) return said;
     if (event.kind === "rested") {
       memory.team.rests(led, session, event.closed === true, pid);
+      changed?.(led.slug);
       return said;
     }
     memory.team.works(led, session, pid);
+    changed?.(led.slug);
     if (said.deny !== undefined) return said;
     const letters = memory.team.hand(led);
     if (!letters) return said;

@@ -10,7 +10,7 @@ import { refusal, rig } from "./rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
 beforeEach(async () => {
-  r = await rig();
+  r = await rig("lio", { graceMs: 0 });
   await r.begin();
   await r.through("intent");
   await r.host.opened("fv-explore");

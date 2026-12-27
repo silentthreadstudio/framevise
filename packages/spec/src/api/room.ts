@@ -49,7 +49,7 @@ export const RoomFilmSummary = z.strictObject({
   approvals: RoomApprovals,
   /** Present on a film that goes through the six steps: `stage` is then a `StepId` or null. */
   steps: z.literal(true).optional(),
-  /** The team has a step of it, and nobody works on it now: it goes on in the chat. */
+  /** The team has a step of it and nobody works on it, for sure: it goes on in the chat. */
   away: z.literal(true).optional(),
   /** The film this one is a new version of. */
   after: Slug.optional(),
@@ -313,6 +313,8 @@ export const RoomWork = z.strictObject({
    * the note waits until a conversation goes on with this film.
    */
   director: z.enum(["working", "resting", "away"]),
+  /** Nobody works on it, and that is sure: it goes on in the chat. As in the list of films. */
+  away: z.literal(true).optional(),
   /** What the user wrote that the film began with, in his words. */
   idea: z.string().min(1).optional(),
   /** Those of the open step alone, the last one called first. */
@@ -509,7 +511,8 @@ export const RoomEvent = z.discriminatedUnion("type", [
   GateEvent.extend({ film: Slug }),
   JobEvent.extend({ film: Slug }),
   NoteEvent.extend({ film: Slug }),
-  /** The `work` of a new film changed: a helper was called or came back, or the Director wrote. */
+  /** The `work` of a new film changed: a helper was called or came back, the Director wrote, or
+   * nobody works on it any more, or somebody again. */
   z.strictObject({ type: z.literal("work"), film: Slug, seq: z.int().nonnegative() }),
 ]);
 export type RoomEvent = z.infer<typeof RoomEvent>;

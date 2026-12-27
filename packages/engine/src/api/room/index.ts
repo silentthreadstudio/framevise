@@ -64,7 +64,7 @@ export interface RoomOptions {
   log: (message: string) => void;
   /** What the team does in a new film. */
   work?: (film: Film) => RoomWork | undefined;
-  /** Whether nobody would hear a note to a film's team now. */
+  /** Whether nobody works on a new film, for sure. */
   away?: (film: Film) => boolean;
   /** The files of a new film that has its last yes. */
   finished?: Finished;
