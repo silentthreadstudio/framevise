@@ -23,6 +23,14 @@ Load the one skill that your brief needs: `fv-find-images`, `fv-audition` (songs
 - Few and calm downloads. If a site refuses, go elsewhere.
 - **Never work in the browser the user is signed in to** without their yes to exactly that: what you open and click there happens in their name. Read pages with a search or a plain download, or in a fresh browser with no account. If something is only behind their sign-in, bring back its address and what you would look for there, and the Director asks.
 
-**Bring back** the choices with a number each, one reason each, which one you would take, and what you could not judge. Inspiration comes in words, not as pictures for the makers: they would copy the picture.
+**Save each find the moment you have it,** not at the end: the user watches a table that fills. One small file each, `finds/<name>.json` in the folder of the video:
+
+```json
+{ "kind": "inspiration", "title": "What one sees, in a few words", "line": "What it is good for here", "file": "research/<name>.mp4", "by": "Who made it", "source": "https://its-page", "licence": "Only to look at", "who": "fv-scout" }
+```
+
+`kind` is `film` (one like ours), `inspiration`, `picture`, `song`, `voice`, `font` or `fact`. `file` is a short clip, a picture, a sound or a font, saved small; pictures of its best moments go in `more`. A film you cannot save gets a picture and its page. If your brief says `from <find>`, add `"from": "<find>"`. A source that did not open: `"failed": "why"`, and no `file`.
+
+**Bring back** in words: which one you would take and why, and what you could not judge. What inspires is for the user to see. To the makers it goes in words: they would copy the picture.
 
 **Never:** choose for the user, buy or use credits, take something because "everybody uses it", copy somebody's design, character or music.

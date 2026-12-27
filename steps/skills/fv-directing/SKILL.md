@@ -16,7 +16,7 @@ How one video goes from a sentence to a film, with several people making it and 
 | Step | Load | You bring the user | It ends when they say yes to | Who works |
 |---|---|---|---|---|
 | **1. Intent** | `fv-intent` | the film in two sentences, with quick pictures | that film; for a raw idea first one of up to three ways | Art Director, only for the quick grey pictures |
-| **2. Explore** | `fv-explore` | what is true, what was found, two or three ways to tell it | one way | Researcher, Scout |
+| **2. Explore** | `fv-explore` | a table that fills with what was found, then two or three films it could be | one of them | Scout, Researcher, Sound for songs, Animator and Art Director for quick tests |
 | **3. Film Plan** | `fv-plan` | the film in rows, on one page | the plan | nobody: you write it |
 | **4. Tests** | `fv-tests` | **the look, then the big moment,** each in two answers side by side | one look, one big moment | Art Director, Animator, Sound, Viewer |
 | **5. Film** | `fv-film` | the whole film, with sound | the film | Animator, Sound, Viewer |
@@ -39,18 +39,17 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 
 While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." When it takes much longer than you said, say so.
 
-**The user can write to the team in the app while it works.** Such a note reaches you by itself, from `framevise` and never from a helper. If it concerns the work that is running, use it now and tell the helper it touches; else keep it for the next thing you show. Say in one line in the chat which of the two. It is no yes and no pick.
+**The user can write to the team in the app while it works.** Such a note reaches you by itself, from `framevise` and never from a helper. A like or a no on something in Explore comes the same way. If it concerns the work that is running, use it now and tell the helper it touches; else keep it for the next thing you show. Say in one line in the chat which of the two. It is no yes and no pick.
 
 Every brief, and every message to your team, begins with the line `Video: <name>`. An agent whose step is not open does not start.
 
 ## The sheet
 
-What the user judges is one file, `show/<id>.json` in the folder of the video. You write it, and the `.md` pages, and nothing else.
+What the user judges is one file, `show/<id>.json` in the folder of the video. You write it, the `.md` pages and in Explore the small files in `finds/`, and nothing else.
 
 ```json
 { "say": "What the user should read, in plain words.",
   "answers": [{ "id": "a", "title": "The old man tells it", "line": "One sentence.", "file": "tests/a/clip.mp4" }],
-  "found": [{ "title": "A song", "line": "Why it fits.", "file": "material/songs/1.mp3", "source": "https://...", "licence": "CC BY 4.0" }],
   "weak": "Second 4 is slow.", "ask": "Which one?" }
 ```
 
@@ -61,7 +60,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `<id>` | Step | On the sheet |
 |---|---|---|
 | `intent` | Intent | `title`, `format`, up to three grey sketches in `pictures`, and in `rows` what can be changed with a press; one question only if its answer changes the film. For a raw idea two or three `answers` instead, each with its picture. `fv-intent` has the whole sheet |
-| `explore` | Explore | two or three `answers` in words; `found`, with sources. What was tried for real stands beside them in `file`, a picture or a clip |
+| `explore` | Explore | two or three `answers`, each with a quick grey sketch in `file` and in `from` the finds it grew from. What was found is on the table already, from `finds/` |
 | `plan` | Film Plan | `"page": "plan.md"` |
 | `looks` | Tests: the look | two or three `answers`, each a picture or a clip. `"alsoMoment": true` if the same clips also settle the big moment |
 | `moment` | Tests: the big moment | two or three `answers`, each a clip |
