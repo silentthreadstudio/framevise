@@ -2,6 +2,7 @@
 import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
+import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { Letters, Look, Wave } from "./Look.tsx";
 import type { Box } from "./places.ts";
@@ -40,6 +41,7 @@ export function Card(props: {
 }) {
   const { thing, box, source, sample, isNew, onOpen, onAnswer } = props;
   const { kind, title, line, by, mark } = thing;
+  const site = sourceOf(thing.source)?.site;
   const sound = soundOf(thing);
   const font = fontOf(thing);
   const looks = looksOf(thing).length > 0;
@@ -67,7 +69,7 @@ export function Card(props: {
       <span className="sr-only">, {said.join(", ")}</span>
     </button>
   );
-  const small = kind === "test" ? (by ?? "Our own test") : by;
+  const small = line ?? (kind === "test" ? "Our own test" : (by ?? site));
   return (
     <article
       className="thing"
@@ -106,31 +108,38 @@ export function Card(props: {
         <div className="thing-face" data-number={title.length <= NUMBER ? "" : undefined}>
           {name}
           <p>
-            {line && <b dir="auto">{line}</b>}
-            {by && (
+            {line && title.length <= NUMBER && <b dir="auto">{line}</b>}
+            {(by ?? site) && (
               <small className="thing-by" dir="auto">
-                {by}
+                {by ?? site}
               </small>
             )}
           </p>
+        </div>
+      ) : shape === "words" ? (
+        <div className="thing-face">
+          {name}
+          {small && (
+            <p className="thing-by" dir="auto">
+              {small}
+            </p>
+          )}
         </div>
       ) : (
         <>
           <div className="thing-face">
             {font ? (
               <Letters {...{ thing, source, sample }} file={font} />
-            ) : looks ? (
-              <Looks {...{ thing, source }} w={box.w} />
             ) : (
-              <p dir="auto">{line ?? title}</p>
+              <Looks {...{ thing, source }} w={box.w} />
             )}
           </div>
           {!font && (
             <div className="thing-words">
               {name}
-              {(kind === "yours" ? looks && line : small) && (
+              {small && (
                 <small className="thing-by" dir="auto">
-                  {kind === "yours" ? line : small}
+                  {small}
                 </small>
               )}
             </div>

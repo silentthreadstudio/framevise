@@ -230,17 +230,28 @@
 /* Words alone */
 
 .thing[data-shape="words"] .thing-face {
+  gap: 6px;
   padding: 14px 16px;
   background: var(--panel);
-  font-size: 15px;
-  line-height: 1.4;
 }
 
-.thing[data-shape="words"] .thing-face p {
+.thing[data-shape="words"] .thing-face > * {
   display: -webkit-box;
   overflow: hidden;
+  line-height: 1.25;
+  white-space: normal;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
+}
+
+.thing[data-shape="words"] button.thing-open {
+  font-size: 21px;
+  letter-spacing: -0.01em;
+  -webkit-line-clamp: 3;
+}
+
+.thing[data-shape="words"] .thing-by {
+  font-size: 14px;
 }
 
 /* "New" beside the words, never over them. */
@@ -333,8 +344,11 @@
   gap: 2px;
 }
 
-.thing-face:not([data-number]) p > b {
-  font-weight: 400;
+.thing-face:not([data-number]) > button.thing-open {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  white-space: normal;
 }
 
 .thing[data-shape="fact"]:has(.thing-new) .thing-face {

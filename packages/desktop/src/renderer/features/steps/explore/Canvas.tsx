@@ -4,6 +4,7 @@
  */
 import type { RoomHelper } from "@framevise/spec";
 import {
+  type CSSProperties,
   type PointerEvent as Press,
   type RefObject,
   useEffect,
@@ -17,7 +18,7 @@ import { Card } from "./Card.tsx";
 import { hold } from "./media.ts";
 import { around, type Box, type Layout } from "./places.ts";
 import { countOf, type Group, inGroup, type Thing, teamName } from "./things.ts";
-import { type Eye, fit, held, into, READS, useEye, WHOLE, zoomed } from "./view.ts";
+import { type Eye, edgeOf, fit, held, into, READS, useEye, WHOLE, zoomed } from "./view.ts";
 
 /** What the bar covers at the bottom. */
 export const BAR = 96;
@@ -250,6 +251,7 @@ export function Canvas(props: CanvasProps) {
           );
         })}
       </div>
+      <Edges {...{ eye, room, fresh }} at={layout.at} />
       <Zoom eye={eye} move={move} all={all} room={room} />
     </section>
   );
@@ -269,6 +271,59 @@ function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
       </p>
     </div>
   );
+}
+
+const EDGES = ["left", "right", "up", "down"] as const;
+
+/** What came while he looked elsewhere: at that edge how many, and a press goes there. */
+function Edges(props: {
+  eye: Eye;
+  at: Layout["at"];
+  fresh: ReadonlySet<string>;
+  room: RefObject<HTMLElement | null>;
+}) {
+  const { eye, at, fresh, room } = props;
+  const boxes = [...fresh].flatMap((id) => at.get(id) ?? []);
+  const beyond = (view: ReturnType<Eye["now"]>) => {
+    const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
+    return EDGES.map((edge) => boxes.filter((box) => edgeOf(box, view, w, h - BAR) === edge));
+  };
+  // How many, and how far along the edge: beside the first of them.
+  const signs = useEye(eye, (view) => {
+    const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
+    return beyond(view)
+      .map((there, i) => {
+        const [one] = there;
+        if (!one) return "0 0";
+        const [from, size, all] =
+          i < 2 ? [view.y + one.y * view.z, one.h, h - BAR] : [view.x + one.x * view.z, one.w, w];
+        const middle = from + (size * view.z) / 2;
+        return `${there.length} ${Math.round(Math.min(Math.max(middle, 48), all - 48) / 4) * 4}`;
+      })
+      .join(",");
+  });
+  return signs.split(",").map((sign, i) => {
+    const [n, along] = sign.split(" ");
+    const edge = EDGES[i];
+    if (n === "0" || !edge) return null;
+    return (
+      <Button
+        key={edge}
+        className="table-edge"
+        data-edge={edge}
+        style={{ "--along": `${along}px` } as CSSProperties}
+        aria-label={`${n} new, out of sight. Go there`}
+        onClick={() => {
+          const there = beyond(eye.now())[i];
+          const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
+          if (there?.length) eye.go(fit(around(there), w, h - BAR, Math.max(eye.now().z, 1)));
+        }}
+      >
+        {n} new
+        <Icon name={edge} />
+      </Button>
+    );
+  });
 }
 
 function Zoom(props: {

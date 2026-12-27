@@ -48,10 +48,10 @@ const WORDS = 44;
 /** How a group lies: how high its things are, how far apart, and what their words take. */
 const LIES: Record<Group, { high: number; gap: number; words: number }> = {
   yours: { high: 150, gap: 14, words: 62 },
-  film: { high: 120, gap: 14, words: WORDS },
+  film: { high: 150, gap: 14, words: WORDS },
   song: { high: 58, gap: 8, words: 0 },
   voice: { high: 58, gap: 8, words: 0 },
-  fact: { high: 56, gap: 14, words: 0 },
+  fact: { high: 66, gap: 14, words: 0 },
   font: { high: 128, gap: 12, words: 0 },
   inspiration: { high: 150, gap: 24, words: WORDS },
   picture: { high: 150, gap: 24, words: WORDS },
@@ -68,21 +68,21 @@ const within = (n: number, low: number, high: number) => Math.min(Math.max(n, lo
 function sizeOf({ first }: Pick<Thing, "first">): { w: number; h: number } {
   const { kind, files } = first;
   const { high } = LIES[kind];
-  // Words alone, or a source that did not open.
-  if (files === 0 && isRight(kind)) return { w: 212, h: 150 };
+  // Its page's own picture may come yet: they are wide.
+  if (files === 0 && (isRight(kind) || kind === "film")) return { w: 267, h: 150 };
   if (!isRight(kind) && kind !== "yours" && kind !== "film") return { w: LEFT.w, h: high };
   const ratio = within(first.w && first.h ? first.w / first.h : 1.2, 0.5, 2.4);
-  if (kind === "film") return { w: LEFT.w, h: files > 3 ? 120 : Math.round(LEFT.w / 2.6) };
+  if (kind === "film" && files > 3) return { w: LEFT.w, h: high };
   // A wide test needs no more room than a tall one.
   const h = kind === "test" && ratio > 1.2 ? 190 : high;
-  const most = kind === "yours" ? LEFT.w : 430;
+  const most = isRight(kind) ? 430 : LEFT.w;
   return { w: Math.round(within(h * ratio * Math.max(1, Math.min(files, 3)), 120, most)), h };
 }
 
 /** One group: where its next thing goes. */
 interface Own {
   y: number;
-  /** How many it holds, and in a row of the right column where the next one begins. */
+  /** How many it holds, and where the last one in a row ends. */
   n: number;
   next: number;
 }
@@ -107,6 +107,12 @@ class Table {
     const { high, gap, words } = LIES[group];
     const n = own.n++;
     if (!isRight(group)) {
+      if (group === "film") {
+        // One beside the other, each as wide as it is.
+        const x = n === 0 ? LEFT.x : own.next - 28 - w;
+        own.next = x;
+        return { x, y: own.y, w, h };
+      }
       const keeps = KEEPS[group] ?? 1;
       const x = LEFT.x - Math.floor(n / keeps) * (LEFT.w + 2 * 14);
       return { x, y: own.y + (n % keeps) * (high + words + gap), w, h };

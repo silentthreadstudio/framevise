@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { around, type Box, layOut } from "../../../src/renderer/features/steps/explore/places.ts";
 import { countOf, thingsOf } from "../../../src/renderer/features/steps/explore/things.ts";
-import { fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
+import { edgeOf, fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
 import { films } from "./app/film.ts";
 
 const KINDS = ["song", "inspiration", "test", "film", "fact", "picture", "font", "voice"] as const;
@@ -65,6 +65,14 @@ describe("the table of Explore", () => {
       expect(view.x + (x + w) * view.z).toBeLessThanOrEqual(1120);
     }
     expect(from(many)).toMatchObject({ x: 0, y: 0 });
+  });
+
+  test("a thing out of sight is told at the edge it lies behind, and one in sight is not", () => {
+    const view = { x: 0, y: 0, z: 1 };
+    const at = (x: number, y: number) => edgeOf({ x, y, w: 200, h: 100 }, view, 1000, 600);
+    expect([at(400, 200), at(-80, 200)]).toEqual([undefined, undefined]);
+    expect([at(-300, 200), at(950, 200)]).toEqual(["left", "right"]);
+    expect([at(400, -200), at(400, 590)]).toEqual(["up", "down"]);
   });
 
   test("it comes nearer around the pointer, and a group fits in what is seen", () => {

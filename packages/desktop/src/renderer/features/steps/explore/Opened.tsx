@@ -55,13 +55,25 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
         <h1 ref={heading} tabIndex={-1} dir="auto">
           {title}
         </h1>
+        {thing.elsewhere && page && (
+          <p>
+            <a href={page.href} target="_blank" rel="noreferrer">
+              {kind === "picture" ? "See" : "Watch"} it on {page.site}
+            </a>
+          </p>
+        )}
         {failed && <p dir="auto">It did not open. {failed}</p>}
         {line && !inWords(thing) && <p dir="auto">{line}</p>}
-        {(by || page) && (
+        {thing.text && (
+          <p dir="auto" className="thing-text">
+            {thing.text}
+          </p>
+        )}
+        {(by || (page && !thing.elsewhere)) && (
           <>
             <h2 className="side-name">Where it is from</h2>
             {by && <p dir="auto">{by}</p>}
-            {page && (
+            {page && !thing.elsewhere && (
               <p>
                 <a href={page.href} target="_blank" rel="noreferrer">
                   {page.site}

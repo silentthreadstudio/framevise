@@ -79,7 +79,7 @@ export function openEye(kept: View | undefined, keep: (view: View) => void): Eye
 }
 
 /** What `read` says of the view; a component is drawn again only when that changes. */
-export function useEye<T extends number | boolean>(eye: Eye, read: (view: View) => T): T {
+export function useEye<T extends number | boolean | string>(eye: Eye, read: (view: View) => T): T {
   const now = () => read(eye.now());
   return useSyncExternalStore(eye.hear, now, now);
 }
@@ -129,6 +129,19 @@ export function into({ x, y, z }: View, box: Box, w: number, h: number): View {
     y: y + by(y + box.y * z, box.h * z, h),
     z,
   };
+}
+
+/** The edge of the window's part behind which most of `box` lies; undefined where he sees it. */
+export function edgeOf({ x, y, w, h }: Box, view: View, wide: number, high: number) {
+  const { z } = view;
+  const [left, top] = [view.x + x * z, view.y + y * z];
+  const seen = (from: number, size: number, room: number) =>
+    Math.max(0, Math.min(from + size, room) - Math.max(from, 0)) / Math.min(size, room);
+  const across = seen(left, w * z, wide);
+  const down = seen(top, h * z, high);
+  if (across * down >= 0.5) return undefined;
+  if (across <= down) return left < 0 ? "left" : "right";
+  return top < 0 ? "up" : "down";
 }
 
 /** Never lets all of it slip out of sight. */
