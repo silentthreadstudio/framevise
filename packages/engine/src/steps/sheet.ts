@@ -28,7 +28,7 @@ const OWN: Partial<Record<Field, readonly StepId[]>> = {
   found: ["explore"],
   pictures: ["intent"],
   rows: ["intent"],
-  title: ["intent"],
+  title: ["intent", "moment"],
   format: ["intent"],
   page: ["plan"],
   alsoMoment: ["looks"],
@@ -347,10 +347,17 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
   const misses: Miss[] = [];
   const said = answers.length === 1 ? "one answer" : `${answers.length || "no"} answers`;
   if (step === "intent") misses.push(...intentFaults(sheet));
-  const several = step === "explore" || step === "looks" || step === "moment";
+  if (step === "moment" && (answers.length < 1 || answers.length > 2)) {
+    misses.push(
+      write(
+        `The big moment is shown in one or two versions; here are ${said}.`,
+        `"answers": [${["a", "b"].map((id) => example(id, `tests/${id}.mp4`)).join(", ")}]`,
+      ),
+    );
+  }
+  const several = step === "explore" || step === "looks";
   if (several && answers.length < 2) {
-    const ext = step === "moment" ? "mp4" : "png";
-    const file = (id: string) => (step === "explore" ? "" : `tests/${id}.${ext}`);
+    const file = (id: string) => (step === "explore" ? "" : `tests/${id}.png`);
     misses.push(
       write(
         `${STEP_NAMES[step]} shows two or three answers to choose from; here ${answers.length === 1 ? "is" : "are"} ${said}.`,

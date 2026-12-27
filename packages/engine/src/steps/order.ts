@@ -26,8 +26,6 @@ const sheet = (rest: string) => `{ "say": "What the user should read, in plain w
 const look = (id: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One line.", "file": "tests/${id}.mp4", ` +
   `"colours": ["#1f35f2", "#fbf0dc"], "letters": "tests/${id}-letters.png" }`;
-const two = (ext: string) =>
-  `"answers": [${answer("a", `tests/a.${ext}`)}, ${answer("b", `tests/b.${ext}`)}], "ask": "Which one?"`;
 
 export const STEPS: Record<StepId, StepOf> = {
   intent: {
@@ -66,10 +64,13 @@ export const STEPS: Record<StepId, StepOf> = {
   },
   moment: {
     skill: "fv-tests",
-    gets: "the big moment in two or three clips side by side, to choose from",
+    gets: "the big moment in one or two clips, playing together",
     who: [...MAKERS, "fv-sound-maker"],
     jobs: ALL_JOBS,
-    example: sheet(two("mp4")),
+    example:
+      '{ "say": "What one should feel there, in one line.", "title": "The name of the moment", ' +
+      `"answers": [${answer("a", "tests/a.mp4")}, ${answer("b", "tests/b.mp4")}], ` +
+      '"weak": "What you are not sure of." }',
   },
   cut: {
     skill: "fv-film",

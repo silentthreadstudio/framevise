@@ -102,7 +102,10 @@ export const Sheet = z.strictObject({
   weak: Words.optional(),
   /** The one question. */
   ask: TextLine.optional(),
-  /** Intent: the film's title and the shape of its picture. */
+  /**
+   * Intent: the film's title, and the shape of its picture. Big moment: the name of the moment, over
+   * `say`, which is what one should feel there.
+   */
   title: TextLine.max(200).optional(),
   format: FormatId.optional(),
   /** Film Plan: the page that holds the film in rows. */

@@ -81,6 +81,23 @@ test("a pick and notes from the app come back from wait word for word", async ()
   ]);
 });
 
+test("the big moment has a name, and one version or two", async () => {
+  for (const step of ["intent", "explore", "plan", "looks"] as const) await r.through(step);
+  const versions = (...ids: string[]) =>
+    JSON.stringify({
+      ...{ title: "The honey lands", say: "You should want to touch it." },
+      answers: ids.map((id) => ({ id, title: id, line: "l", file: `tests/${id}.mp4` })),
+    });
+  for (const id of ["a", "b", "c"]) r.clip(`tests/${id}.mp4`);
+  r.put("show/moment.json", versions("a", "b", "c"));
+  assert.match(
+    await refusal(r.client.stepShow({ film: r.dir, step: "moment" })),
+    /shown in one or two versions; here are 3/,
+  );
+  r.put("show/moment.json", versions("a"));
+  assert.equal((await r.client.stepShow({ film: r.dir, step: "moment" })).shown.round, 1);
+});
+
 describe("a sheet that cannot be shown", () => {
   const refused = async (step: "intent" | "explore", text: string) => {
     r.put(`show/${step}.json`, text);
