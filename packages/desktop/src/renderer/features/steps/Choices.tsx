@@ -3,7 +3,7 @@
  * picks it, and its line. Keys 1 to 3 pick too.
  */
 import type { Note, SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
-import { type CSSProperties, type ReactNode, useRef } from "react";
+import { type CSSProperties, useRef } from "react";
 import { FileMedia, type Source } from "../../shared/review/Files.tsx";
 import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
 import { type Files, fileOf } from "./files.ts";
@@ -21,12 +21,8 @@ export function Choices(props: {
   pen: Pen;
   /** His notes on these answers that the engine has. */
   sent: readonly Note[];
-  /** What is watched is held by its player: its picture with the keys under it, and its notes. */
-  watched?: { picture(id: string): ReactNode; notes(id: string): ReactNode };
-  /** The one that has the page to itself. */
-  large?: string | undefined;
 }) {
-  const { step, answers, files, source, picked, onPick, pen, sent, watched, large } = props;
+  const { step, answers, files, source, picked, onPick, pen, sent } = props;
   const list = useRef<HTMLUListElement>(null);
   useNumberKeys(
     list,
@@ -45,8 +41,6 @@ export function Choices(props: {
       ref={list}
       className="choices"
       data-pictures={pictured ? shape : undefined}
-      data-watched={watched ? "" : undefined}
-      data-large={large === undefined ? undefined : ""}
       style={{ "--choices": answers.length } as CSSProperties}
     >
       {answers.map((answer, i) => {
@@ -61,19 +55,16 @@ export function Choices(props: {
             data-answer={id}
             data-picked={mine ? "" : undefined}
             data-open={onPick || pen.write ? "" : undefined}
-            data-now={large === id ? "" : undefined}
             onClick={(event) => {
               const target = event.target as HTMLElement;
-              if (target.closest("button, a, video, audio, .pencil-said, .frame, .clip-keys"))
-                return;
+              if (target.closest("button, a, video, audio, .pencil-said")) return;
               // Words being marked to copy are not a pick.
               if (!window.getSelection()?.isCollapsed) return;
               if (onPick) onPick(id);
               else pen.write?.({ at: { step, answer: id }, on: title });
             }}
           >
-            {watched?.picture(id)}
-            {pictured && !watched && (
+            {pictured && (
               <div className="choice-made" style={shapeOf(files.media, file)}>
                 {file && (
                   <FileMedia file={fileOf(files, file)} source={source} alt={`Picture: ${title}`} />
@@ -104,11 +95,7 @@ export function Choices(props: {
               {line}
             </p>
             <div className="choice-foot">
-              {watched ? (
-                watched.notes(id)
-              ) : (
-                <Notes at={{ step, answer: id }} pen={pen} sent={sent} />
-              )}
+              <Notes at={{ step, answer: id }} pen={pen} sent={sent} />
             </div>
           </li>
         );
