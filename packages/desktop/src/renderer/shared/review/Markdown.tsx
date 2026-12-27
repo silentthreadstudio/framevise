@@ -181,6 +181,32 @@ function Table({ lines, rich }: { lines: readonly string[]; rich: boolean }) {
 const BLOCK = (line: string) =>
   headingOf(line) !== undefined || FENCE.test(line) || LIST.test(line) || /^\s*[|>]/.test(line);
 
+/** One line of a film's words, with its emphasis and its links. */
+export const Line = ({ text }: { text: string }) => <>{richInline(text)}</>;
+
+export interface FirstTable {
+  before: string;
+  head: string[];
+  rows: string[][];
+  after: string;
+}
+
+/** The first table of a page, cell by cell, and the page around it. */
+export function firstTable(text: string): FirstTable | undefined {
+  const lines = text.split(/\r?\n/);
+  const row = (line: string | undefined) => /^\s*\|/.test(line ?? "");
+  const at = lines.findIndex((line, i) => row(line) && isRule(lines[i + 1]));
+  if (at < 0) return undefined;
+  const past = lines.findIndex((line, i) => i > at && !row(line));
+  const end = past < 0 ? lines.length : past;
+  return {
+    before: lines.slice(0, at).join("\n"),
+    head: cells(lines[at] ?? ""),
+    rows: lines.slice(at + 2, end).map(cells),
+    after: lines.slice(end).join("\n"),
+  };
+}
+
 export function Markdown({ text, rich = false }: { text: string; rich?: boolean }) {
   const lines = text.split(/\r?\n/);
   const out: ReactNode[] = [];

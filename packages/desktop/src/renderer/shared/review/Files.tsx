@@ -110,11 +110,20 @@ function Document(props: {
 }
 
 /** A file's picture, video or sound alone, under whatever heading it is given. */
-export function FileMedia(props: { file: RoomFile; source: Source; silent?: boolean }) {
-  const { file, source, silent = false } = props;
+export function FileMedia(props: {
+  file: RoomFile;
+  source: Source;
+  silent?: boolean;
+  /** What a reader hears of a picture; without it, the file's name. */
+  alt?: string;
+}) {
+  const { file, source, silent = false, alt } = props;
   const shown = shownAs(file);
   const url = source.client.mediaUrl(source.film, file.path, source.revision);
-  if (shown === "image") return <Picture key={url} file={file} source={source} url={url} />;
+  if (shown === "image") {
+    const said = alt ?? `Submitted picture: ${fileTitle(named(file.path))}`;
+    return <Picture key={url} file={file} source={source} url={url} alt={said} />;
+  }
   if (shown !== "video" && shown !== "audio") return null;
   const video = shown === "video";
   return <Playable key={url} video={video} silent={silent} file={file} source={source} url={url} />;
@@ -126,7 +135,7 @@ interface Shows {
   url: string;
 }
 
-function Picture({ file, source, url }: Shows) {
+function Picture({ file, source, url, alt }: Shows & { alt: string }) {
   const { client, film, revision, report } = source;
   const { onShown, onFailed, broken } = useWhole(
     async () => wholePicture(await client.bytes(film, file.path, revision)),
@@ -140,7 +149,7 @@ function Picture({ file, source, url }: Shows) {
           className="picture"
           crossOrigin="anonymous"
           src={url}
-          alt={`Submitted picture: ${fileTitle(named(file.path))}`}
+          alt={alt}
           onLoad={onShown}
           onError={onFailed}
           // Never the browser's broken-image icon: the notice says it.

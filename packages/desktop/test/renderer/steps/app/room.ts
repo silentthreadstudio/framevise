@@ -1,0 +1,167 @@
+/**
+ * Stands in for the engine's room: answers for the invented films, keeps what the owner sends and
+ * says when a film changes. What it gets and gives is read with the shared types, as the engine does.
+ * Usage: bun room.ts <home> <file to write what was sent to>
+ */
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
+import { enginePaths } from "@framevise/engine/client";
+import {
+  type Decision,
+  type Note,
+  ROOM_ORIGIN,
+  RoomDecideRequest,
+  RoomFilmsResponse,
+  RoomNoteRequest,
+  STEP_IDS,
+} from "@framevise/spec";
+import { type Film, films } from "./film.ts";
+
+const [home = "", sent = ""] = process.argv.slice(2);
+const font = (name: string) =>
+  new Uint8Array(
+    readFileSync(join(import.meta.dirname, "../../../../src/renderer/shared/ui/fonts", name)),
+  );
+const all = films(font("Geist-Medium.woff2"), font("GeistMono-Medium.woff2"));
+const bySlug = (slug: string) => all.find((film) => film.slug === slug);
+const at = () => new Date().toISOString();
+const tell = new Set<(event: unknown) => void>();
+let seq = 0;
+
+const summary = ({ slug, title, answer }: Film) => ({
+  film: slug,
+  title,
+  mode: "film",
+  stage: answer.stage,
+  gate: answer.gates.find(({ gate }) => gate.status === "pending")?.gate ?? null,
+  job: null,
+  approvals: {
+    done: answer.gates.filter(
+      ({ gate }) => gate.status === "decided" && gate.decision.verdict === "approve",
+    ).length,
+    of: 6,
+    now: answer.stage,
+    steps: STEP_IDS.map((id) => ({
+      id,
+      approved: answer.gates.some(
+        ({ gate }) =>
+          gate.stage === id && gate.status === "decided" && gate.decision.verdict === "approve",
+      ),
+    })),
+  },
+  steps: true,
+});
+
+const TYPES: Record<string, string> = {
+  svg: "image/svg+xml",
+  wav: "audio/wav",
+  md: "text/plain; charset=utf-8",
+};
+
+function media(film: Film, path: string, request: Request): Response | undefined {
+  const file = film.files[path];
+  if (file === undefined) return undefined;
+  const bytes = typeof file === "string" ? new TextEncoder().encode(file) : file;
+  const headers = {
+    "content-type": TYPES[path.split(".").pop() ?? ""] ?? "application/octet-stream",
+    "accept-ranges": "bytes",
+  };
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+  if (!range) return new Response(bytes.slice(), { headers });
+  const from = Number(range[1]);
+  const to = range[2] ? Math.min(Number(range[2]) + 1, bytes.length) : bytes.length;
+  return new Response(bytes.slice(from, to), {
+    status: 206,
+    headers: { ...headers, "content-range": `bytes ${from}-${to - 1}/${bytes.length}` },
+  });
+}
+
+async function answer(request: Request, path: string): Promise<Response | undefined> {
+  const [head, ...rest] = path.split("/");
+  if (head === "events") {
+    return new Response(
+      new ReadableStream({
+        start(stream) {
+          stream.enqueue(": open\n\n");
+          tell.add((event) => stream.enqueue(`data: ${JSON.stringify(event)}\n\n`));
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
+  if (head === "films" && rest.length === 0) {
+    return Response.json(RoomFilmsResponse.parse({ films: all.map(summary) }));
+  }
+  const film = bySlug((rest[0] ?? "").split(".")[0] ?? "");
+  if (head === "films") return film && Response.json(film.answer);
+  if (head === "media") return film && media(film, rest.slice(1).join("/"), request);
+  if (request.method !== "POST") return undefined;
+  const body = await request.json();
+  appendFileSync(sent, `${JSON.stringify({ path, body })}\n`);
+  if (head === "notes") {
+    const { film: slug, text, ...where } = RoomNoteRequest.parse(body);
+    const to = bySlug(slug)?.answer;
+    const step = to?.gates.find(({ gate }) => gate.stage === where.at?.step);
+    const round = step?.submission?.shown?.round ?? 1;
+    const note: Note = {
+      id: `n-${++seq}`,
+      kind: "text",
+      where: { ...where, ...(where.at ? { at: { ...where.at, round } } : {}) },
+      text,
+      state: "open",
+    };
+    to?.notes.push(note);
+    return Response.json(note);
+  }
+  const gateId = rest[0] ?? "";
+  const row = film?.answer.gates.find(({ gate }) => gate.gate_id === gateId);
+  if (!film || !row) return undefined;
+  const decision: Decision = { ...RoomDecideRequest.parse(body), at: at(), from: "app" };
+  row.gate = { gate_id: gateId, stage: row.gate.stage, status: "decided", decision };
+  film.answer.decisions.push({ gate_id: gateId, decision });
+  for (const say of tell) {
+    say({ type: "gate", seq: ++seq, film: film.slug, gate: row.gate });
+  }
+  return Response.json({ gate_id: gateId, status: "decided", decision });
+}
+
+const HEADERS = {
+  "access-control-allow-origin": ROOM_ORIGIN,
+  "access-control-allow-methods": "GET, POST",
+  "access-control-allow-headers": "content-type, range",
+  "access-control-expose-headers": "accept-ranges, content-length, content-range",
+  "cache-control": "no-store",
+};
+
+const server = createServer(async (incoming, out) => {
+  if (incoming.method === "OPTIONS") {
+    out.writeHead(204, HEADERS).end();
+    return;
+  }
+  const { pathname } = new URL(incoming.url ?? "/", "http://127.0.0.1");
+  const { range } = incoming.headers;
+  const request = new Request(`http://127.0.0.1${pathname}`, {
+    method: incoming.method ?? "GET",
+    headers: range ? { range } : {},
+    ...(incoming.method === "POST" ? { body: await text(incoming) } : {}),
+  });
+  const response =
+    (await answer(request, decodeURIComponent(pathname.replace("/room/v0/", "")))) ??
+    Response.json({ error: "not_found", message: "no such thing" }, { status: 404 });
+  out.writeHead(response.status, { ...Object.fromEntries(response.headers), ...HEADERS });
+  // The page leaves a song or the events in the middle: that is no fault here.
+  if (response.body) await pipeline(response.body, out).catch(() => {});
+  else out.end();
+});
+server.listen(0, "127.0.0.1", () => {
+  const { lock, token } = enginePaths(home);
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(sent, "");
+  writeFileSync(token, "sample");
+  const { port } = server.address() as AddressInfo;
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, page: port }));
+});

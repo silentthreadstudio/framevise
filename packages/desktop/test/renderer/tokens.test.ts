@@ -148,6 +148,9 @@ const TEXT: [string, string[]][] = [
   ["stamp", QUIET],
   ["on-stamp", GO],
   ["deck", PLAY],
+  // On paper, and his note, which is yellow with ink on it.
+  ["ink", ["paper", "paper-2", "owner"]],
+  ["ink-2", ["paper", "paper-2"]],
 ];
 const EDGES: [string, string[]][] = [
   // A field and a problem are never drawn on the lit ground.

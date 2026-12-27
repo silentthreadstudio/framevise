@@ -1,4 +1,5 @@
 /** Every name the owner reads for a step, a format, a file or a critic's question. */
+import { STEP_IDS, STEP_NAMES } from "@framevise/spec";
 
 const STEPS: Record<string, readonly [name: string, title: string]> = {
   research: ["Research", "Approve the research"],
@@ -13,6 +14,8 @@ const STEPS: Record<string, readonly [name: string, title: string]> = {
   voice: ["Voice", "Approve the voice"],
   package: ["Package", "Approve the package"],
   publish: ["Publish", "Approve publishing"],
+  // A new film's six steps have one name each, wherever they are read.
+  ...Object.fromEntries(STEP_IDS.map((id) => [id, [STEP_NAMES[id], STEP_NAMES[id]] as const])),
 };
 
 /** A slug as words. A name the app does not know is shown as it is written, never hidden. */
