@@ -58,8 +58,10 @@ export function agentLine(
   const jobs = films.flatMap((film) => film.job ?? []);
   const job = jobs.find((j) => j.status === "running") ?? jobs[0];
   if (job) return jobLine(job);
-  if (films.some((film) => film.gate)) {
-    return { words: "Your agent is waiting for you", tone: "agent" };
+  const waiting = films.filter((film) => film.gate);
+  if (waiting.length > 0) {
+    const who = waiting.every((film) => film.steps) ? "The Director" : "Your agent";
+    return { words: `${who} is waiting for you`, tone: "agent" };
   }
   return undefined;
 }
