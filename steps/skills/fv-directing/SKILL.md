@@ -52,6 +52,8 @@ What the user judges is one file, `show/<id>.json` in the folder of the video. Y
 
 Only `say` is always needed. If something is wrong, `show` prints the line as it should be.
 
+The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that number and their title, never by a letter.
+
 | `<id>` | Step | On the sheet |
 |---|---|---|
 | `intent` | Intent | `title` and `format` (`16x9`, `9x16`, `1x1` or `4x5`); for a raw idea three `answers`, each with its picture |
