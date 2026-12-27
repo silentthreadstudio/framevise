@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
 import { RoomFilmResponse } from "@framevise/spec";
+import { answersOnce } from "../../src/commands/hook/host-process.ts";
 import { test } from "../spawning.ts";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
@@ -24,6 +25,13 @@ function stopInput(active: boolean): string {
     stop_hook_active: active,
   });
 }
+
+test("listens for a conversation that goes on, not for a run with one answer", () => {
+  assert.equal(answersOnce("claude -p do this"), true);
+  assert.equal(answersOnce("claude --model haiku --print"), true);
+  assert.equal(answersOnce("claude -p --input-format stream-json --verbose"), false);
+  assert.equal(answersOnce("claude --continue"), false);
+});
 
 describe("framevise hook stop", () => {
   test("lets the stop through when no gate is pending", () =>
@@ -195,6 +203,45 @@ describe("framevise hook guard", () => {
         ],
       );
       assert.equal(work?.told?.text, "Two are looking.");
+    }));
+
+  test("hands a note from the app to the Director at work, and wakes one at rest with it", () =>
+    withRig(async ({ root, home }) => {
+      const hook = (name: string, event: string, more: object = {}) => {
+        const input = { session_id: "s1", cwd: root, hook_event_name: event, ...more };
+        return framevise(["hook", name], root, home, JSON.stringify(input));
+      };
+      const next = { tool_name: "Bash", tool_input: { command: "framevise next" } };
+      const make = { tool_name: "Bash", tool_input: { command: "framevise new snail" } };
+      await hook("guard", "PreToolUse", make);
+      assert.equal((await framevise(["new", "snail"], root, home)).code, 0);
+      const paths = enginePaths(home);
+      const token = readFileSync(paths.token, "utf8");
+      const { page } = JSON.parse(readFileSync(paths.lock, "utf8")) as { page: number };
+      const room = async (path: string, body?: object) => {
+        const init = body ? { method: "POST", body: JSON.stringify(body) } : {};
+        const reply = await fetch(`http://127.0.0.1:${page}/room/v0/${path}?token=${token}`, init);
+        assert.equal(reply.status, 200);
+        return reply.json();
+      };
+      const film = async () => RoomFilmResponse.parse(await room("films/snail"));
+
+      await room("notes", { film: "snail", text: "A braver snail." });
+      const { json } = await hook("guard", "PreToolUse", next);
+      const { hookSpecificOutput } = json as { hookSpecificOutput: Record<string, string> };
+      assert.equal(hookSpecificOutput.permissionDecision, undefined);
+      assert.match(hookSpecificOutput.additionalContext ?? "", /A braver snail\./);
+      assert.ok((await film()).notes[0]?.read);
+
+      const listening = hook("listen", "Stop");
+      while ((await film()).work?.director !== "resting")
+        await new Promise((r) => setTimeout(r, 50));
+      await room("notes", { film: "snail", text: "And slower." });
+      const woken = await listening;
+      assert.equal(woken.code, 2, woken.stdout);
+      assert.match(woken.stderr, /And slower\./);
+      assert.doesNotMatch(woken.stderr, /braver/);
+      assert.ok((await film()).notes.every((n) => n.read));
     }));
 
   test("starts no engine only to tell it something", () =>

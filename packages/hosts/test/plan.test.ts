@@ -151,13 +151,16 @@ describe("the new set, for the six steps of a film", () => {
     const hook = (event: string) => entries.find((m) => m.pointer === `/hooks/${event}`)?.value;
     assert.deepEqual(hook("UserPromptSubmit"), { hooks: guard });
     assert.deepEqual(hook("PostToolUse"), {
-      matcher: "Skill|AskUserQuestion|Agent|Task",
+      matcher: "Skill|AskUserQuestion|Agent|Task|Read",
       hooks: guard,
     });
     assert.deepEqual(hook("PostToolUseFailure"), { matcher: "Agent|Task", hooks: guard });
     for (const event of ["SubagentStop", "Stop", "SessionEnd"]) {
       assert.deepEqual(hook(event), { hooks: guard });
     }
+    const listen = { type: "command", command: "framevise hook listen" };
+    const stops = entries.filter((m) => m.pointer === "/hooks/Stop").map((m) => m.value);
+    assert.deepEqual(stops[1], { hooks: [{ ...listen, asyncRewake: true, timeout: 86_400 }] });
     assert.deepEqual(hook("PreToolUse"), {
       matcher:
         "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit|CronCreate|ScheduleWakeup",

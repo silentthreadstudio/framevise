@@ -7,7 +7,8 @@
  * engine, an engine refusal, unreadable input, or `stop_hook_active` (Claude is already continuing
  * because of this hook, which keeps it from looping).
  *
- * `framevise hook guard` (`guard.ts`) holds the steps of a new film.
+ * `framevise hook guard` (`guard.ts`) holds the steps of a new film, and `framevise hook listen`
+ * (`listen.ts`) wakes its Director when the user writes to the team.
  */
 
 import { type EngineClient, EngineError } from "@framevise/engine/client";
@@ -16,6 +17,7 @@ import { findFilm, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import type { Outcome } from "../../output/index.ts";
 import { guard } from "./guard.ts";
+import { listen } from "./listen.ts";
 
 /** The exit code Claude Code reads as a blocked stop. */
 const BLOCK = 2;
@@ -76,6 +78,8 @@ const stop: Command = {
   },
 };
 
-const hook: Command = { subcommands: { guard: guard(readInput), stop } };
+const hook: Command = {
+  subcommands: { guard: guard(readInput), listen: listen(readInput), stop },
+};
 
 export default hook;

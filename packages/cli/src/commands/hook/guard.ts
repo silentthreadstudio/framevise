@@ -6,12 +6,13 @@
  * It starts the engine when none runs. When none can, what is plainly a film's waits, with one
  * sentence, and everything else goes on.
  */
-import { existsSync } from "node:fs";
+import { existsSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { EngineUnavailableError } from "@framevise/engine/client";
 import { type HostAnswer, HostEvent } from "@framevise/spec";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
+import { hostProcess } from "./host-process.ts";
 
 type Json = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -36,9 +37,13 @@ function helperTask(task: Json) {
 
 /** Claude Code's hook input as the engine takes it; undefined for an event that is not asked. */
 function fromClaude(input: Json): HostEvent | undefined {
+  const main = text(input.agent_id) === "";
+  const pid = main ? hostProcess() : undefined;
   const asked = {
+    ...(main ? { reads: true } : {}),
+    ...(pid === undefined ? {} : { pid }),
     session: text(input.session_id),
-    who: text(input.agent_id) ? "helper" : "main",
+    who: main ? "main" : "helper",
     cwd: text(input.cwd) || process.cwd(),
     ...(text(input.agent_type) ? { agent: text(input.agent_type) } : {}),
     ...(text(input.agent_id) ? { helper: text(input.agent_id) } : {}),
@@ -70,7 +75,9 @@ function fromClaude(input: Json): HostEvent | undefined {
           ...(started ? { started } : {}),
         }).data;
       }
-      if (tool !== "Skill") return undefined;
+      if (tool !== "Skill") {
+        return main ? HostEvent.safeParse({ ...asked, kind: "used" }).data : undefined;
+      }
       return HostEvent.safeParse({ ...asked, kind: "opened", skill: text(given.skill) }).data;
     case "PostToolUseFailure":
       return HostEvent.safeParse({ ...asked, kind: "called", call, ended: true }).data;
@@ -84,7 +91,7 @@ function fromClaude(input: Json): HostEvent | undefined {
           : {}),
       }).data;
     case "SessionEnd":
-      return HostEvent.safeParse({ ...asked, kind: "rested", running: [] }).data;
+      return HostEvent.safeParse({ ...asked, kind: "rested", running: [], closed: true }).data;
     default:
       return undefined;
   }
@@ -127,7 +134,7 @@ export function plainlyAFilms(event: HostEvent): boolean {
 }
 
 /** What only tells the engine something: with no engine running there is nobody to tell. */
-const TELLS = new Set<HostEvent["kind"]>(["called", "ended", "rested"]);
+const TELLS = new Set<HostEvent["kind"]>(["called", "used", "ended", "rested"]);
 
 async function ask(event: HostEvent): Promise<HostAnswer> {
   try {
@@ -143,6 +150,14 @@ async function ask(event: HostEvent): Promise<HostAnswer> {
   }
 }
 
+async function tell(event: HostEvent): Promise<void> {
+  try {
+    await (await linkEngine(false)).host(event);
+  } catch {
+    // The engine hands the notes over again.
+  }
+}
+
 export function guard(readInput: () => Promise<unknown>): Command {
   return {
     usage: "< <the host's event, as JSON>",
@@ -152,8 +167,16 @@ export function guard(readInput: () => Promise<unknown>): Command {
       const name = input.hook_event_name;
       if (typeof name === "string") {
         const event = fromClaude(input);
-        const body = event && toClaude(name, await ask(event));
-        return body ? { body } : { body: {}, text: [] };
+        const answer = event && (await ask(event));
+        const body = answer && toClaude(name, answer);
+        if (!event || !body) return { body: {}, text: [] };
+        const { notes } = answer;
+        if (!notes) return { body };
+        // Told as arrived only once it is out: a note is never shown as read before that.
+        writeSync(1, `${JSON.stringify(body)}\n`);
+        const { session, who, cwd } = event;
+        await tell({ kind: "handed", session, who, cwd, notes });
+        return { body: {}, text: [] };
       }
       const event = HostEvent.safeParse(input);
       return { body: event.success ? await ask(event.data) : {} };

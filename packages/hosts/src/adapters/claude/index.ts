@@ -14,9 +14,9 @@ const SETTINGS = ".claude/settings.json";
 
 /**
  * What `framevise hook guard` is asked about: every message of the user, every tool with which a step
- * could be skipped, every skill that was opened and every answer in the question box. Reading and
- * searching ask nothing. It is also told when a helper starts or ends and when the conversation
- * rests, so that the app can show the user what happens.
+ * could be skipped, every skill that was opened and every answer in the question box. It is also
+ * told when a helper starts or ends and when the conversation rests, so that the app can show the
+ * user what happens. A file that was read asks nothing: a note from the app may come with it.
  */
 const GUARDED = [
   ["UserPromptSubmit", undefined],
@@ -24,12 +24,15 @@ const GUARDED = [
     "PreToolUse",
     "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit|CronCreate|ScheduleWakeup",
   ],
-  ["PostToolUse", "Skill|AskUserQuestion|Agent|Task"],
+  ["PostToolUse", "Skill|AskUserQuestion|Agent|Task|Read"],
   ["PostToolUseFailure", "Agent|Task"],
   ["SubagentStop", undefined],
   ["Stop", undefined],
   ["SessionEnd", undefined],
 ] as const;
+
+/** The longest `framevise hook listen` may hold, in seconds: a day. */
+const LISTENS_S = 86_400;
 
 /**
  * Puts a line telling the agent to load `skills` first at the top of its body, as its own paragraph.
@@ -121,6 +124,14 @@ export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
         value: matcher === undefined ? { hooks } : { matcher, hooks },
       });
     }
+    // Held in the background while the conversation rests: a note from the app wakes it.
+    const listen = { type: "command", command: `${profile.cli.name} hook listen` };
+    out.push({
+      kind: "merge",
+      file: SETTINGS,
+      pointer: "/hooks/Stop",
+      value: { hooks: [{ ...listen, asyncRewake: true, timeout: LISTENS_S }] },
+    });
   }
   // `framevise hook stop` honours `stop_hook_active`, so the hook cannot loop.
   if (profile.stopHook) {
