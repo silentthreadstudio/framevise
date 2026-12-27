@@ -11,6 +11,8 @@ const Asked = z.strictObject({
   who: z.enum(["main", "helper"]),
   /** The agent's name, when the host gives one. */
   agent: z.string().optional(),
+  /** The host's id of that helper. */
+  helper: z.string().optional(),
   /** The folder the conversation is in. */
   cwd: z.string().min(1),
 });
@@ -23,9 +25,29 @@ export const HostEvent = z.discriminatedUnion("kind", [
     kind: z.literal("may"),
     tool: z.string().min(1),
     input: z.record(z.string(), z.unknown()),
+    /** The host's id of this call. */
+    call: z.string().optional(),
   }),
   /** A skill was opened. */
   Asked.extend({ kind: z.literal("opened"), skill: z.string().min(1) }),
+  /** The call of a helper answered: which helper runs now, or that it is over already. */
+  Asked.extend({
+    kind: z.literal("called"),
+    call: z.string().min(1),
+    started: z.string().optional(),
+    ended: z.boolean(),
+  }),
+  /** The helper that tells it has ended. */
+  Asked.extend({ kind: z.literal("ended") }),
+  /**
+   * The conversation came to rest: what the agent last wrote in it, and the helpers that still run,
+   * where the host tells them.
+   */
+  Asked.extend({
+    kind: z.literal("rested"),
+    text: z.string().optional(),
+    running: z.array(z.strictObject({ id: z.string(), agent: z.string().optional() })).optional(),
+  }),
 ]);
 export type HostEvent = z.infer<typeof HostEvent>;
 

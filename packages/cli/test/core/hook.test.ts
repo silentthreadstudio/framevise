@@ -4,10 +4,11 @@
  * "block the stop") only while a gate of the film is pending, and 0 in every other case.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
+import { RoomFilmResponse } from "@framevise/spec";
 import { test } from "../spawning.ts";
 import { framevise, SLUG, withRig } from "./helpers.ts";
 
@@ -147,6 +148,62 @@ describe("framevise hook guard", () => {
       assert.match(heard.stdout, /"hookEventName": ?"PostToolUse"/);
       const yes = await run("yes", "intent", "Yes, exactly him");
       assert.equal(yes.code, 0, yes.stdout);
+    }));
+
+  test("tells the room of a helper that Claude Code calls and that ends", () =>
+    withRig(async ({ root, home }) => {
+      const hook = async (event: string, more: object) => {
+        const input = { session_id: "s1", cwd: root, hook_event_name: event, ...more };
+        const run = await framevise(["hook", "guard"], root, home, JSON.stringify(input));
+        assert.equal(run.stdout.trim(), "", run.stdout);
+      };
+      const call = (id: string, description: string) => ({
+        tool_name: "Agent",
+        tool_use_id: id,
+        tool_input: {
+          subagent_type: "fv-art-director",
+          description,
+          prompt: "Video: snail\nRead.",
+        },
+      });
+      await hook("PreToolUse", {
+        tool_name: "Bash",
+        tool_input: { command: "framevise new snail" },
+      });
+      assert.equal((await framevise(["new", "snail"], root, home)).code, 0);
+      const opened = { tool_name: "Skill", tool_input: { skill: "fv-intent" } };
+      await hook("PostToolUse", opened);
+      await hook("PreToolUse", call("t1", "How snails see"));
+      const started = { status: "async_launched", agentId: "h1" };
+      await hook("PostToolUse", { ...call("t1", "How snails see"), tool_response: started });
+      await hook("PreToolUse", call("t2", "How snails sleep"));
+      await hook("SubagentStop", { agent_id: "h1", agent_type: "fv-art-director" });
+      const running = [{ id: "t2", type: "subagent", agent_type: "fv-art-director" }];
+      const last = { last_assistant_message: "Two are looking.", background_tasks: running };
+      await hook("Stop", last);
+
+      const paths = enginePaths(home);
+      const token = readFileSync(paths.token, "utf8");
+      const { page } = JSON.parse(readFileSync(paths.lock, "utf8")) as { page: number };
+      const at = `http://127.0.0.1:${page}/room/v0/films/snail?token=${token}`;
+      const { work } = RoomFilmResponse.parse(await (await fetch(at)).json());
+      assert.deepEqual(
+        work?.helpers.map(({ task, state }) => [task, state]),
+        [
+          ["How snails sleep", "working"],
+          ["How snails see", "back"],
+        ],
+      );
+      assert.equal(work?.told?.text, "Two are looking.");
+    }));
+
+  test("starts no engine only to tell it something", () =>
+    withRig(async ({ root }) => {
+      const home = join(root, "none");
+      const input = { session_id: "s1", cwd: root, hook_event_name: "Stop" };
+      const run = await framevise(["hook", "guard"], root, home, JSON.stringify(input));
+      assert.equal(run.code, 0, run.stderr);
+      assert.equal(existsSync(enginePaths(home).socket), false);
     }));
 
   test("answers an event as OpenCode's plugin sends it", () =>

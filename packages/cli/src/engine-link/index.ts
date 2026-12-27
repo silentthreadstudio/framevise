@@ -129,11 +129,12 @@ function noFilm(cwd: string): UsageError {
 
 /**
  * A client of the engine in this process's engine home (`FRAMEVISE_HOME`), started when none
- * answers: `FRAMEVISE_ENGINE` when set, else the engine's `main.ts` on this runtime.
+ * answers: `FRAMEVISE_ENGINE` when set, else the engine's `main.ts` on this runtime. With
+ * `autostart` false it starts none, and refuses.
  */
-export async function linkEngine(): Promise<EngineClient> {
+export async function linkEngine(autostart = true): Promise<EngineClient> {
   try {
-    return await connect({ home: enginePaths(engineHome()).home });
+    return await connect({ home: enginePaths(engineHome()).home, autostart });
   } catch (e) {
     // The client's own sentence. No engine can answer there, so it exits as for one that does not.
     if (e instanceof Error && e.name === "SocketPathError") {

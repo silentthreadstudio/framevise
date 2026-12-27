@@ -25,6 +25,7 @@ import {
   RoomNoteRequest,
   type RoomSubmission,
   type RoomUnopenedFilm,
+  type RoomWork,
   type Shown,
   Slug,
   UNOPENED_MAX,
@@ -59,10 +60,12 @@ export interface RoomOptions {
   /** The largest body a request may hold, in bytes. */
   maxBody: number;
   log: (message: string) => void;
+  /** What the team does in a new film. */
+  work?: (film: Film) => RoomWork | undefined;
 }
 
 export function createRoom(options: RoomOptions): Handler {
-  const { journal, films, events, home, token, port, maxBody, log } = options;
+  const { journal, films, events, home, token, port, maxBody, log, work } = options;
   const allowed = tokenCheck(token);
   const timeline = createTimeline({ home, journal, log });
 
@@ -138,8 +141,10 @@ export function createRoom(options: RoomOptions): Handler {
       jobs: journal.jobs(film.slug),
     };
     if (film.steps) {
+      const atHand = work?.(film);
       return {
         ...answer,
+        ...(atHand ? { work: atHand } : {}),
         gates: gates.map(({ gate, latest, options }) => {
           const before = submissions.flatMap(({ stage: { id, shown } }) =>
             id === gate.stage && shown ? [shown] : [],

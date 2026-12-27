@@ -150,7 +150,14 @@ describe("the new set, for the six steps of a film", () => {
     const guard = [{ type: "command", command: "framevise hook guard" }];
     const hook = (event: string) => entries.find((m) => m.pointer === `/hooks/${event}`)?.value;
     assert.deepEqual(hook("UserPromptSubmit"), { hooks: guard });
-    assert.deepEqual(hook("PostToolUse"), { matcher: "Skill|AskUserQuestion", hooks: guard });
+    assert.deepEqual(hook("PostToolUse"), {
+      matcher: "Skill|AskUserQuestion|Agent|Task",
+      hooks: guard,
+    });
+    assert.deepEqual(hook("PostToolUseFailure"), { matcher: "Agent|Task", hooks: guard });
+    for (const event of ["SubagentStop", "Stop", "SessionEnd"]) {
+      assert.deepEqual(hook(event), { hooks: guard });
+    }
     assert.deepEqual(hook("PreToolUse"), {
       matcher:
         "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit|CronCreate|ScheduleWakeup",

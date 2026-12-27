@@ -3,9 +3,17 @@
  * decides alone, and says nothing in a conversation that has no part in a new film. This stops
  * haste, not malice: a helper has a free shell.
  */
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { type HostAnswer, type HostEvent, Slug, STEP_NAMES } from "@framevise/spec";
+import {
+  type HostAnswer,
+  type HostEvent,
+  type RoomWork,
+  Slug,
+  STEP_NAMES,
+  WORK_TEXT_MAX,
+} from "@framevise/spec";
 import type { Film, Films } from "../api/films.ts";
 import { registeredDirs } from "../client/registry.ts";
 import { inside, realTarget } from "../film/confine.ts";
@@ -15,6 +23,7 @@ import type { Said, StepsFilm } from "./film.ts";
 import { STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { fromTheUser } from "./words.ts";
+import { helpersIn, workOf } from "./work.ts";
 
 /** A film that goes through the six steps. */
 export type NewFilm = Film & { steps: StepsFilm };
@@ -48,9 +57,21 @@ export interface HostMemory {
   unled: Map<string, Unled>;
   /** The film each conversation leads, as the journal has it: a hook asks for it at every call. */
   led: Map<string, string | undefined>;
+  /** When each helper last did something that the host asks about. */
+  seen: Map<string, number>;
 }
 
-export const openMemory = (): HostMemory => ({ unled: new Map(), led: new Map() });
+export const openMemory = (): HostMemory => ({
+  unled: new Map(),
+  led: new Map(),
+  seen: new Map(),
+});
+
+/** The work at hand in `film`; none when it is finished, or goes the earlier steps. */
+export function workIn(journal: Journal, memory: HostMemory, film: Film): RoomWork | undefined {
+  const step = film.steps?.now().step;
+  return step ? workOf(journal.host(film.slug), step, film.dir, memory.seen) : undefined;
+}
 
 /** All the user wrote in the conversations that lead `film`, oldest first. */
 export function heardIn(journal: Journal, memory: HostMemory, film: string): Said[] {
@@ -297,10 +318,75 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     return undefined;
   };
 
+  /** Writes down that the Director called a helper, or wrote to one that goes on. */
+  const calls = ({ session, input, call }: HostEvent & { kind: "may" }) => {
+    const led = ledBy(session);
+    const { step } = led?.steps.now() ?? {};
+    if (!led || !step) return;
+    const to = text(input.to);
+    const known =
+      to === ""
+        ? undefined
+        : helpersIn(journal.host(led.slug)).findLast((h) => h.id === to || h.name === to);
+    if (to !== "" && !known?.id) return;
+    const name = text(input.name) || known?.name;
+    journal.appendHost(led.slug, {
+      ...{ session, what: "called", step, at: new Date().toISOString() },
+      call: call ?? randomUUID(),
+      agent: known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper"),
+      task: (text(input.description) || text(input.summary) || known?.task || "").slice(0, 200),
+      ...(name ? { name } : {}),
+      ...(known?.id ? { helper: known.id } : {}),
+    });
+  };
+
+  /** Writes down what a host told of helpers and of the Director's last words. */
+  const tells = (event: HostEvent & { kind: "called" | "ended" | "rested" }) => {
+    const { session } = event;
+    const led = ledBy(session);
+    if (!led) return;
+    const at = new Date().toISOString();
+    const helpers = helpersIn(journal.host(led.slug));
+    const end = (who: { call?: string; helper?: string }) =>
+      journal.appendHost(led.slug, { session, what: "ended", ...who, at });
+    if (event.kind === "called") {
+      const { call, started, ended } = event;
+      if (!helpers.some((h) => h.call === call)) return;
+      if (started) journal.appendHost(led.slug, { session, what: "runs", call, helper: started });
+      if (ended) end({ call });
+    } else if (event.kind === "ended") {
+      // Hosts tell of agents of their own too, which nobody called.
+      const { helper, agent } = event;
+      const name = agent?.split(":").at(-1);
+      if (helper && helpers.some((h) => h.id === helper || (!h.id && h.agent === name))) {
+        end({ helper });
+      }
+    } else {
+      const { text: last, running } = event;
+      const own = helpers.filter((h) => h.session === session && h.until === undefined);
+      for (const h of running ? own : []) {
+        const on = running?.some((r) => r.id === h.id || r.agent?.split(":").at(-1) === h.agent);
+        if (!on) end({ call: h.call });
+        else if (h.id) memory.seen.set(h.id, Date.now());
+      }
+      const words = last?.trim().slice(0, WORK_TEXT_MAX);
+      if (words && led.steps.now().step) {
+        journal.appendHost(led.slug, { session, what: "told", text: words, at });
+      }
+    }
+  };
+
   const answer: Host["answer"] = (event) => {
     if (event.kind === "may") {
+      if (event.helper) memory.seen.set(event.helper, Date.now());
       const deny = mayRun(event);
-      return deny === undefined ? {} : { deny };
+      if (deny !== undefined) return { deny };
+      if (event.who === "main" && HELPERS.has(event.tool.toLowerCase())) calls(event);
+      return {};
+    }
+    if (event.kind === "called" || event.kind === "ended" || event.kind === "rested") {
+      if (event.kind === "ended" || event.who === "main") tells(event);
+      return {};
     }
     // Only the conversation the user writes in: a helper reads what the Director sent it.
     if (event.who !== "main") return {};

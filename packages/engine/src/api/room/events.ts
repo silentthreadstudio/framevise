@@ -108,6 +108,11 @@ export function publishing(journal: Journal, publish: (event: RoomEvent) => void
       emit({ type: "job", film, seq, job });
       return seq;
     },
+    appendHost: (film, row) => {
+      const seq = journal.appendHost(film, row);
+      if (["called", "runs", "ended", "told"].includes(row.what)) emit({ type: "work", film, seq });
+      return seq;
+    },
     transaction: (fn) => {
       // A nested call is the journal's to refuse.
       if (held) return journal.transaction(fn);

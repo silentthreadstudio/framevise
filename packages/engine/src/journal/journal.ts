@@ -6,7 +6,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Decision, Gate, GateId, Job, Note, Submission } from "@framevise/spec";
+import type { Decision, Gate, GateId, Job, Note, StepId, Submission } from "@framevise/spec";
 import { openRuntimeDb } from "./db/index.ts";
 import type { Db, OpenDb, Statement } from "./db/port.ts";
 import { migrate } from "./migrations.ts";
@@ -31,13 +31,30 @@ export type ApprovalRecord = { gate_id: GateId } & (
 
 /**
  * What a host told of a conversation that leads a new film: that it leads it, the user's words and
- * the skills opened, one log with the film's steps, so that their order alone says what is newer.
+ * the skills opened, the helpers called and back, one log with the film's steps, so that their order alone says what is newer.
  * `began` is the engine's own, when it made the film.
  */
 export type HostRow =
   | { session: string; what: "leads" }
   | { session: string; what: "said"; text: string }
   | { session: string; what: "opened"; skill: string }
+  | {
+      session: string;
+      what: "called";
+      /** The host's id of the call; `helper`, of one that was called before and goes on. */
+      call: string;
+      helper?: string;
+      agent: string;
+      name?: string;
+      task: string;
+      step: StepId;
+      at: string;
+    }
+  /** Which helper a call started. */
+  | { session: string; what: "runs"; call: string; helper: string }
+  | { session: string; what: "ended"; call?: string; helper?: string; at: string }
+  /** What the Director last wrote to the user. */
+  | { session: string; what: "told"; text: string; at: string }
   | { session: ""; what: "began" };
 
 export interface Journal {

@@ -16,7 +16,7 @@ import { CHUNKS_DIR } from "../jobs/index.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
-import { heardIn, openHost, openMemory } from "../steps/host.ts";
+import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
@@ -205,6 +205,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       port: () => pagePort,
       maxBody: PAGE_MAX_BODY,
       log,
+      work: (film) => workIn(journal, memory, film),
     });
     const page = await listen(
       { hostname: "127.0.0.1", port: 0, maxBody: PAGE_LISTEN_MAX },

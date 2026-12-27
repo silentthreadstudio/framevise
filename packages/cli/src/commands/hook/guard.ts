@@ -27,6 +27,13 @@ function boxed(response: unknown): string {
   return [...Object.values(answers ?? {}).flat(), typed].map(text).filter(Boolean).join("\n");
 }
 
+/** A helper among the tasks that Claude Code still runs. */
+function helperTask(task: Json) {
+  if (task?.type !== "subagent") return [];
+  const agent = text(task.agent_type);
+  return [{ id: text(task.id), ...(agent ? { agent } : {}) }];
+}
+
 /** Claude Code's hook input as the engine takes it; undefined for an event that is not asked. */
 function fromClaude(input: Json): HostEvent | undefined {
   const asked = {
@@ -34,22 +41,50 @@ function fromClaude(input: Json): HostEvent | undefined {
     who: text(input.agent_id) ? "helper" : "main",
     cwd: text(input.cwd) || process.cwd(),
     ...(text(input.agent_type) ? { agent: text(input.agent_type) } : {}),
+    ...(text(input.agent_id) ? { helper: text(input.agent_id) } : {}),
   };
+  const call = text(input.tool_use_id);
   const tool = text(input.tool_name);
   const given = (input.tool_input ?? {}) as Json;
   switch (input.hook_event_name) {
     case "UserPromptSubmit":
       return HostEvent.safeParse({ ...asked, kind: "said", text: text(input.prompt) }).data;
     case "PreToolUse":
-      return HostEvent.safeParse({ ...asked, kind: "may", tool, input: given }).data;
+      return HostEvent.safeParse({
+        ...{ ...asked, kind: "may", tool, input: given },
+        ...(call ? { call } : {}),
+      }).data;
     case "PostToolUse":
       if (tool === "AskUserQuestion") {
         const answer = boxed(input.tool_response);
         if (answer === "") return undefined;
         return HostEvent.safeParse({ ...asked, kind: "said", text: answer }).data;
       }
+      if (tool === "Agent" || tool === "Task") {
+        const { agentId, status } = (input.tool_response ?? {}) as Json;
+        const started = text(agentId);
+        // One in the background has only begun; its end comes with `SubagentStop`.
+        const ended = status === "completed";
+        return HostEvent.safeParse({
+          ...{ ...asked, kind: "called", call, ended },
+          ...(started ? { started } : {}),
+        }).data;
+      }
       if (tool !== "Skill") return undefined;
       return HostEvent.safeParse({ ...asked, kind: "opened", skill: text(given.skill) }).data;
+    case "PostToolUseFailure":
+      return HostEvent.safeParse({ ...asked, kind: "called", call, ended: true }).data;
+    case "SubagentStop":
+      return HostEvent.safeParse({ ...asked, kind: "ended" }).data;
+    case "Stop":
+      return HostEvent.safeParse({
+        ...{ ...asked, kind: "rested", text: text(input.last_assistant_message) },
+        ...(Array.isArray(input.background_tasks)
+          ? { running: input.background_tasks.flatMap(helperTask) }
+          : {}),
+      }).data;
+    case "SessionEnd":
+      return HostEvent.safeParse({ ...asked, kind: "rested", running: [] }).data;
     default:
       return undefined;
   }
@@ -91,9 +126,12 @@ export function plainlyAFilms(event: HostEvent): boolean {
   }
 }
 
+/** What only tells the engine something: with no engine running there is nobody to tell. */
+const TELLS = new Set<HostEvent["kind"]>(["called", "ended", "rested"]);
+
 async function ask(event: HostEvent): Promise<HostAnswer> {
   try {
-    const engine = await linkEngine();
+    const engine = await linkEngine(!TELLS.has(event.kind));
     return await engine.host(event);
   } catch (e) {
     if (!plainlyAFilms(event)) return {};

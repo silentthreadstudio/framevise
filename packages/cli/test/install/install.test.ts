@@ -497,7 +497,11 @@ test("--new: the Director answers in the folder, and uninstall leaves nothing of
     assert.equal(settings.agent, "fv-director");
     assert.deepEqual(Object.keys(settings.hooks ?? {}).sort(), [
       "PostToolUse",
+      "PostToolUseFailure",
       "PreToolUse",
+      "SessionEnd",
+      "Stop",
+      "SubagentStop",
       "UserPromptSubmit",
     ]);
     assert.ok(existsSync(join(project, ".claude/agents/fv-scout.md")));
