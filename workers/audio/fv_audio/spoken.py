@@ -57,9 +57,17 @@ _UNITS = {
     "MB": "megabytes",
     "GB": "gigabytes",
     "TB": "terabytes",
+    "Hz": "hertz",
+    "kHz": "kilohertz",
     "MHz": "megahertz",
     "GHz": "giga hertz",  # misaki has no "gigahertz"
+    "kbps": "kilobits per second",
+    "Mbps": "megabits per second",
+    "Gbps": "gigabits per second",
+    "dBm": "DBM",
 }
+# One number joined to a unit that misaki would leave out: 5GHz.
+_MEASURE = re.compile(rf"{_NUMBER}(k?Hz|MHz|GHz|kbps|Mbps|Gbps|dBm)")
 _PLAIN = re.compile(rf"{_NUMBER}[-–]{_NUMBER}(%|[xX]|{'|'.join(_UNITS)})?")
 _PERCENTS = re.compile(rf"{_NUMBER}%[-–]{_NUMBER}%")
 _YEARS = re.compile(r"((?:1[5-9]|20)\d\d)[-–]((?:1[5-9]|20)\d\d)")
@@ -169,7 +177,7 @@ def lookup(word: str, film: dict[str, str]) -> str | None:
 
 
 def rule(core: str) -> str | None:
-    """The words for a time, an ES version or a range that misaki says wrongly, or None. A range is read
+    """The words for a time, an ES version, a number with its unit or a range that misaki says wrongly, or None. A range is read
     only in the shapes above, and all but a range of hours goes up. Any other numbers joined by a dash are
     refused (phonemes.py)."""
     core = core.translate(HYPHENS)
@@ -177,6 +185,9 @@ def rule(core: str) -> str | None:
         return f"{hour[1]} a.m."
     if version := _ES.fullmatch(core):
         return f"E S {version[1]}"
+    if measure := _MEASURE.fullmatch(core):
+        number, unit = measure.groups()
+        return f"{number} {_unit(number, unit)}"
     if (hours := _HOURS.fullmatch(core)) and (said := _hours(*hours.groups())):
         return said
     if core in _NAMED:
@@ -202,6 +213,12 @@ def rule(core: str) -> str | None:
         return None
     goes_up = Decimal(low.replace(",", "")) < Decimal(high.replace(",", ""))
     return f"{low}{ends[0]} to {high}{ends[1]}" if goes_up else None
+
+
+def _unit(number: str, unit: str) -> str:
+    """A unit as it is said after its number: one megabit per second."""
+    said = _UNITS[unit]
+    return re.sub(r"s\b", "", said, count=1) if number == "1" else said
 
 
 def _other_than_a_range(low: str, high: str, unit: str | None) -> bool:

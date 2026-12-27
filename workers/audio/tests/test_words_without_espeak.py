@@ -27,8 +27,12 @@ SKIPPED = (
     "postgres redis json yaml toml html css jsx tsx javascript webpack vite eslint debounce memoize webhook "
     "api cli sdk url uri http https oauth jwt uuid localhost iterator tuple dict vec impl nullable framevise "
     "hyperframes kokoro mlx ffmpeg kubernetes dockerfile github gitlab upsert hashmap params args kwargs "
-    "stderr printf println useDebounce config café naïve node.js"
+    "stderr printf println useDebounce config café naïve node.js "
+    "wifi wi-fi wifi's wi-fi's Hz kHz MHz GHz gigahertz kbps Mbps Gbps dBm milliwatt milliwatts telecom "
+    "beamforming touchscreen subnet chromecast starlink xfinity"
 ).split()
+# It spells this one, letter by letter.
+MISREAD = ["MIMO"]
 
 
 @pytest.fixture(scope="module")
@@ -42,10 +46,29 @@ def test_misaki_alone_cannot_say_the_listed_code_words(english):
 
 
 def test_the_table_says_every_one_of_them_and_keeps_the_scripts_word(english):
-    assert sorted(spoken.table()) == sorted(w.lower() for w in SKIPPED)
-    for word in SKIPPED:
+    assert sorted(spoken.table()) == sorted(w.lower() for w in SKIPPED + MISREAD)
+    for word in SKIPPED + MISREAD:
         ((text, ps),) = phonemes.words(english, word)
         assert text == word and ps and phonemes.UNKNOWN not in ps, word
+
+
+TECHNOLOGY = (
+    "router routers modem ethernet bluetooth hertz kilohertz megahertz decibel decibels dB megabit megabits "
+    "gigabit gigabits megabyte gigabyte microwave microwaves antenna antennas bandwidth broadband firmware "
+    "hotspot repeater extender firewall smartphone laptop tablet server latency packet throughput wavelength "
+    "streaming upload download password internet online offline USB HDMI LAN VPN SSID DNS IP 5G LTE GPS "
+    "voltage fiber cable satellite mesh wireless interference 5GHz 2.4GHz 100Mbps"
+).split()
+
+
+def test_common_technology_words_are_said_with_no_help(english):
+    for word in TECHNOLOGY:
+        assert phonemes.words(english, word)[0][0] == word
+
+
+def test_a_number_joined_to_its_unit_is_said_with_it():
+    said = {"2.4GHz": "2.4 giga hertz", "1Mbps": "1 megabit per second", "1GHz": "1 giga hertz"}
+    assert {word: spoken.rule(word) for word in said} == said
 
 
 def test_the_tables_form_keeps_the_words_punctuation_and_ignores_case(english):
