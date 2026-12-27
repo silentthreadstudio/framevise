@@ -1,8 +1,8 @@
 /** The transport under the picture: the time with its frame, play and step, and mute. */
 
 import { useRef } from "react";
-import { Icon, Notice } from "../../shared/ui/index.ts";
-import { moment } from "./model.ts";
+import { Icon, Notice } from "../ui/index.ts";
+import { moment } from "../words.ts";
 import type { Transport } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
 

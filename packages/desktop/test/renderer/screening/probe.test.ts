@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { probe } from "../../../src/renderer/features/screening/mp4.ts";
+import { probe } from "../../../src/renderer/shared/player/mp4.ts";
 
 const has = spawnSync("ffmpeg", ["-version"]).status === 0;
 const dir = mkdtempSync(join(tmpdir(), "fv-probe-"));

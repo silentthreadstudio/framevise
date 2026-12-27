@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomFile, RoomSubmission } from "@framevise/spec";
-import { command } from "../../../src/renderer/features/screening/keys.ts";
 import { readScreening } from "../../../src/renderer/features/screening/load.ts";
 import {
   type Film,
@@ -14,6 +13,7 @@ import {
 } from "../../../src/renderer/features/screening/model.ts";
 import { NO_ANSWER, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { fileSize } from "../../../src/renderer/shared/engine/size.ts";
+import { command } from "../../../src/renderer/shared/player/keys.ts";
 import type { Load } from "../../../src/renderer/shared/review/model.ts";
 
 const film: Film = {

@@ -3,10 +3,11 @@ import type { Note } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { rowsOf, silentKeyValues } from "../../../scripts/measure/bench.ts";
 import { foldKey, useFold } from "../../../src/renderer/features/screening/fold.ts";
-import { command } from "../../../src/renderer/features/screening/keys.ts";
 import { readFilm } from "../../../src/renderer/features/screening/load.ts";
-import { moment } from "../../../src/renderer/features/screening/model.ts";
 import { NotesList } from "../../../src/renderer/features/screening/NotesList.tsx";
+import { soundOf } from "../../../src/renderer/features/screening/sound.ts";
+import type { TimelineState } from "../../../src/renderer/shared/engine/use-timeline.ts";
+import { command } from "../../../src/renderer/shared/player/keys.ts";
 import {
   about,
   covered,
@@ -14,19 +15,18 @@ import {
   placed,
   stacked,
   when,
-} from "../../../src/renderer/features/screening/notes.ts";
-import type { Pictures } from "../../../src/renderer/features/screening/pictures.ts";
-import { sceneAt, scenesOf, stretch } from "../../../src/renderer/features/screening/scenes.ts";
-import { soundOf } from "../../../src/renderer/features/screening/sound.ts";
+} from "../../../src/renderer/shared/player/notes.ts";
+import type { Pictures } from "../../../src/renderer/shared/player/pictures.ts";
+import { sceneAt, scenesOf, stretch } from "../../../src/renderer/shared/player/scenes.ts";
 import {
   bars,
   ruler,
   type Sound,
   Timeline,
   together,
-} from "../../../src/renderer/features/screening/Timeline.tsx";
-import type { Transport } from "../../../src/renderer/features/screening/transport.ts";
-import type { TimelineState } from "../../../src/renderer/shared/engine/use-timeline.ts";
+} from "../../../src/renderer/shared/player/Timeline.tsx";
+import type { Transport } from "../../../src/renderer/shared/player/transport.ts";
+import { moment } from "../../../src/renderer/shared/words.ts";
 
 const note = (id: string, where: Note["where"], state: Note["state"] = "open"): Note => ({
   id,

@@ -4,8 +4,8 @@
  * engine says why they do not.
  */
 import type { RoomPictures, RoomTimeline } from "@framevise/spec";
-import { NO_ANSWER, type RoomClient } from "../../shared/engine/index.ts";
-import { TIMELINE_MS } from "../../shared/engine/use-timeline.ts";
+import { NO_ANSWER, type RoomClient } from "../engine/index.ts";
+import { TIMELINE_MS } from "../engine/use-timeline.ts";
 
 /**
  * The sheet, fetched once, for the engine answers it `no-store`. It is held compressed and decoded

@@ -1,7 +1,7 @@
 /** The small pictures of the video on screen. One sheet is held: the one of what is watched. */
 import { useEffect, useState } from "react";
-import type { RoomClient } from "../../shared/engine/index.ts";
-import type { TimelineState } from "../../shared/engine/use-timeline.ts";
+import type { RoomClient } from "../engine/index.ts";
+import type { TimelineState } from "../engine/use-timeline.ts";
 import { followPictures, type Pictures, sentence } from "./pictures.ts";
 
 const load = async (url: string, signal: AbortSignal) => {

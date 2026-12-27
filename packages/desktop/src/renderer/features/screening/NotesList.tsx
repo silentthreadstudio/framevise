@@ -1,7 +1,7 @@
 /** The notes the film already has, beside the picture. Each goes to its own time. */
 
+import { about, type Numbered, startOf, when } from "../../shared/player/notes.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
-import { about, type Numbered, startOf, when } from "./notes.ts";
 
 export const NOTES_ID = "notes";
 

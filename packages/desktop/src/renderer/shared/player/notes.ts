@@ -1,7 +1,6 @@
 /** The film's notes that are not closed, in the order of their times, each with its number. */
 import type { Note } from "@framevise/spec";
-import { formatName, words } from "../../shared/words.ts";
-import { moment } from "./model.ts";
+import { formatName, moment, words } from "../words.ts";
 
 export interface Numbered {
   note: Note;

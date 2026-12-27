@@ -5,8 +5,8 @@
  */
 import type { PointerEvent as Pointed } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "../../shared/ui/index.ts";
-import { moment } from "./model.ts";
+import { Icon } from "../ui/index.ts";
+import { moment } from "../words.ts";
 import { drawnAt, type Numbered, stacked, when } from "./notes.ts";
 import { nearest, type Pictures } from "./pictures.ts";
 import { SceneStrip, showPicture } from "./ScenePictures.tsx";
