@@ -4,7 +4,8 @@
  * it, so a scene made again is the one made before, whatever the page remembers.
  *
  * The browser's own screenshot of the picture in the middle is the witness: the way the page is
- * painted into the stage is young, and where it goes wrong nobody else would notice.
+ * painted into the stage is young, and where it goes wrong nobody else would notice. A draft has
+ * none: it is looked at once and thrown away.
  */
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,6 +49,8 @@ export interface SceneFilming {
   /** The pictures `[from, to)` of the page's clock. */
   from: number;
   to: number;
+  /** Set for a draft: the size of its pictures, of a page laid out at `w` x `h` all the same. */
+  draft?: { w: number; h: number } | undefined;
   /** The packed pictures go here, bare H.264: no times yet, and no file around them. */
   out: string;
   /** A folder to work in; nothing is left there. */
@@ -90,7 +93,7 @@ export async function filmScene(
 }
 
 async function filmed(
-  { page, w, h, fps, from, to, out, limits }: SceneFilming,
+  { page, w, h, fps, from, to, out, limits, draft }: SceneFilming,
   browser: OpenPage,
   progress: (fraction: number) => void,
 ): Promise<{ frames: number; notes: string[] }> {
@@ -98,22 +101,27 @@ async function filmed(
   const drawn = await drawing(browser, fps);
   const middle = from + Math.floor((to - from) / 2);
 
-  // The witness: the browser shows the page, with nothing of ours around it.
   await browser.open(page);
   const back = await runUp(browser, fps);
   const start = (picture: number) => Math.max(0, picture - back);
-  await drawn(start(middle), middle, () =>
-    ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`),
-  );
-  const witness = await drawn(middle, middle + 1, async () => {
-    await browser.draw(middle / fps, true);
-    return (await browser.screenshot()).toString("base64");
-  });
+  // The witness: the browser shows the page, with nothing of ours around it.
+  const witnessed = async () => {
+    await drawn(start(middle), middle, () =>
+      ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`),
+    );
+    return drawn(middle, middle + 1, async () => {
+      await browser.draw(middle / fps, true);
+      return (await browser.screenshot()).toString("base64");
+    });
+  };
+  const witness = draft ? undefined : await witnessed();
 
-  // The stage draws that one picture as well, before the hour a long scene may take.
   // Less than the page may stand still, so that the chip is not taken for the page.
   const packingMs = Math.min(PACKING_MS, (limits?.noPictureMs ?? PACKING_MS) / 2);
-  const staged: Staged = { w, h, fps, quality: QUALITY, packingMs };
+  const staged: Staged = {
+    ...{ ...(draft ?? { w, h }), page: { w, h }, draft: draft !== undefined },
+    ...{ fps, quality: QUALITY, packingMs },
+  };
   const stage = async () => {
     await browser.load(STAGE_PAGE);
     await ask(`__fvStage.set(${JSON.stringify(staged)})`);
@@ -129,10 +137,14 @@ async function filmed(
   };
   const before = (picture: number) =>
     drawn(start(picture), picture, () => ask(`__fvStage.before(${start(picture)}, ${picture})`));
-  await open();
-  await before(middle);
-  const seen = () => ask(`__fvStage.witness(${middle}, "${witness}")`);
-  const notes = painted(await drawn(middle, middle + 1, seen), middle / fps);
+  const notes: string[] = [];
+  if (witness) {
+    // The stage draws that one picture as well, before the hour a long scene may take.
+    await open();
+    await before(middle);
+    const seen = () => ask(`__fvStage.witness(${middle}, "${witness}")`);
+    notes.push(...painted(await drawn(middle, middle + 1, seen), middle / fps));
+  }
 
   // Anew: what that picture left in the page would else be in the film.
   await open();
@@ -142,12 +154,12 @@ async function filmed(
   for (let at = from; at < to; at += TOGETHER) {
     const end = Math.min(to, at + TOGETHER);
     await drawn(at, end, async () => {
-      await ask(`__fvStage.film(${at}, ${end}, ${middle})`);
+      await ask(`__fvStage.film(${at}, ${end}, ${witness ? middle : -1})`);
       if (await browser.answered()) await ask("__fvStage.late()");
       const { count, video } = await ask(`__fvStage.take(${end === to})`);
       appendFileSync(out, Buffer.from(video, "base64"));
       frames = count;
-      if (at <= middle && middle < end) {
+      if (witness && at <= middle && middle < end) {
         notes.push(...remembered(await ask("__fvStage.remembered()"), middle / fps));
       }
       // Chrome keeps a copy of each canvas in the page for every picture until it is swept.

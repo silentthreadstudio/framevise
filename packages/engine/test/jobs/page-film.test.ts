@@ -15,6 +15,8 @@ import {
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import {
+  type Clip,
+  clipJob,
   createScheduler,
   PAGE_FILM_KIND,
   type PageFilmInput,
@@ -25,11 +27,12 @@ import {
 } from "../../src/jobs/index.ts";
 import { filmBorder, makePagesIn } from "../../src/jobs/page-copy.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { localExec, run } from "../../src/media/exec.ts";
 import { frames, probe } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { onEnd } from "../helpers/limits.ts";
 import { tempJournal } from "../journal/adapters.ts";
-import { scratch } from "../media/fixtures.ts";
+import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { FAKES, IDLE, jobHistory, SPAWNS } from "./helpers.ts";
 import { browsersOf, CHROME, onGpu, page, real, SIZE, VERSION } from "./page-engine/helpers.ts";
 
@@ -140,7 +143,7 @@ describe("a scene filmed as a job", () => {
       const of = { beat: "night", format: "9x16", picture: "a".repeat(64) } as const;
       const { job, output } = await s.film({ from: 12, to: 57, of }).done;
       assert.equal(job.status, "done", job.reason);
-      assert.deepEqual(output, { path: VIDEO, frames: 45, notes: [] });
+      assert.deepEqual(output, { path: VIDEO, frames: 45, fps: 30, notes: [] });
       const { video, duration, audio } = await probe(join(s.dir, VIDEO));
       assert.deepEqual([video, audio], [{ frames: 45, ...SIZE, fps: 30 }, undefined]);
       assert.ok(Math.abs(duration - 1.5) < 0.001, `${duration}`);
@@ -273,6 +276,80 @@ describe("a scene filmed as a job", () => {
       assert.ok(ms < 10_000, `it was drawn on for ${ms} ms`);
       assert.deepEqual(beside(s.dir), []);
       nothingLeft();
+    }),
+  );
+});
+
+describe("a clip: one page from second to second, with its sound", () => {
+  /** Its page tells by its colour the second and whether it is a draft; the sound clicks at 1.5 s. */
+  const clip = async (given: Partial<Clip>) => {
+    const s = setup(
+      page(`window.draw = (t, { draft }) => {
+  document.body.style.background = draft ? "rgb(0 0 200)" : "rgb(" + Math.round(t * 100) + " 0 0)";
+};`),
+    );
+    const click = "sine=f=1800:d=0.05,adelay=1500:all=1,volume=6dB,aresample=48000";
+    await ffmpeg(["-f", "lavfi", "-i", click, "-ac", "2", join(s.dir, "mix.wav")]);
+    const { input, kind } = await clipJob({
+      ...{ film: filmBorder(s.dir), runners: { page: VERSION }, page: "beats/night/index.html" },
+      ...{ ...SIZE, fps: 60, from: 1, to: 2, path: "tests/clip.mp4" },
+      ...given,
+    });
+    const { job, output } = await s.scheduler.submit({ film: "lio", kind, input }).done;
+    nothingLeft();
+    assert.deepEqual([job.status, job.reason], ["done", undefined]);
+    const file = join(s.dir, "tests/clip.mp4");
+    assert.deepEqual(readdirSync(join(s.dir, "tests")), ["clip.mp4"]);
+    const heard = await run(localExec, [
+      ...["ffmpeg", "-v", "info", "-i", file, "-af", "silencedetect=n=-40dB:d=0.05"],
+      ...["-f", "null", "-"],
+    ]);
+    const starts = [...heard.stderr.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
+    return { output, file, starts, seen: await probe(file) };
+  };
+
+  test("is packed as a finished film, its sound cut and filled to its length", real, (t) =>
+    onGpu(t, async () => {
+      const { output, file, starts, seen } = await clip({ sound: { path: "mix.wav", from: 1 } });
+      assert.deepEqual(output, { path: "tests/clip.mp4", frames: 60, fps: 60, notes: [] });
+      assert.deepEqual(seen.video, { ...SIZE, frames: 60, fps: 60 });
+      assert.ok(Math.abs(seen.duration - 1) < 0.03, `${seen.duration}`);
+      assert.ok(Math.abs((starts[0] ?? 0) - 0.5) < 0.003, `${starts}`);
+      const pictures = await frames(file, [0, 59]);
+      for (const [i, red] of [
+        [0, 100],
+        [59, 198],
+      ] as const) {
+        assert.ok(Math.abs((pictures.read(i)[30_000] ?? 0) - red) < 5, `${i}`);
+      }
+      pictures.close();
+    }),
+  );
+
+  test("as a draft is half the size, has 30 pictures a second and tells the page", real, (t) =>
+    onGpu(t, async () => {
+      const { file, starts, seen } = await clip({
+        draft: true,
+        sound: { path: "mix.wav", from: 1 },
+      });
+      assert.deepEqual(seen.video, { frames: 30, w: SIZE.w / 2, h: SIZE.h / 2, fps: 30 });
+      assert.ok(Math.abs((starts[0] ?? 0) - 0.5) < 0.003, `${starts}`);
+      const pictures = await frames(file, [29]);
+      const last = pictures.read(29);
+      // The corner far from the page's own: the whole page is in it, not a quarter.
+      assert.ok((last.at(-1) ?? 0) > 180 && (last.at(-3) ?? 255) < 20, `${last.at(-1)}`);
+      pictures.close();
+    }),
+  );
+
+  test("without a sound has no track, and one that cannot be is refused at once", real, (t) =>
+    onGpu(t, async () => {
+      assert.equal((await clip({ draft: true })).seen.audio, undefined);
+      await assert.rejects(clip({ from: 2 }), /from second 2 to second 2 shows nothing/);
+      await assert.rejects(
+        clip({ sound: { path: "mix.wav", from: 9 } }),
+        /^Error: mix\.wav is 1\.\d s long, and the clip would begin at second 9 of it: /,
+      );
     }),
   );
 });

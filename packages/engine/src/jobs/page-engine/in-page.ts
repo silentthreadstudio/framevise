@@ -66,30 +66,30 @@ export const IN_PAGE = `(() => {
     }
     return { early };
   };
-  const draw = async (second, text) => {
-    await window.draw(second, { text });
+  const draw = async (second, text, draft) => {
+    await window.draw(second, draft ? { text, draft } : { text });
     for (const a of doc.getAnimations()) {
       a.pause();
       a.currentTime = second * 1000;
     }
   };
   /** Draws a second with all it shows; why that cannot be, if it cannot. */
-  const shown = async (second, text) => {
-    await draw(second, text);
+  const shown = async (second, text, draft) => {
+    await draw(second, text, draft);
     let after = await settled();
     if (after.early) {
-      await draw(second, text);
+      await draw(second, text, draft);
       after = await settled();
     }
     return after.fault && after;
   };
   /** One picture of a film; a script that fails as its 3D goes is no fault of the script. */
-  const pictured = async (second) => {
+  const pictured = async (second, draft) => {
     // So that this window, and not the stage, is where the page's script was called from: a
     // relative address it goes to is taken from there.
     await null;
     try {
-      return await shown(second, true);
+      return await shown(second, true, draft);
     } catch (e) {
       await nextFrame();
       await nextFrame();
@@ -121,14 +121,14 @@ export const IN_PAGE = `(() => {
       return missing();
     },
     /** One picture of a film: it is painted by the stage, which waits for no frame of the browser. */
-    film: async (second) => (await pictured(second)) ?? missing(),
+    film: async (second, draft) => (await pictured(second, draft)) ?? missing(),
     /** Whether its 3D is gone, which the browser tells only after the picture is drawn. */
     chip: () => (chip ? undefined : { fault: "chip" }),
     /** Draws the pictures from one to another that are not kept, for a page that remembers. */
-    async before(from, to, fps) {
+    async before(from, to, fps, draft) {
       for (let picture = from; picture < to; picture++) {
         ${TELL}(String(picture));
-        const fault = await pictured(picture / fps);
+        const fault = await pictured(picture / fps, draft);
         if (fault) return fault;
       }
     },

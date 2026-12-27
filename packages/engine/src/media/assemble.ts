@@ -129,6 +129,45 @@ export async function replaceTrack(
   return total;
 }
 
+/** What a clip sounds like: a finished file, from this second of it on. */
+export interface ClipSound {
+  file: string;
+  from: number;
+}
+
+/**
+ * A video in itself of the pictures in `video`: packed as a finished film, or with its pictures as
+ * they are (`draft`), and with its sound where it has one, cut or filled with silence to its length.
+ */
+export async function packClip(
+  { video, file, fps, sound, draft }: ClipPack,
+  exec: Exec = localExec,
+): Promise<number> {
+  const total = (await probe(video, exec)).video?.frames ?? 0;
+  await run(exec, [
+    ...["ffmpeg", "-v", "error", "-progress", "pipe:1", "-y", "-i", video],
+    ...(sound ? ["-ss", String(sound.from), "-i", sound.file] : []),
+    ...["-map", "0:v:0"],
+    ...(sound ? ["-map", "1:a:0", "-af", "apad", ...SOUND_ENCODE] : ["-an"]),
+    ...(draft ? ["-c:v", "copy"] : [...ENCODE, "-g", String(wholeEvery(fps)), "-r", String(fps)]),
+    ...["-t", String(total / fps), "-movflags", "+faststart", file],
+  ]);
+  const made = (await probe(file, exec)).video?.frames ?? 0;
+  if (made !== total) throw new Error(`the clip has ${made} pictures, ${total} were drawn`);
+  return total;
+}
+
+export interface ClipPack {
+  video: string;
+  file: string;
+  fps: number;
+  sound?: ClipSound | undefined;
+  draft?: boolean | undefined;
+}
+
+/** A whole picture comes this often, in pictures: every half second. */
+const wholeEvery = (fps: number) => Math.max(1, Math.floor(fps / 2));
+
 /** One format's video of `film`, encoded to `file`. */
 export async function assembleFormat(
   film: BeatFilm,
@@ -185,7 +224,7 @@ export async function assembleFormat(
     ...(source.length > 0 ? ["-map", `${n}:a`, ...SOUND_ENCODE] : ["-an"]),
     ...ENCODE,
     "-g",
-    String(Math.max(1, Math.floor(film.fps / 2))),
+    String(wholeEvery(film.fps)),
     "-r",
     String(film.fps),
     "-t",

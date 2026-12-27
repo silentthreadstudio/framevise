@@ -9,8 +9,13 @@ import { STAGE_FRAME, TELL } from "./in-page.ts";
 
 /** What the stage films. */
 export interface Staged {
+  /** The size of its pictures. */
   w: number;
   h: number;
+  /** The size the page is laid out at, which a draft's pictures are smaller than. */
+  page: { w: number; h: number };
+  /** A draft: the page is told so, and may draw more roughly. */
+  draft: boolean;
   fps: number;
   /** How close to the picture the chip packs, 0 (all of it) to 51. */
   quality: number;
@@ -200,7 +205,7 @@ const told = (fault) => (e) => ({ fault, name: String(e?.message ?? e) });
 /** Draws one picture and paints it; why it cannot. */
 const shown = async (picture) => {
   ${TELL}(String(picture));
-  const fault = await inPage((p) => p.film(picture / film.fps));
+  const fault = await inPage((p) => p.film(picture / film.fps, film.draft));
   if (fault) return fault;
   painted.push({ picture, at: page.performance.now() });
   return (await paint().catch(told("paint"))) ?? page.__fvPage.chip();
@@ -210,7 +215,7 @@ window.__fvStage = {
   /** Makes the stage ready for the film. */
   async set(wanted) {
     film = wanted;
-    for (const one of [frame, canvas]) one.style.cssText = "width:" + film.w + "px;height:" + film.h + "px";
+    for (const one of [frame, canvas]) one.style.cssText = "width:" + film.page.w + "px;height:" + film.page.h + "px";
     canvas.width = film.w;
     canvas.height = film.h;
     const config = await asked();
@@ -254,7 +259,7 @@ window.__fvStage = {
     return fault;
   },
 
-  before: (from, to) => inPage((p) => p.before(from, to, film.fps)),
+  before: (from, to) => inPage((p) => p.before(from, to, film.fps, film.draft)),
 
   /** Draws the pictures from one to another and packs them. */
   async film(from, to, middle) {
