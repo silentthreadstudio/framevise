@@ -120,7 +120,9 @@ async function answer(request: Request, path: string): Promise<Response | undefi
   const gateId = rest[0] ?? "";
   const row = film?.answer.gates.find(({ gate }) => gate.gate_id === gateId);
   if (!film || !row) return undefined;
-  const decision: Decision = { ...RoomDecideRequest.parse(body), at: at(), from: "app" };
+  // The round says what he looked at; it is no part of his answer.
+  const { round: _, ...answer } = RoomDecideRequest.parse(body);
+  const decision: Decision = { ...answer, at: at(), from: "app" };
   row.gate = { gate_id: gateId, stage: row.gate.stage, status: "decided", decision };
   film.answer.decisions.push({ gate_id: gateId, decision });
   for (const say of tell) {

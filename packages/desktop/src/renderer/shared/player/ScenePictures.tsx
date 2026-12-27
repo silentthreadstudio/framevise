@@ -4,7 +4,7 @@
  * when the room changes size, and never while the film plays.
  */
 import { memo, useEffect, useRef } from "react";
-import { placeOf, type Sheet, tiles } from "./pictures.ts";
+import { placed, placeOf, type Sheet, tiles } from "./pictures.ts";
 
 const decoded = new Map<Blob, { sheet: Promise<ImageBitmap>; users: number }>();
 
@@ -27,11 +27,14 @@ export const SceneStrip = memo(function SceneStrip({
   sheet,
   from,
   dur,
+  once = false,
 }: {
   sheet: Sheet | undefined;
   /** Seconds of the video. */
   from: number;
   dur: number;
+  /** Each picture once, where it is in the film: for a film of one piece. */
+  once?: boolean;
 }) {
   const strip = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -47,7 +50,8 @@ export const SceneStrip = memo(function SceneStrip({
       const context = canvas.getContext("2d");
       if (!context) return;
       context.scale(sharp, sharp);
-      const found = tiles(sheet, { from, dur }, { width, height });
+      const room = { width, height };
+      const found = once ? placed(sheet, dur, room) : tiles(sheet, { from, dur }, room);
       for (const { index, x, w } of found) {
         context.drawImage(bitmap, ...placeOf(sheet, index), x, 0, w, height);
       }
@@ -64,7 +68,7 @@ export const SceneStrip = memo(function SceneStrip({
       canvas.width = 0;
       canvas.parentElement?.removeAttribute("data-drawn");
     };
-  }, [sheet, from, dur]);
+  }, [sheet, from, dur, once]);
   return <canvas ref={strip} className="scene-pictures" />;
 });
 

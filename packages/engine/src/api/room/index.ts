@@ -140,11 +140,18 @@ export function createRoom(options: RoomOptions): Handler {
     if (film.steps) {
       return {
         ...answer,
-        gates: gates.map(({ gate, latest, options }) => ({
-          gate,
-          ...(options ? { options } : {}),
-          ...(latest?.shown ? { submission: shownFiles(film, latest.shown) } : {}),
-        })),
+        gates: gates.map(({ gate, latest, options }) => {
+          const before = submissions.flatMap(({ stage: { id, shown } }) =>
+            id === gate.stage && shown ? [shown] : [],
+          );
+          const earlier = before.slice(0, -1).map((shown) => shownFiles(film, shown));
+          return {
+            gate,
+            ...(options ? { options } : {}),
+            ...(latest?.shown ? { submission: shownFiles(film, latest.shown) } : {}),
+            ...(earlier.length > 0 ? { earlier } : {}),
+          };
+        }),
       };
     }
     // The gate that waits is walked first, so no other gate's folders spend its time.

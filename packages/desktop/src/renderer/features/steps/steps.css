@@ -364,6 +364,68 @@
   outline-offset: 2px;
 }
 
+/* The field beside the place he marked */
+
+.note-field {
+  position: fixed;
+  inset: auto;
+  position-area: bottom;
+  position-try-fallbacks: flip-block, right, left;
+  width: min(320px, calc(100vw - 2 * var(--space-4)));
+  margin: var(--space-2);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-choice);
+  background: var(--key);
+  box-shadow:
+    0 0 0 1px var(--mark-edge),
+    0 8px 28px var(--shade-held);
+  color: var(--text);
+}
+
+.note-field .pencil-text {
+  min-height: var(--control-hero);
+  max-height: 30vh;
+  border-left: 0;
+}
+
+.note-on {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.note-on button.quiet {
+  min-height: var(--control-small);
+  padding-inline: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--type-mono);
+}
+
+/* What the note is on stands out. */
+.note-on button[aria-pressed="true"] {
+  background: var(--deck);
+  color: var(--owner);
+}
+
+.note-on .note-done {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control);
+  min-height: var(--control-small);
+  margin-left: auto;
+  padding: 0;
+}
+
+.note-on .note-remove {
+  margin-left: auto;
+}
+
+.note-on .note-remove + .note-done {
+  margin-left: 0;
+}
+
 .paper .pencil-text:focus-visible {
   outline-color: var(--ink);
 }
@@ -397,8 +459,9 @@
 .plan-head {
   position: sticky;
   top: var(--bar-height);
-  z-index: 1;
-  padding: var(--space-2) 0;
+  z-index: 2;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-2);
   border-bottom: 2px solid var(--ink-2);
   background: var(--paper);
   color: var(--ink-2);
@@ -673,12 +736,316 @@
   gap: var(--space-1);
 }
 
-/* The answer */
+/* What is watched: its frame, the keys under it, and his notes on it */
 
-.reply {
+.watch {
+  min-width: 0;
+}
+
+.watch:focus {
+  outline: none;
+}
+
+.frame {
+  position: relative;
+  width: min(100%, calc(var(--tallest) * var(--ratio)));
+  margin: 0 auto;
+  aspect-ratio: var(--ratio);
+  background: var(--well);
+}
+
+.frame :is(.well, .picture) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  object-fit: contain;
+}
+
+.frame > .file-mark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+}
+
+/* Where he presses and draws: all of the picture, and nothing of it is covered. */
+.frame-hand {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.frame-hand[data-draws] {
+  cursor: crosshair;
+}
+
+/* Edged in black, so that it reads on any picture. */
+.mark {
+  position: absolute;
+  border: 2px solid var(--owner);
+  border-radius: 2px;
+  box-shadow:
+    0 0 0 1px var(--mark-edge),
+    inset 0 0 0 1px var(--mark-edge);
+  pointer-events: none;
+}
+
+.mark[data-open] {
+  border-width: 3px;
+}
+
+.mark .badge {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  min-height: 20px;
+  box-shadow: 0 0 0 1px var(--mark-edge);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.mark button.badge:hover:not(:disabled) {
+  background: var(--owner);
+}
+
+.clip-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  container-type: inline-size;
+}
+
+.clip-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  color: var(--text-2);
+}
+
+/* The clip he hears. */
+.clip-sound[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.clip-key:last-of-type {
+  margin-left: auto;
+}
+
+.clip-hint {
+  font-size: var(--type-mono);
+}
+
+/* An upright clip in a small window is narrower than the words of its keys. */
+@container (max-width: 250px) {
+  .clip-key > span:not(.sr-only) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.choices[data-watched] {
+  --tallest: clamp(180px, calc(100vh - var(--bar-height) - var(--foot, 230px) - 196px), 760px);
+  grid-template-rows: auto auto auto auto 1fr;
+}
+
+.choices[data-watched] > .choice {
+  grid-row: span 5;
+}
+
+/* Clips are never cut by the corner of their card: what is judged is the whole picture. */
+.choices[data-watched] > .choice {
+  border-radius: var(--radius-paper) var(--radius-paper) var(--radius-card) var(--radius-card);
+}
+
+.choices[data-watched] .choice h2 {
+  padding-top: var(--space-1);
+}
+
+.choices[data-watched] .choice-line {
+  padding-top: var(--space-2);
+}
+
+.choices[data-watched] .choice-foot {
+  align-content: start;
+}
+
+/* One alone takes the page. The others stay loaded and on the same second, out of sight. */
+.choices[data-large] {
+  --tallest: clamp(220px, calc(100vh - var(--bar-height) - var(--foot, 230px) - 172px), 1400px);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.choices[data-large] > .choice:not([data-now]) {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.choices[data-large] > .choice[data-now] {
+  display: grid;
+  grid-row: auto;
+  grid-template-rows: auto auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 360px);
+}
+
+.choices[data-large] > .choice[data-now] > :is(.frame, .choice-line, .choice-foot) {
+  grid-column: 1 / -1;
+}
+
+.choices[data-large] .clip-keys {
+  align-self: center;
+}
+
+/* The words step aside for the picture. */
+.step:has(.choices[data-large]) .step-head > :not(h1) {
+  display: none;
+}
+
+.step[data-step]:has(.choices[data-large]) .step-head > h1 {
+  float: none;
+  width: auto;
+}
+
+/* His notes under what they are on */
+
+.marks {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.marks .mark-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  box-shadow: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.marks .mark-line:hover:not(:disabled) {
+  background: var(--key);
+}
+
+.marks .note-time {
+  flex: none;
+}
+
+.mark-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.marks .reply-line {
+  grid-column: 1 / -1;
+  padding: 0 var(--space-2) var(--space-1) 36px;
+}
+
+/* The film: its picture beside the words about it, over one line of time */
+
+.step[data-step="cut"] {
+  --page: none;
+  --tallest: clamp(200px, calc(100vh - var(--bar-height) - var(--foot, 280px) - 72px), 1400px);
+}
+
+.step[data-step="cut"] .step-page:has(.watch) {
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  grid-template-rows: repeat(6, auto) 1fr;
+  gap: var(--space-3) var(--space-5);
+  padding-block: var(--space-4) var(--space-2);
+}
+
+.step[data-step="cut"] .step-page > * {
+  grid-column: 2;
+}
+
+.step[data-step="cut"] .notices:empty {
+  display: none;
+}
+
+.step[data-step="cut"] .step-page > .watch {
+  grid-row: 1 / -1;
+  grid-column: 1;
+}
+
+.film-frames {
+  position: relative;
+}
+
+.film-frame:not([data-now]) {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
+.watch[data-of="film"] .clip-keys {
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) 0 0;
+}
+
+.watch[data-of="film"] .clip-key {
+  margin-left: 0;
+}
+
+/* The player stands over his answer */
+
+.step-foot {
   position: sticky;
   bottom: 0;
   z-index: 2;
+}
+
+.deck {
+  border-top: 1px solid var(--deck);
+  background: var(--panel);
+}
+
+.deck .transport {
+  min-height: 52px;
+  padding-block: var(--space-1);
+}
+
+.deck .timeline {
+  --names: 72px;
+  --lane: 40px;
+}
+
+.deck .tl-notes {
+  height: 28px;
+}
+
+.deck .pin {
+  top: var(--space-1);
+}
+
+/* The answer */
+
+.reply {
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
@@ -802,6 +1169,57 @@
 }
 
 /* A small window: everything stands under everything, and the answer keeps to two lines. */
+@media (min-width: 720px) {
+  /* The question and what is said of it stand side by side: the pictures want the height. */
+  .step:is([data-step="looks"], [data-step="moment"]) .step-page {
+    gap: var(--space-4);
+    padding-block: var(--space-4);
+  }
+
+  .step:is([data-step="looks"], [data-step="moment"]) .step-head {
+    display: flow-root;
+  }
+
+  .step:is([data-step="looks"], [data-step="moment"]) .step-head > * {
+    margin: 0 0 var(--space-2) 30%;
+  }
+
+  .step:is([data-step="looks"], [data-step="moment"]) .step-head > :is(h1, .step-round) {
+    float: left;
+    clear: left;
+    width: 27%;
+    margin: 0;
+  }
+
+  /* An upright or square picture has its words beside it, and all of the height. */
+  .choices[data-watched]:is([data-pictures="tall"], [data-pictures="square"]):not([data-large]) {
+    --tallest: clamp(180px, calc(100vh - var(--bar-height) - var(--foot, 230px) - 156px), 760px);
+  }
+
+  .choices[data-watched]:is([data-pictures="tall"], [data-pictures="square"]):not([data-large])
+    > .choice {
+    display: grid;
+    grid-row: auto;
+    grid-template-rows: auto auto auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .choices[data-watched]:is([data-pictures="tall"], [data-pictures="square"]):not([data-large])
+    .choice
+    > * {
+    grid-column: 2;
+  }
+
+  .choices[data-watched]:is([data-pictures="tall"], [data-pictures="square"]):not([data-large])
+    .choice
+    > .frame {
+    grid-row: 1 / -1;
+    grid-column: 1;
+    align-self: start;
+    width: min(calc(var(--tallest) * var(--ratio)), 27vw);
+  }
+}
+
 @media (max-width: 719px) {
   .step-page {
     gap: var(--space-4);
@@ -839,6 +1257,68 @@
 
   .choices[data-pictures="tall"] .choice-made > * {
     height: 100%;
+  }
+
+  /* Clips lie under each other; upright and square ones stay side by side, or neither is seen whole. */
+  .choices[data-watched] {
+    --tallest: 60vh;
+  }
+
+  .choices[data-watched]:is([data-pictures="tall"], [data-pictures="square"]):not([data-large]) {
+    --tallest: clamp(180px, calc(100vh - var(--bar-height) - var(--foot, 270px) - 250px), 520px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-2);
+  }
+
+  .choices[data-watched] > .choice,
+  .choices[data-watched][data-pictures="tall"] > .choice {
+    display: block;
+  }
+
+  .clip-hint {
+    display: none;
+  }
+
+  .choices[data-watched] .choice h2 {
+    padding-inline: var(--space-2);
+  }
+
+  .choices[data-watched] .choice-line {
+    padding: var(--space-1) var(--space-4) 0;
+  }
+
+  .choices[data-watched] .choice-foot {
+    padding: var(--space-1) var(--space-2) var(--space-2);
+  }
+
+  .choices[data-watched][data-large] > .choice[data-now] {
+    display: grid;
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .choices[data-watched][data-large] {
+    --tallest: clamp(200px, calc(100vh - var(--bar-height) - var(--foot, 270px) - 160px), 900px);
+  }
+
+  .step[data-step="cut"] {
+    --tallest: clamp(200px, calc(100vh - var(--bar-height) - var(--foot, 280px) - 120px), 1400px);
+  }
+
+  .step[data-step="cut"] .step-page:has(.watch) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  /* The question, the film, and then the words about it. */
+  .step[data-step="cut"] .step-page:has(.watch) > .step-head {
+    display: contents;
+  }
+
+  .step[data-step="cut"] .step-page:has(.watch) > :is(.film-notes, .look-back),
+  .step[data-step="cut"] .step-page:has(.watch) > .step-head > :not(h1, .step-round) {
+    order: 1;
   }
 
   .song {

@@ -4,11 +4,17 @@
  */
 import type { RoomFile } from "@framevise/spec";
 import { useEffect, useRef } from "react";
-import type { RoomClient } from "../../shared/engine/index.ts";
-import { type Report, useWhole } from "../../shared/review/loads.ts";
-import { endDecodes, wholeMedia } from "../../shared/review/whole.ts";
-import type { Seen } from "./model.ts";
-import { probe } from "./mp4.ts";
+import type { RoomClient } from "../engine/index.ts";
+import { type Report, useWhole } from "../review/loads.ts";
+import type { Size } from "../review/model.ts";
+import { endDecodes, wholeMedia } from "../review/whole.ts";
+import { type Facts, probe } from "./mp4.ts";
+
+/** What is known of a file once it is on screen. */
+export interface Seen {
+  size?: Size;
+  facts?: Facts;
+}
 
 export interface ScreenProps {
   client: RoomClient;

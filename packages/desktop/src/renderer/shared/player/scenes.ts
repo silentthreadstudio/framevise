@@ -1,5 +1,5 @@
 /** The film's named scenes, as `film.json` times them, and where a video lies in the film. */
-import { words } from "../../shared/words.ts";
+import { words } from "../words.ts";
 
 export interface Scene {
   id: string;

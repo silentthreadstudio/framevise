@@ -87,9 +87,7 @@ export function FilmList({
       </p>
     );
   }
-  const sorted = [...films].sort(
-    (a, b) => Number(!a.gate) - Number(!b.gate) || a.film.localeCompare(b.film),
-  );
+  const sorted = families(films);
   const waiting = films.filter((film) => film.gate).length;
   return (
     <>
@@ -99,7 +97,7 @@ export function FilmList({
       <ul className="film-list">
         {sorted.map((film) =>
           film.steps ? (
-            <StepsRow key={film.film} film={film} onOpen={onOpen} />
+            <StepsRow key={film.film} film={film} of={versionOf(film, films)} onOpen={onOpen} />
           ) : (
             <li key={film.film} className={film.gate ? "film-row yours" : "film-row"}>
               <div className="film-name">
@@ -126,22 +124,77 @@ export function FilmList({
   );
 }
 
+/** The films `film` is a later version of, the first one first. */
+function before(film: RoomFilmSummary, films: readonly RoomFilmSummary[]): RoomFilmSummary[] {
+  const found: RoomFilmSummary[] = [];
+  let at: RoomFilmSummary | undefined = film;
+  while (at?.after) {
+    const { after }: RoomFilmSummary = at;
+    at = films.find((one) => one.film === after);
+    // Two films that name each other are no order.
+    if (at === film || (at && found.includes(at))) return [];
+    if (!at) break;
+    found.unshift(at);
+  }
+  return found;
+}
+
+/** Which version of which film it is; none for a first one, or when the film before is not here. */
+function versionOf(film: RoomFilmSummary, films: readonly RoomFilmSummary[]) {
+  const earlier = before(film, films);
+  const [first] = earlier;
+  return first && `Version ${earlier.length + 1} of ${first.title}`;
+}
+
+/** Waiting films first, by name, and every version right after the one it was made from. */
+function families(films: readonly RoomFilmSummary[]): RoomFilmSummary[] {
+  const groups = new Map<string, { film: RoomFilmSummary; version: number }[]>();
+  for (const film of films) {
+    const earlier = before(film, films);
+    const name = (earlier[0] ?? film).film;
+    groups.set(name, [...(groups.get(name) ?? []), { film, version: earlier.length }]);
+  }
+  return [...groups]
+    .map(([name, group]) => ({ name, group, waits: group.some(({ film }) => film.gate) }))
+    .sort((a, b) => Number(b.waits) - Number(a.waits) || a.name.localeCompare(b.name))
+    .flatMap(({ group }) =>
+      group
+        .sort((a, b) => a.version - b.version || a.film.film.localeCompare(b.film.film))
+        .map(({ film }) => film),
+    );
+}
+
 /** A new film, by its name and its step. It can be opened while nothing waits, to look back. */
-function StepsRow({ film, onOpen }: { film: RoomFilmSummary; onOpen: (gateId: string) => void }) {
-  const { gate, stage, title, job } = film;
+function StepsRow({
+  film,
+  of,
+  onOpen,
+}: {
+  film: RoomFilmSummary;
+  /** "Version 2 of ...", when it is one. */
+  of: string | undefined;
+  onOpen: (gateId: string) => void;
+}) {
+  const { gate, stage, job } = film;
+  // A new version is called by its number until it has a name that the first one does not have.
+  const named = !of || (film.title !== film.film && !of.endsWith(` of ${film.title}`));
+  const title = named ? film.title : of;
   const step = stepName(gate?.stage ?? stage ?? "cut");
   return (
     <li className={gate ? "film-row yours" : "film-row"}>
       <div className="film-name">
         <h2 dir="auto">{title}</h2>
-        <p className="muted">{stage ? step : "Finished"}</p>
+        <p className="muted">
+          {of && named && `${of} · `}
+          {stage ? step : "Finished"}
+        </p>
       </div>
       <p className="film-job">{job && "The Director's makers are working"}</p>
       <button
         type="button"
         onClick={() => onOpen(gate?.gate_id ?? `${film.film}.${stage ?? "cut"}`)}
       >
-        {gate ? `Look at ${step}` : "Open"}
+        {gate ? `Go to ${step}` : "Open"}
         <span className="sr-only"> of {title}</span>
       </button>
     </li>

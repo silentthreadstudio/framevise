@@ -8,6 +8,7 @@
 @import "../shared/ui/well.css";
 @import "./shell.css";
 @import "../shared/review/review.css";
+@import "../shared/player/player.css";
 @import "../features/films/films.css";
 @import "../features/gate-board/gate-board.css";
 @import "../features/screening/screening.css";

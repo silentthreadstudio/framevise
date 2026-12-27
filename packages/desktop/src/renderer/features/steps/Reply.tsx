@@ -2,12 +2,12 @@
  * The owner's answer, held at the bottom of the window: his words, and beside them the two ways to
  * send them. Once sent, the same place says what he sent and where he said it.
  */
-import { type Decision, type Note, ROOM_TEXT_MAX, type StepId } from "@framevise/spec";
+import { type Decision, type Note, ROOM_TEXT_MAX, type Sheet, type StepId } from "@framevise/spec";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Draft, putBack, type Update } from "../../shared/review/draft.ts";
 import { count } from "../../shared/review/model.ts";
 import { Button, Notice } from "../../shared/ui/index.ts";
-import { answered, missing, onYes } from "./model.ts";
+import { answered, missing, onYes, written } from "./model.ts";
 
 export const REPLY_ID = "reply";
 const WORDS_ID = "reply-words";
@@ -15,24 +15,34 @@ export const SAID_ID = "said";
 
 export function Reply(props: {
   step: StepId;
+  sheet: Sheet;
   draft: Draft;
   onDraft: Update;
   choices: number;
   picked: string | undefined;
   /** What a kept note is on, for a reader and for words put back. */
-  place(at: NonNullable<Draft["earlier"][number]["at"]>): string | undefined;
+  place(word: Draft["earlier"][number]): string | undefined;
   online: boolean;
   sending: boolean;
   error: string | undefined;
   onSend(verdict: "approve" | "changes"): void;
+  /** The film has its yes already: only a change can be sent. */
+  finished?: { asked: boolean; onLeave(): void };
 }) {
-  const { step, draft, onDraft, choices, picked, place, online, sending, error, onSend } = props;
-  const lacks = missing(draft, choices);
-  const notes = (draft.pins ?? []).filter((pin) => pin.text.trim()).length;
+  const { finished } = props;
+  const { step, sheet, draft, onDraft, choices, picked, place, online, sending, error, onSend } =
+    props;
+  const lacks = missing(draft, choices, step);
+  const notes = written(draft);
   const off = !online || sending;
   /** He pressed Change this with nothing written. */
   const [wordless, setWordless] = useState(false);
   const words = useRef<HTMLTextAreaElement>(null);
+  // He pressed "Change this" on the finished film: the next thing is his words.
+  const asked = finished?.asked ?? false;
+  useEffect(() => {
+    if (asked) words.current?.focus({ preventScroll: true });
+  }, [asked]);
   const change = () => {
     if (lacks.change === undefined) return onSend("changes");
     setWordless(true);
@@ -44,9 +54,11 @@ export function Reply(props: {
       ? "Sending."
       : ((wordless ? lacks.change : undefined) ??
         lacks.yes ??
-        (notes === 0
-          ? onYes(step)
-          : `Your ${notes === 1 ? "note goes" : `${notes} notes go`} with your answer.`));
+        (finished
+          ? "You said yes to this film. A change opens it again."
+          : notes === 0
+            ? onYes(step, sheet)
+            : `Your ${notes === 1 ? "note goes" : `${notes} notes go`} with your answer.`));
   return (
     <form
       className="reply"
@@ -65,7 +77,7 @@ export function Reply(props: {
             <summary>{count(draft.earlier.length, "thing")} you wrote and did not send</summary>
             <ul className="reply-list">
               {draft.earlier.map((word) => {
-                const on = word.at && place(word.at);
+                const on = place(word);
                 return (
                   <li key={word.key}>
                     <p className="said-before" dir="auto">
@@ -127,15 +139,22 @@ export function Reply(props: {
           >
             Change this
           </Button>
-          <Button
-            variant="decide"
-            className="reply-yes"
-            disabled={off || lacks.yes !== undefined}
-            aria-describedby="reply-why"
-            onClick={() => onSend("approve")}
-          >
-            {picked ? "Yes, this one" : "Yes"}
-          </Button>
+          {!finished && (
+            <Button
+              variant="decide"
+              className="reply-yes"
+              disabled={off || lacks.yes !== undefined}
+              aria-describedby="reply-why"
+              onClick={() => onSend("approve")}
+            >
+              {picked ? "Yes, this one" : "Yes"}
+            </Button>
+          )}
+          {finished && lacks.change !== undefined && (
+            <Button variant="quiet" onClick={finished.onLeave}>
+              Leave it as it is
+            </Button>
+          )}
         </div>
         <p id="reply-why" className="reply-why" role="status">
           {why}

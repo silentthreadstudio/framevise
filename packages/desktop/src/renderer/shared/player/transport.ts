@@ -29,14 +29,20 @@ export interface Position {
   frames: number;
 }
 
-export interface Transport {
+/** What the controls and the timeline drive: one video, or several as one (group.ts). */
+export interface Player {
   current(): Position;
   subscribe(listener: () => void): () => void;
-  /** The element on screen, or none. The frame asked for is kept across a change. */
-  attach(video: Video | undefined, frames?: number, rate?: number): void;
   go(frame: number): void;
   step(by: number): void;
   toggle(): void;
+}
+
+export interface Transport extends Player {
+  /** The element on screen, or none. The frame asked for is kept across a change. */
+  attach(video: Video | undefined, frames?: number, rate?: number): void;
+  /** Plays on from the picture on screen. */
+  play(): void;
 }
 
 /** A seek that finished and reported no frame by now is not going to. */
@@ -174,6 +180,12 @@ export function createTransport(film: number): Transport {
     if (pending === undefined && position.shown !== wanted) seek(wanted);
   };
 
+  const play = () => {
+    if (!video?.paused) return;
+    pending = undefined;
+    video.play().catch(() => set({ playing: false }));
+  };
+
   return {
     current: () => position,
     subscribe(listener) {
@@ -183,13 +195,13 @@ export function createTransport(film: number): Transport {
     attach,
     go,
     step: (by) => go(position.wanted + by),
+    play,
     toggle() {
       if (!video) return;
       if (!video.paused) return video.pause();
       // From the last frame, Play starts the film again.
       if (position.wanted >= position.frames - 1) video.currentTime = seekTime(0, fps);
-      pending = undefined;
-      video.play().catch(() => set({ playing: false }));
+      play();
     },
   };
 }

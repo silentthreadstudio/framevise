@@ -5,6 +5,7 @@
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const lib = require("../../screening/app/lib.cjs");
+const hand = require("./hand.cjs");
 
 const { ROOT } = process.env;
 const HEIGHTS = { 480: 900, 1200: 800 };
@@ -31,24 +32,7 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { debugger: tools } = win().webContents;
-  tools.attach();
-  await tools.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
-  /** A key as the keyboard sends it, so that Tab, Enter and the ring of focus are the browser's. */
-  const key = async (name, text) => {
-    const codes = { Tab: 9, Enter: 13, Escape: 27 };
-    const said = text ?? (name === "Enter" ? "\r" : undefined);
-    const event = {
-      key: name,
-      code: name,
-      windowsVirtualKeyCode: codes[name] ?? name.toUpperCase().charCodeAt(0),
-      ...(said ? { text: said } : {}),
-    };
-    await tools.sendCommand("Input.dispatchKeyEvent", { ...event, type: "keyDown" });
-    await tools.sendCommand("Input.dispatchKeyEvent", { ...event, type: "keyUp", text: undefined });
-    await pause(30);
-  };
-  const type = (text) => tools.sendCommand("Input.insertText", { text });
+  const { key, type } = await hand(win(), pause);
   const focused = () =>
     js(`(() => {
       const e = document.activeElement;
@@ -154,7 +138,7 @@ module.exports = async ({ app, win }) => {
         body: {
           film: "three",
           text: "The lit window should be in every reading.",
-          at: { step: "intent", answer: "street" },
+          at: { step: "intent", answer: "street", round: 1 },
         },
       },
       {
@@ -163,6 +147,7 @@ module.exports = async ({ app, win }) => {
           verdict: "approve",
           note: "The dough, and the baker has the last word.",
           pick: "dough",
+          round: 1,
         },
       },
     ],
@@ -204,9 +189,9 @@ module.exports = async ({ app, win }) => {
     [
       {
         path: "notes",
-        body: { film: "plan", text: "One second less.", at: { step: "plan", row: 7 } },
+        body: { film: "plan", text: "One second less.", at: { step: "plan", row: 7, round: 1 } },
       },
-      { path: "gates/plan.plan/decide", body: { verdict: "changes" } },
+      { path: "gates/plan.plan/decide", body: { verdict: "changes", round: 1 } },
     ],
     "a change with a note on a row",
   );

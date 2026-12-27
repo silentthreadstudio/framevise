@@ -31,6 +31,20 @@ test("what was shown is a copy that stays while the makers write on", async () =
   assert.deepEqual([film.title, Object.keys(film.formats)], ["Lío", ["1x1"]]);
 });
 
+test("the app is told what the rounds before showed, and only of a step shown again", async () => {
+  const intent = async () => (await detail()).gates[0];
+  await r.show("intent");
+  assert.equal((await intent())?.earlier, undefined);
+  await r.decide("intent", { verdict: "changes", note: "Warmer." });
+  await r.show("intent");
+  const row = await intent();
+  assert.equal(row?.submission?.shown?.round, 2);
+  assert.deepEqual(
+    row?.earlier?.map(({ shown }) => [shown?.round, shown?.sheet.answers?.[0]?.file]),
+    [[1, "shown/intent/1/a.png"]],
+  );
+});
+
 test("a pick and notes from the app come back from wait word for word", async () => {
   await r.through("intent");
   await r.show("explore");

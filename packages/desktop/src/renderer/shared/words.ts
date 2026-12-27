@@ -84,3 +84,13 @@ export function clock(seconds: number): string {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
+
+/** `0:17.00`: minutes and seconds, to `digits` of a second. Never rounded up into the next one. */
+export function moment(seconds: number, digits = 2): string {
+  const unit = 10 ** digits;
+  const whole = Math.floor(Math.max(seconds, 0) * unit + 1e-6);
+  const rest = ((whole % (60 * unit)) / unit).toFixed(digits);
+  const [second = "0", part] = rest.split(".");
+  const written = `${Math.floor(whole / (60 * unit))}:${second.padStart(2, "0")}`;
+  return part ? `${written}.${part}` : written;
+}

@@ -3,9 +3,10 @@
  * screen is the engine's copy of what was shown, so it stays while the makers go on.
  */
 import {
-  type NoteAt,
+  type Note,
   type RoomFilmResponse,
   type RoomGate,
+  type Sheet,
   STEP_IDS,
   STEP_NAMES,
   type StepId,
@@ -19,8 +20,8 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import { pinKey, stampOf, useDraft, writePin } from "../../shared/review/draft.ts";
-import { FileMedia, type Source, SubmittedFile, useText } from "../../shared/review/Files.tsx";
+import { pinKey, stampOf, useDraft, writeMark, writePin } from "../../shared/review/draft.ts";
+import { type Source, SubmittedFile, useText } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
 import { firstTable, Markdown } from "../../shared/review/Markdown.tsx";
 import { filmOf } from "../../shared/review/model.ts";
@@ -33,11 +34,12 @@ import { formatName, stepName, words } from "../../shared/words.ts";
 import { Choices } from "./Choices.tsx";
 import { Found } from "./Found.tsx";
 import { type Files, fileOf } from "./files.ts";
-import { answered, nextStep, placeOf, question, stepOf } from "./model.ts";
+import { answered, isWatched, nextStep, question, spotOf, stepOf, written } from "./model.ts";
 import type { Pens } from "./Pencil.tsx";
 import { PlanPage } from "./PlanPage.tsx";
 import { REPLY_ID, Reply, Said } from "./Reply.tsx";
 import { Say } from "./Say.tsx";
+import { type Before as BeforeRound, Watch } from "./Watch.tsx";
 
 type Open = (gateId: string | null) => void;
 
@@ -169,6 +171,11 @@ function Step(props: StepViewProps & { row: RoomGate }) {
   const rows = table?.rows ?? [];
 
   const [draft, update] = useDraft(gateId, stamp);
+  /** The film has its last yes. A change still opens it again, until something new is shown. */
+  const finished = step === "cut" && detail.stage === null && decision?.verdict === "approve";
+  const writing = pending || finished;
+  const [asking, setAsking] = useState(false);
+  const reopening = finished && (asking || draft.note !== "" || written(draft) > 0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [fresh, setFresh] = useState(false);
@@ -199,11 +206,17 @@ function Step(props: StepViewProps & { row: RoomGate }) {
         gateId,
         verdict,
         draft,
+        round,
         // Sent once: a second try after a failure must not pin it twice.
         sent: (key) =>
-          update((d) => ({ ...d, pins: (d.pins ?? []).filter((pin) => pinKey(pin.at) !== key) })),
+          update((d) => ({
+            ...d,
+            pins: (d.pins ?? []).filter((pin) => pinKey(pin.at) !== key),
+            marks: (d.marks ?? []).filter((mark) => mark.key !== key),
+          })),
       });
       setFresh(true);
+      setAsking(false);
       // The step may already read as answered, which moved the words aside.
       update(({ pick: _, ...d }) => ({
         ...d,
@@ -214,7 +227,14 @@ function Step(props: StepViewProps & { row: RoomGate }) {
       if (e instanceof Changed) {
         onRetry?.();
         setError("This changed while you looked at it. Look again; your words are kept below.");
-      } else setError(e instanceof Error ? `Not sent: ${e.message}.` : String(e));
+      } else {
+        // A step shown again in this very moment: the engine says so, and the page reads it.
+        onRetry?.();
+        const why = e instanceof Error ? e.message : String(e);
+        setError(
+          `Not sent. ${why.charAt(0).toUpperCase()}${why.slice(1)}${/[.!?]$/.test(why) ? "" : "."}`,
+        );
+      }
     } finally {
       busy.current = false;
       setSending(false);
@@ -224,7 +244,7 @@ function Step(props: StepViewProps & { row: RoomGate }) {
   const mine = detail.notes.filter(({ where }) => where.at?.step === step);
   /** Those of the round on screen; a note that names no round is of the last one. */
   const now = mine.filter(({ where }) => (where.at?.round ?? round) === round);
-  const place = (at: NoteAt | undefined) => at && placeOf(at, sheet, rows);
+  const place = (where: Pick<Note["where"], "at" | "time">) => spotOf(where, sheet, rows);
   const pens: Pens = {
     text: (at) => draft.pins?.find((pin) => pinKey(pin.at) === pinKey(at))?.text ?? "",
     ...(pending ? { write: (at, text) => update((d) => writePin(d, at, text)) } : {}),
@@ -241,10 +261,40 @@ function Step(props: StepViewProps & { row: RoomGate }) {
   const before = mine.filter(({ where }) => (where.at?.round ?? round) === (round ?? 1) - 1);
   /** With no picture and no page, his words are what was made: they are read on paper. */
   const paper = !shown || (answers.length === 0 && !page && !sheet.file);
+  const watched = shown && isWatched(step);
+  const earlier = (step === "cut" ? (row.earlier ?? []) : []).flatMap(
+    ({ files: list, shown: was }): BeforeRound[] =>
+      was?.sheet.file
+        ? [{ round: was.round, path: was.sheet.file, files: { files: list, media: was.media } }]
+        : [],
+  );
+  /** Where the player stands, over his answer. */
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const whole = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  // What is watched is as large as the foot of the window leaves it.
+  useEffect(() => {
+    const at = foot.current;
+    if (!at) return;
+    // In the next picture: a size set while sizes are being told would be told again.
+    const size = new ResizeObserver(() =>
+      requestAnimationFrame(() =>
+        whole.current?.style.setProperty("--foot", `${at.offsetHeight}px`),
+      ),
+    );
+    size.observe(at);
+    return () => size.disconnect();
+  }, []);
   const failed = [...loads.values()].some((load) => load !== "ready" && load !== "unchecked");
 
   return (
-    <div className="step" data-step={step} data-film={film} data-sheet={paper ? "" : undefined}>
+    <div
+      ref={whole}
+      className="step"
+      data-step={step}
+      data-film={film}
+      data-sheet={paper ? "" : undefined}
+    >
       <main className="step-page">
         <a
           className="step-skip"
@@ -260,13 +310,19 @@ function Step(props: StepViewProps & { row: RoomGate }) {
         <header className="step-head">
           {round !== undefined && round > 1 && <p className="step-round">Round {round}</p>}
           <h1 ref={heading} tabIndex={-1} dir="auto">
-            {shown ? question(step, sheet) : decision ? answered(decision) : STEP_NAMES[step]}
+            {finished
+              ? "The film is finished"
+              : shown
+                ? question(step, sheet)
+                : decision
+                  ? answered(decision)
+                  : STEP_NAMES[step]}
           </h1>
           {asked && (
             <Before note={asked.note}>
               {before.map((one) => (
                 <li key={one.id} dir="auto">
-                  <span className="muted">{place(one.where.at) ?? "Note"}</span> {one.text}
+                  <span className="muted">{place(one.where) ?? "Note"}</span> {one.text}
                   {one.reply && <span className="reply-line"> The Director: {one.reply}</span>}
                 </li>
               ))}
@@ -278,7 +334,7 @@ function Step(props: StepViewProps & { row: RoomGate }) {
               <strong>The Director is not sure:</strong> {sheet.weak}
             </p>
           )}
-          {sheet.alsoMoment && <p className="muted">Your pick also settles the big moment.</p>}
+          {sheet.alsoMoment && <p>Your pick settles two things: the look, and the big moment.</p>}
         </header>
         {shown && paper && (
           <Paper>
@@ -296,7 +352,26 @@ function Step(props: StepViewProps & { row: RoomGate }) {
             <Markdown text={sheet.say} rich />
           </Paper>
         )}
-        {answers.length > 0 && (
+        {watched && (
+          <Watch
+            // Another round is another set of clips, seen from its start.
+            key={round}
+            step={step}
+            round={shown.round}
+            answers={answers}
+            film={sheet.file}
+            files={files}
+            source={source}
+            earlier={earlier}
+            picked={pick}
+            onPick={pending ? (id) => update((d) => ({ ...d, pick: id })) : undefined}
+            marks={writing ? (draft.marks ?? []) : []}
+            onMark={writing ? (mark) => update((d) => writeMark(d, mark)) : undefined}
+            notes={mine}
+            foot={slot}
+          />
+        )}
+        {answers.length > 0 && !watched && (
           <Choices
             step={step}
             answers={answers}
@@ -307,7 +382,6 @@ function Step(props: StepViewProps & { row: RoomGate }) {
             pens={pens}
           />
         )}
-        {sheet.file && <FileMedia file={fileOf(files, sheet.file)} source={source} />}
         {page && <PlanPage step={step} path={page.path} read={read} table={table} pens={pens} />}
         {found.length > 0 && <Found found={found} files={files} source={source} sample={title} />}
         {/* What he brought along was not shown: its page is here to be read. */}
@@ -315,31 +389,37 @@ function Step(props: StepViewProps & { row: RoomGate }) {
           files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
         <LookBack gateId={gateId} detail={detail} onOpen={onOpen} />
       </main>
-      {pending && (
-        <Reply
-          step={step}
-          draft={draft}
-          onDraft={update}
-          choices={answers.length}
-          picked={picked}
-          place={place}
-          online={online}
-          sending={sending}
-          error={error}
-          onSend={answer}
-        />
-      )}
-      {decision && (
-        <Said
-          decision={decision}
-          picked={picked}
-          notes={now}
-          place={(note) => place(note.where.at)}
-          fresh={fresh}
-        >
-          <Onward {...props} verdict={decision.verdict} />
-        </Said>
-      )}
+      <div className="step-foot" ref={foot}>
+        {watched && <div ref={setSlot} />}
+        {(pending || reopening) && (
+          <Reply
+            step={step}
+            sheet={sheet}
+            draft={draft}
+            onDraft={update}
+            choices={answers.length}
+            picked={picked}
+            place={place}
+            online={online}
+            sending={sending}
+            error={error}
+            onSend={answer}
+            {...(finished ? { finished: { asked: asking, onLeave: () => setAsking(false) } } : {})}
+          />
+        )}
+        {decision && !reopening && (
+          <Said
+            decision={decision}
+            picked={picked}
+            notes={now}
+            place={(note) => place(note.where)}
+            fresh={fresh}
+          >
+            {finished && <Button onClick={() => setAsking(true)}>Change this</Button>}
+            <Onward {...props} sheet={sheet} verdict={decision.verdict} />
+          </Said>
+        )}
+      </div>
     </div>
   );
 }
@@ -381,8 +461,8 @@ function Before({ note, children }: { note: string | undefined; children: ReactN
 }
 
 /** What comes after an answer: the same film first, else whatever else waits. */
-function Onward(props: StepViewProps & { verdict: Verdict }) {
-  const { detail, step, waiting = [], verdict, onOpen } = props;
+function Onward(props: StepViewProps & { verdict: Verdict; sheet: Sheet }) {
+  const { detail, step, sheet, waiting = [], verdict, onOpen } = props;
   const same = waiting.find(({ film }) => film === detail.film);
   if (same) {
     return (
@@ -391,18 +471,15 @@ function Onward(props: StepViewProps & { verdict: Verdict }) {
       </Button>
     );
   }
-  const after = nextStep(step);
+  const after = nextStep(step, sheet);
   const [other] = waiting;
   return (
     <>
-      {(detail.stage === step || detail.stage === (after ?? null)) && (
-        <p>
-          {verdict === "changes"
-            ? "The Director is changing it. The new version opens here."
-            : after
-              ? `The Director goes on with ${STEP_NAMES[after]}.`
-              : "The film is finished."}
-        </p>
+      {verdict === "changes" && detail.stage === step && (
+        <p>The Director is changing it. The new version opens here.</p>
+      )}
+      {verdict === "approve" && after && [step, after].includes(detail.stage as StepId) && (
+        <p>The Director goes on with {STEP_NAMES[after]}.</p>
       )}
       {other && (
         <Button onClick={() => onOpen(other.gateId)}>

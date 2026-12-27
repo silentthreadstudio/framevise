@@ -4,8 +4,8 @@
  * engine says why they do not.
  */
 import type { RoomPictures, RoomTimeline } from "@framevise/spec";
-import { NO_ANSWER, type RoomClient } from "../../shared/engine/index.ts";
-import { TIMELINE_MS } from "../../shared/engine/use-timeline.ts";
+import { NO_ANSWER, type RoomClient } from "../engine/index.ts";
+import { TIMELINE_MS } from "../engine/use-timeline.ts";
 
 /**
  * The sheet, fetched once, for the engine answers it `no-store`. It is held compressed and decoded
@@ -68,6 +68,26 @@ export function tiles(
     const index = nearest(sheet.times, stretch.from, to, at);
     return index === undefined ? [] : [{ index, x, w }];
   }).flat();
+}
+
+/**
+ * A film of one piece as pictures on a strip: each stands once, where it is in the film. There may
+ * be seconds between two that the sheet has, and one drawn again there would tell of a moment that
+ * it is not from.
+ */
+export function placed(
+  sheet: Pick<Sheet, "w" | "h" | "times">,
+  total: number,
+  { width, height }: { width: number; height: number },
+): { index: number; x: number; w: number }[] {
+  const w = (height * sheet.w) / sheet.h;
+  let free = 0;
+  return sheet.times.flatMap((time, index) => {
+    const x = (time / total) * width;
+    if (x < free - 1 || x >= width) return [];
+    free = x + w;
+    return [{ index, x, w }];
+  });
 }
 
 /** Where picture `index` lies on the sheet: its left, top, width and height. */

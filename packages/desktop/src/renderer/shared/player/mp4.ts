@@ -2,8 +2,19 @@
  * How many frames an MP4 or MOV holds, at what rate, and whether it has sound, read from its own
  * index. A video element says none of the three, and a length in seconds includes the sound's tail.
  */
-import type { ReadRange } from "../../shared/review/whole.ts";
-import type { Facts } from "./model.ts";
+import type { ReadRange } from "../review/whole.ts";
+
+/** What a video's own index says of it. */
+export interface Facts {
+  frames: number;
+  /** Frames a second. */
+  rate: number;
+  sound: boolean;
+  /** Its first frame is at zero and no edit list cuts it: frame n is at n / rate. */
+  exact: boolean;
+  /** Its frames do not all last the same. */
+  variable: boolean;
+}
 
 /** An index larger than this is not read. */
 const INDEX_MAX = 32_000_000;

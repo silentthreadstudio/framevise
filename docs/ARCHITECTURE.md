@@ -51,7 +51,8 @@ refused.
 - **`features/<name>/`** is one screen, with its own style file. A feature never imports another feature:
   what two of them need moves to `shared`.
 - **`shared/`** imports neither a feature nor the app. `shared/engine` talks to the engine, `shared/review`
-  is what every review screen does (load, show files, decide, say what changed), and `shared/ui` is the parts.
+  is what every review screen does (load, show files, decide, say what changed), `shared/player` plays a
+  film, or several clips on one second, over its timeline, and `shared/ui` is the parts.
 
 `shared/ui/tokens.css` is the only file with a colour in it. Vermilion means a decision, yellow the director
 and blue the agent, each beside a word; an error or a warning takes no hue, only a mark and words. A pair of

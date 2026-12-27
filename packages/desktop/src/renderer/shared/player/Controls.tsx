@@ -1,13 +1,15 @@
 /** The transport under the picture: the time with its frame, play and step, and mute. */
 
 import { useRef } from "react";
-import { Icon, Notice } from "../../shared/ui/index.ts";
-import { moment } from "./model.ts";
-import type { Transport } from "./transport.ts";
+import { Icon, Notice } from "../ui/index.ts";
+import { moment } from "../words.ts";
+import type { Player } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
 
 export function Controls(props: {
-  transport: Transport;
+  transport: Player;
+  /** What Play starts, when it is more than the one picture. */
+  plays?: string;
   fps: number;
   /** Seconds of the film before the video's first frame: the time said is the film's. */
   offset: number;
@@ -68,11 +70,12 @@ export function Controls(props: {
             type="button"
             className="play"
             title={playing ? "Pause (Space)" : "Play (Space)"}
-            aria-label={playing ? "Pause" : "Play"}
+            aria-label={playing ? "Pause" : (props.plays ?? "Play")}
             disabled={off}
             onClick={() => transport.toggle()}
           >
             <Icon name={playing ? "pause" : "play"} />
+            {props.plays && <span>{playing ? "Pause" : props.plays}</span>}
           </button>
           <button
             type="button"

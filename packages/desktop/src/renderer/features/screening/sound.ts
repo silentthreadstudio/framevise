@@ -1,9 +1,9 @@
 /** The lanes of what is on screen, from the timelines the engine answered. */
 import type { FormatId, RoomTimeline } from "@framevise/spec";
 import type { TimelineState } from "../../shared/engine/use-timeline.ts";
+import type { Lane, Sound } from "../../shared/player/Timeline.tsx";
 import { words } from "../../shared/words.ts";
 import type { Part } from "./model.ts";
-import type { Lane, Sound } from "./Timeline.tsx";
 
 const lane = (of: RoomTimeline["lanes"][number]): Lane => ({
   key: of.part,

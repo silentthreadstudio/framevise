@@ -1,5 +1,7 @@
 /** The screening room's rules, apart from the screen: what is watched and what must load first. */
 import type { FormatId, GateOption, RoomFile, RoomSubmission } from "@framevise/spec";
+import type { Seen } from "../../shared/player/Screen.tsx";
+import type { Scene } from "../../shared/player/scenes.ts";
 import {
   holding as boardHolding,
   readiness as boardReadiness,
@@ -10,7 +12,6 @@ import {
   type Readiness,
   type Size,
 } from "../../shared/review/model.ts";
-import type { Scene } from "./scenes.ts";
 
 /** The gates that are watched, not read. */
 export const SCREENED = ["animatic", "beat", "film"] as const;
@@ -151,23 +152,6 @@ export const watched = ({ parts, sounds }: Programme): RoomFile[] => [
   ...parts.flatMap((p) => Object.values(p.files)),
   ...sounds.map((s) => s.file),
 ];
-
-/** What a video's own index says of it. */
-export interface Facts {
-  frames: number;
-  /** Frames a second. */
-  rate: number;
-  sound: boolean;
-  /** Its first frame is at zero and no edit list cuts it: frame n is at n / rate. */
-  exact: boolean;
-  /** Its frames do not all last the same. */
-  variable: boolean;
-}
-
-export interface Seen {
-  size?: Size;
-  facts?: Facts;
-}
 
 /** What is watched, as the board's rules take a submission. */
 const listed = (files: readonly RoomFile[], truncated: boolean): RoomSubmission => ({
@@ -322,14 +306,4 @@ export function unread(format: FormatId, load: Load | undefined, seen: Seen | un
   if (load !== "ready" && load !== "unchecked") return undefined;
   if (seen?.size && seen.facts) return undefined;
   return `The frames of the ${ratio(format)} file could not be read, so it cannot be stepped exactly. Make it again with framevise.`;
-}
-
-/** `0:17.00`: minutes and seconds, to `digits` of a second. Never rounded up into the next one. */
-export function moment(seconds: number, digits = 2): string {
-  const unit = 10 ** digits;
-  const whole = Math.floor(Math.max(seconds, 0) * unit + 1e-6);
-  const rest = ((whole % (60 * unit)) / unit).toFixed(digits);
-  const [second = "0", part] = rest.split(".");
-  const written = `${Math.floor(whole / (60 * unit))}:${second.padStart(2, "0")}`;
-  return part ? `${written}.${part}` : written;
 }

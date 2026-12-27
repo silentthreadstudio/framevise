@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomTimeline, RoomTimelineResponse } from "@framevise/spec";
+import { NO_ANSWER } from "../../../src/renderer/shared/engine/index.ts";
 import {
   followPictures,
   LOST,
@@ -9,9 +10,8 @@ import {
   placeOf,
   SHEET_LIMIT_MS,
   tiles,
-} from "../../../src/renderer/features/screening/pictures.ts";
-import { shownSize, showPicture } from "../../../src/renderer/features/screening/ScenePictures.tsx";
-import { NO_ANSWER } from "../../../src/renderer/shared/engine/index.ts";
+} from "../../../src/renderer/shared/player/pictures.ts";
+import { shownSize, showPicture } from "../../../src/renderer/shared/player/ScenePictures.tsx";
 
 describe("the picture of a moment", () => {
   const times = [0, 0.5, 1, 1.5, 2, 2.5];

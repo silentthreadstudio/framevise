@@ -9,6 +9,20 @@ import {
   useResource,
 } from "../../shared/engine/index.ts";
 import { useTimelines } from "../../shared/engine/use-timeline.ts";
+import { Controls } from "../../shared/player/Controls.tsx";
+import { command } from "../../shared/player/keys.ts";
+import {
+  covered,
+  type Numbered,
+  numbered as numberNotes,
+  placed,
+} from "../../shared/player/notes.ts";
+import { Screen, type Seen } from "../../shared/player/Screen.tsx";
+import { stretch } from "../../shared/player/scenes.ts";
+import { type Pin, Timeline } from "../../shared/player/Timeline.tsx";
+import { createTransport } from "../../shared/player/transport.ts";
+import { usePictures } from "../../shared/player/use-pictures.ts";
+import { useStanding } from "../../shared/player/use-transport.ts";
 import { DECISION_ID, Decision, VERDICT_ID } from "../../shared/review/Decision.tsx";
 import { moveAside, putBack, stampOf, useDraft } from "../../shared/review/draft.ts";
 import { FileNotice, type Source, size } from "../../shared/review/Files.tsx";
@@ -21,10 +35,8 @@ import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
 import { formatName, stepName, stepTitle } from "../../shared/words.ts";
-import { Controls } from "./Controls.tsx";
 import { useFold } from "./fold.ts";
 import { KeyList } from "./KeyList.tsx";
-import { command } from "./keys.ts";
 import { LoadFailed, Missing } from "./LoadFailed.tsx";
 import { type Reading, readScreening } from "./load.ts";
 import { MoreBelow, TopBox } from "./MoreLines.tsx";
@@ -35,21 +47,13 @@ import {
   programme,
   readiness,
   type Screened,
-  type Seen,
   toLookAt,
   unread,
   watched,
 } from "./model.ts";
 import { NOTES_ID, NotesList } from "./NotesList.tsx";
-import { covered, type Numbered, numbered as numberNotes, placed } from "./notes.ts";
-import { Screen } from "./Screen.tsx";
-import { stretch } from "./scenes.ts";
 import { drawn, soundOf } from "./sound.ts";
 import { Takes } from "./Takes.tsx";
-import { type Pin, Timeline } from "./Timeline.tsx";
-import { createTransport } from "./transport.ts";
-import { usePictures } from "./use-pictures.ts";
-import { useStanding } from "./use-transport.ts";
 
 export interface ScreeningProps {
   gateId: string;

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { probe } from "../../../src/renderer/features/screening/mp4.ts";
+import { probe } from "../../../src/renderer/shared/player/mp4.ts";
 import {
   createTransport,
   UNCONFIRMED_MS,
   type Video,
-} from "../../../src/renderer/features/screening/transport.ts";
+} from "../../../src/renderer/shared/player/transport.ts";
 
 /** A video element that presents a frame only when told to. */
 function fake() {
