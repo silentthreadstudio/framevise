@@ -752,6 +752,10 @@ button.pencil-said:is(:hover, :active):not(:disabled) {
   background: linear-gradient(to top, var(--deck) 30px, transparent 110px);
 }
 
+.step-foot .note-bar {
+  pointer-events: auto;
+}
+
 /* What he answered, over what he answered it about */
 
 .said-block {
