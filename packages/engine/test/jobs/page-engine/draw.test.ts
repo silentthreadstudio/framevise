@@ -53,6 +53,12 @@ async function stopped(drawing: Promise<unknown>): Promise<string> {
   return e.message;
 }
 
+/** A red picture outside the film. */
+async function ffmpegPicture(file: string): Promise<string> {
+  await ffmpeg(["-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", file]);
+  return file;
+}
+
 const FONT = "/System/Library/Fonts/Supplemental/Courier New.ttf";
 const SECONDS = "window.draw = (t) => { a.textContent = t.toFixed(2); };";
 
@@ -401,6 +407,18 @@ describe("a browser that ends", () => {
     }),
   );
 
+  test("or never starts is started once more", real, (t) =>
+    onGpu(t, async () => {
+      let started = 0;
+      const exec: Exec = (argv, options) =>
+        localExec(argv[0] === CHROME && ++started === 1 ? ["sleep", "60"] : argv, options);
+      const files = { "index.html": page(SECONDS) };
+      const [drawn] = await draw(tmp.dir, files, { exec, limits: { noPictureMs: 3_000 } });
+      assert.deepEqual([words(drawn), started], ["1.00", 3]);
+      nothingLeft();
+    }),
+  );
+
   test("in the part that draws the page is told, and not tried again", real, (t) =>
     onGpu(t, async () => {
       const { exec, seen } = killing(9, "renderer");
@@ -605,6 +623,21 @@ describe("a stranger's page", () => {
         readdirSync(dir, { recursive: dir === tmp.dir }).filter((f) => String(f).includes(name)),
       );
       assert.deepEqual(saved, []);
+    }),
+  );
+
+  test("shows no file of this Mac by its own address, in a frame or a picture", real, (t) =>
+    onGpu(t, async () => {
+      const red = await ffmpegPicture(join(tmp.dir, "red.png"));
+      writeFileSync(join(tmp.dir, "red.html"), "<body style='background:#f00'>");
+      const frame = `<iframe src="file://${join(tmp.dir, "red.html")}"></iframe>`;
+      const html = page("window.draw = () => {};", {
+        css: "iframe, object, #b { position: fixed; inset: 0; width: 100%; height: 100%; border: 0 }",
+        body: `<object data="file://${red}"></object><div id="b" style="background: url(file://${red})"></div>${frame}`,
+      });
+      const [drawn] = await draw(tmp.dir, { "index.html": html });
+      const [r = 255, g = 0] = await colourAt(tmp.dir, drawn as DrawnPage, 200, 150);
+      assert.ok(r - g < 100, `${r}, ${g}`);
     }),
   );
 

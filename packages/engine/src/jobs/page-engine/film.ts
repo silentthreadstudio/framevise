@@ -102,8 +102,10 @@ async function filmed(
   await browser.open(page);
   const back = await runUp(browser, fps);
   const start = (picture: number) => Math.max(0, picture - back);
-  await drawn(start(middle), () => ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`));
-  const witness = await drawn(middle, async () => {
+  await drawn(start(middle), middle, () =>
+    ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`),
+  );
+  const witness = await drawn(middle, middle + 1, async () => {
     await browser.draw(middle / fps, true);
     return (await browser.screenshot()).toString("base64");
   });
@@ -126,11 +128,11 @@ async function filmed(
     await within(opened(), still("window.ready"));
   };
   const before = (picture: number) =>
-    drawn(start(picture), () => ask(`__fvStage.before(${start(picture)}, ${picture})`));
+    drawn(start(picture), picture, () => ask(`__fvStage.before(${start(picture)}, ${picture})`));
   await open();
   await before(middle);
   const seen = () => ask(`__fvStage.witness(${middle}, "${witness}")`);
-  const notes = painted(await drawn(middle, seen), middle / fps);
+  const notes = painted(await drawn(middle, middle + 1, seen), middle / fps);
 
   // Anew: what that picture left in the page would else be in the film.
   await open();
@@ -139,7 +141,7 @@ async function filmed(
   let frames = 0;
   for (let at = from; at < to; at += TOGETHER) {
     const end = Math.min(to, at + TOGETHER);
-    await drawn(at, async () => {
+    await drawn(at, end, async () => {
       await ask(`__fvStage.film(${at}, ${end}, ${middle})`);
       if (await browser.answered()) await ask("__fvStage.late()");
       const { count, video } = await ask(`__fvStage.take(${end === to})`);

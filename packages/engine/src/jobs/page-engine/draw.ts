@@ -127,7 +127,7 @@ async function pictures(
     const at = Math.round(second * fps);
     const from = Math.max(next, at - back);
     if (from < at) {
-      await drawn(from, () => browser.ask(`__fvPage.before(${from}, ${at}, ${fps})`));
+      await drawn(from, at, () => browser.ask(`__fvPage.before(${from}, ${at}, ${fps})`));
     }
     next = at + 1;
     browser.at = `at ${secondOf(second)}`;

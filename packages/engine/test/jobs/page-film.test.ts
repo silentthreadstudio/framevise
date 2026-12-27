@@ -392,6 +392,27 @@ describe("a cancelled scene leaves no program, no folder and no half a video", (
     test(name, real, (t) => onGpu(t, () => cancelled(setup(page(SLOW)), when)));
   }
 
+  test("just as its finished video would take the place of the old one", real, (t) =>
+    onGpu(t, async () => {
+      let looked = () => {};
+      const over = new Promise<void>((done) => {
+        looked = done;
+      });
+      const s = setup(page("window.draw = () => {};"), {}, (argv, options) => {
+        const spawn = SPAWNS[0]?.spawn as Spawn;
+        const proc = spawn(argv, options);
+        if (argv[0] !== "ffprobe") return proc;
+        // The last program ended well: nothing but the job itself can hear of the cancel now.
+        const exited = proc.exited.then((exit) => {
+          queueMicrotask(looked);
+          return exit;
+        });
+        return { pid: proc.pid, exited, kill: (signal) => proc.kill(signal) };
+      });
+      await cancelled(s, () => over);
+    }),
+  );
+
   test("while its video is put together", real, (t) =>
     onGpu(t, async () => {
       let joining = () => {};

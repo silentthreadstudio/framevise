@@ -181,7 +181,7 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
       });
     notes.push(...filmed.notes.map((note) => `${scene}: ${note}`));
     const exec: Exec = (argv, spawned) => ctx.exec(argv, { ...spawned, signal: stoppedBy(short) });
-    await putInPlace(input, raw, exec);
+    await putInPlace(input, raw, exec, ctx.signal);
     const output: PageFilmOutput = { path, frames: to - from, notes };
     const { of } = input;
     return {
@@ -214,7 +214,12 @@ function projectCopy({ film, project, composition, from }: PageFilmInput, scratc
 }
 
 /** Gives the packed pictures their times and a file, looks at it, and puts it in its place. */
-async function putInPlace(input: PageFilmInput, raw: string, exec: Exec): Promise<void> {
+async function putInPlace(
+  input: PageFilmInput,
+  raw: string,
+  exec: Exec,
+  signal: AbortSignal,
+): Promise<void> {
   const { path, w, h, fps, from, to, runners, composition } = input;
   const film = input.film.dir;
   const folder = dirname(path);
@@ -237,6 +242,8 @@ async function putInPlace(input: PageFilmInput, raw: string, exec: Exec): Promis
           `and not as ${to - from} of ${w} x ${h}: render again`,
       );
     }
+    // Cancelled since the last program ended: the video there stays as it is.
+    signal.throwIfAborted();
     // Before the video is there, so none ever is without what it was drawn with.
     const stamp = { page: runners.page, composition, fps, from, to, w, h, fonts: FONTS_ASKED };
     writeFileSync(filmPath(film, join(folder, RENDER_STAMP)), JSON.stringify(stamp));

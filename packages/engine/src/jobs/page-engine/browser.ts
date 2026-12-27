@@ -62,7 +62,7 @@ export interface OpenPage {
   // biome-ignore lint/suspicious/noExplicitAny: the page's own answers, read where they are used.
   ask(expression: string): Promise<any>;
   /** Waits for a step until something breaks; one that takes the whole limit is `stuck`. */
-  within<T>(step: Promise<T>, stuck: () => string): Promise<T>;
+  within<T>(step: Promise<T>, stuck: () => string | Error): Promise<T>;
   /** What to say of a page that stood still while it was asked for `look`. */
   still(look: string): () => string;
   /**
@@ -99,11 +99,14 @@ export async function inBrowser<T>(
   const limitMs = limits?.noPictureMs ?? PICTURE_MS;
   /** Gives the step under way its whole limit again. */
   let rewind = () => {};
-  const within = async <T>(step: Promise<T>, stuck: () => string): Promise<T> => {
+  const within: OpenPage["within"] = async (step, stuck) => {
     let timer: ReturnType<typeof setTimeout>;
     rewind = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => stop(stuck()), limitMs);
+      timer = setTimeout(() => {
+        const why = stuck();
+        fail(typeof why === "string" ? new PageStopped(why) : why);
+      }, limitMs);
     };
     rewind();
     return Promise.race([step, broken]).finally(() => clearTimeout(timer));
@@ -168,8 +171,8 @@ export async function inBrowser<T>(
         close = () => void talk.send("Browser.close").catch(() => {});
         return blankPage(talk, w, h, () => at);
       }),
-      () =>
-        `the browser did not start in ${limitMs / 1000} s: try again when this Mac is less busy`,
+      // Nothing of the page was asked for yet: a part of the browser died, or this Mac is busy.
+      () => new BrowserGone(`the browser did not start in ${limitMs / 1000} s`),
     );
     const askPage: OpenPage["ask"] = async (expression) => {
       const answer = await ask(expression);
@@ -218,7 +221,8 @@ export async function inBrowser<T>(
         return Buffer.from(data, "base64");
       },
     };
-    return await use(page);
+    // Whatever `use` waits for, what breaks the browser ends it.
+    return await Promise.race([use(page), broken]);
   } finally {
     close();
     await browser.stop();
