@@ -14,6 +14,7 @@ import {
   type RoomWork,
   Slug,
   STEP_NAMES,
+  type StepId,
   WORK_TEXT_MAX,
 } from "@framevise/spec";
 import type { Film, Films } from "../api/films.ts";
@@ -423,7 +424,15 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       }
     } else {
       const { text: last, running } = event;
-      const own = helpers.filter((h) => h.session === session && h.until === undefined);
+      const ours = helpers.filter((h) => h.session === session);
+      const own = ours.filter((h) => h.until === undefined);
+      const { step } = led.steps.now();
+      // One that came back goes on by itself when a message reached it at its end.
+      for (const { id, call, agent, task, name } of step ? ours : []) {
+        if (!id || !running?.some((r) => r.id === id) || own.some((h) => h.id === id)) continue;
+        const again = { session, call, agent, task, step: step as StepId, at, helper: id };
+        journal.appendHost(led.slug, { ...again, what: "called", ...(name ? { name } : {}) });
+      }
       for (const h of running ? own : []) {
         const on = running?.some((r) => r.id === h.id || r.agent?.split(":").at(-1) === h.agent);
         if (!on) end({ call: h.call });
