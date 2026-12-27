@@ -9,7 +9,7 @@ metadata:
 
 ## What it is
 
-Explore finds what the video will be made of: what is true, what already exists, what it could look like, and whether it can be made. It ends with two or three directions in words, and the user picks one, mixes them, or refuses all.
+Explore finds what the video will be made of: what is true, what already exists, what it could look like, and whether it can be made. The user watches it come in, on a table in the app, and says what they like. It ends with two or three directions that grew from that, and the user picks one, mixes them, or refuses all.
 
 It is where a video stops looking like all the others. An agent that starts to draw from what it already knows draws what everybody draws.
 
@@ -35,6 +35,17 @@ You conduct it. You choose the jobs, brief them, stop them and join what they br
 
 Send them at the same time when they do not need each other. Two or three at once is plenty on one computer, and only one that renders. What each job must bring, and its usual mistakes: [jobs](references/jobs.md). How to brief one: [the brief](references/brief.md).
 
+## The table
+
+The app shows a table that fills while your team works. Everything found lies there as soon as it is saved: nobody waits for a report, and you run no `show` for it.
+
+- **First of all write one line into `explore.md`: what you look for.** `# <what has to be found for this very video, in a few words>`. The user reads it beside the table all the time.
+- **One find is one small file,** `finds/<name>.json`, written by whoever found it, at once and one by one. What is in it: [a find](references/finds.md). Tell every helper to save this way.
+- **The second line of every brief says what it brings:** `Brings: song`, or `Brings: test from <find>` when it is because of something on the table. The app then shows who works on what, and where it will lie.
+- **A like or a no reaches you by itself.** A like is a wish for more: send somebody at once to try it on the user's own subject, or to look for one more like it. What comes of it has `"from": "<find>"`, and the app draws the line. After a no, look elsewhere. It is not a yes to the step.
+- **Our own quick tests lie there too,** beside what inspired them. They are often what the user picks from.
+- When a source does not open, save the find with `failed` and the reason. The user says whether to try again.
+
 ## While they work
 
 - **Read what comes in at once.** One finding can make another job useless, or turn it.
@@ -44,19 +55,26 @@ Send them at the same time when they do not need each other. Two or three at onc
 - If the user writes something new, change `intent.md` first, then tell only the jobs it touches, or stop them.
 - Tell the user what surprised you, in one line. Do not send them reports.
 
-## Join: two or three directions, in words
+## Join: two or three directions
 
 A direction is not a style. It says what the video **is**, so that somebody who reads it sees their own film. How to write one, and how to see that two are the same: [directions](references/directions.md).
 
-Give words, and draw no picture to make a direction look good. The first picture becomes the film: everybody who sees it draws it again, and the other directions are dead. The same goes for a finished video sent along as "the concept". Designed pictures come in Tests, when a direction is chosen.
+On the sheet each one is an answer: the film in a `title` of one sentence, a short `line`, **one quick grey sketch** of what one mostly sees in `file`, and in `from` the finds it grew from. The Art Director draws the sketches in minutes, all in the same grey, so that none looks better than the others. No designed picture: the first one becomes the film, and the other directions are dead. The one you would take has `"suggested": true`. The user picks it themselves.
 
-**What you tried for real is shown, never only told.** A clip that proves something can be made, a recording, a measured picture: on the sheet it goes in `file`, on the thing in `found` that it proves, or on the direction it is a try of. Its `line` says what to judge and what to ignore: "Only how the water moves. The colours mean nothing."
+```json
+{ "say": "Each one grew from what you like.",
+  "answers": [
+    { "id": "moon", "title": "The oven window is a moon, and it rises while we wait", "line": "Thirty hours behind one round glass.", "file": "tried/moon.png", "from": ["light", "light-on-dough"], "suggested": true },
+    { "id": "street", "title": "A street sleeps, and one window stays lit", "file": "tried/street.png", "from": ["windows"] }] }
+```
 
-For the user, about 50 words for each, in a message they can read on a phone. The long version stays in the file. Say which one you would take, and why. Then ask which one, or which parts of which.
+The long version stays in `explore.md`.
+
+**What you tried for real is shown, never only told:** a clip that proves something can be made, a recording, a measured picture, each as a find of the kind `test`. Its `line` says what to judge and what to ignore: "Only how the water moves. The colours mean nothing."
 
 ## What you save
 
-`explore.md` in the video's folder: what was found, each with its source; the directions; the choice, in the user's words; and **what we must not do,** because everybody does it. At most two pages. Files with a licence go into `material/` with the licence next to them, small tests into `tried/`: the user sees them in the app while you work, and the next step builds on those that worked. Try movement with `framevise clip`, not with hundreds of single pictures.
+`explore.md` in the video's folder: what you look for; what was found that counts; the directions; the choice, in the user's words; and **what we must not do,** because everybody does it. At most two pages. Files with a licence go into `material/` with the licence next to them, small tests into `tried/`, each with its find: the next step builds on those that worked. Try movement with `framevise clip`, not with hundreds of single pictures.
 
 ## How it goes wrong
 

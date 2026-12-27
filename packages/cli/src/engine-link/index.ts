@@ -134,7 +134,11 @@ function noFilm(cwd: string): UsageError {
  */
 export async function linkEngine(autostart = true): Promise<EngineClient> {
   try {
-    return await connect({ home: enginePaths(engineHome()).home, autostart });
+    return await connect({
+      home: enginePaths(engineHome()).home,
+      autostart,
+      onOther: (line) => void process.stderr.write(`${line}\n`),
+    });
   } catch (e) {
     // The client's own sentence. No engine can answer there, so it exits as for one that does not.
     if (e instanceof Error && e.name === "SocketPathError") {

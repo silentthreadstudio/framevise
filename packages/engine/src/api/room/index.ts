@@ -126,6 +126,8 @@ export function createRoom(options: RoomOptions): Handler {
     const film = bySlug(slug);
     // A picture that was missing may be there by now, whoever made it.
     await film.steps?.fill();
+    // It writes down what is new on the table, so it goes before the journal is read.
+    const table = await film.steps?.table();
     // The journal is read whole before the walk, which gives way to other requests.
     const submissions = journal.submissions(film.slug);
     const gates = journal.gates(film.slug).map((gate) => {
@@ -155,6 +157,7 @@ export function createRoom(options: RoomOptions): Handler {
         ...answer,
         ...(atHand ? { work: atHand } : {}),
         ...(done ? { finished: done } : {}),
+        ...(table ? { table } : {}),
         gates: gates.map(({ gate, latest, options }) => {
           const before = submissions.flatMap(({ stage: { id, shown } }) =>
             id === gate.stage && shown ? [shown] : [],

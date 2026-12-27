@@ -1,0 +1,353 @@
+/* One thing on the table: a picture, a clip, a sound, a fact or letters. */
+
+.thing {
+  --round: 7px;
+  cursor: var(--hand, pointer);
+}
+
+.thing-face {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: var(--high);
+  overflow: hidden;
+  border-radius: var(--round);
+}
+
+.thing[data-shape="look"] .thing-face {
+  background: var(--panel);
+}
+
+.thing-row {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-height: 0;
+}
+
+.thing-row > * {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thing-words {
+  width: 100%;
+  padding: 6px 2px 0 1px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.thing-words > * {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its name is the button; all of the thing is where it is pressed. */
+.thing button.thing-open {
+  position: static;
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: none;
+}
+
+.thing-open::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  height: var(--high);
+  border-radius: var(--round);
+  content: "";
+}
+
+.thing:has(.thing-open:hover) .thing-face::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--text-2);
+  content: "";
+  pointer-events: none;
+}
+
+.thing[data-mark="like"] .thing-face {
+  outline: calc(2.4px * var(--back)) solid var(--owner);
+  outline-offset: 0;
+}
+
+.thing .thing-open:focus-visible {
+  outline: none;
+}
+
+.thing-open:focus-visible::after {
+  outline: calc(3px * var(--back)) solid var(--focus);
+  outline-offset: calc(3px * var(--back));
+}
+
+.thing :is(.play-key, .thing-keys) {
+  position: relative;
+  z-index: 2;
+}
+
+.thing-by {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.thing-heart,
+.thing-new {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.thing-heart {
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -12px;
+  border-radius: 50%;
+  background: var(--owner);
+  color: var(--deck);
+  transform: scale(min(var(--back), 1.4));
+}
+
+.thing-heart .icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.thing-new {
+  top: 6px;
+  left: 6px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--agent);
+  color: var(--deck);
+  font-size: 12px;
+  font-weight: 600;
+  transform: scale(min(var(--back), 1.5));
+  transform-origin: 0 0;
+}
+
+.thing[data-mark="no"] :is(.thing-face, .thing-words) {
+  opacity: 0.38;
+}
+
+/* A sound */
+
+.thing[data-shape="sound"] .thing-face {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px 0 12px;
+  background: var(--panel);
+}
+
+.thing:is([data-shape="sound"], [data-shape="fact"], [data-shape="font"]) .thing-new {
+  top: 6px;
+  right: 8px;
+  left: auto;
+  transform-origin: 100% 0;
+}
+
+.thing-sound {
+  flex: 1;
+  min-width: 0;
+}
+
+.thing-wave {
+  display: block;
+  width: 100%;
+  height: 20px;
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Letters */
+
+.thing[data-shape="font"] .thing-face {
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.thing-letters {
+  max-width: 100%;
+  padding: 0 16px;
+  overflow: hidden;
+  font-size: 42px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thing-letters[data-state="loading"] {
+  visibility: hidden;
+}
+
+.thing-letters[data-state="failed"] {
+  font-size: 15px;
+}
+
+.thing[data-shape="font"] .thing-open {
+  position: static;
+}
+
+.thing[data-shape="font"] .thing-open > span:first-child {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+/* Words alone */
+
+.thing[data-shape="words"] .thing-face {
+  padding: 14px 16px;
+  background: var(--panel);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.thing[data-shape="words"] .thing-face p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+/* "New" beside the words, never over them. */
+.thing[data-shape="words"] .thing-new {
+  top: calc(var(--high) - 6px);
+  right: 6px;
+  left: auto;
+  translate: 0 -100%;
+  transform-origin: 100% 100%;
+}
+
+.thing[data-thing="yours"] .thing-words small {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* One whose source did not open */
+
+.thing[data-shape="failed"] {
+  min-width: 212px;
+}
+
+.thing[data-shape="failed"] .thing-face {
+  justify-content: center;
+  gap: 6px;
+  min-height: 118px;
+  padding: 12px 14px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.thing[data-shape="failed"] .thing-name {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.thing[data-shape="failed"] .thing-by {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.thing-keys {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.thing .thing-keys button {
+  padding-inline: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* A fact */
+
+.thing[data-shape="fact"] .thing-face {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+
+.thing[data-shape="fact"] .thing-face p > * {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.thing[data-shape="fact"] .thing-face p > small {
+  font-size: 12px;
+  -webkit-line-clamp: 1;
+}
+
+.thing-face[data-number] .thing-open {
+  flex: none;
+  font-size: 40px;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.thing[data-shape="fact"] .thing-face:not([data-number]) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.thing-face:not([data-number]) p > b {
+  font-weight: 400;
+}
+
+.thing[data-shape="fact"]:has(.thing-new) .thing-face {
+  padding-right: calc(58px * min(var(--back), 1.5));
+}
+
+/* From afar only the names stay, as large as before; then they too would be dots, and the pictures
+   are left. A name still takes the keyboard. */
+.world[data-far="names"] .thing-words .thing-open {
+  font-size: calc(13px * var(--back));
+}
+
+.world[data-far="names"] :is(.thing-by, .thing-name + p),
+.world[data-far="none"] :is(.thing-words, .thing-by, .thing-name + p) {
+  opacity: 0;
+}

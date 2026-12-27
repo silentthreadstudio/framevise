@@ -48,7 +48,7 @@ export type About = Omit<Mark, "key" | "text" | "was">;
 
 /** On nothing in particular: words about the whole of it. */
 export const isWhole = ({ at, time, region }: About) =>
-  !at.answer && !at.row && !at.ask && !at.file && time === undefined && !region;
+  !at.answer && !at.row && !at.ask && !at.file && !at.find && time === undefined && !region;
 
 /** Words written about an earlier version. A region is not carried: it marked another picture. */
 export interface Earlier {

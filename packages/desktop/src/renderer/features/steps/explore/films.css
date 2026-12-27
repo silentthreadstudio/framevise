@@ -1,0 +1,266 @@
+/* The films it could be */
+
+.films-to-be {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin: 0;
+  padding: 28px 28px var(--clear);
+  list-style: none;
+}
+
+.ways-room {
+  overflow-y: auto;
+}
+
+.films-to-be li {
+  flex: none;
+  width: var(--each);
+  container-type: inline-size;
+}
+
+.films-to-be button.to-be {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  text-align: left;
+  transform: none;
+}
+
+.to-be-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  aspect-ratio: var(--shape);
+  background: var(--panel);
+  color: var(--text-2);
+}
+
+.to-be-picture :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.to-be em {
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--agent);
+  color: var(--deck);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.to-be-picture em {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+}
+
+/* Too narrow for the words beside the tick: they stand under it, in one line. */
+@container (max-width: 280px) {
+  .to-be-picture em {
+    top: auto;
+    bottom: 8px;
+    left: 8px;
+    padding: 3px 7px;
+    font-size: 12px;
+  }
+}
+
+.to-be-picture .icon {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.to-be strong {
+  display: block;
+  margin-top: 14px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+.to-be-line {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.to-be-picture::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--frame, none);
+  content: "";
+}
+
+.films-to-be .to-be:focus-visible {
+  outline-offset: 6px;
+  border-radius: var(--radius-card);
+}
+
+/* Without pictures the words are the film. */
+.films-to-be .to-be:not(:has(.to-be-picture)) {
+  padding: 18px 20px 22px;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  box-shadow: var(--frame, none);
+}
+
+.films-to-be .to-be:not(:has(.to-be-picture)) strong {
+  margin-top: 0;
+}
+
+.films-to-be .to-be:hover:not(:disabled) {
+  --frame: inset 0 0 0 3px var(--text);
+}
+
+.films-to-be .to-be[aria-pressed="true"] {
+  --frame: inset 0 0 0 4px var(--owner);
+}
+
+.to-be strong + em {
+  display: block;
+  margin-top: 10px;
+}
+
+.grew {
+  position: relative;
+}
+
+.grew > button {
+  position: absolute;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--text);
+  transform: none;
+}
+
+.grew > button[data-like] {
+  outline: 2px solid var(--owner);
+}
+
+.grew > button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.grew :is(canvas, img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.grew .thing-letters {
+  display: block;
+  padding: 0 6px;
+  font-size: 18px;
+}
+
+.grew-words {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.grew-words > :last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grew-words .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.grew > svg {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--owner);
+  stroke-width: 2;
+}
+
+@media (max-width: 760px) {
+  .step-page.explore:has(> .pane:not(.table-side), > .thing-page) {
+    grid-template-rows: auto auto;
+    align-content: start;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .explore > .sight {
+    --clear: 0px;
+    order: -1;
+    height: 420px;
+  }
+
+  .explore > :is(.open-thing, .ways-room) {
+    container-type: inline-size;
+    height: auto;
+    overflow: visible;
+  }
+
+  /* The question first, and then one film under the other. */
+  .explore > .ways-room {
+    order: 0;
+  }
+
+  .explore > .pane:not(.table-side) {
+    padding: 18px 18px 0;
+    background: none;
+  }
+
+  .explore > .thing-page {
+    padding: 18px 18px 120px;
+  }
+
+  .explore > .table-side.pane:not(.thing-page) {
+    overflow-y: auto;
+  }
+
+  .films-to-be {
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: 180px;
+  }
+}

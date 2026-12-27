@@ -184,7 +184,7 @@ function faults(raw: Json, issue: Issue): Miss[] {
 
 /** What one thing in a list may hold. */
 const INSIDE: Record<string, readonly string[]> = {
-  answers: ["id", "title", "line", "file", "suggested", "colours", "letters"],
+  answers: ["id", "title", "line", "file", "suggested", "colours", "letters", "from"],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
@@ -193,7 +193,7 @@ const INSIDE: Record<string, readonly string[]> = {
 };
 
 /** The field that `key` was meant for. */
-function near(key: string, known: readonly string[]): string | undefined {
+export function near(key: string, known: readonly string[]): string | undefined {
   const plain = key.toLowerCase().replace(/[^a-z]/g, "");
   const meant = MEANT[plain];
   if (meant && known.includes(meant)) return meant;
@@ -247,6 +247,8 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return text ? oneLine(text).slice(0, 60) : "60 seconds";
     case "kind":
       return "voice";
+    case "from":
+      return typeof value === "string" ? [value] : ["ball"];
     case "suggested":
       return true;
     case "colours": {
@@ -298,7 +300,8 @@ export const ASKED = [
   { time: 26, what: "Less to read", done: true },
 ];
 
-const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
+export const oneLine = (text: string) =>
+  text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
 
 /** The fields that belong to another step. */
 function misplaced(raw: Json, step: StepId): Miss[] {
@@ -335,10 +338,9 @@ function intentFaults(sheet: Sheet): Miss[] {
           'With ways to choose from there is no film yet, so no "rows" and no "pictures": take them out.',
       });
     }
-    if (suggested > 0) {
+    if (suggested > 1) {
       misses.push({
-        message:
-          'A way is his to choose: take "suggested" out, and say in "say" which you would take.',
+        message: 'Only one of the ways has "suggested": true, the one you would take.',
       });
     }
   } else if (answers.length > 0 && suggested !== 1) {
@@ -393,6 +395,11 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       ),
     );
   }
+  if (step === "explore" && answers.filter((a) => a.suggested).length > 1) {
+    misses.push({
+      message: 'Only one of the directions has "suggested": true, the one you would take.',
+    });
+  }
   const ids = answers.map((a) => a.id);
   for (const [i, id] of ids.entries()) {
     if (ids.indexOf(id) < i) {
@@ -408,7 +415,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     });
   }
   for (const [i, a] of answers.entries()) {
-    if (step !== "intent" && !byEye && a.suggested) {
+    if (step !== "intent" && step !== "explore" && !byEye && a.suggested) {
       misses.push({
         message: `In "answers", number ${i + 1}: "suggested" does not belong to ${STEP_NAMES[step]}. Take it out.`,
       });
@@ -417,6 +424,11 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       if (step === "looks" || a[field] === undefined) continue;
       misses.push({
         message: `In "answers", number ${i + 1}: "${field}" belongs to Look, not to ${STEP_NAMES[step]}: take it out.`,
+      });
+    }
+    if (step !== "explore" && a.from) {
+      misses.push({
+        message: `In "answers", number ${i + 1}: "from" belongs to Explore. Take it out.`,
       });
     }
     if (a.line === undefined && (step !== "intent" || ways)) {

@@ -1,0 +1,82 @@
+/** An engine that runs from before framevise was updated is replaced, but never while it works. */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { enginePaths, writeRegistry } from "@framevise/engine/client";
+import { PROTOCOL } from "@framevise/spec";
+import { test } from "../spawning.ts";
+import { framevise, SLUG, toy, withRig } from "./helpers.ts";
+
+const lockOf = (home: string) =>
+  JSON.parse(readFileSync(enginePaths(home).lock, "utf8")) as { pid: number; code: string };
+/** As if the engine on `home` had been started before an update. */
+const age = (home: string) =>
+  writeFileSync(enginePaths(home).lock, JSON.stringify({ ...lockOf(home), code: "source old" }));
+const lives = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+test("commands that find an engine of other code start the right one, once, on their home", () =>
+  withRig(async ({ film, home }) => {
+    const status = () => framevise(["status", "--json"], film, home);
+    assert.equal((await status()).stderr, "");
+    const first = lockOf(home);
+    assert.equal((await status()).stderr, "");
+    assert.deepEqual(lockOf(home), first);
+
+    await withRig(async (other) => {
+      await framevise(["status"], other.film, other.home);
+      age(home);
+      const both = await Promise.all([status(), status()]);
+      assert.deepEqual(
+        both.map(({ code }) => code),
+        [0, 0],
+      );
+      assert.equal(
+        both
+          .map(({ stderr }) => stderr)
+          .join("")
+          .match(/is started anew/g)?.length,
+        1,
+      );
+      const now = lockOf(home);
+      assert.equal(now.code, first.code);
+      assert.equal(lives(first.pid), false);
+      assert.equal(lives(lockOf(other.home).pid), true);
+    });
+  }));
+
+test("an engine that is making something stays, and the command says what to wait for", () =>
+  withRig(async ({ root, film }) => {
+    const home = join(root, "h");
+    mkdirSync(home);
+    writeRegistry([{ dir: film, definition: toy() }], home);
+    const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const jobs = [{ id: "j1", kind: "clip", status: "running" }];
+    const answers: Record<string, unknown> = {
+      "/v0/info": { protocol: PROTOCOL, version: "0.0.0", pid: old.pid },
+      "/v0/status": { film: SLUG, mode: "film", stage: null, gates: [], jobs, notes: [] },
+    };
+    const engine = createServer((request, reply) => {
+      reply.end(JSON.stringify(answers[request.url ?? ""] ?? {}));
+    });
+    await new Promise<void>((ready) => {
+      engine.listen(enginePaths(home).socket, () => ready());
+    });
+    writeFileSync(enginePaths(home).lock, JSON.stringify({ pid: old.pid }));
+    try {
+      const { code, stderr } = await framevise(["status"], film, home);
+      assert.equal(code, 0, stderr);
+      assert.match(stderr, /still runs as it was before.*toy \(clip\)/);
+      assert.equal(old.signalCode, null);
+    } finally {
+      old.kill("SIGKILL");
+      engine.close();
+    }
+  }));

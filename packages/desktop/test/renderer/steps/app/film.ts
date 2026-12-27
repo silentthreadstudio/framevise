@@ -8,6 +8,7 @@ import {
   type Note,
   type RoomFile,
   RoomFilmResponse,
+  type RoomFind,
   type RoomGate,
   type Sheet,
   type Shown,
@@ -443,6 +444,78 @@ const note = (id: string, text: string, where: Note["where"], reply?: string): N
   ...(reply ? { reply } : {}),
 });
 
+/** A film whose table fills: two songs, a clip's picture, a test because of it, and a closed door. */
+function looking(slug: string, before: Step): Film {
+  const one = film(slug, "Thirty Hours", [before]);
+  const files: Put = {
+    "finds/window.svg": street(1280, 720),
+    "finds/dough.svg": dough(720, 1280),
+    "finds/night-shift.wav": song(110, 165, 24),
+    "finds/first-tram.wav": song(220, 330, 24),
+  };
+  const find = (id: string, find: RoomFind["find"]): RoomFind => {
+    const seen = find.file?.endsWith(".svg") ? sizeOf(find.file, id === "window") : {};
+    return {
+      ...{ id, find, at },
+      media: find.file
+        ? [
+            {
+              path: find.file,
+              ...seen,
+              ...(find.kind === "song" ? { seconds: 24, sound: true } : {}),
+            },
+          ]
+        : [],
+      first: { kind: find.kind, files: find.file ? 1 : 0, ...seen },
+    };
+  };
+  const who = "fv-scout";
+  return {
+    ...one,
+    files: { ...one.files, ...files },
+    answer: {
+      ...one.answer,
+      stage: "explore",
+      table: {
+        look: "How waiting becomes visible",
+        finds: [
+          find("window", {
+            ...{ kind: "inspiration", title: "One lit window", who, file: "finds/window.svg" },
+            ...{ line: "The light says that somebody waits.", by: "An invented studio" },
+            ...{ source: "https://www.example.org/window", licence: "Only to look at" },
+          }),
+          find("night-shift", {
+            ...{ kind: "song", title: "Night Shift", file: "finds/night-shift.wav" },
+            ...{ who: "fv-sound-maker", use: [4, 14] },
+          }),
+          find("first-tram", {
+            ...{ kind: "song", title: "First Tram", file: "finds/first-tram.wav" },
+            who: "fv-sound-maker",
+          }),
+          find("dough-light", {
+            ...{ kind: "test", title: "The light on our dough", file: "finds/dough.svg" },
+            ...{ who: "fv-animator", from: "window" },
+          }),
+          find("eight", { kind: "fact", title: "8 times", line: "slower does cold dough rise" }),
+          find("clock", {
+            ...{ kind: "inspiration", title: "The clock film", who },
+            failed: "The site refused us.",
+          }),
+        ],
+      },
+      work: {
+        ...{ director: "working", idea: IDEA, files: [] },
+        helpers: [
+          {
+            ...{ agent: "scout", task: "Looks for one more like the window", since: at },
+            ...{ state: "working", brings: "inspiration", from: "window" },
+          },
+        ],
+      },
+    },
+  };
+}
+
 /** A film that has only its idea, and what the Director saved so far. */
 function begun(slug: string, saved: Put): Film {
   const one = film(slug, "New film", []);
@@ -570,6 +643,7 @@ export function films(sans: Uint8Array = new Uint8Array(1), mono = sans): Film[]
       { step: "plan", sheet: { ...plan, say: longWords.say }, files: { "plan.md": longPlan } },
     ]),
     film("ways", "Thirty Hours", [{ ...threeWide, decision: inApp }, waysStep]),
+    looking("looking", { ...threeWide, decision: inApp }),
     film("plan", "Thirty Hours", [
       { ...threeWide, decision: inApp },
       { ...waysStep, decision: inChat },

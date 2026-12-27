@@ -16,19 +16,24 @@ afterEach(() => r.close());
 
 const detail = async () => (await r.app("films/lio")).body as unknown as RoomFilmResponse;
 
-test("what was shown is a copy that stays while the makers write on", async () => {
+test("what was shown is a copy, and after Intent it stays while the makers write on", async () => {
   const { shown, link } = await r.show("intent");
   assert.equal(link, "framevise://gate/lio.intent");
   const path = "shown/intent/1/a.png";
   assert.deepEqual(shown.media[0], { path, w: 16, h: 9 });
-  r.put("tests/intent-a.png", png(20));
-  assert.deepEqual(readFileSync(join(r.dir, path)), png());
   const [gate] = (await detail()).gates;
   assert.deepEqual(gate?.submission?.shown, shown);
   assert.equal(gate?.submission?.files.length, 3);
   assert.deepEqual(gate?.options?.[0], { id: "a", line: "Way a" });
   const film = JSON.parse(readFileSync(join(r.dir, "film.json"), "utf8"));
   assert.deepEqual([film.title, Object.keys(film.formats)], ["Lío", ["1x1"]]);
+
+  await r.decide("intent", { verdict: "approve", pick: "a" });
+  const answers = ["a", "b"].map((id) => ({ id, title: id, line: "x", file: `tests/${id}.png` }));
+  await r.show("explore", { answers });
+  r.put("tests/a.png", png(20));
+  await detail();
+  assert.deepEqual(readFileSync(join(r.dir, "shown/explore/1/a.png")), png());
 });
 
 test("the app is told what the rounds before showed, and only of a step shown again", async () => {
@@ -197,7 +202,7 @@ test("what was tried in Explore is made there, shown beside the words, and misse
   const way = (id: string, file?: string) => ({ id, title: `Way ${id}`, line: "So.", file });
   const found = [{ title: "Waves bend", line: "Only how it moves.", file: "tried/wave.mp4" }];
   const first = await r.show("explore", { answers: [way("a"), way("b")], found });
-  const untold = (lines: string[]) => lines.filter((line) => /not on the sheet/.test(line));
+  const untold = (lines: string[]) => lines.filter((line) => /not on the table/.test(line));
   assert.match(untold(first.notes).join("\n"), /^tried\/wall\.mp4: tried/);
 
   await r.decide("explore", { verdict: "changes", note: "Show me the wall." });

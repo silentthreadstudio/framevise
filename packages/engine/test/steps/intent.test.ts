@@ -125,13 +125,34 @@ test("what is missing comes into its place by itself, in the same round", async 
   const same = await again();
   assert.deepEqual([same.shown.round, same.shown.sheet], [1, shown.sheet]);
   assert.match(same.lines.join("\n"), /as it was[\s\S]*made now: tried\/dry\.wav\./);
-  // Another picture in the place of one that he saw is something new to look at.
-  r.put("tried/Beginning.png", png(77));
-  assert.equal((await again()).shown.round, 2);
+  // Other words are something new to look at.
+  assert.equal((await r.show("intent", { ...clear, say: "Other words." })).shown.round, 2);
   assert.equal((await detail()).gates[0]?.earlier?.length, 1);
 });
 
-test("while Intent waits, only what it misses is made, and only for that a helper is sent", async () => {
+test("a picture he sees may be made again until he answers, in the same round", async () => {
+  const copy = () => readFileSync(join(r.dir, "shown/intent/1/picture-1.png"));
+  const later = (seed: number) => {
+    r.put("tried/Beginning.png", png(seed));
+  };
+  r.put("tried/Beginning.png", png());
+  await r.show("intent", {
+    ...clear,
+    rows: clear.rows.slice(0, 2),
+    pictures: clear.pictures.slice(0, 1),
+  });
+  later(9);
+  const now = (await detail()).gates[0]?.submission?.shown;
+  assert.deepEqual([now?.round, now?.media.map((one) => one.again)], [1, [1]]);
+  assert.deepEqual(copy(), png(9));
+  // What he said yes to stays what he saw.
+  assert.equal((await r.decide("intent", { verdict: "approve" })).status, 200);
+  later(33);
+  await detail();
+  assert.deepEqual(copy(), png(9));
+});
+
+test("while Intent waits, only what it names is made, and only for that a helper is sent", async () => {
   const picture = (out: string) =>
     refusal(
       r.client.makePicture({
@@ -148,9 +169,9 @@ test("while Intent waits, only what it misses is made, and only for that a helpe
   await r.show("intent", clear);
   // Past the lock, the next thing in its way is the page that nobody wrote.
   assert.match(await picture("tried/Middle.png"), /There is no page/);
-  const only = /Until then only what it still misses is made: tried\/Middle\.png/;
+  const only = /Until then only these files of it are made: tried\/Beginning\.png/;
   assert.match(await picture("tried/other.png"), only);
-  assert.match(await picture("tried/Beginning.png"), only);
+  assert.match(await picture("tried/Beginning.png"), /There is no page/);
   assert.equal(await send("Draw tried/Middle.png."), "");
   assert.match(await send("Draw three looks."), only);
   assert.match(await send("Draw tried/Middle.png.", "fv-animator"), /no work in Intent/);
@@ -180,8 +201,17 @@ test("a sheet that mixes two things says which one to write", async () => {
   assert.match(await refused({ answers: question.answers }), /Write: "ask"/);
   const ways = plain.map((a) => ({ ...a, line: "x", file: `tried/${a.id}.png` }));
   assert.match(await refused({ answers: ways, rows: clear.rows }), /take them out/);
+  const both = ways.map((a) => ({ ...a, suggested: true as const }));
+  assert.match(await refused({ answers: both }), /Only one of the ways/);
   assert.match(await refused({ rows: [row("Length", "")] }), /In "rows", number 1/);
   assert.match(await refused({ rows: clear.rows, format: undefined }), /Write: "format"/);
+});
+
+test("one of the ways may be suggested, and a yes still has to name one", async () => {
+  const way = { line: "x", file: "tried/late.png" };
+  await r.show("intent", { answers: question.answers.map((a) => ({ ...a, ...way })) });
+  assert.equal((await r.decide("intent", { verdict: "approve" })).status, 422);
+  assert.equal((await r.decide("intent", { verdict: "approve", pick: "fix" })).status, 200);
 });
 
 quick("a length offers the next ones, in the words of the sheet", () => {

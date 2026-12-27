@@ -22,6 +22,7 @@ import { inside, realTarget } from "../film/confine.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
+import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
@@ -232,11 +233,11 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     const { step, state, who, closed, lines } = film.steps.now();
     if (!step) return lines.join("\n");
     const step_ = STEP_NAMES[step];
-    const late = state === "waiting" ? film.steps.missing() : [];
+    const late = state === "waiting" ? film.steps.toMake() : [];
     if (state === "waiting" && !late.some((file) => text.includes(basename(file)))) {
       return late.length === 0
         ? `${step_} was shown and waits for the user's answer. Nobody works until then.`
-        : `${step_} was shown and waits for the user's answer. Until then only what it still misses is made: ` +
+        : `${step_} was shown and waits for the user's answer. Until then only these files of it are made: ` +
             `${late.join(", ")}. For these, name the file in the message.`;
     }
     const then = closed.length > 0 ? ` Closed until the user's yes: ${closed.join(", ")}.` : "";
@@ -321,7 +322,11 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       if (film && path !== undefined && /^(?:show|shown)$/.test(within(film, path)[0] ?? "")) {
         return "The Director writes what the user is shown. Hand back your work, and say where its files are.";
       }
-      return undefined;
+      if (film && path !== undefined) return wrongFind(film, path, input);
+      // Beside the film it would never come to the table, and nobody would know.
+      return path !== undefined && led?.steps.now().step === "explore" && IS_FIND.test(path)
+        ? `A find is saved in the folder of the video: ${join(led.dir, "finds", basename(path))}`
+        : undefined;
     }
     if (HELPERS.has(tool)) {
       const said = text(input.prompt) || text(input.message);
@@ -343,9 +348,25 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       const sheet = first === "show" && rest.length === 1 && rest[0]?.endsWith(".json");
       const page = first !== "" && first !== "shown" && names.at(-1)?.endsWith(".md");
       if (sheet || page) return undefined;
-      return `You write words only: .md pages and show/<step>.json in the folder ${led.dir}. This is work for one of your helpers.`;
+      if (path !== undefined && first === "finds" && rest.length === 1) {
+        return wrongFind(led, path, input);
+      }
+      return `You write words only: .md pages, show/<step>.json and finds/<id>.json in the folder ${led.dir}. This is work for one of your helpers.`;
     }
     return undefined;
+  };
+
+  /** What keeps a find that is about to be written from the table. */
+  const wrongFind = (film: NewFilm, path: string, input: Record<string, unknown>) => {
+    const [folder, name = "", ...deeper] = within(film, path);
+    const content = text(input.content);
+    if (folder !== "finds" || deeper.length > 0 || !name.endsWith(".json") || !content) {
+      return undefined;
+    }
+    const { find, faults } = readFind(content);
+    const said = faults.join(" ");
+    const example = said.includes(EXAMPLE) ? "" : ` For example: ${EXAMPLE}`;
+    return find ? undefined : `finds/${name} was not saved: ${said}${example}`;
   };
 
   /** Writes down that the Director called a helper, or wrote to one that goes on. */
@@ -367,6 +388,13 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       task: (text(input.description) || text(input.summary) || known?.task || "").slice(0, 200),
       ...(name ? { name } : {}),
       ...(known?.id ? { helper: known.id } : {}),
+      ...(step === "explore"
+        ? broughtBy(
+            known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper"),
+            text(input.description) || text(input.summary) || known?.task || "",
+            text(input.prompt) || text(input.message),
+          )
+        : {}),
     });
   };
 
@@ -510,6 +538,8 @@ function pathOf(input: Record<string, unknown>, cwd: string): string | undefined
 function within(film: NewFilm, path: string): string[] {
   return inside(film.dir, path) ? relative(film.dir, path).split(sep) : [];
 }
+
+const IS_FIND = /[\\/]finds[\\/][^\\/]+\.json$/;
 
 /** How the film at `dir` is named from `cwd`. */
 const flag = (cwd: string, dir: string) => (dirname(dir) === real(cwd) ? basename(dir) : dir);

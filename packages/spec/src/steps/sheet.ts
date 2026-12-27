@@ -40,13 +40,15 @@ export const SheetAnswer = z.strictObject({
   /** Its picture or clip. */
   file: FilePath.optional(),
   /**
-   * The one the Director would take. On Intent's question it is chosen until he takes another; where
-   * he picks by eye it is only said.
+   * The one the Director would take. On Intent's question it is chosen until he takes another;
+   * elsewhere it only says so.
    */
   suggested: z.literal(true).optional(),
   /** Look: its colours, the most used first, and a picture of its letters. */
   colours: z.array(Colour).min(2).max(8).optional(),
   letters: FilePath.optional(),
+  /** Of a direction: the finds it came from, by their ids. */
+  from: z.array(Slug).min(1).max(4).optional(),
 });
 export type SheetAnswer = z.infer<typeof SheetAnswer>;
 
@@ -148,13 +150,16 @@ export const ShownMedia = z.strictObject({
   seconds: z.number().positive().optional(),
   /** Whether a clip has sound. */
   sound: z.boolean().optional(),
+  /** How often it was made again while the step waited: its path stays, and its bytes are others. */
+  again: z.int().positive().optional(),
 });
 export type ShownMedia = z.infer<typeof ShownMedia>;
 
 /**
  * What a step showed the user in one round. Every path in it is of a copy in `shown/<step>/<n>/`,
  * so it stays as it was while the makers write on. A picture or a sound that was not made yet has its
- * path and no `media`: it is copied there as soon as the team has made it.
+ * path and no `media`: it is copied there as soon as the team has made it. Of Intent each file may be
+ * made again until the user answers.
  */
 export const Shown = z.strictObject({
   /** 1 for the first time the step is shown. */
@@ -162,8 +167,9 @@ export const Shown = z.strictObject({
   sheet: Sheet,
   media: z.array(ShownMedia),
   /**
-   * Those that were not made yet when it was shown: the file the team makes, and the copy's `path` in
-   * the sheet. One is there once `media` has its path.
+   * Those the team may still make while the step waits: the file, and the copy's `path` in the sheet.
+   * They were not there when it was shown; of Intent it is every file. One is there once `media` has
+   * its path.
    */
   late: z
     .array(z.strictObject({ file: FilePath, path: FilePath }))
@@ -171,6 +177,13 @@ export const Shown = z.strictObject({
     .optional(),
 });
 export type Shown = z.infer<typeof Shown>;
+
+/**
+ * What the user says of a find with one press. `like` and `no` stand until he says another or `none`;
+ * `again` and `leave` are his answers to a source that did not open.
+ */
+export const FindMark = z.enum(["like", "no", "none", "again", "leave"]);
+export type FindMark = z.infer<typeof FindMark>;
 
 /** What a note on a new film is about: the step it was shown in, and an answer or a row of it. */
 export const NoteAt = z.strictObject({
@@ -185,6 +198,10 @@ export const NoteAt = z.strictObject({
   ask: z.literal(true).optional(),
   /** While the team works: one of the pictures and clips it saved (`RoomWork.files`). */
   file: FilePath.optional(),
+  /** One of the finds on the table, by its id. */
+  find: Slug.optional(),
+  /** What he said of that find with one press. */
+  mark: FindMark.optional(),
 });
 export type NoteAt = z.infer<typeof NoteAt>;
 

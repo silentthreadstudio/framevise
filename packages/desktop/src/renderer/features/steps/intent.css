@@ -807,12 +807,21 @@ button.sight-key > .icon {
   text-align: left;
 }
 
+.way-name em {
+  flex: none;
+  color: var(--agent);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 400;
+}
+
 .way:not([data-large]) .way-name {
   padding: 6px 12px 8px;
   font-size: 17px;
 }
 
-.way [aria-pressed="true"] .way-name {
+.way [aria-pressed="true"] .way-name,
+.way [aria-pressed="true"] .way-name em {
   background: var(--owner);
   color: var(--deck);
 }

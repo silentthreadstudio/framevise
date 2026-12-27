@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineInfo, PROTOCOL } from "@framevise/spec";
+import { ownCode } from "../client/code.ts";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
@@ -119,6 +120,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const paths = enginePaths(options.home);
   const listen = options.listen ?? runtimeListen;
   const log = options.log ?? logToStderr;
+  // Read first: what is on disk may be another by the time it answers.
+  const code = ownCode();
   const fault = socketPathFault(paths.socket);
   if (fault) throw new SocketPathError(fault);
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
@@ -264,7 +267,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     chmodSync(socketFile, 0o600);
     files.socket = place(socketFile, paths.socket);
 
-    const lock = { ...info, binary: process.execPath, page: pagePort };
+    const lock = { ...info, binary: process.execPath, code: code ?? null, page: pagePort };
     const lockFile = privateName();
     writeFileSync(lockFile, `${JSON.stringify(lock)}\n`, { mode: 0o600, flag: "wx" });
     files.lock = place(lockFile, paths.lock);

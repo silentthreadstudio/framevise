@@ -34,7 +34,7 @@ export function Ways(props: {
         data-tall={ratio < TALL ? "" : undefined}
         style={{ "--ratio": ratio, "--n": answers.length - 1 } as CSSProperties}
       >
-        {answers.map(({ id, title, line, file }, i) => {
+        {answers.map(({ id, title, line, file, suggested }, i) => {
           const there = file !== undefined && files.media.some(({ path }) => path === file);
           const mine = picked === id;
           return (
@@ -51,6 +51,7 @@ export function Ways(props: {
                 <span className="way-name" dir="auto">
                   {title}
                   {mine && <Icon name="done" />}
+                  {suggested && <em>Suggested</em>}
                 </span>
                 {there ? (
                   <Sight

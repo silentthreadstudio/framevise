@@ -45,7 +45,9 @@ export function Intent(
   const round = shown?.round;
   const decision = gate.status === "decided" ? gate.decision : undefined;
   const update = decision ? undefined : props.update;
-  const revision = `${version}.${round ?? 0}`;
+  // One that is made again comes under the name it had.
+  const again = shown?.media.reduce((sum, one) => sum + (one.again ?? 0), 0);
+  const revision = `${version}.${round ?? 0}.${again ?? 0}`;
   const [loads, report] = useLoads(revision);
   const source: Source = { client, film: detail.film, revision, report, loads };
   const files: Files = { files: submission?.files ?? [], media: shown?.media ?? [] };
@@ -56,9 +58,9 @@ export function Intent(
 
   const { answers = [], rows = [], pictures = [] } = sheet;
   const ways = areWays(sheet);
-  const pick = update ? pickOf(sheet, draft) : decision?.pick;
+  const pick = update ? pickOf(step, sheet, draft) : decision?.pick;
   const picked = answers.find(({ id }) => id === pick);
-  const large = picked ?? (ways ? answers[0] : undefined);
+  const large = picked ?? (ways ? (answers.find((one) => one.suggested) ?? answers[0]) : undefined);
   // He just starts to write: on the way he picked, when there are ways.
   pen.chosen.current = () =>
     ways && picked ? { at: { step, answer: picked.id }, on: picked.title } : undefined;
@@ -186,7 +188,7 @@ export const SkipToAnswer = () => (
   </button>
 );
 
-const Quote = ({ head, children }: { head: string; children: ReactNode }) => (
+export const Quote = ({ head, children }: { head: string; children: ReactNode }) => (
   <div className="quote">
     <strong>{head}</strong>
     {children}

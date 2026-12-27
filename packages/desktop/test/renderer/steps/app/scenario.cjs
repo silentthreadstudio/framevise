@@ -78,6 +78,7 @@ module.exports = async ({ app, win }) => {
     ["begun-drawn", "intent"],
     ["words", "intent"],
     ["ways", "explore"],
+    ["looking", "explore"],
     ["plan", "plan"],
     ["again", "plan"],
     ["again", "intent"],
@@ -301,30 +302,51 @@ module.exports = async ({ app, win }) => {
   await js("document.querySelector('.bar-send').click()");
   await until("document.querySelector('.plan-row')", "there");
 
-  // Songs one at a time, letters in their own font, and a source that leaves for the browser.
+  // The table of Explore by keyboard: a thing opens and goes back to its place, and a like is sent.
+  await opened("looking", "explore");
+  const place = "document.querySelector('.world').style.transform";
+  const lay = await js(place);
+  await expect(
+    "document.querySelectorAll('.grows path').length === 2",
+    "what grew from the window",
+  );
+  await tabTo("thing-window");
+  await key("Enter");
+  await until("document.querySelector('.thing-page h1')?.textContent === 'One lit window'", "open");
+  await shot("looking-opened-1200", 1200, 800);
+  await key("Escape");
+  await until("document.activeElement.id === 'thing-window'", "back, with the keyboard on it");
+  same(await js(place), lay, "where the table lies");
+  await key("Enter");
+  await until("document.querySelector('.bar-like')", "open again");
+  await js("document.querySelector('.bar-like').click()");
+  await until(
+    "document.querySelector('#thing-window') && !document.querySelector('.thing-page')",
+    "back by itself",
+  );
+  await until(
+    "document.querySelector('.side-groups [data-like] i')?.textContent === '1'",
+    "counted",
+  );
+  same(sent().at(-1).body.at, { step: "explore", find: "window", mark: "like" }, "the like");
+  // One song at a time, whichever key plays it.
+  const songs = "[...document.querySelectorAll('.world audio')]";
+  await js("document.querySelectorAll('.world .play-key')[0].click()");
+  await until(`${songs}.some((song) => song.currentTime > 0.2)`, "the first song plays");
+  await js("document.querySelectorAll('.world .play-key')[1].click()");
+  await until(
+    `${songs}.filter((song) => !song.paused).length === 1 && ${songs}[1].currentTime > 0.2`,
+    "the second song alone",
+  );
+  await js("document.querySelectorAll('.world .play-key')[1].click()");
+  await until(`${songs}.every((song) => song.paused)`, "it stops");
+
+  // The films it could be: none is picked for him, and the table waits behind them.
   await opened("ways", "explore");
-  const songs = "[...document.querySelectorAll('.song audio')]";
-  await js("document.querySelectorAll('.song-key')[0].click()");
-  await until(`${songs}[0].currentTime > 0.2`, "the first song plays");
-  await js("document.querySelectorAll('.song-key')[1].click()");
-  await until(`${songs}[1].currentTime > 0.2 && ${songs}[0].paused`, "the second song alone");
-  await js("document.querySelectorAll('.song-key')[1].click()");
-  await until(`${songs}[1].paused`, "it stops");
-  const faces = await js(
-    "[...document.querySelectorAll('.letters')].map((e) => getComputedStyle(e).fontFamily)",
-  );
-  same(new Set(faces).size, 2, "each sample is in its own font");
-  const links = await js(
-    "[...document.querySelectorAll('.found-from')].map((p) => [p.querySelector('a')?.href, p.querySelector('a')?.target, p.lastChild.textContent])",
-  );
-  same(
-    links.slice(0, 2),
-    [
-      ["https://songs.example.org/night-shift", "_blank", "CC BY 4.0"],
-      ["https://www.example.com/music/first-tram", "_blank", "No licence named"],
-    ],
-    "sources and licences",
-  );
+  await expect(`${yes}.disabled`, "no film is picked for him");
+  await js("document.querySelector('.side-back').click()");
+  await until("document.querySelector('.world .thing')", "the table again");
+  await expect(`!${yes}`, "no yes to what he does not see");
 
   // Intent in two: a row is changed in its place with the keyboard, and goes with the yes.
   await opened("clear", "intent");

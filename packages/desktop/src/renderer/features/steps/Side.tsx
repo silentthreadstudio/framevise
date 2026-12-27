@@ -44,7 +44,7 @@ export function useShown({
   const source: Source = { client, film: detail.film, revision, report, loads };
   const files: Files = { files: submission?.files ?? [], media: shown?.media ?? [] };
   const { answers = [] } = sheet;
-  const pick = decision ? decision.pick : pickOf(sheet, draft);
+  const pick = decision ? decision.pick : pickOf(step, sheet, draft);
   return {
     ...{ sheet, round, decision, source, files, answers, pick },
     picked: answers.find(({ id }) => id === pick)?.title,

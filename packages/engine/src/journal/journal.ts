@@ -6,7 +6,17 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Decision, Gate, GateId, Job, Note, StepId, Submission } from "@framevise/spec";
+import type {
+  Decision,
+  FindKind,
+  Gate,
+  GateId,
+  Job,
+  Note,
+  RoomFind,
+  StepId,
+  Submission,
+} from "@framevise/spec";
 import { openRuntimeDb } from "./db/index.ts";
 import type { Db, OpenDb, Statement } from "./db/port.ts";
 import { migrate } from "./migrations.ts";
@@ -49,6 +59,8 @@ export type HostRow =
       task: string;
       step: StepId;
       at: string;
+      brings?: FindKind;
+      from?: string;
     }
   /** Which helper a call started. */
   | { session: string; what: "runs"; call: string; helper: string }
@@ -57,6 +69,9 @@ export type HostRow =
   | { session: string; what: "told"; text: string; at: string }
   /** What the user wrote that made the Director begin the film. */
   | { session: string; what: "idea"; text: string }
+  /** A find as its file last said, or that the file is gone. */
+  | ({ session: ""; what: "find" } & Pick<RoomFind, "id" | "find" | "media" | "at">)
+  | { session: ""; what: "lost"; id: string }
   | { session: ""; what: "began" };
 
 export interface Journal {

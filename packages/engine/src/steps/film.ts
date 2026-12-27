@@ -11,9 +11,11 @@ import {
   type Decision,
   type GateDecideResponse,
   type Note,
+  type NoteAt,
   type ProcessDefinition,
   type RoomDecideRequest,
   type RoomNoteRequest,
+  type RoomTable,
   type RowChange,
   rowValues,
   type Sheet,
@@ -37,9 +39,10 @@ import { gateId, openGates } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
+import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { ASKED, PAGES, readSheet, tableRows } from "./sheet.ts";
-import { broughtSheet, copyShown, fillShown, missingOf, sameShown } from "./shown.ts";
+import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
 
@@ -71,10 +74,15 @@ export interface StepsFilm {
   letters(): { say: string; notes: string[] } | undefined;
   /** These notes have reached the Director's conversation. */
   read(notes: readonly string[]): void;
-  /** The files that the step on screen names and that are still to be made. */
-  missing(): string[];
+  /**
+   * The files that may be made while the step on screen waits: those it names and still misses, and
+   * of Intent every one, so that a maker can mend what he sees.
+   */
+  toMake(): string[];
   /** Puts those that were made meanwhile into their places, in the same round. */
   fill(): Promise<void>;
+  /** What the team found, on the table of Explore. */
+  table(): Promise<RoomTable | undefined>;
   /** The `seq` after which the current step began: the yes before it. */
   beganAt(): number;
 }
@@ -101,6 +109,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const { journal, slug, dir, definition, onProjectionError, heard } = options;
   const machine = openProcess({ journal, film: slug, dir, definition, onProjectionError });
   const gates = openGates(journal, slug, dir, onProjectionError);
+  const finds = openFinds({ journal, slug, dir });
   const gateOf = (step: StepId) => gateId(slug, step);
 
   /** Each round as it was shown last: one that was filled in is there once. */
@@ -194,7 +203,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const lines = [`Video ${slug}. Step: ${name}.`];
     if (state === "waiting" && shown) {
       lines.push(
-        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? "Nobody works until then."}`,
+        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? (step === "intent" ? "Only a file it names may be made again until then." : "Nobody works until then.")}`,
         "Run framevise wait in the background: it ends when the user answers in the app.",
         inChat(step, shown.shown),
       );
@@ -212,7 +221,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Open the skill ${skill} now, before anything else in this step.`,
         `The user gets: ${gets}.`,
         who.length > 0
-          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}`
+          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}${step === "explore" ? "; and the second says what they bring: Brings: song, or Brings: test from <find>" : ""}`
           : "Who may work now: nobody else. You write it yourself.",
         `When it is ready, write show/${step}.json and run framevise show ${step}. For example: ${example}`,
       );
@@ -220,6 +229,15 @@ export function openStepsFilm(options: StepsFilmOptions): {
         lines.push(
           `If the user brought this step along, as a file or a text of theirs: save it as ${PAGES[step]} and run framevise yes ` +
             `${step} '<their words with it>' --brought`,
+        );
+      }
+    }
+    if (step === "explore" && state !== "waiting") {
+      const wrong = finds.faults();
+      if (wrong.length > 0) {
+        lines.push(
+          "On the table, these need a correction:",
+          ...wrong.slice(0, 8).map((w) => `- ${w}`),
         );
       }
     }
@@ -266,7 +284,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           ]
         : []),
       ...(note ? [`The user's words: ${note}`] : []),
-      ...notes.map((n) => noteLine(n, shown)),
+      ...lastMarks(notes).map((n) => noteLine(n, shown)),
     ];
     return {
       film: slug,
@@ -333,6 +351,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
             JSON.stringify(ASKED),
         );
       }
+      if (step === "explore") await checkFrom(sheet);
       const same = await unchanged(step, sheet);
       if (same) return same;
       const { shown, notes } = await copied(step, sheet);
@@ -366,24 +385,32 @@ export function openStepsFilm(options: StepsFilmOptions): {
       return { film: slug, step, shown, link, notes, lines };
     });
 
-  /** The files the step on screen misses, while it waits for its answer. */
-  const missing = (): string[] => {
+  const toMake = (): string[] => {
     const cur = current();
     const last = cur?.state === "waiting" ? lastShown(cur.step) : undefined;
-    return last ? missingOf(last.shown).map(({ file }) => file) : [];
+    if (!last) return [];
+    const { late = [] } = last.shown;
+    return (cur?.step === "intent" ? late : missingOf(last.shown)).map(({ file }) => file);
   };
 
   /**
-   * Puts what was missing into its place: the user goes on where he is, and nothing is asked anew. A
-   * step that has its answer by then stays as it was answered.
+   * Puts what was made since into its place: the user goes on where he is, and nothing is asked anew.
+   * A step that has its answer by then stays as it was answered, with the files it had.
    */
   const filled = async (step: StepId): Promise<string[]> => {
     const last = current()?.state === "waiting" ? lastShown(step) : undefined;
     const stage = journal.submissions(slug).findLast((s) => s.stage.id === step)?.stage;
-    if (!last || !stage || missingOf(last.shown).length === 0) return [];
+    if (!last || !stage || toMake().length === 0) return [];
     const before = journal.decisions(slug).length;
-    const { shown, notes } = await fillShown(dir, last.shown);
-    if (!shown || journal.decisions(slug).length !== before) return notes;
+    const made = await madeSince(dir, last.shown);
+    if (!made) return [];
+    if (journal.decisions(slug).length !== before) {
+      made.leave();
+      return [];
+    }
+    const { notes } = made;
+    const shown = made.take();
+    if (shown === last.shown) return notes;
     journal.transaction(() => {
       journal.appendStage(slug, { ...stage, shown });
       // Nothing about it is new, but the app reads the step again for it.
@@ -395,18 +422,19 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const fill = () =>
     inTurn(async () => {
       const cur = current();
-      if (cur && missing().length > 0) await filled(cur.step);
+      if (cur && toMake().length > 0) await filled(cur.step);
     });
 
-  /** The step as the user has it, when `sheet` only shows again what was shown before it was whole. */
+  /** The step as the user has it, when `sheet` only shows again what may still be made. */
   const unchanged = async (step: StepId, sheet: Sheet): Promise<StepShowResponse | undefined> => {
     const last = current()?.state === "waiting" ? lastShown(step) : undefined;
-    if (!last?.shown.late || !sameShown(dir, step, last.shown, sheet)) return undefined;
+    if (!last?.shown.late) return undefined;
     const notes = await filled(step);
     const shown = lastShown(step)?.shown ?? last.shown;
+    if (!sameShown(dir, step, shown, sheet)) return undefined;
     const link = `framevise://gate/${gateOf(step)}`;
     const lines = [
-      `${STEP_NAMES[step]} is on screen as it was, and still waits for the answer. What was missing comes into its place by itself: it need not be shown again.`,
+      `${STEP_NAMES[step]} is on screen as it was, and still waits for the answer. What is made for it comes into its place by itself: it need not be shown again.`,
       `The user sees it in the app: ${link}`,
       ...[stillToMake(missingOf(shown)) ?? []].flat(),
       "A framevise wait that runs goes on.",
@@ -414,18 +442,41 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return { film: slug, step, shown, link, notes, lines };
   };
 
+  /** Refuses directions that came from a find which nobody saved. */
+  const checkFrom = async ({ answers = [] }: Sheet) => {
+    const ids = ((await finds.table())?.finds ?? []).flatMap((f) => (f.gone ? [] : [f.id]));
+    const misses = answers.flatMap(({ from = [], title }) =>
+      from
+        .filter((id) => !ids.includes(id))
+        .map((id) => ({
+          message: `"${title}" came from "${id}", and no find has that name. ${
+            ids.length > 0 ? `There are: ${ids.join(", ")}.` : 'Take "from" out.'
+          }`,
+        })),
+    );
+    if (misses.length === 0) return;
+    throw new RefusalError({
+      error: "validation",
+      message: "Explore cannot be shown yet: show/explore.json has to be corrected.",
+      misses,
+    });
+  };
+
   const answeredMeanwhile = (step: StepId) =>
     early(`The user answered while ${STEP_NAMES[step]} was being shown. Run framevise next.`);
 
   /** What was tried in motion and is not on `sheet`. */
   const untold = ({ answers = [], found = [] }: Sheet): string[] => {
-    const told = new Set([...answers, ...found].map((item) => item.file));
+    const onTable = [...journal.host(slug)].flatMap(({ row }) =>
+      row.what === "find" ? row.media.map((m) => m.path) : [],
+    );
+    const told = new Set([...[...answers, ...found].map((item) => item.file), ...onTable]);
     const clips = triedClips(dir).filter((path) => !told.has(path));
     if (clips.length === 0) return [];
     const more = clips.length > 3 ? ` and ${clips.length - 3} more` : "";
     return [
-      `${clips.slice(0, 3).join(", ")}${more}: tried, but not on the sheet, so the user does not see ` +
-        'it. Put what still counts in "file" beside what it proves, and show it again.',
+      `${clips.slice(0, 3).join(", ")}${more}: tried, but not on the table, so the user does not see ` +
+        'it. Save what still counts as a find of the kind "test": finds/<id>.json.',
     ];
   };
 
@@ -700,6 +751,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     if (at?.file !== undefined) {
       throw refuse(`${STEP_NAMES[step]} waits for your answer. Write the note on what it shows.`);
     }
+    if (at?.find !== undefined) {
+      const { round } = (done ?? waiting(step)).shown;
+      return kept({ text, where: { ...where, at: { ...onFind(step, at), round } } });
+    }
     const { shown } = done ?? waiting(step);
     if (at?.round !== undefined && at.round !== shown.round) {
       throw early(`${STEP_NAMES[step]} was shown again since you opened it. Look at it first.`);
@@ -726,6 +781,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
       }
       return kept({ text, where: { ...where, at: { step, file: at.file } }, to: "team" });
     }
+    if (at?.find !== undefined) {
+      return kept({ text, where: { ...where, at: onFind(step, at) }, to: "team" });
+    }
     const thing = at?.round ?? at?.answer ?? at?.row ?? at?.ask;
     if (thing === undefined && !place) {
       return kept({ text, where: { ...where, at: { step } }, to: "team" });
@@ -736,6 +794,23 @@ export function openStepsFilm(options: StepsFilmOptions): {
     onShown(step, shown, { at, ...where });
     const on = { ...at, step, round: shown.round };
     return kept({ text, where: { ...where, at: on }, to: "team" });
+  };
+
+  /** The place of a note on a find; refuses one that is not on the table. */
+  const onFind = (step: StepId, { find, mark }: NoteAt): NoteAt => {
+    if (step !== "explore" || !find || !finds.known(find)) {
+      throw refuse(`There is no find "${find}" any more. Write the note on the whole step.`);
+    }
+    return { step, find, ...(mark ? { mark } : {}) };
+  };
+
+  /** `notes`, and of what he pressed on a find only the last. */
+  const lastMarks = (notes: readonly Note[]) => {
+    const last = marksIn(notes);
+    return notes.filter(({ id, where: { at } }) => {
+      if (!at?.find || !at.mark) return true;
+      return last.get(at.find)?.note.id === id;
+    });
   };
 
   /** Refuses a place that `shown` does not have. */
@@ -789,7 +864,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const letters: StepsFilm["letters"] = () => {
     const notes = unread();
     if (notes.length === 0) return undefined;
-    const lines = notes.map((n) => {
+    const lines = lastMarks(notes).map((n) => {
       const { step, round } = n.where.at ?? {};
       const shown = step && rounds(step).find((s) => s.stage.shown?.round === round)?.stage.shown;
       const on = step ? `${STEP_NAMES[step]}${shown ? `, as shown in round ${round}` : ""}. ` : "";
@@ -816,6 +891,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const noteLine = ({ where, text }: Note, shown: Shown | undefined): string => {
     const sheet = shown?.sheet;
     const { at, time, range, region } = where;
+    const it = at?.find && `${at.find} (${finds.known(at.find)?.find.title ?? "gone"})`;
+    if (it && at?.mark) return MARKED[at.mark](it, at.find ?? "");
     const places: string[] = [];
     const name = at?.row === undefined ? undefined : sheet?.rows?.[at.row - 1]?.name;
     if (name) places.push(`on ${name}`);
@@ -835,6 +912,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       );
     }
     if (at?.file) places.push(`on the file ${at.file}`);
+    if (it) places.push(`on the find ${it}`);
     if (range) places.push(`from second ${range[0]} to ${range[1]}`);
     else if (time !== undefined) places.push(`at second ${time}`);
     if (region) {
@@ -863,12 +941,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const { step, state } = cur;
       const name = STEP_NAMES[step];
       if (state === "waiting") {
-        const files = missing();
+        const files = toMake();
         if (path !== undefined && files.includes(path)) return;
         throw early(
           files.length === 0
             ? `${name} was shown and waits for the user's answer. Nothing is made until then.`
-            : `${name} was shown and waits for the user's answer. Until then only what it still misses is made: ${listed(files)}.`,
+            : `${name} was shown and waits for the user's answer. Until then only these files of it are made: ${listed(files)}.`,
         );
       }
       const { jobs } = STEPS[step];
@@ -889,8 +967,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return journal.host(slug).find((r) => r.row.what === "began")?.seq ?? 0;
   };
 
+  const { table } = finds;
   return {
-    steps: { now, show, yes, change, wait, decide, note, letters, read, missing, fill, beganAt },
+    steps: {
+      ...{ now, show, yes, change, wait, decide, note, letters, read },
+      ...{ toMake, fill, table, beganAt },
+    },
     process,
   };
 }
@@ -901,5 +983,15 @@ const stillToMake = (late: readonly { file: string }[]): string | undefined =>
     ? undefined
     : `Still missing, and made now: ${late.map(({ file }) => file).join(", ")}. The user sees their ` +
       "places. Each comes into its own by itself as soon as it is made; nothing else is made until the answer.";
+
+/** What he pressed on a find, as the Director reads it. */
+const MARKED: Record<NonNullable<NoteAt["mark"]>, (it: string, id: string) => string> = {
+  like: (it, id) =>
+    `The user likes ${it}. Whatever is made or looked for because of it says "from": "${id}" in its find.`,
+  no: (it) => `The user says no to ${it}: nothing more like it.`,
+  none: (it) => `The user took back what they had said of ${it}.`,
+  again: (it) => `The user wants another try at ${it}, whose source did not open.`,
+  leave: (it) => `The user says to leave ${it}, whose source did not open.`,
+};
 
 const ordinal = (n: number) => ["", "first", "second", "third"][n] ?? `${n}th`;

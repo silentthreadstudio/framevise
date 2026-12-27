@@ -9,6 +9,7 @@ import { Box, FilePath, FormatId, Slug, TextLine } from "../film/common.ts";
 import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
+import { FindKind, RoomTable } from "../steps/finds.ts";
 import { NoteAt, Shown } from "../steps/sheet.ts";
 import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
 
@@ -295,6 +296,9 @@ export const RoomHelper = z.strictObject({
    */
   state: z.enum(["working", "back", "silent"]),
   until: z.iso.datetime({ offset: true }).optional(),
+  /** What it brings to the table, and the find it was called because of. */
+  brings: FindKind.optional(),
+  from: Slug.optional(),
 });
 export type RoomHelper = z.infer<typeof RoomHelper>;
 
@@ -370,6 +374,8 @@ export const RoomFilmResponse = z.strictObject({
   work: RoomWork.optional(),
   /** On a new film that has its last yes, once its files are there. */
   finished: RoomFinished.optional(),
+  /** On a new film: what the team found in Explore. */
+  table: RoomTable.optional(),
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 

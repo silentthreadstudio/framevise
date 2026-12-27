@@ -44,7 +44,7 @@ export const STEPS: Record<StepId, StepOf> = {
   explore: {
     skill: "fv-explore",
     gets: "what was found, with its sources, and two or three ways to tell it",
-    who: ["fv-researcher", "fv-scout", "fv-art-director"],
+    who: ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-sound-maker"],
     jobs: TRIES,
     example: sheet(`"answers": [${answer("a", "")}, ${answer("b", "")}], "ask": "Which one?"`),
   },

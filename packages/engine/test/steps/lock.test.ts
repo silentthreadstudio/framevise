@@ -120,7 +120,7 @@ describe("a step", () => {
     assert.match(await refusal(r.yes("intent", "he is younger")), /before Intent was shown/);
     // Shown once more while it waits: what he said to the round before is old.
     await r.host.said("yes, the first");
-    assert.equal((await r.show("intent")).shown.round, 3);
+    assert.equal((await r.show("intent", { say: "Younger." })).shown.round, 3);
     assert.match(await refusal(r.yes("intent", "yes, the first")), /before Intent was shown/);
     const late = await r.decide("intent", { verdict: "approve", pick: "a", round: 2 });
     assert.match(String(late.body.message), /shown again since you opened it/);

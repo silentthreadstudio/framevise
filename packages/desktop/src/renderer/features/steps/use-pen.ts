@@ -2,7 +2,7 @@
  * What his notes are written with, on every step: which note is open, which ones wait, and where they
  * go. While he writes, a step that becomes ready is held back: nothing moves under his hands.
  */
-import type { RoomFilmResponse, StepId, Verdict } from "@framevise/spec";
+import type { FindMark, RoomFilmResponse, StepId, Verdict } from "@framevise/spec";
 import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
 import {
@@ -56,7 +56,17 @@ export interface BarState {
   add(): void;
   edit(mark: Mark): void;
   answer(verdict: Verdict): void;
+  /** Tells the team what he pressed on a find; false where it did not reach them. */
+  mark(find: string, mark: FindMark): Promise<boolean>;
 }
+
+const PRESSED: Record<FindMark, string> = {
+  like: "Like",
+  no: "No",
+  none: "Neither",
+  again: "Try again",
+  leave: "Leave it",
+};
 
 export function usePen(props: {
   gateId: string;
@@ -132,9 +142,11 @@ export function usePen(props: {
   const start = () => {
     if (!at) return;
     if (draft.writing?.text.trim()) return show();
-    // Only what is asked has something chosen: to the team he writes on all of it, or points.
-    const asked = at.turn === "answer" || at.turn === "change";
-    const about = asked ? chosen.current?.() : undefined;
+    // Only what is asked has something chosen: to the team he writes on all of it, on what he has
+    // open, or points.
+    const own = chosen.current?.();
+    const asked = at.turn === "answer" || at.turn === "change" || own?.at.find !== undefined;
+    const about = asked ? own : undefined;
     write(about ?? { at: { step: at.step } });
   };
   const type = (text: string) => {
@@ -184,6 +196,18 @@ export function usePen(props: {
       setSent({ note: id });
       setOpen(false);
     });
+  /** One press, and no note of his: the bar stays as it is. */
+  const mark = async (find: string, mark: FindMark) => {
+    let done = false;
+    setError(undefined);
+    try {
+      await client.note({ film, text: PRESSED[mark], at: { step: "explore", find, mark } });
+      done = true;
+    } catch (e) {
+      failed(e);
+    }
+    return done;
+  };
   const add = () => {
     const { writing } = draft;
     if (!now) return;
@@ -198,7 +222,7 @@ export function usePen(props: {
     void once(async () => {
       if (!at) return;
       const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
-      const pick = shown && pickOf(shown.sheet, draft);
+      const pick = shown && pickOf(at.step, shown.sheet, draft);
       const full = { ...addNote(draft), ...(pick ? { pick } : {}) };
       update(addNote);
       const keys = new Set(full.marks?.map(({ key }) => key));
@@ -240,7 +264,7 @@ export function usePen(props: {
       ? {
           bar: {
             ...{ at, draft, update, open, sending, error, sent, held, news },
-            ...{ start, type, close, add, edit, answer },
+            ...{ start, type, close, add, edit, answer, mark },
           },
         }
       : {}),
