@@ -269,6 +269,7 @@ module.exports = async ({ app, win }) => {
     throw new Error(`the plan for the makers: ${written}`);
   }
 
+  await until("document.querySelector('.planned')?.naturalWidth > 0", "his big moment, at Look");
   await step();
   // Look and big moment: clips of pages, with a sound.
   const clip = (from, out, ...more) =>
@@ -282,6 +283,7 @@ module.exports = async ({ app, win }) => {
   await pick(2);
   await yes();
   same((await heard())[1], "The user picked b: The blue hour", "the look");
+  await until("document.querySelector('.planned')?.naturalWidth > 0", "his big moment again");
   await step();
   await show("moment", { say: "One should look up.", title: "It falls", answers: clips });
   await pick(1);

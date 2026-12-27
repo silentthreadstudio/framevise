@@ -3,7 +3,8 @@
 import type { RoomFilmResponse } from "@framevise/spec";
 import type { ReactNode } from "react";
 import { Button, Icon } from "../../../shared/ui/index.ts";
-import { atWork, countOf, GROUPS, type Group, inGroup, type Thing, teamName } from "./things.ts";
+import { AtWork } from "../AtWork.tsx";
+import { atWork, countOf, GROUPS, type Group, inGroup, type Thing } from "./things.ts";
 
 /** What he picked out to see alone. */
 export type Only = "like" | "no" | undefined;
@@ -89,32 +90,14 @@ export function Side(props: {
         </Button>
       )}
       {working && (
-        <section aria-labelledby="at-work-now">
-          <h2 id="at-work-now" className="side-name">
-            At work now
-          </h2>
-          <ul className="side-work" role="status">
-            {helpers.map(({ agent, task, since }) => (
-              <li key={`${agent} ${since}`}>
-                <b>{teamName(agent)}</b>
-                <span dir="auto">{task}</span>
-              </li>
-            ))}
-            {helpers.length === 0 &&
-              (work?.director === "working" ? (
-                <li>
-                  <b>The Director</b>
-                </li>
-              ) : (
-                <li data-nobody="">Nobody works on it now. Go on in the chat.</li>
-              ))}
-          </ul>
+        <>
+          <AtWork work={work} />
           {!any && helpers.length > 0 && (
             <p className="side-soon">
               The first finds take a few minutes. They stay on this table.
             </p>
           )}
-        </section>
+        </>
       )}
       {any && (
         <section aria-labelledby="on-the-table">
