@@ -39,9 +39,9 @@ Send them at the same time when they do not need each other. Two or three at onc
 
 The app shows a table that fills while your team works. Everything found lies there as soon as it is saved: nobody waits for a report, and you run no `show` for it.
 
-- **Begin `explore.md` with one line of what you look for:** `# How one thing becomes another`. The user reads it all the time.
+- **First of all write one line into `explore.md`: what you look for.** `# How one thing becomes another`. It stands beside the table all the time.
 - **One find is one small file,** `finds/<name>.json`, written by whoever found it, at once and one by one. What is in it: [a find](references/finds.md). Tell every helper to save this way.
-- **Every brief says what it brings,** in a line of its own: `Brings: song`, or `Brings: test from <find>` when it is because of something on the table. The app then shows who works on what, and where it will lie.
+- **The second line of every brief says what it brings:** `Brings: song`, or `Brings: test from <find>` when it is because of something on the table. The app then shows who works on what, and where it will lie.
 - **A like or a no reaches you by itself.** A like is a wish for more: send somebody at once to try it on the user's own subject, or to look for one more like it. What comes of it has `"from": "<find>"`, and the app draws the line. After a no, look elsewhere. It is not a yes to the step.
 - **Our own quick tests lie there too,** beside what inspired them. They are often what the user picks from.
 - When a source does not open, save the find with `failed` and the reason. The user says whether to try again.

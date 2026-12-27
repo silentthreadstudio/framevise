@@ -7,7 +7,7 @@ Somebody who gets a job knows only what you write. About ten lines are enough:
 3. **What it is for:** which moment or decision waits for it.
 4. **What we know already,** so nobody looks for it again.
 5. **Enough when.**
-6. **What to bring back,** in a line of its own (`Brings: song`, or `Brings: test from <find>`), and how long. Each find is saved at once in `finds/`: put [the example of one](finds.md) into the brief.
+6. **What to bring back,** in the second line (`Brings: song`, or `Brings: test from <find>`), and how long. Each find is saved at once in `finds/`: put [the example of one](finds.md) into the brief.
 7. **What not to do:** design the video, spend money, download what may not be used, start something heavy.
 
 Do not write what you expect them to find. "Look why honey looks cheap in our clip" brings answers. "Confirm that the light is the problem" brings a yes.

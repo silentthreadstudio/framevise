@@ -216,7 +216,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Open the skill ${skill} now, before anything else in this step.`,
         `The user gets: ${gets}.`,
         who.length > 0
-          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}`
+          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}${step === "explore" ? "; and the second says what they bring: Brings: song, or Brings: test from <find>" : ""}`
           : "Who may work now: nobody else. You write it yourself.",
         `When it is ready, write show/${step}.json and run framevise show ${step}. For example: ${example}`,
       );
