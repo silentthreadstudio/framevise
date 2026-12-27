@@ -1,0 +1,5 @@
+{
+  "root": false,
+  "extends": "//",
+  "overrides": [{ "includes": ["**/*.md"], "markdown": { "formatter": { "enabled": false } } }]
+}

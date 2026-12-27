@@ -5,7 +5,14 @@
  * plan is an uninstall.
  */
 import type { InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
-import { canonicalJson, type FileEntry, type FileWrite, type MergeEntry, sha256 } from "./files.ts";
+import {
+  canonicalJson,
+  type FileEntry,
+  type FileWrite,
+  type MergeEntry,
+  plannedPointer,
+  sha256,
+} from "./files.ts";
 
 /** A file's current content on disk, or undefined when there is none. */
 export type Disk = (path: string) => string | undefined;
@@ -34,9 +41,6 @@ export type Action =
 
 /** One file has one key: macOS compares names after NFC normalisation and case folding. */
 const fileKey = (path: string) => path.normalize("NFC").toLowerCase();
-
-/** The array a recorded element's pointer sits in: `/permissions/allow/3` → `/permissions/allow`. */
-const arrayOf = (pointer: string) => pointer.slice(0, pointer.lastIndexOf("/"));
 
 const mergeKey = (file: string, array: string, hash: string) =>
   JSON.stringify([fileKey(file), array, hash]);
@@ -68,7 +72,7 @@ export function reconcile(
   const actions: Action[] = [];
   const recordedFiles = new Map((record?.files ?? []).map((f) => [fileKey(f.path), f]));
   const recordedMerges = new Map(
-    (record?.merged ?? []).map((m) => [mergeKey(m.file, arrayOf(m.pointer), m.sha256), m]),
+    (record?.merged ?? []).map((m) => [mergeKey(m.file, plannedPointer(m.pointer), m.sha256), m]),
   );
   for (const write of plan) {
     if (write.kind === "file") {

@@ -3,7 +3,7 @@
  * V2 frontmatter (`description`, `mode`, `permissions`, hex `color`; never `name`, `tools` or
  * `permission`), skills copied with portable frontmatter only, the loop rules listed in the project
  * `opencode.jsonc` `instructions` (D26), and the CLI allowed by `shell` rules unless the owner
- * declined. No Stop hook (D6).
+ * declined. An agent that answers the user becomes `default_agent`. No Stop hook (D6).
  */
 import { z } from "zod";
 import { COLORS, DENIABLE_TOOLS } from "../../canon/capabilities.ts";
@@ -124,6 +124,16 @@ export function planOpenCode(canon: Canon, profile: Profile): FileWrite[] {
     version: canon.loop.version,
   });
   out.push({ kind: "merge", file: CONFIG, pointer: "/instructions", value: LOOP });
+  const lead = canon.agents.find((a) => a.answers);
+  if (lead) {
+    out.push({
+      kind: "merge",
+      file: CONFIG,
+      pointer: "/default_agent",
+      value: lead.id,
+      single: true,
+    });
+  }
   const allowed = profile.cli.fvLinked ? [profile.cli.name, "fv"] : [profile.cli.name];
   for (const bin of profile.permissions ? allowed : []) {
     const rule: JsonValue = { action: "shell", resource: `${bin} *`, effect: "allow" };

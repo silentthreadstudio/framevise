@@ -1,12 +1,14 @@
 /** Shared test inputs: profiles, and small in-memory sources next to the real repo source. */
 import { readFileSync } from "node:fs";
-import type {
-  FileEntry,
-  FileWrite,
-  MergeEntry,
-  Profile,
-  Source,
-  SourceFile,
+import { join } from "node:path";
+import {
+  type FileEntry,
+  type FileWrite,
+  type MergeEntry,
+  type Profile,
+  REPO_ROOT,
+  type Source,
+  type SourceFile,
 } from "../src/index.ts";
 
 const LOOP_TEMPLATE = readFileSync(new URL("../templates/fv-loop.md.hbs", import.meta.url), "utf8");
@@ -31,6 +33,9 @@ export const everyProfile: Record<string, Profile> = Object.fromEntries([
   ),
   ["model=sonnet", { ...profiles.plain, model: "sonnet" }],
 ]);
+
+/** The source of the agents and skills for the six steps of a new film. */
+export const STEPS = join(REPO_ROOT, "steps");
 
 export const HOSTS = ["claude", "opencode"] as const;
 

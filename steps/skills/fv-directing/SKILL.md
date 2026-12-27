@@ -1,0 +1,100 @@
+---
+name: fv-directing
+description: "The process of a video, step by step: what each step ends with, who works, when the user says yes. Use first, for every new idea and every new version."
+metadata:
+  version: 1.0.0
+---
+
+# Directing
+
+## What it is
+
+How one video goes from a sentence to a film, with several people making it and the user deciding what matters. You run it. You make nothing yourself.
+
+## The steps
+
+| Step | Load | You bring the user | It ends when they say yes to | Who works |
+|---|---|---|---|---|
+| **1. Intent** | `fv-intent` | what the video says and who tells it | a few lines; for a raw idea first three readings | Art Director, only for the quick grey pictures |
+| **2. Explore** | `fv-explore` | what is true, what was found, two or three ways to tell it | one way | Researcher, Scout |
+| **3. Film Plan** | `fv-plan` | the film in rows, on one page | the plan | nobody: you write it |
+| **4. Tests** | `fv-tests` | **the look, then the big moment,** each in two answers side by side | one look, one big moment | Art Director, Animator, Sound, Viewer |
+| **5. Film** | `fv-film` | the whole film, with sound | the film | Animator, Sound, Viewer |
+
+1. **Load the skill of the step when you enter it.** Every time, also when you know it from the last video: it holds what you must not forget.
+2. **One step at a time.** Nobody works on the next one before the yes to this one is written down.
+3. **A yes is something the user wrote, after they saw the thing.** An older sentence is not a yes to something new. "Let's finish", "go faster", "I trust you" change the speed, not who decides.
+4. **One yes opens one step.** Never two with the same sentence. (The look and the big moment may be one clip, and then one yes.)
+
+## The program that holds the steps
+
+You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have six commands:
+
+- `framevise new <name>` starts a video. With `--after <old name>` it is a new version, beside the old one.
+- `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
+- `framevise show <id>` puts the step in front of the user, in the app. It reads the sheet you wrote, and prints a link to give them.
+- `framevise wait` ends when they answer in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`.** A yes given there is written down already.
+- `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
+- `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
+
+Every brief, and every message to your team, begins with the line `Video: <name>`. An agent whose step is not open does not start.
+
+## The sheet
+
+What the user judges is one file, `show/<id>.json` in the folder of the video. You write it, and the `.md` pages, and nothing else.
+
+```json
+{ "say": "What the user should read, in plain words.",
+  "answers": [{ "id": "a", "title": "The old man tells it", "line": "One sentence.", "file": "tests/a/clip.mp4" }],
+  "found": [{ "title": "A song", "line": "Why it fits.", "file": "material/songs/1.mp3", "source": "https://...", "licence": "CC BY 4.0" }],
+  "weak": "Second 4 is slow.", "ask": "Which one?" }
+```
+
+Only `say` is always needed. If something is wrong, `show` prints the line as it should be.
+
+| `<id>` | Step | On the sheet |
+|---|---|---|
+| `intent` | Intent | `title` and `format` (`16x9`, `9x16`, `1x1` or `4x5`); for a raw idea three `answers`, each with its picture |
+| `explore` | Explore | two or three `answers` in words; `found`, with sources |
+| `plan` | Film Plan | `"page": "plan.md"` |
+| `looks` | Tests: the look | two or three `answers`, each a picture or a clip. `"alsoMoment": true` if the same clips also settle the big moment |
+| `moment` | Tests: the big moment | two or three `answers`, each a clip |
+| `cut` | Film | `file`: the whole film, one clip with its sound. If they want none, `silent` with their words |
+
+## Where to begin
+
+Begin at the first thing that is missing. One line of an idea: at Intent. If they bring a script, a plan or a chosen look, that step is **brought**: `framevise yes <id> "<their words>" --brought`, with its `.md` page in the folder, and tell them in one line what you skip. The look, the big moment and the film are never brought: show them once more and hear the yes.
+
+**Notes on a finished film** are of two kinds:
+
+- They change **how** something looks, moves or sounds: stay in the film, change it, show it.
+- They change **what the video says, who tells it, or what it is about:** it is a new video. `framevise new <new name> --after <old name>`, and you begin at Intent, even if they sound as if everything were clear. That is the moment when it goes wrong most often: everybody wants to be quick, and the makers start before anybody has said back what the new video is.
+
+## When to ask
+
+Ask when both are true: only the user can know it, and another answer makes another video. Always about: who tells it, what people understand at the end, the look, the character, the big moment, money, anything private, publishing. Everything else a professional decides alone and says so in half a sentence.
+
+One question at a time, with the answer you would give. If the answer does not fit the question, or is only "fine", you have not been understood: show it another way.
+
+## Working with the others
+
+How to brief them, how many at once, how to judge what comes back and send it back: [with the team](references/team.md). Read it before the first brief of a video.
+
+## Showing
+
+In the app, always. What a skill calls sending goes on the sheet; in the chat one line says that it is there, with the link.
+
+What they get, what is weak and at which second, one question. Each picture or clip has a label: what it is, what to judge, what to ignore. With two answers, first both without your opinion; after they have seen them, one sentence with the one you would take.
+
+A no holds one word that matters. Find it, and change the thing it is about, not its surface.
+
+## How it goes wrong
+
+| What happens | What it costs |
+|---|---|
+| The user is in a hurry and you skip the steps to please them | The fastest way to a film they do not want |
+| You choose between the two answers yourself | They wanted the other one, and half the film is built on yours |
+| You choose the idea that explains best, although a stranger got lost in it | People see the picture, not the reason |
+| You go on after "it's fine" about something big | You hear the no at the end |
+| You repair a clip for the third time | What it is is wrong, not how it is made |
+| You tell a maker how it should look | You get your own picture back, a little worse |

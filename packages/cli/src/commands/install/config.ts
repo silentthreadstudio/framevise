@@ -1,6 +1,6 @@
 /**
  * The config files framevise shares with the user (`.claude/settings.json`, `opencode.jsonc`). Only
- * framevise's array elements are added or taken out; every other key stays. A file is edited as
+ * framevise's array elements and single values are added or taken out; every other key stays. A file is edited as
  * plain JSON, so one holding comments or trailing commas is refused rather than rewritten without
  * them. A file left empty once framevise's elements are gone is deleted, as is any container
  * framevise's elements leave empty.
@@ -43,6 +43,30 @@ const segments = (pointer: string) =>
     .slice(1)
     .map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"));
 
+/** The value at `pointer`; undefined when it, or an object on the way to it, is not there. */
+export function valueAt(config: ConfigDoc, pointer: string): JsonValue | undefined {
+  return segments(pointer).reduce<JsonValue | undefined>(
+    (at, key) => (isObject(at) && Object.hasOwn(at, key) ? at[key] : undefined),
+    config.doc,
+  );
+}
+
+/** Sets a top-level key that is not there yet; true when it was set. */
+export function setSingle(config: ConfigDoc, pointer: string, value: JsonValue): boolean {
+  if (valueAt(config, pointer) !== undefined) return false;
+  config.doc[segments(pointer)[0] as string] = value;
+  config.dirty = true;
+  return true;
+}
+
+/** Takes out a top-level key while it still holds the recorded value; true when it did. */
+export function removeSingle(config: ConfigDoc, pointer: string, hash: string): boolean {
+  if (!holds(config, pointer, hash)) return false;
+  delete config.doc[segments(pointer)[0] as string];
+  config.dirty = true;
+  return true;
+}
+
 /** The array at `pointer`, created (with its parents) when `create` is set; undefined when absent. */
 function arrayAt(config: ConfigDoc, pointer: string, create: boolean): JsonValue[] | undefined {
   const keys = segments(pointer);
@@ -66,6 +90,12 @@ function arrayAt(config: ConfigDoc, pointer: string, create: boolean): JsonValue
 }
 
 const hashOf = (value: JsonValue) => sha256(canonicalJson(value));
+
+/** Whether the value at `pointer` is the one with this hash. */
+export function holds(config: ConfigDoc, pointer: string, hash: string): boolean {
+  const value = valueAt(config, pointer);
+  return value !== undefined && hashOf(value) === hash;
+}
 
 /** The index of the element with this hash, trying `hint` first; -1 when none. */
 export function indexOf(config: ConfigDoc, pointer: string, hash: string, hint?: number): number {

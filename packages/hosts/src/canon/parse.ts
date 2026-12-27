@@ -5,7 +5,7 @@
  */
 import { ReleaseAssetId, Version } from "@framevise/spec";
 import { z } from "zod";
-import { parseMarkdown, parseYaml } from "../frontmatter.ts";
+import { parseMarkdown, parseYaml, splitMarkdown } from "../frontmatter.ts";
 import type { Profile } from "../profile.ts";
 import { render, templateVersion } from "../render.ts";
 import { type ColorName, type DeniableTool, isColorName, isDeniableTool } from "./capabilities.ts";
@@ -66,6 +66,8 @@ const AgentSidecar = z.strictObject({
   version: Version,
   role: z.enum(["primary", "subagent"]).default("subagent"),
   hidden: z.boolean().optional(),
+  /** This agent answers the user in the folder: the host's settings name it, one per source. */
+  answers: z.boolean().optional(),
   /** A shell command pattern such as `framevise *`: OpenCode applies it per agent, Claude cannot. */
   shell_scope: z.string().min(1).optional(),
 });
@@ -75,6 +77,7 @@ export interface Agent {
   version: string;
   role: "primary" | "subagent";
   hidden: boolean;
+  answers: boolean;
   shellScope?: string;
   description: string;
   deny: DeniableTool[];
@@ -153,7 +156,7 @@ function parseAgent(id: string, text: string, sidecarText: string | undefined): 
   if (!sidecar.success) {
     return fail(sidecarWhere, sidecar.error.issues.map((i) => i.message).join("; "));
   }
-  const { version, role, hidden, shell_scope } = sidecar.data;
+  const { version, role, hidden, answers, shell_scope } = sidecar.data;
   if (shell_scope && deny.some((t) => t === "Bash" || t === "Monitor")) {
     fail(sidecarWhere, "shell_scope allows a shell the agent's disallowedTools deny");
   }
@@ -166,6 +169,7 @@ function parseAgent(id: string, text: string, sidecarText: string | undefined): 
     version,
     role,
     hidden: hidden ?? false,
+    answers: answers ?? false,
     ...(shell_scope ? { shellScope: shell_scope } : {}),
     description: description as string,
     deny,
@@ -209,16 +213,31 @@ function parseSkill(id: string, files: SkillFile[]): Skill {
   return { id, version: version.data as string, front, body, files };
 }
 
-/** Parses and checks the whole source, rendered with the profile. */
-export function parseSource(source: Source, profile: Profile): Canon {
-  const agentFiles = new Map<string, string>();
+/**
+ * A skill's body as an agent's page holds it: without its title, and with its links to files of the
+ * skill written from the folder the host works in (`skillsDir`), where the agent can open them.
+ */
+function inserted(id: string, skillMd: string, skillsDir: string): string {
+  const { body } = splitMarkdown(skillMd, `skills/${id}/SKILL.md`);
+  return body
+    .trim()
+    .replace(/^# .*\n+/, "")
+    .replace(/\]\((?![a-z]+:|[#/])/g, `](${skillsDir}/${id}/`);
+}
+
+/**
+ * Parses and checks the whole source, rendered with the profile. `skillsDir` is where the host keeps
+ * the skills, from the project folder.
+ */
+export function parseSource(source: Source, profile: Profile, skillsDir: string): Canon {
+  const agentSources = new Map<string, string>();
   const sidecars = new Map<string, string>();
   const skillFiles = new Map<string, SkillFile[]>();
   for (const { path, content } of source.files) {
     const agent = /^agents\/([^/]+)\.md$/.exec(path);
     const sidecar = /^agents\/([^/]+)\.fv\.yaml$/.exec(path);
     const skill = /^skills\/([^/]+)\/(.+)$/.exec(path);
-    if (agent?.[1]) agentFiles.set(agent[1], render(content, profile, path));
+    if (agent?.[1]) agentSources.set(agent[1], content);
     else if (sidecar?.[1]) sidecars.set(sidecar[1], content);
     else if (skill?.[1] && skill[2]) {
       const rendered = skill[2].endsWith(".md") ? render(content, profile, path) : content;
@@ -227,6 +246,14 @@ export function parseSource(source: Source, profile: Profile): Canon {
       skillFiles.set(skill[1], list);
     } else fail(path, "not an agent, an agent sidecar or a skill file");
   }
+  const bodies = new Map<string, string>();
+  for (const [id, files] of skillFiles) {
+    const skillMd = files.find((f) => f.path === "SKILL.md");
+    if (skillMd) bodies.set(id, inserted(id, skillMd.content, skillsDir));
+  }
+  const agentFiles = new Map(
+    [...agentSources].map(([id, text]) => [id, render(text, profile, `agents/${id}.md`, bodies)]),
+  );
   for (const id of sidecars.keys()) {
     if (!agentFiles.has(id)) fail(`agents/${id}.fv.yaml`, `no agents/${id}.md to go with it`);
   }
@@ -236,6 +263,8 @@ export function parseSource(source: Source, profile: Profile): Canon {
   const skills = [...skillFiles.keys()]
     .sort()
     .map((id) => parseSkill(id, skillFiles.get(id) as SkillFile[]));
+  const answering = agents.filter((a) => a.answers).map((a) => a.id);
+  if (answering.length > 1) fail("agents", `only one may answer the user, not ${answering}`);
   for (const agent of agents) {
     for (const s of agent.skills) {
       if (!skillFiles.has(s)) fail(`agents/${agent.id}.md`, `skills: no skill named "${s}"`);

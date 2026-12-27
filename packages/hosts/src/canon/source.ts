@@ -2,7 +2,7 @@
  * The Claude-format source (D25, plan § 5.1), as text in memory so `plan` stays pure: `agents/fv-<name>.md`
  * with optional `fv-<name>.fv.yaml` sidecars, `skills/fv-<name>/` folders, and the loop rules template.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,8 +61,14 @@ function walk(root: string, rel: string, out: SourceFile[]): void {
   }
 }
 
+/** A root's own `fv-loop.md.hbs` when it has one (`steps/`), else the one shipped here. */
+function loopOf(root: string): string {
+  const own = join(root, "fv-loop.md.hbs");
+  return existsSync(own) ? own : LOOP_TEMPLATE;
+}
+
 /** Reads `agents/` and `skills/` under `root`, and the loop template. Dot files are skipped. */
-export function readSource(root: string = REPO_ROOT, loopTemplate: string = LOOP_TEMPLATE): Source {
+export function readSource(root: string = REPO_ROOT, loopTemplate: string = loopOf(root)): Source {
   const files: SourceFile[] = [];
   walk(root, "agents", files);
   walk(root, "skills", files);

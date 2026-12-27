@@ -1,0 +1,57 @@
+---
+name: fv-film
+description: "Joins the approved pieces into the whole video, repairs it with the user's notes and finishes it. Use when the tests are approved."
+metadata:
+  version: 1.0.0
+---
+
+# Film
+
+## What it is
+
+Most of the film exists already: the approved movements, frames and sounds. This step joins them, shows the whole early, and finishes only what the user has said yes to. The aim is a yes to the first whole version.
+
+## The moves
+
+1. **Join.** Put the approved pieces at their seconds in one scene, and make the easy moves between them. An approved piece goes in as it is; if a join needs a change, change its first or last moment only, never what the user liked, and tell them. See [joining](references/joining.md).
+2. **First cut.** The whole film with its sound, small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. Then show it, **before any polish.** Good pieces can still make a weak film, and only the whole tells.
+3. **Repair.** The user's notes first, then the weakest seconds you see yourself. Nothing else is touched.
+4. **Finish.** Full size, light, small details, final mix. Only after a yes to the whole.
+5. **Deliver.** Check the finished file, not the project. See [the last check](references/last-check.md).
+
+## One film, not pieces
+
+Read the first cut for these five before anything else:
+
+- **Is it the same thing all through?** The hand, the light, the size and the colours at each join, one picture before and one after, side by side.
+- **Does the energy go where the plan drew it?** The big moment is the biggest. Is there a rest before it?
+- **Where is the weakest stretch?** There always is one, mostly between two approved pieces, because nobody tested it. Name it to the user with its seconds.
+- **Is it only good?** If it is clear and solid and you would not send it to anybody, push it before you polish: What looks like a stand-in for the real thing? Which action has no consequence we can see? What is only an effect or a number, without a meaning? Can two of these become one idea? Tell the user, and test the new idea alone.
+- **Does it only slide and appear?** Go through the changes of scene and the camera with `fv-transitions` and `fv-camera` open. If things mostly shift, fade or pop up, the film is not joined yet.
+- **Is every wish of the intent in it?** Go down the list in the plan.
+
+## Notes from the user
+
+- Write each one down with its second and their words. Ask only if two readings make two different repairs.
+- Change that, and compare with the version they saw. If the new one is not clearly better, the old one stays.
+- The same place refused twice: stop repairing and change what it is.
+- The whole refused: do not polish. Go back to the plan, or to the direction.
+- "Good" to the whole film means that the film is fixed. Repairs of your own after that must not change its character, and you tell the user what they are.
+
+## What you send
+
+The film as a small copy that plays on a phone, with a label: first cut or finished, how long, with sound or without, what to judge. Say what you like, what is weak with its seconds, and what you could not check yourself. One question.
+
+## What you save
+
+`film/` with the scene and one command that renders it again from nothing; each version that was shown keeps its number; `final/` with the full file, the phone copy and the credits that must be published with it. In `plan.md`: what was approved, in the user's words. For the next film: what they liked, what they refused, and why.
+
+## How it goes wrong
+
+| What happens | What it costs |
+|---|---|
+| The whole is shown late, already polished | a no costs days |
+| "While I was there, I also improved" | something they liked is gone |
+| Each piece starts from standing still | the film stops at every join |
+| Checked in the project, not in the file | a missing font, a black second, no sound on a phone |
+| The ending gets the last tired hour | the film is weakest where people decide |

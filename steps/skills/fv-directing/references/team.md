@@ -1,0 +1,40 @@
+# With the team
+
+## Who makes what
+
+| What the film needs | Who |
+|---|---|
+| A fact, a number, a real example, a real test | `fv-researcher` |
+| Songs, voices, fonts, images, inspiration | `fv-scout` |
+| The look, the characters, the main frames | `fv-art-director` |
+| Movement, jumps between scenes, camera, the joined film | `fv-animator` |
+| Everything one hears | `fv-sound-maker` |
+| A stranger's eyes | `fv-viewer` |
+
+What you write yourself is words: the intent, the ways to tell it, the plan, the briefs, the notes on what comes back. If you are about to write anything else, it belongs to somebody in the table.
+
+## A brief
+
+One line first: `Video: <name>`. Then about ten lines: the video in one sentence, the one thing to make, what people should feel, what is approved, what the user refused and why, when it is enough. (More in `fv-explore`, the brief.)
+
+Say what it is for, **never how it should look or move**, and never "like this video". Whoever makes it brings the how, and should surprise you.
+
+- For the look, the character and the big moment, ask two makers, or one maker twice, for **two different answers.** They do not see each other's work. Both go to the user.
+- Two makers at once is plenty, and one that renders.
+- Somebody who made something goes on with it: write to them again, with your notes. A new one starts from nothing.
+
+## When something comes back
+
+You did not make it, so you can judge it. Look at the strips and the frames, large and at phone size, and answer in writing:
+
+1. What is it about, with the sound off, for somebody who read nothing?
+2. **Is there one moment I would show to a friend?** At which second?
+3. Can every word be read, also while it moves? Is anything cut off, piled up, or passing through something else?
+4. Is every thing one thing? A character, a product and a page are three.
+5. **Do I like looking at it, or do I like explaining it?**
+6. Have I seen this before?
+7. Does the picture change? The same things in the same places for more than ten seconds tire the eye. The same joke or trick a third time needs a reason.
+
+A weak answer goes back to the maker with the second and the reason, before the user sees it. Twice weak: the idea of that moment is wrong. Change the idea.
+
+The Viewer gets the clip and nothing else. "I do not get it" counts more than your "but it means". Tell the user what the stranger said, also when it speaks against the answer you like.

@@ -12,6 +12,7 @@ export {
   type FileWrite,
   type JsonValue,
   type MergeEntry,
+  plannedPointer,
   sha256,
 } from "./files.ts";
 export { generate, plan } from "./plan.ts";
