@@ -265,13 +265,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Copies the sheet's files for the next round; refuses when the step moved on meanwhile. */
   const copied = async (step: StepId, sheet: Sheet, brought = false) => {
     const before = journal.decisions(slug).length;
-    const shown = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
+    const copy = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
     if (journal.decisions(slug).length !== before) {
       throw early(
         `The user answered while ${STEP_NAMES[step]} was being shown. Run framevise next.`,
       );
     }
-    return shown;
+    return copy;
   };
 
   const show: StepsFilm["show"] = (step) =>
@@ -284,12 +284,17 @@ export function openStepsFilm(options: StepsFilmOptions): {
             "without them, add the sound.",
         );
       }
-      const shown = await copied(step, sheet);
+      const { shown, notes } = await copied(step, sheet);
       const film = shown.media.find((m) => m.path === shown.sheet.file);
       if (step === "cut" && film?.sound === false && sheet.silent === undefined) {
         throw refuse(
-          `${sheet.file} has no sound. Make the film with its sound. If the user wants it silent, ` +
+          `${sheet.file} has no sound to hear. Make the film with its sound. If the user wants it silent, ` +
             'write their words: "silent": "…"',
+        );
+      }
+      if (film?.w !== undefined && film.w < wide()) {
+        notes.push(
+          `${sheet.file}: it is a draft, half the film's size. The last yes needs it made without --draft.`,
         );
       }
       if (step === "intent") nameFilm(sheet);
@@ -301,8 +306,16 @@ export function openStepsFilm(options: StepsFilmOptions): {
         "Run framevise wait in the background now: it ends when the user answers in the app.",
         inChat(step, shown),
       ];
-      return { film: slug, step, shown, link, notes: [], lines };
+      return { film: slug, step, shown, link, notes, lines };
     });
+
+  /** How wide the film's own picture is. */
+  const wide = () => {
+    const { formats = {} } = readFilmJson(dir, "film.json") as {
+      formats?: Record<string, { w?: number }>;
+    };
+    return Object.values(formats)[0]?.w ?? 0;
+  };
 
   /** The film's title and shape, which the user reads with the intent. */
   const nameFilm = ({ title, format }: Sheet) => {
@@ -418,7 +431,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
       const note = inTheirWords(step, words, -1);
-      const shown = await inTurn(() => copied(step, sheet, true));
+      const { shown } = await inTurn(() => copied(step, sheet, true));
       only(step);
       ask(step, shown);
       decided(step, { verdict: "approve", note, from: "chat", brought });

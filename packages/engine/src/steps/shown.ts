@@ -23,6 +23,7 @@ import {
 import { filmPath } from "../film/confine.ts";
 import { probe } from "../media/index.ts";
 import { RefusalError } from "../process/refusal.ts";
+import { heard } from "./heard.ts";
 import { PAGES, planFaults } from "./sheet.ts";
 
 type Kind = "picture" | "clip" | "sound" | "font" | "page";
@@ -104,8 +105,13 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** What is wrong with the copy, or what was measured of it. */
-async function measured(path: string, copy: string, kind: Kind): Promise<ShownMedia | string> {
+/** What is wrong with the copy, or what was measured of it; `tell` hears what refuses nothing. */
+async function measured(
+  path: string,
+  copy: string,
+  kind: Kind,
+  tell: (line: string) => void,
+): Promise<ShownMedia | string> {
   const bytes = statSync(copy).size;
   if (bytes === 0) return "is empty";
   if (kind === "font") {
@@ -120,7 +126,7 @@ async function measured(path: string, copy: string, kind: Kind): Promise<ShownMe
   try {
     of = await probe(copy);
   } catch (e) {
-    if (/ENOENT|not found/i.test(messageOf(e))) {
+    if (/ENOENT|executable not found/i.test(messageOf(e))) {
       throw new RefusalError({
         error: "validation",
         message:
@@ -135,20 +141,26 @@ async function measured(path: string, copy: string, kind: Kind): Promise<ShownMe
   if (!video?.w || !video.h) return "holds no picture";
   const size = { path, w: video.w, h: video.h };
   if (kind === "picture") return size;
-  return duration > 0 ? { ...size, ...seconds, sound: audio !== undefined } : "has no length";
+  if (!(duration > 0)) return "has no length";
+  // A track in which nothing is heard is no sound.
+  const { silent, lines } = audio ? await heard(copy, duration) : { silent: true, lines: [] };
+  if (audio && silent) tell("its sound is silent from start to end");
+  for (const line of lines) tell(line);
+  return { ...size, ...seconds, sound: !silent };
 }
 
-/** Copies and measures the files of `sheet` for its `round`; a refusal leaves no copy. */
+/** Copies and measures the files of `sheet` for its `round`, with what is worth telling of them; a refusal leaves no copy. */
 export async function copyShown(
   dir: string,
   step: StepId,
   round: number,
   sheet: Sheet,
   options: { brought?: boolean } = {},
-): Promise<Shown> {
+): Promise<{ shown: Shown; notes: string[] }> {
   const folder = `shown/${step}/${round}`;
   const misses: Miss[] = [];
   const media: ShownMedia[] = [];
+  const notes: string[] = [];
   const copies = new Map<string, string>();
   // What an engine that stopped half way left there was never shown.
   rmSync(filmPath(dir, folder), { recursive: true, force: true });
@@ -172,11 +184,13 @@ export async function copyShown(
       const to = filmPath(dir, path);
       mkdirSync(dirname(to), { recursive: true });
       copyFileSync(from, to, constants.COPYFILE_FICLONE);
-      const found = await measured(path, to, kind);
+      const found = await measured(path, to, kind, (line) => notes.push(`${file}: ${line}`));
       if (typeof found === "string") {
         misses.push({ message: `${of}: ${file} ${found}. Make it again.` });
         continue;
       }
+      if (step === "moment" && found.sound === false)
+        notes.push(`${file}: there is nothing to hear`);
       if (kind === "page") {
         const text = readFileSync(to, "utf8");
         if (!/\S/.test(text)) misses.push({ message: `${file} is empty. Write it first.` });
@@ -205,7 +219,7 @@ export async function copyShown(
     ...(sheet.found ? { found: sheet.found.map(copied) } : {}),
     ...(sheet.page ? { page: copies.get(sheet.page) ?? sheet.page } : {}),
   };
-  return { round, sheet: kept, media };
+  return { shown: { round, sheet: kept, media }, notes };
 }
 
 /** The sheet of a step that the user brought along: his page alone. */

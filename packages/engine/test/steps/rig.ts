@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import type { HostAnswer, StepId } from "@framevise/spec";
-import { serve } from "../../src/api/index.ts";
+import { type ServeOptions, serve } from "../../src/api/index.ts";
 import { clientOn, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
 
@@ -61,12 +61,12 @@ const answers = (step: string, ids: string[], ext?: string) =>
     ...(ext ? { file: `tests/${step}-${id}.${ext}` } : {}),
   }));
 
-export async function rig(name = "lio") {
+export async function rig(name = "lio", options: ServeOptions = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-steps-")));
   const home = join(root, "home");
   const folder = join(root, "work");
   mkdirSync(folder, { recursive: true });
-  const engine = await serve({ home, log: () => {} });
+  const engine = await serve({ home, log: () => {}, ...options });
   const client = clientOn(enginePaths(home));
   const dir = join(folder, name);
   const token = readFileSync(enginePaths(home).token, "utf8");
