@@ -18,6 +18,7 @@ import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
 import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
+import type { PictureOf } from "../steps/preview.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
@@ -53,6 +54,8 @@ export interface ServeOptions {
   work?: WorkOptions;
   /** How the engine looks for its socket and lock; the real pace and clock when absent. */
   watch?: WatchOptions;
+  /** Reads the picture that a page shows of itself; the real page when absent. */
+  pictureOf?: PictureOf;
   /**
    * Makes new films in the order before the six steps, whose rules films that began with it still
    * keep: only a test asks for it.
@@ -191,6 +194,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       journal,
       heard: (film) => heardIn(journal, memory, film),
       registry: paths.registry,
+      pictureOf: options.pictureOf,
       onProjectionError: (e) =>
         log(
           `the projection failed; the journal holds the change: ${e instanceof Error ? e.message : e}`,

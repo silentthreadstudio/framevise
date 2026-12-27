@@ -41,6 +41,7 @@ import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
+import type { PictureOf } from "./preview.ts";
 import { PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { brings, holds } from "./words.ts";
@@ -95,6 +96,7 @@ export interface StepsFilmOptions {
   onProjectionError: (error: unknown) => void;
   /** What the user wrote in the conversations that lead this film. */
   heard: () => Said[];
+  pictureOf?: PictureOf | undefined;
 }
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -106,10 +108,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
   steps: StepsFilm;
   process: Process;
 } {
-  const { journal, slug, dir, definition, onProjectionError, heard } = options;
+  const { journal, slug, dir, definition, onProjectionError, heard, pictureOf } = options;
   const machine = openProcess({ journal, film: slug, dir, definition, onProjectionError });
   const gates = openGates(journal, slug, dir, onProjectionError);
-  const finds = openFinds({ journal, slug, dir });
+  const finds = openFinds({ journal, slug, dir, pictureOf });
   const gateOf = (step: StepId) => gateId(slug, step);
 
   /** Each round as it was shown last: one that was filled in is there once. */

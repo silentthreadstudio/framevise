@@ -357,10 +357,10 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     if (folder !== "finds" || deeper.length > 0 || !name.endsWith(".json") || !content) {
       return undefined;
     }
-    const { find, faults } = readFind(content);
+    const { find, faults, long } = readFind(content);
     const said = faults.join(" ");
     const example = said.includes(EXAMPLE) ? "" : ` For example: ${EXAMPLE}`;
-    return find ? undefined : `finds/${name} was not saved: ${said}${example}`;
+    return find && !long ? undefined : `finds/${name} was not saved: ${said}${example}`;
   };
 
   /** Writes down that the Director called a helper, or wrote to one that goes on. */

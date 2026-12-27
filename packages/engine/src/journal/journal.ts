@@ -14,6 +14,7 @@ import type {
   Job,
   Note,
   RoomFind,
+  ShownMedia,
   StepId,
   Submission,
 } from "@framevise/spec";
@@ -71,6 +72,8 @@ export type HostRow =
   | { session: string; what: "idea"; text: string }
   /** A find as its file last said, or that the file is gone. */
   | ({ session: ""; what: "find" } & Pick<RoomFind, "id" | "find" | "media" | "at">)
+  /** The page of a find was read for its own picture, and that is kept, or it has none. */
+  | { session: ""; what: "page"; id: string; source: string; preview?: ShownMedia }
   | { session: ""; what: "lost"; id: string }
   | { session: ""; what: "began" };
 

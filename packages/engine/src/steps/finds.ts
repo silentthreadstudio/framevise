@@ -3,9 +3,18 @@
  * user said of it. Read whenever the app asks, and written down in the journal as it comes, so that
  * the first of them stays the first after a restart, and a file that goes away leaves its place.
  */
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { extname, join } from "node:path";
 import {
+  FIND_WORDS,
   Find,
   FindKind,
   type Note,
@@ -19,10 +28,19 @@ import { filmPath } from "../film/confine.ts";
 import { readFilmFile } from "../film/read.ts";
 import type { HostRow, Journal } from "../journal/index.ts";
 import { probe } from "../media/index.ts";
+import { type PictureOf, pictureOfPage } from "./preview.ts";
 import { near, oneLine } from "./sheet.ts";
 import { KINDS } from "./shown.ts";
 
 const FOLDER = "finds";
+/** Pictures of other people's pages: the name of the folder is what may be done with them. */
+const PREVIEWS = `${FOLDER}/only-to-look-at`;
+/** Kinds that he judges by looking. */
+const LOOKED_AT: readonly FindKind[] = ["film", "inspiration", "picture", "test"];
+/** Pages that are read at one time. */
+const READING = 3;
+/** Smaller is a sign of the site and no picture of the thing. */
+const PREVIEW_MIN = 200;
 /** The most finds on one table, and the most a find's file may hold, in bytes. */
 const FINDS_MAX = 200;
 const FIND_MAX = 16 * 1024;
@@ -73,9 +91,10 @@ export function broughtBy(
 
 /**
  * The find that `text` holds, and what is wrong with it in sentences. A field under another name or a
- * line that is too long is put right and told; without a find, `faults` says what to write.
+ * line that is too long is put right and told; without a find, `faults` says what to write. `long`:
+ * what he would have to read on the table is too much for two seconds.
  */
-export function readFind(text: string): { find?: Find; faults: string[] } {
+export function readFind(text: string): { find?: Find; faults: string[]; long?: boolean } {
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -101,9 +120,24 @@ export function readFind(text: string): { find?: Find; faults: string[] } {
   }
   if (Array.isArray(find.from)) find.from = find.from[0];
   if (typeof find.who === "string") find.who = find.who.split(":").at(-1);
+  const most = { ...FIND_WORDS, title: find.kind === "fact" ? FIND_WORDS.fact : FIND_WORDS.title };
+  let long = false;
+  for (const field of ["title", "line"] as const) {
+    const value = find[field];
+    if (typeof value !== "string" || oneLine(value).length <= most[field]) continue;
+    long = true;
+    const said = oneLine(value);
+    const what = field === "title" ? "a few words" : "one short line";
+    faults.push(
+      `"${field}" is read in a second: ${what}, at most ${most[field]} letters, and it has ${said.length}. What is longer goes into "text".`,
+    );
+    // Nothing that was written is lost: it is there when he opens the thing.
+    find.text = [find.text, said].filter((one) => typeof one === "string").join("\n\n");
+    const whole = said.slice(0, most[field]).replace(/\s+\S*$/, "");
+    find[field] = `${whole.replace(/[\s,;:.(–—-]+$/, "")}…`;
+  }
+  if (typeof find.text === "string") find.text = find.text.slice(0, 1500);
   for (const [field, most] of [
-    ["title", 120],
-    ["line", 300],
     ["by", 120],
     ["licence", 200],
     ["failed", 200],
@@ -114,7 +148,7 @@ export function readFind(text: string): { find?: Find; faults: string[] } {
     find[field] = said.length > most ? `${said.slice(0, most - 1)}…` : said;
   }
   const parsed = Find.safeParse(find);
-  if (parsed.success) return { find: parsed.data, faults };
+  if (parsed.success) return { find: parsed.data, faults, long };
   for (const { path, message } of parsed.error.issues) {
     const field = String(path[0] ?? "");
     const said =
@@ -130,7 +164,7 @@ export function readFind(text: string): { find?: Find; faults: string[] } {
 
 /** One find, as a file of it is written. */
 export const EXAMPLE =
-  '{ "kind": "inspiration", "title": "What it shows", "file": "research/it.mp4", "by": "Its maker", "source": "https://…" }';
+  '{ "kind": "inspiration", "title": "A light that crosses a room", "line": "The light tells the time.", "text": "All else there is to say.", "source": "https://its-page", "by": "Its maker" }';
 
 type FindRow = Extract<HostRow, { what: "find" }>;
 
@@ -140,7 +174,15 @@ function findsIn(journal: Journal, slug: string): Map<string, RoomFind> {
   for (const { row } of journal.host(slug)) {
     if (row.what === "find") {
       const { session: _, what: __, ...now } = row;
-      finds.set(row.id, { ...now, first: finds.get(row.id)?.first ?? placeOf(row) });
+      const { first = placeOf(row), preview, find } = finds.get(row.id) ?? {};
+      const kept = preview && find?.source === row.find.source ? { preview } : {};
+      finds.set(row.id, { ...now, ...kept, first });
+    } else if (row.what === "page") {
+      const last = finds.get(row.id);
+      if (last && last.find.source === row.source) {
+        const { preview: _, ...rest } = last;
+        finds.set(row.id, row.preview ? { ...rest, preview: row.preview } : rest);
+      }
     } else if (row.what === "lost") {
       const last = finds.get(row.id);
       if (last) finds.set(row.id, { ...last, gone: true });
@@ -178,10 +220,12 @@ export function openFinds({
   journal,
   slug,
   dir,
+  pictureOf = pictureOfPage,
 }: {
   journal: Journal;
   slug: string;
   dir: string;
+  pictureOf?: PictureOf | undefined;
 }): Finds {
   /** What is wrong with a file, as it was at that time. */
   const wrong = new Map<string, { at: string; faults: string[] }>();
@@ -252,12 +296,51 @@ export function openFinds({
           );
       }
       const row = { id, find, media, at: now };
-      const { first: _, mark: __, gone, ...before } = last ?? { first: undefined };
+      const { first: _, mark: __, preview: ___, gone, ...before } = last ?? { first: undefined };
       if (gone || JSON.stringify(before) !== JSON.stringify(row)) {
         journal.appendHost(slug, { session: "", what: "find", ...row });
       }
     }
     wrong.set(id, { at: now, faults });
+  };
+
+  /** Saves what the page of `source` shows of itself, and measures it. */
+  const previewOf = async (id: string, source: string): Promise<ShownMedia | undefined> => {
+    const got = await pictureOf(source);
+    if (!got) return undefined;
+    const path = `${PREVIEWS}/${id}${got.extension}`;
+    mkdirSync(filmPath(dir, PREVIEWS), { recursive: true });
+    const beside = filmPath(dir, `${PREVIEWS}/.${id}-${randomBytes(4).toString("hex")}`);
+    writeFileSync(beside, got.bytes, { flag: "wx" });
+    renameSync(beside, filmPath(dir, path));
+    const one = await measured(path);
+    return one?.w && one.w >= PREVIEW_MIN ? one : undefined;
+  };
+
+  /** The pages that are read now, each once: what came of it stays in the journal. */
+  const reading = new Set<string>();
+  const readPages = (finds: Iterable<RoomFind>): void => {
+    const done = new Set<string>();
+    for (const { row } of journal.host(slug)) {
+      if (row.what === "page") done.add(`${row.id} ${row.source}`);
+    }
+    for (const { id, find, media, gone } of finds) {
+      const { source, kind, failed } = find;
+      if (!source || gone || failed || media.length > 0 || !LOOKED_AT.includes(kind)) continue;
+      const page = `${id} ${source}`;
+      if (done.has(page) || reading.has(page)) continue;
+      if (reading.size >= READING) return;
+      reading.add(page);
+      void previewOf(id, source)
+        .catch(() => undefined)
+        .then((preview) => {
+          const row = { session: "" as const, what: "page" as const, id, source };
+          journal.appendHost(slug, preview ? { ...row, preview } : row);
+        })
+        // The engine may have stopped meanwhile: the page is read with the next one.
+        .catch(() => {})
+        .finally(() => reading.delete(page));
+    }
   };
 
   const look = (): string | undefined => {
@@ -295,6 +378,7 @@ export function openFinds({
     }
     for (const id of wrong.keys()) if (!ids.has(id)) wrong.delete(id);
     finds = findsIn(journal, slug);
+    readPages(finds.values());
     const heading = look();
     if (finds.size === 0 && heading === undefined) return undefined;
     const marks = marksIn(journal.notes(slug));

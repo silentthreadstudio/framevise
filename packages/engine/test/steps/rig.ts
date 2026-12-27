@@ -26,13 +26,13 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 /** A grey picture of 16 by 9 pixels; `shade` tells two of them apart. */
-export function png(shade = 128): Buffer {
+export function png(shade = 128, w = 16, h = 9): Buffer {
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(16, 0);
-  head.writeUInt32BE(9, 4);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
   head.set([8, 0, 0, 0, 0], 8);
   const rows = Buffer.concat(
-    Array.from({ length: 9 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(16, shade)])),
+    Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(w, shade)])),
   );
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -66,7 +66,10 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
   const home = join(root, "home");
   const folder = join(root, "work");
   mkdirSync(folder, { recursive: true });
-  const engine = await serve({ home, log: () => {}, ...options });
+  const engine = await serve({
+    ...{ home, log: () => {}, pictureOf: async () => undefined },
+    ...options,
+  });
   const client = clientOn(enginePaths(home));
   const dir = join(folder, name);
   const token = readFileSync(enginePaths(home).token, "utf8");

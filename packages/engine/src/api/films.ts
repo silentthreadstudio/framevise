@@ -46,6 +46,7 @@ import { openProcess, type Process, parseRecord, RefusalError } from "../process
 import { approvalsOf, type Inputs, picksItsLook, recordedInputs } from "../process/inputs.ts";
 import { checkOutputs } from "../process/outputs.ts";
 import { openStepsFilm, type Said, type StepsFilm } from "../steps/film.ts";
+import type { PictureOf } from "../steps/preview.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
@@ -100,12 +101,14 @@ export interface FilmsOptions {
   log: (message: string) => void;
   /** Told after each hash a submit reads; a test moves the film there. */
   onStillRead?: () => void;
+  /** Reads the picture that a page shows of itself. */
+  pictureOf?: PictureOf | undefined;
   /** What the user wrote in the conversations that lead a new film; nothing without a host. */
   heard?: (film: string) => Said[];
 }
 
 export function openFilms(options: FilmsOptions): Films {
-  const { journal, registry, onProjectionError, log, onStillRead, heard } = options;
+  const { journal, registry, onProjectionError, log, onStillRead, heard, pictureOf } = options;
   const byDir = new Map<string, Film>();
   const bySlug = new Map<string, Film>();
   /** What `film.json` gave each folder that has not loaded, while it is the same file. */
@@ -170,6 +173,7 @@ export function openFilms(options: FilmsOptions): Films {
         definition: parsed,
         onProjectionError,
         heard: () => heard?.(slug) ?? [],
+        pictureOf,
       });
       const film: Film = { slug, dir, definition: parsed, ...opened };
       byDir.set(dir, film);
