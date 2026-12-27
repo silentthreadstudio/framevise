@@ -6,6 +6,7 @@ import { z } from "zod";
 import { Box, FilePath, FormatId, Path, Slug, TextLine, VISIBLE } from "../film/common.ts";
 import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
+import { NoteAt, Shown } from "../steps/sheet.ts";
 
 export const PROTOCOL = 0;
 
@@ -133,6 +134,8 @@ export type FilmLock = z.infer<typeof FilmLock>;
 export const Submission = Stage.extend({
   options: GateOptions.optional(),
   lock: FilmLock.optional(),
+  /** Of a new film's step: what was shown. */
+  shown: Shown.optional(),
 });
 export type Submission = z.infer<typeof Submission>;
 
@@ -162,7 +165,8 @@ export type Verdict = z.infer<typeof Verdict>;
  * The owner's decision on a gate. `source: "imported"` marks one recorded from work made before
  * framevise (`framevise import`), not decided in the room; its note names where it was recorded.
  * `options` are the ones the stage's submission offered, when it offered any, and `pick` the id of
- * the one the owner picked, when they picked one.
+ * the one the owner picked, when they picked one. Of a new film's step, `from` says where the words
+ * were written, and `brought` that the user brought the step along and was not shown it.
  */
 export const Decision = z.strictObject({
   verdict: Verdict,
@@ -171,6 +175,8 @@ export const Decision = z.strictObject({
   source: z.literal("imported").optional(),
   options: GateOptions.optional(),
   pick: Slug.optional(),
+  from: z.enum(["app", "chat"]).optional(),
+  brought: z.literal(true).optional(),
 });
 export type Decision = z.infer<typeof Decision>;
 
@@ -180,7 +186,8 @@ export type SoundPart = z.infer<typeof SoundPart>;
 
 /**
  * Where a note is pinned: a frame time, a time range, a format, a region in source pixels and the
- * part of the sound it is about.
+ * part of the sound it is about. A note with `at` is on what a new film's step showed: its times are
+ * of that clip and its region is in the pixels of that picture.
  */
 export const NoteWhere = z.strictObject({
   time: z.number().nonnegative().optional(),
@@ -188,6 +195,7 @@ export const NoteWhere = z.strictObject({
   format: FormatId.optional(),
   region: Box.optional(),
   part: SoundPart.optional(),
+  at: NoteAt.optional(),
 });
 export type NoteWhere = z.infer<typeof NoteWhere>;
 
@@ -341,13 +349,15 @@ export const IDEA_MAX = 128 * 1024;
  * `framevise new <slug>`: the engine makes the film folder `<root>/<slug>`, which must not exist
  * yet or be empty, and registers it in film mode. `idea` is the user's own words, written to
  * `idea.md` as given; without it the file is empty. `format` is the one format the film starts
- * with; without it that is 9:16.
+ * with; without it that is 9:16. `after` names the film this one is a new version of: its folder is
+ * made beside that one's, whatever `root` says.
  */
 export const NewFilmRequest = z.strictObject({
   slug: Slug,
   root: AbsolutePath,
   idea: z.string().max(IDEA_MAX).optional(),
   format: FormatId.optional(),
+  after: Slug.optional(),
 });
 export type NewFilmRequest = z.infer<typeof NewFilmRequest>;
 

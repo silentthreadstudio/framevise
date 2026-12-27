@@ -23,4 +23,7 @@ export * from "./release/release.ts";
 export * from "./research/research.ts";
 export * from "./runners.ts";
 export * from "./schema.ts";
+export * from "./steps/commands.ts";
+export * from "./steps/host.ts";
+export * from "./steps/sheet.ts";
 export * from "./workers/workers.ts";

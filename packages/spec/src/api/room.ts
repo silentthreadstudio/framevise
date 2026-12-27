@@ -9,6 +9,7 @@ import { Box, FilePath, FormatId, Slug } from "../film/common.ts";
 import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
+import { NoteAt, Shown } from "../steps/sheet.ts";
 import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
 
 /** The one cross-origin caller the room routes answer: the desktop app's own scheme (T25). */
@@ -44,6 +45,10 @@ export const RoomFilmSummary = z.strictObject({
   /** The job running, else the one queued, if any. */
   job: Job.nullable(),
   approvals: RoomApprovals,
+  /** Present on a film that goes through the six steps: `stage` is then a `StepId` or null. */
+  steps: z.literal(true).optional(),
+  /** The film this one is a new version of. */
+  after: Slug.optional(),
 });
 export type RoomFilmSummary = z.infer<typeof RoomFilmSummary>;
 
@@ -252,6 +257,8 @@ export const RoomSubmission = z.strictObject({
    * all, both this and `moments` are absent.
    */
   planError: z.string().optional(),
+  /** Of a new film's step: its sheet as it was shown. `files` are the copies it names. */
+  shown: Shown.optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 
@@ -276,6 +283,9 @@ export const RoomFilmResponse = z.strictObject({
   decisions: z.array(z.strictObject({ gate_id: GateId, decision: Decision })),
   notes: z.array(Note),
   jobs: z.array(Job),
+  /** As in the list. */
+  steps: z.literal(true).optional(),
+  after: Slug.optional(),
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 
@@ -317,8 +327,10 @@ export const RoomNoteRequest = z
     format: FormatId.optional(),
     /** In the format's source pixels. */
     region: Box.optional(),
+    /** On a new film: what was shown that the note is on. Its region is in that picture's pixels. */
+    at: NoteAt.optional(),
   })
-  .refine((note) => !note.region || note.format !== undefined, {
+  .refine((note) => !note.region || note.format !== undefined || note.at !== undefined, {
     path: ["region"],
     message: "a region needs a format, whose pixels it is in",
   });

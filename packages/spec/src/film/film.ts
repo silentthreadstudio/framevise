@@ -325,6 +325,8 @@ const FilmBase = z.strictObject({
   specVersion: z.literal(0),
   id: Slug,
   title: z.string().min(1),
+  /** The film this one is a new version of. */
+  after: Slug.optional(),
   idea: z.string().optional(),
   /** Every time lands on 1/fps. */
   fps: z.literal([24, 25, 30, 60]),
