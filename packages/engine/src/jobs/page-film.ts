@@ -36,7 +36,8 @@ import {
   type Scene,
 } from "./hyperframes.ts";
 import { type FilmBorder, pageBase } from "./page-copy.ts";
-import { BrowserGone, GaveUp, PageStopped } from "./page-engine/browser.ts";
+import { BrowserGone, GaveUp, PageStopped, secondOf } from "./page-engine/browser.ts";
+import { drawPage } from "./page-engine/draw.ts";
 import { filmScene } from "./page-engine/film.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { RunContext, Runner, RunResult } from "./runner.ts";
@@ -60,6 +61,8 @@ export interface PageFilmInput {
   to: number;
   /** Where the video goes, by its path in the film. */
   path: string;
+  /** One picture alone, `from`, which goes to `path` as a PNG, drawn as the checks draw it. */
+  still?: true;
   /** The scene drawn, named in what is said of it. */
   scene: Scene;
   /** What the pictures are of, which the job's `drew` names; without it the job records no time. */
@@ -87,7 +90,7 @@ const WATCH_MS = 2_000;
 const DISK_FULL = "the disk filled up during this render: free some space and render again";
 
 /** What a job the engine stopped left beside its video. */
-const LEFT_BEHIND = /^\.scene\.[0-9a-f-]+\.tmp\.mp4$/;
+const LEFT_BEHIND = /^\.(?:scene|still)\.[0-9a-f-]+\.tmp\.(?:mp4|png)$/;
 
 export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
   const log = options.log ?? ((message) => console.error(`framevise engine: ${message}`));
@@ -128,6 +131,7 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
     const { fps, from, to, path } = input;
     const scene = `scene ${input.scene.name}`;
     const copy = projectCopy(input, scratch);
+    if (input.still) return drawnStill(input, ctx, scratch, copy, short, options.limits);
     const raw = join(scratch, "scene.h264");
     const notes: string[] = [];
     let ms = 0;
@@ -174,10 +178,7 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
     const filmed = await film()
       .catch(again)
       .catch((e) => {
-        if (!(e instanceof PageStopped)) throw e;
-        // A file the page asks for and does not get stops it, and may be there as one left out.
-        const leftOut = copy.leftOut();
-        throw new PageStopped([`${scene}: ${e.message}`, leftOut].filter(Boolean).join("; "));
+        throw said(e, input, copy);
       });
     notes.push(...filmed.notes.map((note) => `${scene}: ${note}`));
     const exec: Exec = (argv, spawned) => ctx.exec(argv, { ...spawned, signal: stoppedBy(short) });
@@ -190,6 +191,73 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
       ...(of && { drew: { frames: to - from, ms: Math.round(ms), of } }),
     };
   }
+}
+
+/** A page that stopped, with its scene and what of the project its copy was made without. */
+function said(e: unknown, { scene }: PageFilmInput, copy: ReturnType<typeof projectCopy>) {
+  if (!(e instanceof PageStopped)) return e;
+  // A file the page asks for and does not get stops it, and may be there as one left out.
+  const whole = [`scene ${scene.name}: ${e.message}`, copy.leftOut()].filter(Boolean).join("; ");
+  return new PageStopped(whole);
+}
+
+/** Draws the one picture asked for, twice as every picture a person judges, and saves it. */
+async function drawnStill(
+  input: PageFilmInput,
+  ctx: RunContext,
+  scratch: string,
+  copy: ReturnType<typeof projectCopy>,
+  short: AbortSignal,
+  limits: PageFilmOptions["limits"],
+): Promise<RunResult> {
+  const { w, h, fps, from, path, runners, composition: page, of } = input;
+  let began: number | undefined;
+  let begin = () => {};
+  const turn = new Promise<void>((come) => {
+    begin = come;
+  });
+  const exec: Exec = (argv, spawned) =>
+    ctx.exec(argv, {
+      ...spawned,
+      signal: stoppedBy(short),
+      beforeStart: () => {
+        copy.make();
+        began ??= performance.now();
+        begin();
+      },
+    });
+  const wanted = { root: copy.root, page, version: runners.page, w, h, fps };
+  const drawing = {
+    ...wanted,
+    seconds: [from / fps],
+    unpaint: "none",
+    scratch,
+    limits,
+    turn,
+  } as const;
+  const [drawn] = await drawPage(drawing, exec).catch((e) => {
+    throw said(e, input, copy);
+  });
+  if (!drawn || "why" in drawn) {
+    const why =
+      `at ${secondOf(from / fps)} the picture came out different when it was drawn a second time: ` +
+      "draw each second from the second alone, with no clock and no chance in it";
+    throw said(new PageStopped(why), input, copy);
+  }
+  const film = input.film.dir;
+  const folder = dirname(path);
+  mkdirSync(filmPath(film, folder), { recursive: true });
+  const temp = filmPath(film, join(folder, `.still.${randomUUID()}.tmp.png`));
+  ctx.signal.throwIfAborted();
+  try {
+    writeFileSync(temp, drawn.png);
+    renameSync(temp, filmPath(film, path));
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  const output: PageFilmOutput = { path, frames: 1, notes: [] };
+  const ms = Math.round(performance.now() - (began ?? performance.now()));
+  return { credits: 0, output, ...(of && { drew: { frames: 1, ms, of } }) };
 }
 
 /** The signal that ends a program: the one of what started it, or a disk that runs full. */

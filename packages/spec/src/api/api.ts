@@ -378,15 +378,15 @@ export const RenderRequest = FilmScoped.extend({
 });
 export type RenderRequest = z.infer<typeof RenderRequest>;
 
-/** One thing rendered: a beat's frame folder, or one moment's still, in one format. */
+/** One thing rendered: a beat's frame folder or video, or one moment's still, in one format. */
 export const RenderOutput = z.strictObject({
   beat: Slug,
   format: FormatId,
   /** Present on a styleframe. */
   moment: Slug.optional(),
-  /** The still, or the frame folder. */
+  /** The still, the frame folder, or the scene's video where framevise draws the pages itself. */
   path: Path,
-  /** How many frames the folder holds; absent on a styleframe. */
+  /** How many frames it holds; absent on a styleframe. */
   frames: z.int().positive().optional(),
   /** What the text floor check measured on a still. */
   floors: z.string().min(1).optional(),
