@@ -58,7 +58,7 @@ export function Intent(
   const ways = areWays(sheet);
   const pick = update ? pickOf(step, sheet, draft) : decision?.pick;
   const picked = answers.find(({ id }) => id === pick);
-  const large = picked ?? (ways ? answers[0] : undefined);
+  const large = picked ?? (ways ? (answers.find((one) => one.suggested) ?? answers[0]) : undefined);
   // He just starts to write: on the way he picked, when there are ways.
   pen.chosen.current = () =>
     ways && picked ? { at: { step, answer: picked.id }, on: picked.title } : undefined;

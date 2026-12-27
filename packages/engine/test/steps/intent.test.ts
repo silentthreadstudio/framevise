@@ -180,8 +180,17 @@ test("a sheet that mixes two things says which one to write", async () => {
   assert.match(await refused({ answers: question.answers }), /Write: "ask"/);
   const ways = plain.map((a) => ({ ...a, line: "x", file: `tried/${a.id}.png` }));
   assert.match(await refused({ answers: ways, rows: clear.rows }), /take them out/);
+  const both = ways.map((a) => ({ ...a, suggested: true as const }));
+  assert.match(await refused({ answers: both }), /Only one of the ways/);
   assert.match(await refused({ rows: [row("Length", "")] }), /In "rows", number 1/);
   assert.match(await refused({ rows: clear.rows, format: undefined }), /Write: "format"/);
+});
+
+test("one of the ways may be suggested, and a yes still has to name one", async () => {
+  const way = { line: "x", file: "tried/late.png" };
+  await r.show("intent", { answers: question.answers.map((a) => ({ ...a, ...way })) });
+  assert.equal((await r.decide("intent", { verdict: "approve" })).status, 422);
+  assert.equal((await r.decide("intent", { verdict: "approve", pick: "fix" })).status, 200);
 });
 
 quick("a length offers the next ones, in the words of the sheet", () => {

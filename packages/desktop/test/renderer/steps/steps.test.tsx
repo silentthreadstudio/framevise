@@ -273,6 +273,8 @@ describe("the rules", () => {
     expect(pickOf("intent", sheet, draft())).toBe("a");
     expect(pickOf("intent", sheet, draft({ pick: "b" }))).toBe("b");
     expect(pickOf("intent", sheet, draft({ writing: own }))).toBeUndefined();
+    const drawn = { ...sheet, answers: sheet.answers?.map((one) => ({ ...one, file: "a.svg" })) };
+    expect(pickOf("intent", drawn, draft())).toBeUndefined();
     // Which film it is, he says himself.
     expect(pickOf("explore", sheet, draft())).toBeUndefined();
     expect(lacksPick("intent", sheet, draft({ marks: [own] }))).toBeUndefined();

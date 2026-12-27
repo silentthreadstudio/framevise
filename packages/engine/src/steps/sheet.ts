@@ -299,10 +299,9 @@ function intentFaults(sheet: Sheet): Miss[] {
           'With ways to choose from there is no film yet, so no "rows" and no "pictures": take them out.',
       });
     }
-    if (suggested > 0) {
+    if (suggested > 1) {
       misses.push({
-        message:
-          'A way is his to choose: take "suggested" out, and say in "say" which you would take.',
+        message: 'Only one of the ways has "suggested": true, the one you would take.',
       });
     }
   } else if (answers.length > 0 && suggested !== 1) {

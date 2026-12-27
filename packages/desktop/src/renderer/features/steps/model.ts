@@ -126,11 +126,11 @@ export const saysElse = (draft: Draft) =>
 
 /**
  * What a yes takes: his pick, or what the Director suggests until he answers otherwise. Which film
- * it is he picks himself.
+ * it is, and which way it is told, he picks himself.
  */
 export const pickOf = (step: StepId, sheet: Sheet, draft: Draft): string | undefined =>
   draft.pick ??
-  (step === "explore" || saysElse(draft)
+  (step === "explore" || areWays(sheet) || saysElse(draft)
     ? undefined
     : sheet.answers?.find(({ suggested }) => suggested)?.id);
 

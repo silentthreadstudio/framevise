@@ -58,7 +58,7 @@ Almost no words. The app shows the film at the left in two sentences, and at the
 - **`pictures`:** three quick grey sketches at most, such as beginning, middle and end, made by the Art Director in minutes and saved in `tried/`. The user sees each one as soon as it is saved, under the name of its file.
 - **`rows`:** only what matters to this film and could be otherwise, six at most. The app offers other lengths and shapes by itself; for the rest write one to three `others`. In another language give the row its `kind`: `length`, `shape`, `voice`, `sound` or `language`.
 - **`ask` and `answers`:** one question, only if the answer changes the film. The one you would take has `"suggested": true`, so that a yes is enough. Otherwise leave both out. "Shall I go?" does not count.
-- **A raw idea:** two or three `answers` instead, one of them always the literal one, each with a `line` and its picture in `file`. No `rows`, no `pictures`. `say` is one sentence: which one you would take, and why.
+- **A raw idea:** two or three `answers` instead, one of them always the literal one, each with a `line` and its picture in `file`. No `rows`, no `pictures`. `say` is one sentence: which one you would take, and why; that one may have `"suggested": true`, and nothing is picked for them.
 
 Never wait for a picture or a sound. Name its file and show the sheet: what the sheet names and is not there yet may still be made while the user looks, and nothing else. Each one comes into its place by itself. Do not show the sheet again for it.
 
