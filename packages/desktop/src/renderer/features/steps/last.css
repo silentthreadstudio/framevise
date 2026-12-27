@@ -374,7 +374,9 @@
   font-weight: 600;
 }
 
+/* Over the picture, which takes every press on it. */
 .look-keys {
+  z-index: 1;
   display: flex;
   grid-area: 1 / 1;
   align-items: center;
