@@ -7,7 +7,7 @@
  * as an `EngineError` carrying the engine's `ApiError` body as is.
  */
 
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import {
   ApiError,
   type AssembleRequest,
@@ -76,8 +76,10 @@ import {
   engineCommand,
   startEngine,
 } from "./autostart.ts";
+import { codeOf } from "./code.ts";
 import { EngineUnavailableError, send } from "./http.ts";
 import { type EnginePaths, enginePaths } from "./paths.ts";
+import { registeredDirs } from "./registry.ts";
 
 export { EngineUnavailableError } from "./http.ts";
 export { DEFAULT_HOME, type EnginePaths, engineHome, enginePaths } from "./paths.ts";
@@ -160,6 +162,11 @@ export interface ConnectOptions {
   engine?: readonly string[];
   /** How long to wait for a started engine to answer (default 10 s). */
   startTimeoutMs?: number;
+  /**
+   * Takes an engine that runs other code than `engine` would for an old one: it is stopped and the
+   * right one started, unless it is making something. Hears what is done about it, in one line.
+   */
+  onOther?: (line: string) => void;
 }
 
 export interface EngineClient {
@@ -229,13 +236,37 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
   const paths = enginePaths(options.home);
   const client = clientOn(paths);
   const timeout = options.startTimeoutMs ?? 10_000;
-  const deadline = Date.now() + timeout;
+  let deadline = Date.now() + timeout;
   let started: Promise<never> | undefined;
+  let claimed = false;
+  const { onOther } = options;
   try {
     for (;;) {
       try {
-        await (started ? Promise.race([client.info(), started]) : client.info());
-        return client;
+        const { pid } = await (started ? Promise.race([client.info(), started]) : client.info());
+        if (started || !onOther || options.autostart === false || Date.now() >= deadline) {
+          return client;
+        }
+        const command = options.engine ?? engineCommand(process.env, folderShut());
+        if (!isOther(paths, pid, codeOf(command))) return client;
+        const busy = await makes(paths);
+        if (busy.length > 0) {
+          onOther(
+            "framevise was updated, and its engine still runs as it was before, because it is making " +
+              `something: ${busy.join(", ")}. The first command after that starts the new one.`,
+          );
+          return client;
+        }
+        // Only one command stops it, and starts the right one below. The others wait for that.
+        claimed = claimStart(paths, timeout);
+        if (claimed) {
+          onOther("framevise was updated: its engine is started anew.");
+          await end(pid, deadline);
+          deadline = Date.now() + timeout;
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+          continue;
+        }
       } catch (e) {
         // The engine we started is gone: another one may have taken the home, or none will.
         if (e instanceof EngineExitedError) return await answering(client, e, paths);
@@ -246,14 +277,57 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
           );
         }
       }
-      if (!started && claimStart(paths, timeout)) {
+      claimed ||= !started && claimStart(paths, timeout);
+      if (!started && claimed) {
         started = start(options.engine, paths);
         started.catch(() => {}); // raced above; an error after the engine answered is moot
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
   } finally {
-    if (started) rmSync(paths.starting, { force: true });
+    if (claimed) rmSync(paths.starting, { force: true });
+  }
+}
+
+/**
+ * Whether the engine `pid` was started from other code than `code`. One from before engines wrote it
+ * down is; where either cannot be known, none is.
+ */
+function isOther(paths: EnginePaths, pid: number, code: string | undefined): boolean {
+  if (code === undefined) return false;
+  try {
+    const lock = JSON.parse(readFileSync(paths.lock, "utf8")) as { pid?: unknown; code?: unknown };
+    return lock.pid === pid && lock.code !== null && lock.code !== code;
+  } catch {
+    return false;
+  }
+}
+
+/** What the engine is making now, film by film: read as it is, since an older one may say it otherwise. */
+async function makes(paths: EnginePaths): Promise<string[]> {
+  const all = registeredDirs(paths.home).map(async (film) => {
+    const { body } = await send(paths.socket, "POST", "/v0/status", { film });
+    const { film: name, jobs } = (body ?? {}) as { film?: unknown; jobs?: unknown };
+    // A film whose folder is gone makes nothing.
+    const some = (Array.isArray(jobs) ? jobs : []) as { kind?: unknown; status?: unknown }[];
+    const now = some.filter(({ status }) => status === "queued" || status === "running");
+    return now.length > 0 ? [`${name} (${now.map(({ kind }) => kind).join(", ")})`] : [];
+  });
+  return (await Promise.all(all)).flat();
+}
+
+/** Asks the engine `pid` to stop, and waits until it has. */
+async function end(pid: number, deadline: number): Promise<void> {
+  for (let signal: "SIGTERM" | 0 = "SIGTERM"; ; signal = 0) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      return;
+    }
+    if (Date.now() >= deadline) {
+      throw new EngineUnavailableError(`the engine that ran before (${pid}) does not stop`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }
 

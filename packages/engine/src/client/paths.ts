@@ -18,7 +18,7 @@ export interface EnginePaths {
   journal: string;
   /** The Unix socket the API answers on. */
   socket: string;
-  /** Written once the engine answers: its PID, protocol, version, binary and page port. */
+  /** Written once the engine answers: its PID, protocol, version, binary, code (`ownCode`) and page port. */
   lock: string;
   /** The films the engine knows (`writeRegistry`). */
   registry: string;
