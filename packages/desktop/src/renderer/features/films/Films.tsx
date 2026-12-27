@@ -82,9 +82,14 @@ export function FilmList({
 }) {
   if (films.length === 0) {
     return (
-      <p className="muted">
-        No films yet. A film appears here once framevise makes or imports one.
-      </p>
+      <div className="no-films">
+        <p className="muted">No films yet</p>
+        <h2>Write your idea in the chat</h2>
+        <p>
+          One sentence is enough: “A short video about why ice floats.” Your film appears here by
+          itself, and you say yes to each step.
+        </p>
+      </div>
     );
   }
   const sorted = families(films);

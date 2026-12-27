@@ -16,6 +16,22 @@
   background: var(--owner);
 }
 
+/* The first page a new owner sees: what to do, in the middle of the room. */
+.no-films {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 620px;
+  margin: 22vh auto 0;
+  font-size: var(--type-heading);
+  line-height: 1.55;
+}
+
+.no-films h2 {
+  font-size: var(--type-display);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
 .film-list {
   display: grid;
   gap: var(--space-2);
