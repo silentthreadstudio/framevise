@@ -29,6 +29,17 @@ export type ApprovalRecord = { gate_id: GateId } & (
   | { what: "reopened"; reason: string; resend: boolean }
 );
 
+/**
+ * What a host told of a conversation that leads a new film: that it leads it, the user's words and
+ * the skills opened, one log with the film's steps, so that their order alone says what is newer.
+ * `began` is the engine's own, when it made the film.
+ */
+export type HostRow =
+  | { session: string; what: "leads" }
+  | { session: string; what: "said"; text: string }
+  | { session: string; what: "opened"; skill: string }
+  | { session: ""; what: "began" };
+
 export interface Journal {
   readonly path: string;
   /** Each append returns the record's `seq` in the log, the order of every change in the journal. */
@@ -39,6 +50,7 @@ export interface Journal {
   appendNote(film: string, note: Note): number;
   appendJob(film: string, job: Job): number;
   appendApproval(film: string, record: ApprovalRecord): number;
+  appendHost(film: string, row: HostRow): number;
   /** Each record's latest state, in the order the records first appeared. */
   stages(film: string): Submission[];
   gates(film: string): Gate[];
@@ -53,6 +65,14 @@ export interface Journal {
   submissions(film: string): { seq: number; stage: Submission }[];
   /** Every approval record, oldest first, with its `seq`. */
   approvals(film: string): { seq: number; record: ApprovalRecord }[];
+  /** Every row a host told, oldest first, with its `seq`. */
+  host(film: string): { seq: number; row: HostRow }[];
+  /** Every row of one conversation, whatever film it led then. */
+  toldBy(session: string): { seq: number; row: HostRow }[];
+  /** The film the conversation told of last, or undefined. */
+  ledBy(session: string): string | undefined;
+  /** The `seq` of the latest row, of `film` alone when it is given; 0 when there is none. */
+  lastSeq(film?: string): number;
   /**
    * Runs `fn` as one transaction: every append in it lands, or none does. Transactions do not
    * nest: calling this inside `fn` throws, and the outer transaction rolls back unless `fn` catches.
@@ -80,7 +100,7 @@ export class JournalStuckError extends Error {
   override name = "JournalStuckError";
 }
 
-type Kind = "stage" | "gate" | "decision" | "note" | "job" | "approval";
+type Kind = "stage" | "gate" | "decision" | "note" | "job" | "approval" | "said";
 
 /** Opens the journal at `path`, creating it and running its migrations; refuses a second writer. */
 export function openJournal(path: string, openDb: OpenDb = openRuntimeDb): Journal {
@@ -171,6 +191,13 @@ function journalOn(db: Db, path: string): Journal {
     "SELECT seq, key, body FROM log WHERE film = ? AND kind = ? ORDER BY seq",
   );
 
+  const led = db.prepare(
+    "SELECT film FROM log WHERE kind = 'said' AND key = ? ORDER BY seq DESC LIMIT 1",
+  );
+  const told = db.prepare("SELECT seq, body FROM log WHERE kind = 'said' AND key = ? ORDER BY seq");
+  const last = db.prepare("SELECT max(seq) AS seq FROM log");
+  const lastOf = db.prepare("SELECT max(seq) AS seq FROM log WHERE film = ?");
+
   let closed = false;
   // A failed ROLLBACK left the connection inside the transaction: until a ROLLBACK succeeds, every
   // write would join it and every read would see its rows.
@@ -209,6 +236,7 @@ function journalOn(db: Db, path: string): Journal {
     appendNote: (film, note) => append(film, "note", note.id, note),
     appendJob: (film, job) => append(film, "job", job.id, job),
     appendApproval: (film, record) => append(film, "approval", record.gate_id, record),
+    appendHost: (film, row) => append(film, "said", row.session, row),
     stages: (film) => current<Submission>(latest, film, "stage"),
     gates: (film) => current<Gate>(latest, film, "gate"),
     notes: (film) => current<Note>(latest, film, "note"),
@@ -234,6 +262,29 @@ function journalOn(db: Db, path: string): Journal {
         seq: Number(row.seq),
         record: JSON.parse(String(row.body)) as ApprovalRecord,
       }));
+    },
+    host: (film) => {
+      live();
+      return history.all(film, "said").map((row) => ({
+        seq: Number(row.seq),
+        row: JSON.parse(String(row.body)) as HostRow,
+      }));
+    },
+    toldBy: (session) => {
+      live();
+      return told.all(session).map((row) => ({
+        seq: Number(row.seq),
+        row: JSON.parse(String(row.body)) as HostRow,
+      }));
+    },
+    ledBy: (session) => {
+      live();
+      const film = led.get(session)?.film;
+      return film === undefined ? undefined : String(film);
+    },
+    lastSeq: (film) => {
+      live();
+      return Number((film === undefined ? last.get() : lastOf.get(film))?.seq ?? 0);
     },
     transaction: (fn) => {
       live();

@@ -2,6 +2,7 @@
 export type { Db, OpenDb, Row, SqlValue, Statement } from "./db/port.ts";
 export {
   type DecisionEntry,
+  type HostRow,
   type Journal,
   JournalBusyError,
   JournalClosedError,
