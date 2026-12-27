@@ -252,6 +252,27 @@ describe("the host's question", () => {
     assert.equal(await r.host.may("Read", { file_path: "/etc/hosts" }), "");
   });
 
+  test("takes a Director's command alone, so that who runs it leads the film", async () => {
+    for (const line of [
+      "framevise new lio | head -3",
+      "cd x && framevise new lio",
+      "(framevise new lio)",
+      "X=1 framevise show intent; ls",
+    ]) {
+      assert.match(await r.host.bash(line), /alone in its line/, line);
+    }
+    // What only names one runs none, and the earlier films keep their own `next`.
+    for (const line of ['git commit -m "add framevise show x"', "framevise next | head", "ls"]) {
+      assert.equal(await r.host.bash(line), "", line);
+    }
+    assert.equal(await r.host.bash("framevise new lio 2>&1"), "");
+    await r.client.newFilm({ slug: "lio", root: r.folder });
+    await r.show("intent");
+    await r.host.said("yes, him");
+    assert.equal((await r.yes("intent", "yes, him", { pick: "a" })).now.step, "explore");
+    assert.match(await r.host.bash("cd lio && framevise next", { session: "s2" }), /alone in/);
+  });
+
   test("keeps a helper from the Director's commands and from what is shown, and from nothing else", async () => {
     await r.begin();
     const helper = { who: "helper", agent: "fv-animator" };

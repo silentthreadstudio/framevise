@@ -45,6 +45,33 @@ export function plainWords(line: string): string[] | undefined {
   return words;
 }
 
+/** An ending that only says where the errors go: the command is still that one command. */
+const ERRORS_TOO = /\s+2>\s*(?:&1|\/dev\/null)\s*$/;
+
+/** What a shell takes before a program without running another. */
+const BEFORE = /^(?:[A-Za-z_]\w*=\S*|time|command|exec|env|nohup|then|do|else|if|while|!|\{)$/;
+
+/**
+ * The Director's commands that `line` runs among others, as far as it can be read: what stands in
+ * quotes, such as the message of a commit, runs nothing.
+ */
+export function ordersWithin(line: string): string[] {
+  const bare = line
+    .replace(/\\[\s\S]/g, " ")
+    .replace(/'[^']*'|"[^"]*"/g, (quoted) =>
+      /[\s;&|()]/.test(quoted) ? "_" : quoted.slice(1, -1),
+    );
+  return bare.split(/[;&|\n()`]+/).flatMap((part) => {
+    const words = part.trim().split(/\s+/);
+    while (BEFORE.test(words[0] ?? "")) words.shift();
+    const [program = "", name] = words;
+    if (!/^(?:.*\/)?(?:framevise|fv)$/.test(program)) return [];
+    // A film drawn by HyperFrames goes the earlier steps, which have no lock.
+    if (!DIRECTOR.some((d) => d === name) || /--pages[= ]hyperframes/.test(part)) return [];
+    return [name as string];
+  });
+}
+
 export interface Order {
   name: (typeof DIRECTOR)[number];
   /** The words after the command that are no option. */
@@ -58,7 +85,7 @@ const TAKES = new Set(["--film", "--after", "--pick", "--dir", "--format", "--id
 
 /** The Director's command in `line`, or undefined when it is none or more than one. */
 export function orderIn(line: string): Order | undefined {
-  const [program = "", name, ...args] = plainWords(line) ?? [];
+  const [program = "", name, ...args] = plainWords(line.replace(ERRORS_TOO, "")) ?? [];
   if (!/^(?:.*\/)?(?:framevise|fv)$/.test(program)) return undefined;
   const known = DIRECTOR.find((d) => d === name);
   if (!known) return undefined;

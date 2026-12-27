@@ -13,7 +13,7 @@ import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
 import { STEPS } from "./order.ts";
-import { DIRECTOR, NOT_A_HELPERS, orderIn } from "./shell.ts";
+import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { fromTheUser } from "./words.ts";
 
 /** A film that goes through the six steps. */
@@ -201,10 +201,19 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       const order = orderIn(command);
       const before = ledBy(session);
       if (!order) {
-        return before
-          ? `You lead the film ${before.slug} and have only these commands, one at a time: ${COMMANDS}. ` +
-              "Put the user's words in single quotes. Everything else is made by your helpers."
-          : undefined;
+        if (before) {
+          return (
+            `You lead the film ${before.slug} and have only these commands, one at a time: ${COMMANDS}. ` +
+            "Put the user's words in single quotes. Everything else is made by your helpers."
+          );
+        }
+        // Let through, the film would be made or shown and this conversation never lead it: the
+        // user's yes would then count as nobody's. The earlier films have a `next` of their own.
+        const within = ordersWithin(command).find((name) => name !== "next" || which(cwd));
+        return within === undefined
+          ? undefined
+          : `Run framevise ${within} alone in its line, without cd, pipes or a second command. ` +
+              `A film in another folder is named with --film <its folder>.`;
       }
       if (order.name === "new") {
         const [name] = order.rest;
