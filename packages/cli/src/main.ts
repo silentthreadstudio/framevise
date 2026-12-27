@@ -239,6 +239,7 @@ const OPTIONS: Record<string, string> = {
     "what draws the film's pages: own, framevise itself, or hyperframes, in the earlier steps; own without it",
   "--brought": "the user brought this step along, as intent.md, explore.md or plan.md",
   "yes --pick": "the id of the answer the user picked",
+  "wait --notes": "wait for what the user writes to the team, where it does not come by itself",
   "--idea": "a file with your own words about the film, copied into idea.md",
   "--dir": "where to make the film folder <slug>; without it, this folder",
   "--beat": "only this beat; without it, the whole film",

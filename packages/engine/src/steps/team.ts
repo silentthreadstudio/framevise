@@ -2,7 +2,8 @@
  * Carries the user's notes to the team into the Director's conversation, and knows whether anybody
  * is there to read them. While the Director is in its turn, a note comes with the answer to its next
  * hook; at rest, a listener that its host started ends with the note and wakes it. A note counts as
- * read once the host's side tells that it arrived (`handed`), and until then it is nobody's.
+ * read once the host's side tells that it arrived (`handed`), and until then it is nobody's. Where
+ * no host tells anything, as in OpenCode, the Director's own commands bring the notes.
  */
 import type { HostListenResponse, RoomWork } from "@framevise/spec";
 import { MAX_WAIT_MS } from "../gates/index.ts";
@@ -40,6 +41,12 @@ export interface Team {
   handed(film: Led, notes: readonly string[]): void;
   /** Holds until there is a note, at most `maxMs`. */
   listen(film: Led, session: string, pid?: number, maxMs?: number): Promise<HostListenResponse>;
+  /** Whether a host brings the notes of this film to its Director. */
+  brought(slug: string): boolean;
+  /** The unread notes for a command of the Director, read from then on; undefined where a host brings them. */
+  tell(film: Led): string | undefined;
+  /** `tell`, once there is something; undefined after `maxMs`. */
+  tellNext(film: Led, maxMs?: number): Promise<string | undefined>;
   /** A note to the team was written. */
   wrote(film: Led): void;
   director(slug: string): RoomWork["director"];
@@ -69,6 +76,8 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
   const leaders = new Map<string, Leader>();
   /** By film: the notes on their way, and when they go again. */
   const underway = new Map<string, NodeJS.Timeout>();
+  /** What waits for a film's next note where no host brings it. */
+  const waiting = new Set<{ slug: string; end(): void }>();
 
   /** The film's leader is `session` from now on, and what listened for it before has ended. */
   const take = (slug: string, session: string, turn: Leader["turn"], pid?: number): Leader => {
@@ -93,7 +102,19 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     return letters;
   };
 
+  const brought: Team["brought"] = (slug) => {
+    const leader = leaders.get(slug);
+    return leader !== undefined && alive(leader.pid);
+  };
+
+  const tell: Team["tell"] = (film) => {
+    const letters = brought(film.slug) ? undefined : film.steps.letters();
+    if (letters) film.steps.read(letters.notes);
+    return letters?.say;
+  };
+
   const wrote: Team["wrote"] = (film) => {
+    for (const one of waiting) if (one.slug === film.slug) one.end();
     const leader = leaders.get(film.slug);
     const end = leader?.listener?.end;
     const letters = end && hand(film);
@@ -106,6 +127,23 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
   return {
     hand,
     wrote,
+    brought,
+    tell,
+    tellNext: async (film, maxMs = MAX_WAIT_MS) => {
+      const now = tell(film);
+      if (now !== undefined) return now;
+      await new Promise<void>((resolve) => {
+        const end = () => {
+          clearTimeout(timer);
+          waiting.delete(one);
+          resolve();
+        };
+        const timer = setTimeout(end, Math.min(maxMs, MAX_WAIT_MS));
+        const one = { slug: film.slug, end };
+        waiting.add(one);
+      });
+      return tell(film);
+    },
     works: ({ slug }, session, pid) => {
       take(slug, session, "on", pid);
     },
@@ -163,6 +201,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     },
     close: () => {
       for (const timer of underway.values()) clearTimeout(timer);
+      for (const { end } of waiting) end();
       for (const { listener } of leaders.values()) listener?.end?.({ status: "over" });
     },
   };

@@ -51,6 +51,7 @@ import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Host } from "../steps/host.ts";
 import type { Making } from "../steps/making.ts";
+import type { Team } from "../steps/team.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
 import { createMakers } from "./clip.ts";
@@ -85,13 +86,19 @@ export interface ApiOptions {
   log: (message: string) => void;
   /** Answers the hooks of a host; without it there is no `host` route. */
   host?: Host;
+  /** Hands the user's notes to a Director whose host does not bring them. */
+  team?: Team;
   /** New films go through the order before the six steps (`NewFilmOptions`). */
   earlierFilms?: boolean | undefined;
 }
 
+/** Told with a step at work, to a Director whose host brings no notes. */
+const NOTES_BY_HAND =
+  "The user can write to you in the app while you work. Here it does not come by itself: keep framevise wait --notes running in the background, and start it again each time it ends.";
+
 export function createApi(options: ApiOptions): Handler {
-  const { info, journal, films, work, voice, making, home, page, log, host, earlierFilms } =
-    options;
+  const { info, journal, films, work, voice, making, home, page, log, host, team } = options;
+  const { earlierFilms } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
@@ -115,10 +122,14 @@ export function createApi(options: ApiOptions): Handler {
   const routes: Record<string, (body: unknown) => unknown> = {
     next: async (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
-      const { steps, process } = films.byDir(film);
+      const { slug, steps, process } = films.byDir(film);
       // What the team saved wrongly is told with the step.
       await steps?.table();
-      return steps ? steps.now() : process.next();
+      if (!steps) return process.next();
+      const now = steps.now();
+      const alone =
+        team && (now.state === "open" || now.state === "changes") && !team.brought(slug);
+      return alone ? { ...now, lines: [...now.lines, NOTES_BY_HAND] } : now;
     },
     submit: (body) => {
       const { film, step, options } = parseRecord(SubmitRequest, body, "request");
@@ -175,7 +186,16 @@ export function createApi(options: ApiOptions): Handler {
       }),
     "steps/show": (body) => {
       const { film, step } = parseRecord(StepShowRequest, body, "request");
-      return stepsOf(film).show(step);
+      const steps = stepsOf(film);
+      // Read first, so that what is shown can answer it.
+      const say = team?.tell({ slug: films.byDir(film).slug, steps });
+      if (say !== undefined) {
+        throw new RefusalError({
+          error: "out_of_order",
+          message: `Nothing was shown yet, because a note came before it.\n${say}\nThen run framevise show again.`,
+        });
+      }
+      return steps.show(step);
     },
     "steps/yes": (body) => {
       const { film, ...request } = parseRecord(StepYesRequest, body, "request");
@@ -185,9 +205,19 @@ export function createApi(options: ApiOptions): Handler {
       const { film, step, words } = parseRecord(StepChangeRequest, body, "request");
       return stepsOf(film).change(step, words);
     },
-    "steps/wait": (body) => {
-      const { film, maxMs } = parseRecord(StepWaitRequest, body, "request");
-      return stepsOf(film).wait(maxMs);
+    "steps/wait": async (body) => {
+      const { film, maxMs, notes } = parseRecord(StepWaitRequest, body, "request");
+      const steps = stepsOf(film);
+      if (!notes) return steps.wait(maxMs);
+      const { slug } = films.byDir(film);
+      if (!team || team.brought(slug)) {
+        throw new RefusalError({
+          error: "bad_request",
+          message: "The user's notes come to you by themselves here: there is nothing to wait for.",
+        });
+      }
+      const say = await team.tellNext({ slug, steps }, maxMs);
+      return say === undefined ? { status: "pending" } : { status: "notes", say };
     },
     "asset/add": (body) => {
       const request = parseRecord(AssetAddRequest, body, "request");

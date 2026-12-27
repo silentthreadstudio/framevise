@@ -84,12 +84,15 @@ export type StepWritten = z.infer<typeof StepWritten>;
 export const StepWaitRequest = FilmFolder.extend({
   /** The longest the engine holds the request. */
   maxMs: z.int().positive().optional(),
+  /** Waits for a note to the team instead of an answer, where no host brings one. */
+  notes: z.literal(true).optional(),
 });
 export type StepWaitRequest = z.infer<typeof StepWaitRequest>;
 
 export const StepWaitResponse = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("pending") }),
   z.strictObject({ status: z.literal("answered"), answer: StepAnswer }),
+  z.strictObject({ status: z.literal("notes"), say: z.string().min(1) }),
 ]);
 export type StepWaitResponse = z.infer<typeof StepWaitResponse>;
 

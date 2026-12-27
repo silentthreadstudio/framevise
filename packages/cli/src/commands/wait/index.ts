@@ -1,17 +1,21 @@
 /**
  * `framevise wait`: ends when the user has answered the step last shown, and prints the answer, the
  * pick and every note in the user's words. It has no limit of its own: a host runs it in the
- * background and hears of its end.
+ * background and hears of its end. With `--notes` it ends with what the user wrote to the team while
+ * it works, for a host that does not bring that by itself.
  */
 import { EngineUnavailableError } from "@framevise/engine/client";
 import { linkFilm } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { told, UsageError } from "../../output/index.ts";
 
-const USAGE = "[--film <dir>] [--json]";
+const USAGE = "[--notes] [--film <dir>] [--json]";
+
+const AGAIN = "Now run framevise wait --notes in the background again.";
 
 const wait: Command = {
   usage: USAGE,
+  options: { notes: { type: "boolean" } },
   run: async ({ positionals, values }) => {
     if (positionals.length > 0) throw new UsageError(`framevise wait ${USAGE}`);
     const { engine, film } = await linkFilm(values.film as string | undefined);
@@ -19,9 +23,10 @@ const wait: Command = {
     let away = false;
     for (;;) {
       try {
-        const body = await engine.stepWait({ film });
+        const body = await engine.stepWait({ film, ...(values.notes ? { notes: true } : {}) });
         away = false;
         if (body.status === "pending") continue;
+        if (body.status === "notes") return { body, text: [body.say, AGAIN] };
         const { answer } = body;
         return { body: answer, text: [...answer.lines, "Now run framevise next."] };
       } catch (e) {

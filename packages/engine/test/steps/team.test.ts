@@ -130,3 +130,28 @@ test("a note's place has to be there: a file of the team, or something that was 
   assert.equal(await status({ step: "intent", round: 4, answer: "a" }), 422);
   assert.equal(await status({ step: "looks" }), 409);
 });
+
+test("without a host that brings them, the Director's own commands hand the notes over, once", async () => {
+  const wait = () => r.client.stepWait({ film: r.dir, notes: true, maxMs: 5000 });
+  const { lines = [] } = (await r.client.next({ film: r.dir })) as { lines?: string[] };
+  assert.match(lines.join("\n"), /keep framevise wait --notes running/);
+
+  const waiting = wait();
+  await new Promise((done) => setTimeout(done, 50));
+  await write("Make the snail braver.");
+  const first = await waiting;
+  assert.ok(first.status === "notes" && /snail braver\./.test(first.say), JSON.stringify(first));
+  assert.deepEqual(await reads(), [["Make the snail braver.", true]]);
+
+  // Written while nothing waited: it holds what is shown back, one time.
+  await write("Start at the eyes.");
+  r.sheet("explore");
+  const show = () => r.client.stepShow({ film: r.dir, step: "explore" });
+  assert.match(await refusal(show()), /Nothing was shown yet[\s\S]*Start at the eyes\./);
+  await show();
+  const none = await r.client.stepWait({ film: r.dir, notes: true, maxMs: 20 });
+  assert.deepEqual(none, { status: "pending" });
+
+  await runs();
+  assert.match(await refusal(wait()), /come to you by themselves/);
+});

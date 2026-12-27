@@ -273,6 +273,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       making,
       home: paths.home,
       host: openHost({ journal, films, home: paths.home, memory, changed: nobody.look }),
+      team: memory.team,
       earlierFilms: options.earlierFilms,
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,
