@@ -1,0 +1,351 @@
+/*
+ * The table of Explore. What lies on it is drawn in the table's own size and scaled as one; what must
+ * stay readable from afar (a name of a group, a heart, "New") is scaled back by --z.
+ */
+.step-page.explore {
+  --side: 320px;
+}
+
+.explore[data-shut] {
+  --side: 52px;
+}
+
+.table-side.pane {
+  padding: 24px 12px var(--space-5) 20px;
+  font-size: 15px;
+}
+
+.side-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.table-side h1 {
+  margin-top: 4px;
+  font-size: 22px;
+}
+
+.side-name {
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+button.side-key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -8px -4px 0 0;
+  padding: 0;
+}
+
+.side-key > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.table-side[data-shut] {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 14px;
+  padding-top: 16px;
+}
+
+.table-side[data-shut] button.side-key {
+  margin: 0;
+}
+
+.side-busy {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  color: var(--agent);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.side-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--agent);
+}
+
+.pane button.side-back {
+  align-self: start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: var(--space-4);
+  padding-inline: 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.table-side section {
+  margin-top: 26px;
+}
+
+.side-work,
+.side-groups {
+  display: grid;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-work {
+  gap: 12px;
+}
+
+.side-work li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.side-work li::before {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--agent);
+  content: var(--nobody, "");
+}
+
+.side-work li[data-nobody] {
+  --nobody: none;
+  padding-left: 0;
+  color: var(--text-2);
+}
+
+.side-work b {
+  display: block;
+  font-weight: 600;
+}
+
+.side-work span {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.side-soon {
+  margin-top: var(--space-5);
+  color: var(--text-2);
+}
+
+.side-groups {
+  gap: 4px;
+}
+
+.side-groups button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-choice);
+  background: var(--panel);
+  box-shadow: none;
+  font-size: 15px;
+  text-align: left;
+}
+
+.side-groups button:hover:not(:disabled) {
+  background: var(--raise);
+}
+
+.side-groups span {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.side-groups .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--sign, var(--text-2));
+  fill: var(--full, none);
+}
+
+.side-groups [data-like] {
+  --sign: var(--owner);
+  --full: currentColor;
+}
+
+.side-groups em {
+  color: var(--agent);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.side-groups i {
+  color: var(--text-2);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-groups button[aria-pressed="true"]:not(:disabled) {
+  background: var(--raise);
+  box-shadow: inset 0 0 0 2px var(--owner);
+}
+
+.table-side .quote {
+  margin: var(--space-5) 0 0;
+}
+
+/* The table */
+
+.table[hidden] {
+  display: none;
+}
+
+.table {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background-color: var(--well);
+  background-image: radial-gradient(var(--panel) 1.2px, transparent 1.6px);
+  background-position: var(--shift, 0 0);
+  background-size: var(--grid, 26px) var(--grid, 26px);
+  cursor: var(--hand, grab);
+  touch-action: none;
+  user-select: none;
+}
+
+.table[data-held] {
+  --hand: grabbing;
+}
+
+.world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.world > :is(.thing, .working, .group-name) {
+  position: absolute;
+}
+
+.group-name {
+  width: max-content;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.group-name > span {
+  position: absolute;
+  bottom: 9px;
+  left: 0;
+  white-space: nowrap;
+  transform: scale(var(--back));
+  transform-origin: 0 100%;
+}
+
+/* How much is taken back of what the table is made smaller. */
+.world {
+  --back: clamp(0.7, 1.12 / var(--z, 1.25), 1.9);
+}
+
+.group-name .muted {
+  margin-left: 3px;
+  font-weight: 400;
+}
+
+.grows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+
+.grows path {
+  fill: none;
+  stroke: var(--agent);
+  stroke-width: calc(2.4px * var(--back));
+}
+
+/* What is still being made: a dashed place, there only as long as somebody is at it. */
+.working {
+  display: grid;
+  place-items: center;
+  border: calc(1.7px * var(--back)) dashed var(--agent);
+  border-radius: 8px;
+  color: var(--agent);
+  text-align: center;
+  cursor: inherit;
+}
+
+.working p {
+  display: grid;
+  justify-items: center;
+  max-width: 100%;
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.working p::before {
+  width: 9px;
+  height: 9px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.working span {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.working[data-low] p::before {
+  display: none;
+}
+
+.working[data-low] span {
+  -webkit-line-clamp: 1;
+}
+
+@media (max-width: 1200px) {
+  .step-page.explore:not([data-shut]) {
+    --side: 280px;
+  }
+
+  .side-groups button {
+    gap: 8px;
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .step[data-two]:has(.explore) {
+    height: calc(100vh - var(--bar-height));
+  }
+
+  .step[data-two]:has(.explore) > .step-foot {
+    position: absolute;
+  }
+
+  .step-page.explore {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: var(--side) minmax(0, 1fr);
+    height: 100%;
+  }
+}

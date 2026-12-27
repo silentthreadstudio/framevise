@@ -2,11 +2,9 @@
 import {
   type Decision,
   type NoteAt,
-  type RoomFile,
   type RoomFilmResponse,
   type RoomGate,
   type Sheet,
-  type SheetFound,
   STEP_IDS,
   STEP_NAMES,
   StepId,
@@ -24,7 +22,7 @@ export function stepOf(gateId: string): StepId | undefined {
 
 const ASKS: Record<StepId, string> = {
   intent: "Is this the film you mean?",
-  explore: "Which way do we tell it?",
+  explore: "Which film do we make?",
   plan: "Is this the film?",
   looks: "Which look is it?",
   moment: "Which one is the big moment?",
@@ -42,23 +40,6 @@ export const isPaned = ({ answers, rows, pictures }: Sheet) =>
 /** Intent's answers are ways to choose by their pictures; without pictures, they answer a question. */
 export const areWays = ({ answers = [] }: Sheet) => answers.some(({ file }) => file);
 
-export type Kind = "sound" | "font" | "picture" | "clip" | "word";
-
-const FONT = /\.(ttf|otf|woff2?)$/i;
-
-export function kindOf({ file }: SheetFound, files: readonly RoomFile[]): Kind {
-  if (!file) return "word";
-  if (FONT.test(file)) return "font";
-  const kind = files.find(({ path }) => path === file)?.kind;
-  return kind === "audio"
-    ? "sound"
-    : kind === "image"
-      ? "picture"
-      : kind === "video"
-        ? "clip"
-        : "word";
-}
-
 /** What of `from` is no longer so in `to`: `60` of `60 seconds` beside `30 seconds`. */
 export function struck(from: string, to: string): string {
   const [old, now] = [from.split(" "), to.split(" ")];
@@ -68,15 +49,6 @@ export function struck(from: string, to: string): string {
   }
   return old.slice(0, old.length - same).join(" ");
 }
-
-/** What was found, in the order it is looked through: what is quickest to judge comes first. */
-export const KINDS: readonly (readonly [kind: Kind, heading: string])[] = [
-  ["sound", "To listen to"],
-  ["font", "Letters"],
-  ["picture", "Pictures"],
-  ["clip", "Clips"],
-  ["word", "Good to know"],
-];
 
 /** The address a source opens, and the site's name for it. */
 export function sourceOf(written: string | undefined): { href: string; site: string } | undefined {
@@ -114,6 +86,10 @@ export interface Standing {
 const asks = (row: RoomGate | undefined) =>
   row?.gate.status === "pending" && row.submission?.shown !== undefined;
 
+/** Whether the step on screen was shown and waits for him. */
+export const asksNow = ({ gates }: RoomFilmResponse, gateId: string): boolean =>
+  asks(gates.find(({ gate }) => gate.gate_id === gateId));
+
 /** Whether the step on screen has places whose picture or sound is still being made. */
 export function misses(detail: RoomFilmResponse, gateId: string): boolean {
   const row = detail.gates.find(({ gate }) => gate.gate_id === gateId);
@@ -148,14 +124,19 @@ const written = ({ marks = [], writing }: Draft) =>
 export const saysElse = (draft: Draft) =>
   !draft.pick && written(draft).some(({ at }) => at.ask !== undefined);
 
-/** What a yes takes: his pick, or what the Director suggests until he answers otherwise. */
-export const pickOf = (sheet: Sheet, draft: Draft): string | undefined =>
+/**
+ * What a yes takes: his pick, or what the Director suggests until he answers otherwise. Which film
+ * it is he picks himself.
+ */
+export const pickOf = (step: StepId, sheet: Sheet, draft: Draft): string | undefined =>
   draft.pick ??
-  (saysElse(draft) ? undefined : sheet.answers?.find(({ suggested }) => suggested)?.id);
+  (step === "explore" || saysElse(draft)
+    ? undefined
+    : sheet.answers?.find(({ suggested }) => suggested)?.id);
 
 /** Why a yes cannot be given yet: what he sees in its place. */
 export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
-  if (!sheet.answers || pickOf(sheet, draft) || saysElse(draft)) return undefined;
+  if (!sheet.answers || pickOf(step, sheet, draft) || saysElse(draft)) return undefined;
   // What is seen side by side is chosen by its picture: words alone leave open which one.
   if (step === "looks" || step === "moment") return "Pick one to say yes";
   if (written(draft).some(isWhole)) return undefined;
@@ -189,7 +170,12 @@ export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
   ];
   const intent = step === "intent";
   // On Intent the picture beside it says which one, and the question is not what the yes is about.
-  const which = !intent ? `number ${at + 1}` : areWays(sheet) ? "this one" : undefined;
+  const which =
+    step === "explore" || (intent && areWays(sheet))
+      ? "this one"
+      : intent
+        ? undefined
+        : `number ${at + 1}`;
   const parts = [
     ...(at < 0 || !which ? [] : [which]),
     ...(along.length > 0 ? [`with ${along.join(" and ")}`] : []),

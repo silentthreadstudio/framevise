@@ -56,7 +56,7 @@ export function Intent(
 
   const { answers = [], rows = [], pictures = [] } = sheet;
   const ways = areWays(sheet);
-  const pick = update ? pickOf(sheet, draft) : decision?.pick;
+  const pick = update ? pickOf(step, sheet, draft) : decision?.pick;
   const picked = answers.find(({ id }) => id === pick);
   const large = picked ?? (ways ? answers[0] : undefined);
   // He just starts to write: on the way he picked, when there are ways.
@@ -176,7 +176,7 @@ function cutTo(sheet: Sheet, at: number, draft: Draft, decision: Decision | unde
   return to === undefined ? undefined : shapeOf(sheet, row, to);
 }
 
-const SkipToAnswer = () => (
+export const SkipToAnswer = () => (
   <button
     type="button"
     className="step-skip"
@@ -186,7 +186,7 @@ const SkipToAnswer = () => (
   </button>
 );
 
-const Quote = ({ head, children }: { head: string; children: ReactNode }) => (
+export const Quote = ({ head, children }: { head: string; children: ReactNode }) => (
   <div className="quote">
     <strong>{head}</strong>
     {children}

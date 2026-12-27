@@ -51,7 +51,9 @@ export function useHeading(round: number | undefined) {
 
 /** What he wrote while the team works, and which of it they have. */
 export function ToTheTeam({ notes, step }: { notes: readonly Note[]; step: StepId }) {
-  const mine = notes.filter(({ to, where }) => to === "team" && where.at?.step === step);
+  const mine = notes.filter(
+    ({ to, where }) => to === "team" && where.at?.step === step && !where.at.mark,
+  );
   if (mine.length === 0) return null;
   return (
     <ul className="to-team" aria-label="Your notes to the team">

@@ -127,6 +127,12 @@ async function answer(request: Request, path: string): Promise<Response | undefi
       state: "open",
       ...(waits ? {} : { to: "team" }),
     };
+    const { find, mark } = where.at ?? {};
+    const pressed = to?.table?.finds.find(({ id }) => id === find);
+    if (pressed && mark) {
+      delete pressed.mark;
+      if (mark !== "none") pressed.mark = mark;
+    }
     to?.notes.push(note);
     if (!waits) note.where.at ??= { step: to?.stage as StepId };
     say({ type: "note", film: slug, note });

@@ -3,8 +3,10 @@
  * letter or a thing he chooses opens it. Nothing he wrote leaves it but by his own hand.
  */
 import {
+  type FindMark,
   ROOM_TEXT_MAX,
   type RoomFilmResponse,
+  type RoomTable,
   type Shown,
   STEP_NAMES,
   type Verdict,
@@ -23,6 +25,7 @@ import type { RoomClient } from "../../shared/engine/index.ts";
 import { type About, bringBack, isWhole, type Mark, writeMark } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
+import { looksOf, oneOf, type Thing } from "./explore/things.ts";
 import { counted, lacksPick, onYes, struck, waiting, wider, yesWords } from "./model.ts";
 import type { BarState } from "./use-pen.ts";
 
@@ -42,7 +45,12 @@ export function NoteBar(props: {
   revision: string;
   online: boolean;
   onOpen(gateId: string): void;
+  /** What he answers is not before his eyes: a yes waits until it is. */
+  aside?: boolean;
+  /** What of the table he has open, to be answered with one press. */
+  thing?: { thing: Thing; onMark(mark: FindMark): void } | undefined;
 }) {
+  const { thing, aside = false } = props;
   const { bar, detail, client, revision, online, onOpen } = props;
   const { at, draft, update, open, sending, error, held } = bar;
   const { turn, step } = at;
@@ -118,7 +126,7 @@ export function NoteBar(props: {
   const about = (mark: Mark) => (
     <Thumb
       mark={mark}
-      shown={sheetOf(mark)}
+      file={fileFor(mark, sheetOf(mark), detail.table)}
       url={(path) => client.mediaUrl(detail.film, path, revision)}
     />
   );
@@ -221,9 +229,9 @@ export function NoteBar(props: {
   const first = team && step === "intent" && !shown;
   const says = first
     ? "Add something"
-    : team
+    : team && !thing
       ? "Write to the team"
-      : plain
+      : plain && !thing
         ? "Write a note"
         : "Write";
   const send = (verdict: Verdict) => () => {
@@ -286,7 +294,10 @@ export function NoteBar(props: {
               Go there
             </Button>
           )}
-          {!plain && (
+          {thing && (
+            <Press {...thing} url={(path) => client.mediaUrl(detail.film, path, revision)} />
+          )}
+          {!plain && !thing && (
             <Count
               n={marks.length}
               of={waits}
@@ -317,12 +328,12 @@ export function NoteBar(props: {
             </button>
           )}
           {list && <span className="bar-gap" />}
-          {answers && marks.length > 0 && (
+          {answers && !thing && !aside && marks.length > 0 && (
             <Button className="bar-change" disabled={off} onClick={send("changes")}>
               Change this
             </Button>
           )}
-          {turn === "answer" && shown && (
+          {turn === "answer" && shown && !thing && !aside && (
             <Button
               variant="decide"
               className="bar-yes"
@@ -437,8 +448,44 @@ function Words(props: {
   );
 }
 
+/** What he says of the thing he has open: one press each, and another one takes it back. */
+function Press(props: { thing: Thing; onMark(mark: FindMark): void; url(path: string): string }) {
+  const { thing, onMark, url } = props;
+  const { mark, kind } = thing;
+  const [look] = looksOf(thing);
+  if (thing.failed) return null;
+  return (
+    <>
+      <span className="bar-on">
+        {look && <Still file={look} url={url} />}
+        <span>On {oneOf[kind]}</span>
+      </span>
+      <Button
+        className="bar-like"
+        aria-pressed={mark === "like"}
+        onClick={() => onMark(mark === "like" ? "none" : "like")}
+      >
+        <Icon name="heart" />
+        Like
+      </Button>
+      <Button
+        className="bar-no"
+        aria-pressed={mark === "no"}
+        onClick={() => onMark(mark === "no" ? "none" : "no")}
+      >
+        No
+      </Button>
+      <span className="bar-part" />
+    </>
+  );
+}
+
 /** The picture or clip that a note is on. */
-function fileFor({ at }: About, shown: Shown | undefined) {
+function fileFor({ at }: About, shown: Shown | undefined, table?: RoomTable) {
+  if (at.find) {
+    const media = table?.finds.find(({ id }) => id === at.find)?.media;
+    return media?.find(({ w }) => w);
+  }
   const path = at.answer
     ? shown?.sheet.answers?.find(({ id }) => id === at.answer)?.file
     : at.row
@@ -458,24 +505,34 @@ function pictureOf(mark: About, shown: Shown | undefined): Size | undefined {
 /** The thing itself, small: a clip at the second of the note. */
 function Thumb({
   mark,
-  shown,
+  file,
   url,
 }: {
   mark: Mark;
-  shown: Shown | undefined;
+  file: ReturnType<typeof fileFor>;
   url(path: string): string;
 }) {
-  const file = isWhole(mark) ? undefined : fileFor(mark, shown);
-  if (!file) return null;
+  return file && !isWhole(mark) ? <Still file={file} time={mark.time} url={url} /> : null;
+}
+
+function Still({
+  file,
+  time,
+  url,
+}: {
+  file: { path: string; seconds?: number | undefined };
+  time?: number | undefined;
+  url(path: string): string;
+}) {
   return (
     <span className="bar-thumb">
       {file.seconds === undefined ? (
         <img crossOrigin="anonymous" src={url(file.path)} alt="" />
       ) : (
         <video
-          key={mark.time}
+          key={time}
           crossOrigin="anonymous"
-          src={`${url(file.path)}#t=${mark.time ?? 0}`}
+          src={`${url(file.path)}#t=${time ?? 0}`}
           muted
           preload="metadata"
           tabIndex={-1}

@@ -1,0 +1,267 @@
+/* A thing he opened */
+
+.thing-page h1 {
+  margin: var(--space-5) 0 6px;
+}
+
+.thing-page a {
+  color: var(--text);
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.thing-page .side-name {
+  margin: var(--space-5) 0 4px;
+}
+
+.side-back > .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.thing-page button.thing-parent {
+  min-height: 0;
+  padding: 0;
+  color: var(--text);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.explore > .sight {
+  view-transition-name: opened;
+}
+
+/* Over its seconds, and wholly in view where these are few or at the end. */
+.open-wave > p > span {
+  position: absolute;
+  right: 0;
+  white-space: nowrap;
+}
+
+.sight-keys {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 52px;
+  padding: 0 16px;
+  font: 14px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.sight-keys span:last-child {
+  color: var(--text-2);
+}
+
+.sight-keys input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.sight-keys input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--text) var(--at), var(--lit) var(--at));
+}
+
+.sight-keys input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+/*
+ * What was found keeps one height, whether it moves or not: the large one, the keys of a clip, and its
+ * moments in a low row.
+ */
+.sight-in[data-plays] {
+  --low: 92px;
+  --wide: min(100cqw, (100cqh - var(--clear) - 52px - var(--low) - 12px) * var(--ratio));
+}
+
+.sight-in[data-plays][data-one] {
+  --wide: min(100cqw, (100cqh - var(--clear) - 52px) * var(--ratio));
+}
+
+.sight-in[data-plays] .sight-keys,
+.sight-in[data-plays] .sight-small {
+  width: max(100%, min(100cqw, 560px));
+  margin-inline: calc(50% - max(100%, min(100cqw, 560px)) / 2);
+}
+
+.sight-in[data-plays] .sight-small {
+  display: flex;
+  gap: 10px;
+  height: var(--low);
+  padding: 6px 12px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.sight-in[data-plays] .sight-small li {
+  flex: none;
+  height: 100%;
+}
+
+.sight-in[data-plays] .sight-small button {
+  width: auto;
+  height: 100%;
+}
+
+.open-thing {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 34px;
+  padding: 28px 36px calc(var(--clear) + 12px);
+  overflow-y: auto;
+}
+
+.open-wave {
+  position: relative;
+  padding-top: 34px;
+}
+
+.open-wave > p {
+  position: absolute;
+  top: 0;
+  right: calc((1 - var(--to)) * 100%);
+  left: calc(var(--from) * 100%);
+  color: var(--agent);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.open-wave svg {
+  display: block;
+  width: 100%;
+  height: min(38cqh, 320px);
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 2.2;
+}
+
+.open-wave path[data-used] {
+  stroke: var(--agent);
+}
+
+.open-wave path[data-past] {
+  stroke: var(--text);
+}
+
+.open-wave input {
+  position: absolute;
+  inset: 34px 0 0;
+  width: 100%;
+  height: calc(100% - 34px);
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.open-wave input::-webkit-slider-runnable-track {
+  height: 100%;
+}
+
+.open-wave input::-webkit-slider-thumb {
+  appearance: none;
+  width: 2px;
+  height: 100%;
+  background: var(--text);
+}
+
+.open-keys {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  font: 17px / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.open-keys button.play-key {
+  width: 52px;
+  height: 52px;
+}
+
+.open-keys .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.open-keys span:last-child {
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.open-others ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.open-others .thing {
+  position: relative;
+}
+
+.open-letters {
+  display: grid;
+  gap: 10px;
+  padding: 40px 44px;
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.open-letters .thing-letters {
+  padding: 0;
+  font-size: clamp(16px, 2.6cqw, 30px);
+}
+
+.open-letters .thing-letters:first-child {
+  font-size: clamp(40px, 11cqw, 120px);
+  line-height: 1.15;
+}
+
+.open-words {
+  max-width: 34ch;
+  font-size: 22px;
+  line-height: 1.4;
+}
+
+.open-words p:first-child {
+  margin-bottom: 16px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.open-words[data-number] p:first-child {
+  font-size: clamp(64px, 15cqw, 170px);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+::view-transition-group(opened) {
+  animation-duration: 0.26s;
+  animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.18s;
+}

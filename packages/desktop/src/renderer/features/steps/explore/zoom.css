@@ -1,0 +1,45 @@
+/* How near */
+
+.zoom {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--raise);
+  box-shadow: 0 0 0 1px var(--lit);
+  cursor: auto;
+}
+
+.zoom > button {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom > button:nth-child(2) {
+  min-width: 56px;
+}
+
+.zoom > button:hover:not(:disabled) {
+  background: var(--key);
+}
+
+.zoom .icon {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 760px) {
+  .zoom {
+    bottom: 92px;
+  }
+}

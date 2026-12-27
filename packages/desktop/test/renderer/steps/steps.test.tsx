@@ -5,7 +5,6 @@ import { FilmList } from "../../../src/renderer/features/films/index.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
-  kindOf,
   lacksPick,
   onYes,
   pickOf,
@@ -271,9 +270,11 @@ describe("the rules", () => {
       ],
     };
     const own = { ...whole("It never ends."), at: { step: "intent", ask: true } } as Mark;
-    expect(pickOf(sheet, draft())).toBe("a");
-    expect(pickOf(sheet, draft({ pick: "b" }))).toBe("b");
-    expect(pickOf(sheet, draft({ writing: own }))).toBeUndefined();
+    expect(pickOf("intent", sheet, draft())).toBe("a");
+    expect(pickOf("intent", sheet, draft({ pick: "b" }))).toBe("b");
+    expect(pickOf("intent", sheet, draft({ writing: own }))).toBeUndefined();
+    // Which film it is, he says himself.
+    expect(pickOf("explore", sheet, draft())).toBeUndefined();
     expect(lacksPick("intent", sheet, draft({ marks: [own] }))).toBeUndefined();
   });
 
@@ -332,16 +333,6 @@ describe("the rules", () => {
     });
     expect(sourceOf("https://user:word@example.org/")).toBeUndefined();
     expect(sourceOf("file:///etc/hosts")).toBeUndefined();
-  });
-
-  test("what was found is told apart by its file", () => {
-    const files = [
-      { path: "a.mp3", kind: "audio" as const, bytes: 1 },
-      { path: "b.TTF", kind: "other" as const, bytes: 1 },
-    ];
-    const kind = (file?: string) =>
-      kindOf({ title: "t", line: "l", ...(file ? { file } : {}) }, files);
-    expect([kind("a.mp3"), kind("b.TTF"), kind()]).toEqual(["sound", "font", "word"]);
   });
 
   test("an answer from before the app said where it came from claims nothing", () => {

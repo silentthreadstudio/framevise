@@ -22,7 +22,7 @@ export function Ask(props: {
 }) {
   const { sheet, answers, draft, update, pen, still } = props;
   const list = useRef<HTMLUListElement>(null);
-  const picked = update ? pickOf(sheet, draft) : props.picked;
+  const picked = update ? pickOf("intent", sheet, draft) : props.picked;
   const take = update && ((id: string) => update((d) => ({ ...d, pick: id })));
   useNumberKeys(
     list,

@@ -3,7 +3,7 @@
  * screen is the engine's copy of what was shown, so it stays while the makers go on.
  */
 import { type Note, type RoomGate, STEP_NAMES } from "@framevise/spec";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type Connection,
   NO_ANSWER,
@@ -28,12 +28,15 @@ import {
   useHeading,
 } from "./Around.tsx";
 import { Choices } from "./Choices.tsx";
-import { Found } from "./Found.tsx";
+import { Explore } from "./explore/Explore.tsx";
+import { thingsOf } from "./explore/things.ts";
+import { useMarks } from "./explore/use-marks.ts";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
 import {
   answered,
   askedFor,
+  asksNow,
   isPaned,
   isWatched,
   misses,
@@ -48,7 +51,7 @@ import { Say } from "./Say.tsx";
 import { type Pen, usePen } from "./use-pen.ts";
 import { type Before as BeforeRound, Watch } from "./Watch.tsx";
 
-/** How often the first sketches are looked for. */
+/** How often what the team saves is looked for. */
 const LOOK_MS = 3_000;
 
 type Open = (gateId: string | null) => void;
@@ -71,11 +74,13 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
     (engine) => engine.film(film),
     (event) => event.film === film,
   );
-  // A sketch that is saved tells nobody: while he waits for one, it is looked for.
+  // A file that is saved tells nobody: while the team makes something, it is looked for.
   const { reload } = detail;
   const waits =
     detail.data?.stage === step &&
-    ((step === "intent" && detail.data.gates.length === 0) || misses(detail.data, gateId));
+    ((step === "intent" && detail.data.gates.length === 0) ||
+      (step === "explore" && !asksNow(detail.data, gateId)) ||
+      misses(detail.data, gateId));
   useEffect(() => {
     if (!waits) return;
     const timer = setInterval(reload, LOOK_MS);
@@ -147,7 +152,15 @@ export function StepView(props: StepViewProps) {
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
-  const two = step === "intent" && (here ? sheet && isPaned(sheet) : detail.stage === step);
+  const open = detail.stage === step;
+  const table = step === "explore" && (here ? open || Boolean(sheet?.answers) : open);
+  const two = table || (step === "intent" && (here ? sheet && isPaned(sheet) : open));
+  const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
+  const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
+  const { things, mark } = useMarks(all, own);
+  const [opened, setOpened] = useState<string>();
+  const [aside, setAside] = useState<number>();
+  const thing = table ? things.find(({ id, gone }) => id === opened && !gone) : undefined;
   // Read at the top, whatever film or step was on screen before.
   useEffect(() => {
     scrollTo(0, 0);
@@ -189,7 +202,17 @@ export function StepView(props: StepViewProps) {
       data-film={detail.film}
       data-two={two ? "" : undefined}
     >
-      {two ? (
+      {table ? (
+        <Explore
+          key={detail.film}
+          {...props}
+          {...{ detail, row: here, draft, update, pen, things, onMark: mark }}
+          opened={thing?.id}
+          onOpened={setOpened}
+          aside={aside}
+          onAside={setAside}
+        />
+      ) : two ? (
         here ? (
           <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
         ) : (
@@ -222,6 +245,10 @@ export function StepView(props: StepViewProps) {
             revision={version}
             online={online}
             onOpen={onOpen}
+            aside={table && aside !== undefined && aside === here?.submission?.shown?.round}
+            thing={
+              thing?.found && mark ? { thing, onMark: (one) => mark(thing.id, one) } : undefined
+            }
           />
         )}
       </div>
@@ -238,7 +265,7 @@ function Step(
     slot: HTMLElement | null;
   },
 ) {
-  const { gateId, step, title, detail, client, online, version, row, onOpen, onRetry } = props;
+  const { gateId, step, detail, client, online, version, row, onOpen, onRetry } = props;
   const { draft, update, pen, slot } = props;
   const { film } = detail;
   const { gate, submission } = row;
@@ -265,7 +292,7 @@ function Step(
   /** Those of the round on screen; a note that names no round is of the last one. */
   const now = mine.filter(({ where }) => (where.at?.round ?? round) === round);
   const place = (where: Pick<Note["where"], "at" | "time">) => spotOf(where, sheet, rows);
-  const { answers = [], found = [] } = sheet;
+  const { answers = [] } = sheet;
   const pick = pending ? draft.pick : decision?.pick;
   const picked = answers.find(({ id }) => id === pick)?.title;
   const onPick = pending ? (id: string) => update((d) => ({ ...d, pick: id })) : undefined;
@@ -378,7 +405,6 @@ function Step(
       {page && (
         <PlanPage {...{ step, read, table, pen }} path={page.path} sent={pending ? [] : now} />
       )}
-      {found.length > 0 && <Found found={found} files={files} source={source} sample={title} />}
       {/* What he brought along was not shown: its page is here to be read. */}
       {!shown &&
         files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
