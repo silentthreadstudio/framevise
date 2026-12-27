@@ -99,7 +99,7 @@ export interface PageFilmOptions {
 
 const WATCH_MS = 2_000;
 /** How far a clip is once it is drawn; the rest is the last pack. */
-const DRAWN_SHARE = 0.7;
+export const DRAWN_SHARE = 0.7;
 const DISK_FULL = "the disk filled up during this render: free some space and render again";
 
 /** What a job the engine stopped left beside its video. */

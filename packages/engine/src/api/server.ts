@@ -50,6 +50,7 @@ import type { LocalVoiceOptions } from "../jobs/local-voice.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Host } from "../steps/host.ts";
+import type { Making } from "../steps/making.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
 import { createMakers } from "./clip.ts";
@@ -75,6 +76,8 @@ export interface ApiOptions {
   work?: Work;
   /** How the local voice is run; the audio worker when absent. */
   voice?: LocalVoiceOptions | undefined;
+  /** Counts the seconds of the whole film while it is made. */
+  making?: Making | undefined;
   /** The engine home: a new or imported film joins its registry. */
   home: string;
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
@@ -87,7 +90,8 @@ export interface ApiOptions {
 }
 
 export function createApi(options: ApiOptions): Handler {
-  const { info, journal, films, work, voice, home, page, log, host, earlierFilms } = options;
+  const { info, journal, films, work, voice, making, home, page, log, host, earlierFilms } =
+    options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
@@ -240,7 +244,7 @@ export function createApi(options: ApiOptions): Handler {
   }
 
   if (work) {
-    const makers = createMakers({ journal, scheduler: work.scheduler, voice });
+    const makers = createMakers({ journal, scheduler: work.scheduler, voice, making });
     routes["make/picture"] = (body) => {
       const request = parseRecord(PictureRequest, body, "request");
       return makers.picture(films.byDir(request.film), request);

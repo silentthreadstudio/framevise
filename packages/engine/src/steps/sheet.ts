@@ -34,6 +34,8 @@ const OWN: Partial<Record<Field, readonly StepId[]>> = {
   alsoMoment: ["looks"],
   file: ["cut"],
   silent: ["cut"],
+  asked: ["cut"],
+  credit: ["cut"],
 };
 
 /** What agents write in place of a field, and the field. */
@@ -68,6 +70,13 @@ const MEANT: Record<string, string> = {
   font: "letters",
   fonts: "letters",
   type: "letters",
+  credits: "credit",
+  requests: "asked",
+  wishes: "asked",
+  at: "time",
+  second: "time",
+  wish: "what",
+  reason: "why",
 };
 
 const short = (value: unknown) => {
@@ -180,6 +189,7 @@ const INSIDE: Record<string, readonly string[]> = {
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
   others: ["value", "file"],
+  asked: ["time", "what", "done", "why"],
 };
 
 /** The field that `key` was meant for. */
@@ -263,12 +273,30 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return "What the user should read, in plain words.";
     case "weak":
       return "Second 4 is slow.";
+    case "asked":
+      return ASKED;
+    case "what":
+      return text ? oneLine(text).slice(0, 120) : "Less to read";
+    case "why":
+      return text ? oneLine(text).slice(0, 200) : "Lighter looked like plastic.";
+    case "time":
+      return Number.parseFloat(text ?? "") || 26;
+    case "done":
+      return false;
+    case "credit":
+      return text ? oneLine(text).slice(0, 300) : "Its song, who made it, its licence";
     case "silent":
       return "the user's own words that ask for no sound";
     default:
       return [];
   }
 }
+
+/** What the sheet says of each thing the user asked for. */
+export const ASKED = [
+  { time: 14, what: "Lighter honey", done: false, why: "Lighter looked like plastic." },
+  { time: 26, what: "Less to read", done: true },
+];
 
 const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
 

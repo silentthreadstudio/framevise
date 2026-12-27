@@ -89,6 +89,23 @@ export const SheetRow = SheetValue.extend({
 });
 export type SheetRow = z.infer<typeof SheetRow>;
 
+/** One thing the user asked for after the last round of the film, and what came of it. */
+export const SheetAsked = z
+  .strictObject({
+    /** The second of the film it is about. */
+    time: z.number().nonnegative().optional(),
+    /** What he asked for, in a few words. */
+    what: TextLine.max(120),
+    done: z.boolean(),
+    /** Why it was not done. */
+    why: TextLine.max(200).optional(),
+  })
+  .refine(({ done, why }) => done || why !== undefined, {
+    path: ["why"],
+    message: "is missing: say why it was not done",
+  });
+export type SheetAsked = z.infer<typeof SheetAsked>;
+
 /** The sheet of every step. The engine says which fields and how many answers a step takes. */
 export const Sheet = z.strictObject({
   /** What the user reads first, in plain words; Markdown. */
@@ -116,6 +133,10 @@ export const Sheet = z.strictObject({
   file: FilePath.optional(),
   /** Film: the user's own words that ask for a film without sound. */
   silent: Words.optional(),
+  /** Film, from its second round: what the user asked for, and what came of each. */
+  asked: z.array(SheetAsked).min(1).max(20).optional(),
+  /** Film: the line that has to stand beside the film where it is posted, such as its song's. */
+  credit: TextLine.max(300).optional(),
 });
 export type Sheet = z.infer<typeof Sheet>;
 

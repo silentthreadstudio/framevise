@@ -211,7 +211,8 @@ describe("a finished film", () => {
     await r.host.said("the ending slower please");
     assert.equal((await change("the ending slower")).now.state, "changes");
     assert.deepEqual(await animate(), ["cut", "changes", ""]);
-    assert.equal((await r.show("cut")).shown.round, 2);
+    const asked = [{ what: "Lighter", done: true }];
+    assert.equal((await r.show("cut", { asked })).shown.round, 2);
     await r.decide("cut", { verdict: "approve" });
     assert.equal((await r.client.next({ film: r.dir }))?.step, null);
   });

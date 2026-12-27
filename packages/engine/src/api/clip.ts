@@ -51,6 +51,7 @@ import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { RefusalError } from "../process/index.ts";
 import { heard } from "../steps/heard.ts";
+import type { Making } from "../steps/making.ts";
 import type { Film } from "./films.ts";
 
 export interface Makers {
@@ -83,6 +84,7 @@ function named(film: Film, folder: string, typed: string): string {
 const TAKEN: Record<string, string> = {
   show: "show/ belongs to the Director",
   shown: "shown/ holds what the user was shown",
+  finished: "finished/ holds the film once it has its yes",
   ".fv": ".fv/ is framevise's own",
 };
 
@@ -132,11 +134,14 @@ export function createMakers({
   journal,
   scheduler,
   voice: speaking = {},
+  making,
 }: {
   journal: Journal;
   scheduler: Scheduler;
   /** How the local voice is run. */
   voice?: LocalVoiceOptions | undefined;
+  /** Counts the seconds of the whole film while it is made. */
+  making?: Making | undefined;
 }): Makers {
   const runs = new Map<string, Run>();
 
@@ -228,6 +233,9 @@ export function createMakers({
       open(film, "clip", path);
       const whole: PageFilmInput = { ...input, project: film.dir, composition: page };
       const handle = scheduler.submit({ film: film.slug, kind, input: whole });
+      // Of the whole film, not of a piece of it or a draft to look at.
+      const all = path.startsWith("film/") && from === 0 && !draft;
+      if (all && film.steps?.now().step === "cut") making?.begins(film.slug, handle.id, to);
       return follow(film, handle, async (output) => {
         const { notes, fps } = output as PageFilmOutput;
         const file = filmPath(film.dir, path);
