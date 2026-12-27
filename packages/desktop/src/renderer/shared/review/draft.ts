@@ -3,7 +3,7 @@
  * was on screen when they were made. When the round or the files change, the pick is cleared and the
  * words are kept apart, never sent unless the person puts them back.
  */
-import type { Box, FormatId, RoomFilmResponse, RoomNoteRequest } from "@framevise/spec";
+import type { Box, FormatId, NoteAt, RoomFilmResponse, RoomNoteRequest } from "@framevise/spec";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setAside } from "./model.ts";
 
@@ -26,12 +26,22 @@ export interface OpenNote {
   fields: { x: string; y: string; w: string; h: string };
 }
 
+/** A note on an answer or a row of what a new film's step showed. There is one for each. */
+export interface Pin {
+  at: NoteAt;
+  text: string;
+}
+
+export const pinKey = ({ step, answer, row }: NoteAt) =>
+  [step, answer && `answer-${answer}`, row && `row-${row}`].filter(Boolean).join(".");
+
 /** Words written about an earlier version. A region is not carried: it marked another picture. */
 export interface Earlier {
   key: string;
   text: string;
   moment?: string;
   format?: FormatId;
+  at?: NoteAt;
 }
 
 export interface Draft {
@@ -40,6 +50,7 @@ export interface Draft {
   note: string;
   pick?: string;
   notes: DraftNote[];
+  pins?: Pin[];
   open?: OpenNote;
   earlier: Earlier[];
   /** Numbers the earlier words, so a number is never used twice. */
@@ -67,6 +78,7 @@ export function stampOf(detail: RoomFilmResponse, gateId: string): string {
       : []),
     // What counts and is not listed; an engine that says none reads as before.
     ...(submission?.material ? [{ material: submission.material }] : []),
+    ...(submission?.shown ? [{ shown: submission.shown }] : []),
   ]);
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
@@ -84,6 +96,7 @@ export function moveAside(draft: Draft, on: string): Draft {
       format: s.format,
       text: s.text,
     })),
+    ...(draft.pins ?? []).filter((p) => p.text.trim()).map(({ at, text }) => ({ at, text })),
   ];
   const from = draft.next ?? 0;
   return {
@@ -108,6 +121,7 @@ export function settle(stored: unknown, on: string): Draft {
     note: typeof kept.note === "string" ? kept.note : "",
     notes: Array.isArray(kept.notes) ? kept.notes : [],
     earlier: Array.isArray(kept.earlier) ? kept.earlier : [],
+    ...(Array.isArray(kept.pins) ? { pins: kept.pins } : {}),
     next: typeof kept.next === "number" ? kept.next : 0,
   };
   return draft.on === on ? draft : moveAside(draft, on);
@@ -124,6 +138,12 @@ export function putBack(draft: Draft, key: string, time?: number): Draft {
   }
   const note = { key, moment, format, text, ...(time === undefined ? {} : { time }) };
   return { ...draft, earlier, notes: [...draft.notes, note] };
+}
+
+/** Writes on an answer or a row. No words take the note away. */
+export function writePin(draft: Draft, at: NoteAt, text: string): Draft {
+  const others = (draft.pins ?? []).filter((pin) => pinKey(pin.at) !== pinKey(at));
+  return { ...draft, pins: text ? [...others, { at, text }] : others };
 }
 
 export function noteRequest(film: string, draft: DraftNote): RoomNoteRequest {

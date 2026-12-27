@@ -1,7 +1,7 @@
-/** Sends a decision: only on what is still offered, with the still notes first. */
+/** Sends a decision: only on what is still offered, with the notes on it first. */
 import type { Verdict } from "@framevise/spec";
 import type { RoomClient } from "../engine/index.ts";
-import { type Draft, noteRequest, stampOf } from "./draft.ts";
+import { type Draft, noteRequest, pinKey, stampOf } from "./draft.ts";
 
 export class Changed extends Error {
   constructor() {
@@ -16,7 +16,7 @@ export interface Send {
   verdict: Verdict;
   /** What the person decided with; its `on` stamps what they saw. */
   draft: Draft;
-  /** A still note reached the film: it must not be pinned twice. */
+  /** A note reached the film: it must not be pinned twice. */
   sent(key: string): void;
 }
 
@@ -27,6 +27,11 @@ export async function send({ client, film, gateId, verdict, draft, sent }: Send)
   for (const note of draft.notes) {
     await client.note(noteRequest(film, note));
     sent(note.key);
+  }
+  for (const { at, text } of draft.pins ?? []) {
+    if (!text.trim()) continue;
+    await client.note({ film, text: text.trim(), at });
+    sent(pinKey(at));
   }
   const offered = detail.gates.find((g) => g.gate.gate_id === gateId)?.options;
   const pick = offered?.some((o) => o.id === draft.pick) ? draft.pick : undefined;
