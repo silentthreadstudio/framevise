@@ -25,8 +25,7 @@ const AT_WORK: Record<StepId, string> = {
 /** What happens in a new film while nothing waits for him; none while he is asked, or it is done. */
 export function workLine(film: RoomFilmSummary): { words: string; away: boolean } | undefined {
   if (!film.steps || film.gate || film.stage === null) return undefined;
-  // What was asked for is still being made, whoever has gone.
-  if (film.away && !film.job) return { words: "Go on in the chat", away: true };
+  if (film.away) return { words: "Go on in the chat", away: true };
   return { words: AT_WORK[film.stage as StepId], away: false };
 }
 

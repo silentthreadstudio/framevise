@@ -200,7 +200,8 @@ function film(slug: string, title: string, steps: Step[], next?: Step): Film {
     steps: true,
     // Nobody listens to the one whose conversation was closed.
     work: {
-      ...{ director: slug === "asked" ? "away" : "working", idea: IDEA },
+      ...(slug === "asked" ? { director: "away", away: true } : { director: "working" }),
+      idea: IDEA,
       ...{ helpers: [], files: [] },
     },
   });

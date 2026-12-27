@@ -58,6 +58,7 @@ const summary = ({ slug, title, answer }: Film) => ({
     })),
   },
   steps: true,
+  ...(answer.work?.away ? { away: true } : {}),
 });
 
 const TYPES: Record<string, string> = {

@@ -530,7 +530,7 @@ describe("what is watched", () => {
     expect(read(html)).not.toMatch(/\b(beat|gate|stage|submission)\b/i);
     expect(read(wait("moment"))).toContain("The big moment comes here");
     // A plan he brought has no sketch: nothing is made up for it.
-    const bare = wait("looks", { director: "away" }, false);
+    const bare = wait("looks", { director: "away", away: true }, false);
     expect(read(bare)).toContain("Nobody works on it now. Go on in the chat.");
     expect(bare).not.toContain("<img");
   });
@@ -565,6 +565,14 @@ describe("what is watched", () => {
     );
     expect(making({})).not.toContain("ready");
     expect(making({})).not.toMatch(trade);
+    // Whoever was called back is named, though the Director's turn is over and he hears nothing.
+    const since = "2026-12-20T19:42:10.000Z";
+    const helper = { agent: "fv-animator", task: "Second 7 again", since, state: "working" };
+    const again = making({ director: "away", helpers: [helper] });
+    expect(again).toContain("Your film is being made");
+    expect(again).toContain("At work now The animator Second 7 again");
+    const nobody = making({ director: "resting", away: true });
+    expect(nobody).toContain("Nobody works on your film now Go on in the chat.");
   });
 
   test("after the last yes it takes notes and a change, and no second yes", () => {

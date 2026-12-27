@@ -3,7 +3,7 @@ import type { RoomWork } from "@framevise/spec";
 import { atWork, teamName } from "./explore/things.ts";
 
 export function AtWork({ work }: { work: RoomWork | undefined }) {
-  const helpers = atWork(work?.helpers);
+  const helpers = work?.away ? [] : atWork(work?.helpers);
   return (
     <section aria-labelledby="at-work-now">
       <h2 id="at-work-now" className="side-name">
@@ -17,12 +17,12 @@ export function AtWork({ work }: { work: RoomWork | undefined }) {
           </li>
         ))}
         {helpers.length === 0 &&
-          (work?.director === "working" ? (
+          (work?.away ? (
+            <li data-nobody="">Nobody works on it now. Go on in the chat.</li>
+          ) : (
             <li>
               <b>The Director</b>
             </li>
-          ) : (
-            <li data-nobody="">Nobody works on it now. Go on in the chat.</li>
           ))}
       </ul>
     </section>

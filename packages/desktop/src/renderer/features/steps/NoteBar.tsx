@@ -437,7 +437,8 @@ function useSaid(bar: BarState, { notes, work }: RoomFilmResponse) {
   const { sent } = bar;
   const mine = notes.find(({ id }) => id === sent?.note);
   const heard = Boolean(mine?.read);
-  const alone = Boolean(mine) && !heard && work?.director === "away";
+  // A helper that comes back wakes the Director, and he reads it then.
+  const alone = Boolean(mine) && !heard && work?.away === true && work.director === "away";
   const [over, setOver] = useState<string>();
   const now = sent && `${sent.note ?? "answer"} ${heard}`;
   useEffect(() => {

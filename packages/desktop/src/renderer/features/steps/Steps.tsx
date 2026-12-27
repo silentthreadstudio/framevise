@@ -244,7 +244,7 @@ export function StepView(props: StepViewProps) {
       ) : (
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
           <p>
-            {open && detail.work?.director === "away"
+            {open && detail.work?.away
               ? "Nobody works on it now. Go on in the chat."
               : "It is being made, and opens here by itself once there is something to see."}
           </p>

@@ -207,7 +207,7 @@ export function Plan(
   }, [round, status]);
 
   const drawn = moments.filter(({ file }) => there(file)).length;
-  const away = work?.director === "away";
+  const away = work?.away === true;
   const changed = useMemo(
     () =>
       new Set(

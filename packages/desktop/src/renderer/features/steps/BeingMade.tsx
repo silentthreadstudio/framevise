@@ -9,6 +9,8 @@ import type { Source } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
 import { type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
+import { AtWork } from "./AtWork.tsx";
+import { atWork } from "./explore/things.ts";
 import { filmItem } from "./Film.tsx";
 import { SkipToAnswer } from "./Intent.tsx";
 import { spotOf } from "./model.ts";
@@ -42,7 +44,7 @@ export function BeingMade(props: StepViewProps & { pen: Pen }) {
     ...{ notes: last ? mine : [], inView: () => true, chosen: undefined },
   });
   const shape = ratioOf(seen);
-  const idle = work?.director === "away" && !work.making;
+  const idle = work?.away === true;
   return (
     <main className={seen ? "step-page two" : "step-page"}>
       <div className="pane judge">
@@ -52,6 +54,7 @@ export function BeingMade(props: StepViewProps & { pen: Pen }) {
           {idle ? "Nobody works on your film now" : "Your film is being made"}
         </h1>
         <Progress of={work?.making} idle={idle} />
+        {!idle && atWork(work?.helpers).length > 0 && <AtWork work={work} />}
         {!idle && <h2>Until then</h2>}
         <Button className="judge-go" onClick={() => onOpen(null)}>
           <Icon name="films" />

@@ -68,7 +68,7 @@ describe("the bar's words", () => {
     expect(filmLine(at("explore"))).toBe("The team is looking");
     expect(filmLine(at("plan"))).toBe("The plan is being drawn");
     expect(filmLine(at("plan", { away: true }))).toBe("Go on in the chat");
-    expect(filmLine(at("cut", { away: true, ...rendering(0.4) }))).toBe("The film is being made");
+    expect(filmLine(at("cut", rendering(0.4)))).toBe("The film is being made");
     const html = bar([at("cut", rendering(0.4))], "kite.cut");
     expect(html.match(/<\/span>The film is being made</g)).toHaveLength(1);
     expect(html).not.toContain("Rendering");

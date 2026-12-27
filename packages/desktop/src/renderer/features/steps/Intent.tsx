@@ -258,8 +258,8 @@ export function Making(props: StepViewProps) {
             {words}
           </h1>
         </div>
-        <p className="at-work" role="status" data-away={work?.director === "away" ? "" : undefined}>
-          {work?.director === "away"
+        <p className="at-work" role="status" data-away={work?.away ? "" : undefined}>
+          {work?.away
             ? "Nobody works on it now. Go on in the chat."
             : `The Director is ${items.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
         </p>
