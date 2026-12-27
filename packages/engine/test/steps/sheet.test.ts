@@ -117,14 +117,19 @@ describe("a sheet that cannot be shown", () => {
   });
 });
 
-test("the film is shown with its sound, or with the user's own words for none", async () => {
+test("the film is shown in full size and with its sound, or with the user's own words for none", async () => {
   for (const step of ["intent", "explore", "plan", "looks", "moment"] as const) {
     await r.through(step);
   }
-  r.clip("film/film.mp4", false);
+  r.clip("film/film.mp4", true, 540);
   const film = { film: r.dir, step: "cut" } as const;
   const sheet = { say: "The film.", file: "film/film.mp4" };
   r.put("show/cut.json", JSON.stringify(sheet));
+  assert.match(
+    await refusal(r.client.stepShow(film)),
+    /is a draft: 540 .* 1080\..* framevise clip <its page> film\/film\.mp4 --from 0 --to 1 --sound/,
+  );
+  r.clip("film/film.mp4", false, 1080);
   assert.match(await refusal(r.client.stepShow(film)), /has no sound/);
   r.put("show/cut.json", JSON.stringify({ ...sheet, silent: "no sound please" }));
   assert.match(await refusal(r.client.stepShow(film)), /never wrote the words in "silent"/);

@@ -213,12 +213,11 @@ test("the big moment and the film are shown with what was measured, or refused",
   assert.match(await refusal(show("cut")), /film\/film\.mp4 is not there/);
   r.put("film/x", "");
   const film = join(r.dir, "film/film.mp4");
-  const red = ["-f", "lavfi", "-i", "color=c=red:s=64x64:r=30:d=6"];
+  const red = ["-f", "lavfi", "-i", "color=c=red:s=1080x1080:r=30:d=6"];
   ffmpeg([...red, "-f", "lavfi", "-i", "anullsrc=d=6", "-c:a", "aac", film]);
   assert.match(await refusal(show("cut")), /has no sound to hear/);
   const tone = "aevalsrc='0.3*sin(2*PI*440*t)*(lt(t,1)+gt(t,4))':d=6";
   ffmpeg([...red, "-f", "lavfi", "-i", tone, "-c:a", "aac", film]);
   const said = (await show("cut")).notes.join("\n");
   assert.match(said, /film\.mp4: silent from second 1 to 4/);
-  assert.match(said, /it is a draft/);
 });

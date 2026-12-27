@@ -76,9 +76,9 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     writeFileSync(join(dir, path), data);
   };
   /** A clip of one second, with sound or without. */
-  const clip = (path: string, sound = true) => {
+  const clip = (path: string, sound = true, size = 64) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
-    const input = ["-f", "lavfi", "-i", "color=c=red:s=64x64:r=30:d=1"];
+    const input = ["-f", "lavfi", "-i", `color=c=red:s=${size}x${size}:r=30:d=1`];
     const tone = sound ? ["-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"] : [];
     execFileSync("ffmpeg", ["-v", "error", "-y", ...input, ...tone, join(dir, path)]);
   };
@@ -128,7 +128,7 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
       if (file?.endsWith(".mp4")) clip(file);
     }
     if (step === "plan") put("plan.md", PLAN);
-    if (step === "cut") clip("film/film.mp4");
+    if (step === "cut") clip("film/film.mp4", true, 1080);
     put(`show/${step}.json`, JSON.stringify(made));
   };
   const show = (step: StepId, over?: Json) => {

@@ -288,15 +288,19 @@ export function openStepsFilm(options: StepsFilmOptions): {
       }
       const { shown, notes } = await copied(step, sheet);
       const film = shown.media.find((m) => m.path === shown.sheet.file);
+      // The yes to it ends the film, at the size it was shown in.
+      if (step === "cut" && film?.w !== undefined && film.w < wide()) {
+        const sound = film.sound ? " --sound <its sound>" : "";
+        throw refuse(
+          `${sheet.file} is a draft: ${film.w} pixels wide, and the film is ${wide()}. The yes to it ends the ` +
+            "film, so let a helper make it in full size, by the same command without --draft: " +
+            `framevise clip <its page> ${sheet.file} --from 0 --to ${film.seconds}${sound}`,
+        );
+      }
       if (step === "cut" && film?.sound === false && sheet.silent === undefined) {
         throw refuse(
           `${sheet.file} has no sound to hear. Make the film with its sound. If the user wants it silent, ` +
             'write their words: "silent": "…"',
-        );
-      }
-      if (film?.w !== undefined && film.w < wide()) {
-        notes.push(
-          `${sheet.file}: it is a draft, half the film's size. The last yes needs it made without --draft.`,
         );
       }
       if (step === "intent") nameFilm(sheet);
