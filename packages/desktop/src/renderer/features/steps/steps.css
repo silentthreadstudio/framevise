@@ -397,8 +397,9 @@
 .plan-head {
   position: sticky;
   top: var(--bar-height);
-  z-index: 1;
-  padding: var(--space-2) 0;
+  z-index: 2;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-2);
   border-bottom: 2px solid var(--ink-2);
   background: var(--paper);
   color: var(--ink-2);
