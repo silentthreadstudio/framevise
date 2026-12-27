@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 const PACKAGES = join(import.meta.dirname, "../../packages");
 const { scenesOf } = (await import(
-  join(PACKAGES, "desktop/src/renderer/features/screening/scenes.ts")
+  join(PACKAGES, "desktop/src/renderer/shared/player/scenes.ts")
 )) as { scenesOf(text: string, fps: number): { from: number; dur: number }[] };
 const { beatSpans } = (await import(join(PACKAGES, "engine/src/media/assemble.ts"))) as {
   beatSpans(beats: { dur: number }[], fps: number): { from: number; count: number }[];

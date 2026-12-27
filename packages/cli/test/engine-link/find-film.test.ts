@@ -79,12 +79,17 @@ test("a folder name is escaped, and one the CLI would refuse is left out", () =>
     assert.ok(!said.includes("\u202e"), said);
   }));
 
-for (const command of ["next", "status"]) {
-  test(`${command} beside a film names it and starts no engine`, () =>
-    withRig(async ({ root, home }) => {
-      const run = await framevise([command, "--json"], join(root, "films"), home);
-      assert.equal(run.code, 2, run.stdout);
-      assert.match((run.json as { message: string }).message, /--film=toy/);
-      assert.equal(existsSync(enginePaths(home).lock), false);
-    }));
-}
+test("status beside a film names it and starts no engine", () =>
+  withRig(async ({ root, home }) => {
+    const run = await framevise(["status", "--json"], join(root, "films"), home);
+    assert.equal(run.code, 2, run.stdout);
+    assert.match((run.json as { message: string }).message, /--film=toy/);
+    assert.equal(existsSync(enginePaths(home).lock), false);
+  }));
+
+test("next beside an earlier film asks the engine for the last one worked on, and names it", () =>
+  withRig(async ({ root, home }) => {
+    const run = await framevise(["next", "--json"], join(root, "films"), home);
+    assert.equal(run.code, 2, run.stdout);
+    assert.match((run.json as { message: string }).message, /--film=toy/);
+  }));

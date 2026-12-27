@@ -63,7 +63,7 @@ function made(slug: string, durs: Record<string, number>, fps: 30 | 60 = 30) {
   });
   const { dir } = newFilm(
     { slug, root: tmp.dir, idea: "count", format: FORMAT },
-    { journal, films, home, log },
+    { journal, films, home, log, earlier: true },
   );
   const put = (path: string, value: string | object) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
