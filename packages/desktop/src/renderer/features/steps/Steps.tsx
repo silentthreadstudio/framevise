@@ -34,7 +34,7 @@ import { formatName, stepName, words } from "../../shared/words.ts";
 import { Choices } from "./Choices.tsx";
 import { Found } from "./Found.tsx";
 import { type Files, fileOf } from "./files.ts";
-import { answered, isWatched, nextStep, question, spotOf, stepOf } from "./model.ts";
+import { answered, isWatched, nextStep, question, spotOf, stepOf, written } from "./model.ts";
 import type { Pens } from "./Pencil.tsx";
 import { PlanPage } from "./PlanPage.tsx";
 import { REPLY_ID, Reply, Said } from "./Reply.tsx";
@@ -171,6 +171,11 @@ function Step(props: StepViewProps & { row: RoomGate }) {
   const rows = table?.rows ?? [];
 
   const [draft, update] = useDraft(gateId, stamp);
+  /** The film has its last yes. A change still opens it again, until something new is shown. */
+  const finished = step === "cut" && detail.stage === null && decision?.verdict === "approve";
+  const writing = pending || finished;
+  const [asking, setAsking] = useState(false);
+  const reopening = finished && (asking || draft.note !== "" || written(draft) > 0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [fresh, setFresh] = useState(false);
@@ -211,6 +216,7 @@ function Step(props: StepViewProps & { row: RoomGate }) {
           })),
       });
       setFresh(true);
+      setAsking(false);
       // The step may already read as answered, which moved the words aside.
       update(({ pick: _, ...d }) => ({
         ...d,
@@ -304,7 +310,13 @@ function Step(props: StepViewProps & { row: RoomGate }) {
         <header className="step-head">
           {round !== undefined && round > 1 && <p className="step-round">Round {round}</p>}
           <h1 ref={heading} tabIndex={-1} dir="auto">
-            {shown ? question(step, sheet) : decision ? answered(decision) : STEP_NAMES[step]}
+            {finished
+              ? "The film is finished"
+              : shown
+                ? question(step, sheet)
+                : decision
+                  ? answered(decision)
+                  : STEP_NAMES[step]}
           </h1>
           {asked && (
             <Before note={asked.note}>
@@ -353,8 +365,8 @@ function Step(props: StepViewProps & { row: RoomGate }) {
             earlier={earlier}
             picked={pick}
             onPick={pending ? (id) => update((d) => ({ ...d, pick: id })) : undefined}
-            marks={pending ? (draft.marks ?? []) : []}
-            onMark={pending ? (mark) => update((d) => writeMark(d, mark)) : undefined}
+            marks={writing ? (draft.marks ?? []) : []}
+            onMark={writing ? (mark) => update((d) => writeMark(d, mark)) : undefined}
             notes={mine}
             foot={slot}
           />
@@ -379,7 +391,7 @@ function Step(props: StepViewProps & { row: RoomGate }) {
       </main>
       <div className="step-foot" ref={foot}>
         {watched && <div ref={setSlot} />}
-        {pending && (
+        {(pending || reopening) && (
           <Reply
             step={step}
             sheet={sheet}
@@ -392,9 +404,10 @@ function Step(props: StepViewProps & { row: RoomGate }) {
             sending={sending}
             error={error}
             onSend={answer}
+            {...(finished ? { finished: { asked: asking, onLeave: () => setAsking(false) } } : {})}
           />
         )}
-        {decision && (
+        {decision && !reopening && (
           <Said
             decision={decision}
             picked={picked}
@@ -402,6 +415,7 @@ function Step(props: StepViewProps & { row: RoomGate }) {
             place={(note) => place(note.where)}
             fresh={fresh}
           >
+            {finished && <Button onClick={() => setAsking(true)}>Change this</Button>}
             <Onward {...props} sheet={sheet} verdict={decision.verdict} />
           </Said>
         )}
@@ -461,14 +475,11 @@ function Onward(props: StepViewProps & { verdict: Verdict; sheet: Sheet }) {
   const [other] = waiting;
   return (
     <>
-      {(detail.stage === step || detail.stage === (after ?? null)) && (
-        <p>
-          {verdict === "changes"
-            ? "The Director is changing it. The new version opens here."
-            : after
-              ? `The Director goes on with ${STEP_NAMES[after]}.`
-              : "The film is finished."}
-        </p>
+      {verdict === "changes" && detail.stage === step && (
+        <p>The Director is changing it. The new version opens here.</p>
+      )}
+      {verdict === "approve" && after && [step, after].includes(detail.stage as StepId) && (
+        <p>The Director goes on with {STEP_NAMES[after]}.</p>
       )}
       {other && (
         <Button onClick={() => onOpen(other.gateId)}>

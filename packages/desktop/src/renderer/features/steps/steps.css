@@ -951,6 +951,10 @@
   background: var(--key);
 }
 
+.marks .note-time {
+  flex: none;
+}
+
 .mark-text {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

@@ -211,7 +211,14 @@ module.exports = async ({ app, win }) => {
   await key("ArrowRight", undefined, true);
   await key("n", "n");
   await type("Too still.");
+  // Without the mouse: a place, moved to the right by an arrow key.
+  await key("Tab");
+  await key("Tab");
+  await key("Enter");
+  await key("ArrowRight");
+  await picture("moment-keyboard-1200", 1200);
   await key("Escape");
+  await until("document.activeElement.matches('.watch')", "Escape gives the keys back");
   await both("moment-noted");
   await key("x", "x");
   await until("document.querySelectorAll('.choice[data-now]').length === 1", "one alone");
@@ -228,7 +235,7 @@ module.exports = async ({ app, win }) => {
       "The user picked cut: At once",
       "The user's words: The first one, with the light of the second.",
       "Note on slow: Like a sunrise, at second 2.1, at the place 320, 180, 320 wide and 180 high, in pixels of the picture: The light should start lower, here.",
-      "Note on cut: At once, at second 1: Too still.",
+      "Note on cut: At once, at second 1, at the place 480, 252, 384 wide and 216 high, in pixels of the picture: Too still.",
     ],
     "the big moment, as the Director hears it",
   );
@@ -297,7 +304,7 @@ module.exports = async ({ app, win }) => {
     (await heard("whole")).map((line) => line.replace("Note on at", "Note at")),
     [
       "Film: change this, in the app.",
-      "Note at second 8.067, at the place 640, 180, 320 wide and 180 high, in pixels of the picture: Warmer, less white.",
+      "Note at second 8.067, at the place 960, 270, 480 wide and 270 high, in pixels of the picture: Warmer, less white.",
     ],
     "the film, as the Director hears it",
   );
@@ -308,6 +315,36 @@ module.exports = async ({ app, win }) => {
   await opened("post", "cut");
   await both("film-tall");
   await send("yes");
+  same(await heard("post"), ["Film: yes, in the app."], "the last yes");
+  await both("film-finished");
+
+  // After the last yes he still marks a place, and only a change can be sent.
+  await expect(
+    "!document.querySelector('.reply-yes') && document.querySelector('.reply').textContent.includes('Change this')",
+    "a change, and no second yes",
+  );
+  const finished = await box(".film-frame[data-now] .frame");
+  await key("ArrowRight", undefined, true);
+  await drag(spot(finished, 0.25, 0.25), spot(finished, 0.75, 0.5));
+  await until("document.activeElement.matches('.note-field textarea')", "a note after the yes");
+  await type("One more thing: this is too dark.");
+  await key("Enter");
+  await expect("!document.querySelector('.reply-yes')", "still no second yes");
+  await both("film-reopen");
+  await js("document.querySelector('.reply-change').click()");
+  await until("document.querySelector('#said')?.textContent.includes('Change')", "the change sent");
+  same(
+    (await heard("post")).map((line) => line.replace("Note on at", "Note at")),
+    [
+      "Film: change this, in the app.",
+      "Note at second 1, at the place 270, 480, 540 wide and 480 high, in pixels of the picture: One more thing: this is too dark.",
+    ],
+    "a change to a finished film, as the Director hears it",
+  );
+  await make("finish");
+  await until("document.querySelector('.reply-yes')", "the new round can have its yes");
+  await send("yes");
+  await make("second-version");
   await js("document.querySelector('.films-button').click()");
   await until("document.body.innerText.includes('Version 2 of Bread, the post')", "the version");
   same(

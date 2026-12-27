@@ -144,16 +144,14 @@ export function Watch(props: WatchProps) {
   /** The note under his pencil. It joins the others with its first letter. */
   const [open, setOpen] = useState<{ mark: Mark; second: number | undefined }>();
   const all = [
-    ...props.marks.map((mark) => ({ mark, round, reply: undefined })),
+    ...props.marks.map((mark) => ({ mark, round, own: true, reply: undefined })),
     ...(open && !props.marks.some(({ key }) => key === open.mark.key)
-      ? [{ mark: open.mark, round, reply: undefined }]
+      ? [{ mark: open.mark, round, own: true, reply: undefined }]
       : []),
-    ...(onMark
-      ? props.notes.filter(({ where }) => (where.at?.round ?? round) !== round)
-      : props.notes
-    ).map((note) => ({
+    ...props.notes.map((note) => ({
       mark: { key: note.id, text: note.text, ...note.where, at: note.where.at ?? { step } },
       round: note.where.at?.round ?? round,
+      own: false,
       reply: note.reply,
     })),
   ];
@@ -206,7 +204,8 @@ export function Watch(props: WatchProps) {
   };
   const reopen = (mark: Mark, item: Item) => {
     go(mark, item);
-    if (onMark && item.round === round) setOpen({ mark, second: mark.time ?? secondOf(item) });
+    if (onMark && props.marks.some(({ key }) => key === mark.key))
+      setOpen({ mark, second: mark.time ?? secondOf(item) });
   };
   const done = (back: boolean) => {
     setOpen(undefined);
@@ -409,7 +408,12 @@ export function Watch(props: WatchProps) {
     <NoteList
       notes={order
         .filter((one) => one.item.key === item.key && one.mark.text.trim())
-        .map(({ mark, reply }): Listed => ({ mark, reply, number: numberOf.get(mark.key) ?? 1 }))}
+        .map(
+          ({ mark, own, reply }): Listed => ({
+            ...{ mark, own, reply },
+            number: numberOf.get(mark.key) ?? 1,
+          }),
+        )}
       onOpen={(mark) => reopen(mark, item)}
       {...(onMark && item.round === round
         ? { onRemove: (mark: Mark) => onMark({ ...mark, text: "" }) }

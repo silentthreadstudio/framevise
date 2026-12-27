@@ -345,6 +345,21 @@ describe("what is watched", () => {
     expect(html).not.toMatch(trade);
     expect(read(page("plan.cut", watched("cut", sheet)))).not.toContain("Round 1");
   });
+
+  test("after the last yes it takes notes and a change, and no second yes", () => {
+    const detail = watched("cut", { say: "The whole film.", file: "film.mp4" });
+    const at = detail.gates.length - 1;
+    const row = detail.gates[at] as RoomGate;
+    const { gate_id, stage } = row.gate;
+    const decision: Decision = { verdict: "approve", at: "2026-12-20T19:42:10.000Z", from: "app" };
+    detail.gates[at] = { ...row, gate: { gate_id, stage, status: "decided", decision } };
+    detail.stage = null;
+    const html = page("plan.cut", detail);
+    expect(read(html)).toContain("The film is finished");
+    expect(read(html)).toMatch(/You said yes in the app .* Change this/);
+    expect(read(html)).toContain("Or drag on the picture to mark a place.");
+    expect(html).not.toContain("reply-yes");
+  });
 });
 
 describe("notes on an answer or a row", () => {

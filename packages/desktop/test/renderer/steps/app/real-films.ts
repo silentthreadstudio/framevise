@@ -206,25 +206,29 @@ const make: Record<string, () => Promise<unknown>> = {
   film: async () => {
     const one = await upright("whole", "Thirty Hours", 1280, 720);
     await one.decide("looks", { verdict: "approve", pick: "warm" });
-    one.clip("film/film.mp4", { ...FILM, w: 1280, h: 720, light: [8, 0] });
+    one.clip("film/film.mp4", { ...FILM, w: 1920, h: 1080, light: [8, 0] });
     await one.show("cut", cut());
     await one.note({
       text: "The light comes too hard here.",
       at: { step: "cut" },
       time: 8.1,
-      region: { x: 420, y: 100, w: 440, h: 400 },
+      region: { x: 630, y: 150, w: 660, h: 600 },
     });
     await one.decide("cut", { verdict: "changes", note: "Almost. The crust needs more time." });
-    one.clip("film/film.mp4", { ...FILM, w: 1280, h: 720, light: [8, 1.5] });
+    one.clip("film/film.mp4", { ...FILM, w: 1920, h: 1080, light: [8, 1.5] });
     await one.show("cut", cut({ say: "The crust now takes a second and a half to light up." }));
   },
   // An upright film that is finished, and its second version.
   versions: async () => {
     const one = await upright("post", "Bread, the post", 720, 1280);
     await one.decide("looks", { verdict: "approve", pick: "warm" });
-    one.clip("film/film.mp4", { ...FILM, w: 720, h: 1280, light: [8, 1] });
+    one.clip("film/film.mp4", { ...FILM, w: 1080, h: 1920, light: [8, 1] });
     await one.show("cut", cut());
-    await film("post-2").begin("post");
   },
+  // What came of a change to the finished film, and then a second version of it.
+  finish: async () => {
+    await film("post").show("cut", cut({ say: "The first second is lighter now." }));
+  },
+  "second-version": () => film("post-2").begin("post"),
 };
 await make[what]?.();

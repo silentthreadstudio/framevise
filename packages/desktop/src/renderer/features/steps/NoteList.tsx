@@ -6,6 +6,8 @@ import { moment } from "../../shared/words.ts";
 export interface Listed {
   mark: Mark;
   number: number;
+  /** Written and not sent: it can still be taken away. */
+  own: boolean;
   /** What the Director says he did about it. */
   reply?: string | undefined;
 }
@@ -20,7 +22,7 @@ export function NoteList(props: {
   if (notes.length === 0) return null;
   return (
     <ol className="marks" aria-label="Your notes">
-      {notes.map(({ mark, number, reply }) => (
+      {notes.map(({ mark, number, own, reply }) => (
         <li key={mark.key}>
           <button type="button" className="mark-line" onClick={() => onOpen(mark)}>
             <span className="badge">{number}</span>
@@ -29,7 +31,7 @@ export function NoteList(props: {
               {mark.text}
             </span>
           </button>
-          {onRemove && (
+          {own && onRemove && (
             <Button variant="quiet" className="mark-remove" onClick={() => onRemove(mark)}>
               Remove<span className="sr-only"> note {number}</span>
             </Button>

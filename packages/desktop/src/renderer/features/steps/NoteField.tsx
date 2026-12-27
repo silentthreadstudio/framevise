@@ -77,6 +77,12 @@ export function NoteField(props: {
       popover="manual"
       className="note-field"
       style={{ positionAnchor: ANCHOR }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onDone(true);
+      }}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget)) return;
         // Another app came to the front: he will come back to his words.
@@ -94,9 +100,8 @@ export function NoteField(props: {
         onChange={(event) => onWrite({ ...mark, text: event.target.value })}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape" || (event.key === "Enter" && !event.shiftKey)) {
+          if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
-            event.stopPropagation();
             onDone(true);
           }
         }}
