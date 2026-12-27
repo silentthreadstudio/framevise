@@ -17,6 +17,8 @@ export const WHOLE = 1.25;
 const NEAR = 4;
 const FAR = 0.2;
 const GO_MS = 360;
+/** What stays free around what is shown whole. */
+const EDGE = 32;
 
 export interface Eye {
   now(): View;
@@ -93,11 +95,10 @@ export function zoomed({ x, y, z }: View, by: number, px: number, py: number): V
 
 /** The view that shows `box` whole in a part of `w` by `h`, never nearer than `most`. */
 export function fit(box: Box, w: number, h: number, most = WHOLE): View {
-  const edge = 32;
-  const z = near(Math.min(most, (w - 2 * edge) / box.w, (h - 2 * edge) / box.h));
+  const z = near(Math.min(most, (w - 2 * EDGE) / box.w, (h - 2 * EDGE) / box.h));
   return {
     x: (w - box.w * z) / 2 - box.x * z,
-    y: Math.max(edge, (h - box.h * z) / 2) - box.y * z,
+    y: Math.max(EDGE, (h - box.h * z) / 2) - box.y * z,
     z,
   };
 }
@@ -112,7 +113,7 @@ export const READS = WHOLE / 2;
 export function opening(all: Box, w: number, h: number, first: number): View {
   const corner = { x: 0, y: 0, z: Math.min(WHOLE, Math.max(1, w / first)) };
   const { z } = fit(all, w, h, corner.z);
-  return z < READS ? corner : { ...corner, z };
+  return z < READS ? corner : { x: EDGE - all.x * z, y: EDGE - all.y * z, z };
 }
 
 /** Moves `view` just as far as `box` needs to be seen. */
