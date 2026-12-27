@@ -2,6 +2,8 @@
  * `framevise cues build`: the route that writes `cues.json`, the cue table the film's files give.
  * It also writes each scene's own times into its folder as `times.js`, which the scene's page loads
  * with a plain script tag: a page reads only its own folder. A submit holds them to the film's.
+ * A page that several scenes share gets one with every scene's times, counted as it counts: in the
+ * film's seconds.
  * A look is a copy of a scene's folder, so a render of it writes the same files there (`timeLooks`).
  * No step limits it and it starts no job. The film is untrusted: its beat files and words are held
  * to a size before they are read, and its names to a length before it is validated, which repeats
@@ -40,6 +42,7 @@ import {
   toFrame,
 } from "../cues/index.ts";
 import { codeOf, filmPath } from "../film/confine.ts";
+import { drawnPart, parts } from "../film/picture.ts";
 import { type FilmFolder, readFilm, readFilmFile, readFilmJson } from "../film/read.ts";
 import { ASSEMBLE_KIND } from "../jobs/assemble.ts";
 import { HYPERFRAMES_KIND } from "../jobs/hyperframes.ts";
@@ -59,6 +62,10 @@ const OURS = "// Written by `framevise cues build`";
 const TIMES_HEADER =
   `${OURS}: never edit it. Change beat.json or film.json, then run it again.\n` +
   "// Seconds from the start of this scene, for each format.\n";
+const SHARED_HEADER = TIMES_HEADER.replace(
+  "// Seconds from the start of this scene, for each format.",
+  "// Seconds from the start of the film, for each format and scene.",
+);
 /** The most the beat files, the words and the takes may hold together. The hash map's hold under 200 kB. */
 const CUE_INPUT_MAX_BYTES = 4 * 2 ** 20;
 
@@ -323,7 +330,8 @@ function resolveFilm(dir: string) {
   listedVoice(film);
   const { table, issues } = buildCues({ film, beats, words, takes });
   if (issues.length > 0) throw unresolved(issues);
-  const scenes = sceneTimes(film, beats, takes, table);
+  const own = sceneTimes(film, beats, takes, table);
+  const scenes = [...own, ...sharedTimes(root, film, own)];
   const drawn = takeFiles(film, takes);
   // Placed here too, so a film past the engine's caps is refused before anything is written.
   const sounded = takeSoundCues(film, beats, takes);
@@ -408,10 +416,12 @@ function sceneTimes(
     const beat = beats[ref.id];
     const cues = own.get(ref.id) ?? [];
     // Rounded down: a page asks `t >= time` at the frame itself, which a value rounded up misses.
-    const local = (frame: number) =>
-      Math.floor(((frame - (spans[i]?.from ?? 0)) * 1e6) / film.fps) / 1e6;
+    const from = spans[i]?.from ?? 0;
+    const since = (frame: number, start: number) =>
+      Math.floor(((frame - start) * 1e6) / film.fps) / 1e6;
     /** A text's time in a format; 0, with an issue, when it names nothing. */
-    const textTime = (time: CueTime, format: FormatId, path: string): number => {
+    const textTime = (time: CueTime, format: FormatId, path: string, start: number): number => {
+      const local = (frame: number) => since(frame, start);
       if ("t" in time) return local(toFrame(began + time.t, film.fps));
       const event = events.within?.(ref.id, time.mark);
       if (event && "t" in event) return local(toFrame(event.t + (time.offset ?? 0), film.fps));
@@ -427,8 +437,9 @@ function sceneTimes(
       const t = (found.formats?.[format] ?? found.t) + (time.offset ?? 0);
       return local(toFrame(t, film.fps));
     };
-    const times = (format: FormatId) => {
-      const at = (cue: CueTable["cues"][number]) => local(cue.frames[format] ?? 0);
+    const times = (format: FormatId, inFilm = false) => {
+      const own = inFilm ? 0 : from;
+      const at = (cue: CueTable["cues"][number]) => since(cue.frames[format] ?? 0, own);
       const of = (kind: "trigger" | "cue" | "sfx") => cues.filter((c) => c.kind === kind);
       // Added to in place: a list copied for each item takes the square of its length.
       const lists = new Map<string, number | number[]>();
@@ -440,13 +451,14 @@ function sceneTimes(
       }
       const texts = new Map<string, { on: number; off: number }[]>();
       for (const [n, text] of (beat?.text ?? []).entries()) {
-        const on = textTime(text.on, format, `/text/${n}/on`);
-        const off = textTime(text.off, format, `/text/${n}/off`);
+        const on = textTime(text.on, format, `/text/${n}/on`, own);
+        const off = textTime(text.off, format, `/text/${n}/off`, own);
         const shown = texts.get(text.id);
         if (shown) shown.push({ on, off });
         else texts.set(text.id, [{ on, off }]);
       }
       return {
+        ...(inFilm ? { from: since(from, 0) } : {}),
         dur: ref.dur,
         triggers: Object.fromEntries(of("trigger").map((c) => [c.name, at(c)])),
         cues: Object.fromEntries(lists),
@@ -460,10 +472,30 @@ function sceneTimes(
       path: beatFile(ref).replace(/beat\.json$/, TIMES),
       text: `${TIMES_HEADER}window.TIMES = {\n${lines.join("")}};\n`,
       timed: cues.length > 0 || (beat?.text?.length ?? 0) > 0,
+      inFilm: (format: FormatId) => times(format, true),
     };
   });
   if (issues.length > 0) throw unresolved(issues);
   return scenes;
+}
+
+/** The `times.js` beside each page that scenes share: every scene of the film, in its seconds. */
+function sharedTimes(root: string, film: BeatFilm, scenes: ReturnType<typeof sceneTimes>) {
+  const shared = parts(film)
+    .map((part) => drawnPart(root, film, part))
+    .flatMap((part) => (part.ofFilm ? Object.values(part.roots).map((page) => dirname(page)) : []));
+  if (shared.length === 0) return [];
+  const lines = (Object.keys(film.formats) as FormatId[]).map((format) => {
+    const each = scenes.map(
+      ({ id, inFilm }) => `    ${JSON.stringify(id)}: ${JSON.stringify(inFilm(format))},\n`,
+    );
+    return `  ${JSON.stringify(format)}: {\n${each.join("")}  },\n`;
+  });
+  const text = `${SHARED_HEADER}window.TIMES = {\n${lines.join("")}};\n`;
+  const timed = scenes.some((s) => s.timed);
+  return [...new Set(shared)].map((folder) => ({
+    ...{ id: "all", path: posix.join(folder, TIMES), text, timed },
+  }));
 }
 
 /** What lies at `path` of the film; undefined when no file is there. A link is refused. */

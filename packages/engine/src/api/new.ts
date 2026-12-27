@@ -12,10 +12,14 @@
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  DEFAULT_HYPERFRAMES_VERSION,
+  DEFAULT_PAGE_VERSION,
   inSteps,
   type NewFilmRequest,
   type NewFilmResponse,
+  type PagesBy,
   type ProcessDefinition,
+  type Runners,
 } from "@framevise/spec";
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
 import { codeOf, filmPath, realTarget } from "../film/confine.ts";
@@ -39,13 +43,23 @@ export interface NewFilmOptions {
   earlier?: boolean | undefined;
 }
 
+/** What draws a new film's pages when nothing is said of it. */
+const PAGES: PagesBy = "own";
+
+/** What a new film pins and the steps it goes, by what draws its pages. */
+const KINDS: Record<PagesBy, { runners: Runners; steps: () => ProcessDefinition }> = {
+  own: { runners: { page: DEFAULT_PAGE_VERSION }, steps: stepsGraph },
+  hyperframes: { runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION }, steps: stageGraph },
+};
+
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function newFilm(
-  { slug, root, idea, format = "9x16", after }: NewFilmRequest,
+  { slug, root, idea, format = "9x16", after, pages = PAGES }: NewFilmRequest,
   { journal, films, home, log, earlier }: NewFilmOptions,
 ): NewFilmResponse {
-  const definition = earlier ? stageGraph() : stepsGraph();
+  const { runners, steps } = KINDS[pages];
+  const definition = earlier ? stageGraph() : steps();
   refuseLongSlug(slug, definition);
   const dir = filmFolder(slug, after === undefined ? root : besideOf(after, films));
   refuseTaken(slug, dir, { journal, films, home });
@@ -59,7 +73,8 @@ export function newFilm(
     throw refuse(`${dir} cannot be made (${String(codeOf(e))})`);
   }
   try {
-    write(dir, "film.json", `${JSON.stringify(skeleton(slug, format, after), null, 2)}\n`);
+    const film = skeleton(slug, format, runners, after);
+    write(dir, "film.json", `${JSON.stringify(film, null, 2)}\n`);
     if (earlier || idea) write(dir, "idea.md", idea ?? "");
     readFilm(dir);
     try {

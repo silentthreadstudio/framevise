@@ -62,7 +62,12 @@ export interface Launch {
   gate: number;
   w: number;
   h: number;
+  /** It films: the pictures come as soon as they are asked for. */
+  films: boolean;
 }
+
+/** Only for a film: Chrome else waits for the screen's next picture before it paints the stage. */
+const UNHELD = ["--disable-frame-rate-limit", "--disable-gpu-vsync"];
 
 /** A started browser. */
 export interface Browser {
@@ -88,7 +93,7 @@ const DRAWING = [
 ];
 
 /** Starts a browser whose every request, to this Mac's own addresses too, goes to the gate. */
-export function launch({ chrome, profile, gate, w, h }: Launch, exec: Exec): Browser {
+export function launch({ chrome, profile, gate, w, h, films }: Launch, exec: Exec): Browser {
   const ended = new AbortController();
   const outer = execSignal();
   const signal = outer ? AbortSignal.any([outer, ended.signal]) : ended.signal;
@@ -109,6 +114,7 @@ export function launch({ chrome, profile, gate, w, h }: Launch, exec: Exec): Bro
     "--disable-default-apps",
     "--disable-sync",
     ...DRAWING,
+    ...(films ? UNHELD : []),
     `--window-size=${w},${h}`,
     "about:blank",
   ];

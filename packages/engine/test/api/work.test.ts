@@ -28,12 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, before, beforeEach, describe, type TestContext } from "node:test";
-import {
-  DEFAULT_HYPERFRAMES_VERSION,
-  DEFAULT_PAGE_VERSION,
-  type RenderResponse,
-  SubmitResponse,
-} from "@framevise/spec";
+import { DEFAULT_HYPERFRAMES_VERSION, type RenderResponse, SubmitResponse } from "@framevise/spec";
 import { buildCueFile } from "../../src/api/cues.ts";
 import { type Film, openFilms } from "../../src/api/films.ts";
 import { JournalBusyError, serve } from "../../src/api/index.ts";
@@ -379,19 +374,6 @@ describe("render styleframes", () => {
       refused("out_of_order", /step look does not allow job kind hyperframes/),
     );
     assert.deepEqual(renders(), []);
-  });
-
-  test("refuses a film whose pages framevise draws, before anything is drawn or written", async () => {
-    const film = makeFilm("own-pages", { extra: { runners: { page: DEFAULT_PAGE_VERSION } } });
-    for (const target of ["styleframes", "b1", "all"]) {
-      await assert.rejects(
-        work().render(film, request(film, target)),
-        refused("validation", /^framevise can check this film's pages but not make its video yet$/),
-      );
-    }
-    assert.deepEqual(renders(), []);
-    assert.deepEqual(journal.jobs("own-pages"), []);
-    assert.equal(existsSync(join(film.dir, ".fv")), false);
   });
 
   test("refuses a moment past its beat, an unknown beat and an unknown format", async () => {

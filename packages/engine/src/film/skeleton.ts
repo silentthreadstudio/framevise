@@ -1,10 +1,5 @@
 /** What a new film's `film.json` holds: its one format, and the skeleton around it. */
-import {
-  DEFAULT_HYPERFRAMES_VERSION,
-  type Format,
-  type FormatId,
-  type WindowedFilm,
-} from "@framevise/spec";
+import type { Format, FormatId, Runners, WindowedFilm } from "@framevise/spec";
 
 /**
  * What a new film declares for its format, and the file its composition goes in.
@@ -82,7 +77,12 @@ export const NEW_FORMATS: Record<FormatId, { root: string; format: Format }> = {
  * The `film.json` a new film starts from, designed in one format; others are added on request. The
  * schema needs a beat or a window, so it has one placeholder window. It lists no source yet.
  */
-export function skeleton(slug: string, id: FormatId, after?: string): WindowedFilm {
+export function skeleton(
+  slug: string,
+  id: FormatId,
+  runners: Runners,
+  after?: string,
+): WindowedFilm {
   const { root, format } = NEW_FORMATS[id];
   return {
     $schema: "film.v0.json",
@@ -91,7 +91,7 @@ export function skeleton(slug: string, id: FormatId, after?: string): WindowedFi
     title: slug,
     ...(after === undefined ? {} : { after }),
     fps: 30,
-    runners: { hyperframes: DEFAULT_HYPERFRAMES_VERSION },
+    runners,
     formats: { [id]: format },
     world: { seed: 0, tokens: {}, text: {} },
     composition: { roots: { [id]: root }, windows: [{ id: "film", from: 0, to: 1 }] },

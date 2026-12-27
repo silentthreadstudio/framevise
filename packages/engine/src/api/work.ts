@@ -4,6 +4,10 @@
  * after the other, format by format (D69), and a film's requests run one at a time, so two never
  * write the same frames. A request is answered within 45 s; while it renders, the same request made again waits on it and submits nothing.
  *
+ * What draws the pages is what the film pins: HyperFrames leaves a scene as frames, and framevise
+ * itself (`jobs/page-film.ts`) as one video in the frames' place, with the same stamp. A video that
+ * is there and of the picture asked for is not made again.
+ *
  * Frames are cached in `.fv/frames/<beat>/<format>.noindex` with a hash of what draws them
  * (`pictureHash`): HyperFrames is told to draw nothing from outside a composition's project folder,
  * so that folder and the render's settings are all of it. When the hash differs the folder is
@@ -48,13 +52,13 @@ import { setImmediate as turn } from "node:timers/promises";
 import {
   type Film as FilmSpec,
   type FormatId,
-  type HyperframesRunners,
   type Miss,
   Path,
   RENDER_WAIT_MS,
   type RenderOutput,
   type RenderRequest,
   type RenderResponse,
+  type Runners,
   StyleframePlan,
 } from "@framevise/spec";
 import { type PlacedArea, placedAreas } from "../checks/reading.ts";
@@ -105,9 +109,17 @@ import {
 import { type LocalVoiceOptions, localVoiceRunner } from "../jobs/local-voice.ts";
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
 import { pageCopiesOf } from "../jobs/page-copies.ts";
-import { type FilmBorder, filmBorder } from "../jobs/page-copy.ts";
+import { type FilmBorder, filmBorder, pageBase } from "../jobs/page-copy.ts";
+import {
+  PAGE_FILM_KIND,
+  type PageFilmInput,
+  type PageFilmOptions,
+  type PageFilmOutput,
+  pageFilmRunner,
+} from "../jobs/page-film.ts";
 import { PEAKS } from "../jobs/peaks.ts";
 import type { Spawn } from "../jobs/proc/index.ts";
+import { sceneVideo } from "../jobs/scene-video.ts";
 import { createScheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import { saveStill } from "../media/stills.ts";
@@ -139,6 +151,8 @@ export const MIN_FREE_DISK_GB = 10;
 export interface WorkOptions {
   /** The HyperFrames CLI; the real one when absent. */
   hyperframes?: HyperframesOptions;
+  /** How the pages framevise draws itself are filmed. */
+  pages?: Pick<PageFilmOptions, "limits">;
   spawn?: Spawn;
   headroom?: Partial<Headroom>;
   /** The machine's memory, GB; measured when absent. */
@@ -183,8 +197,8 @@ export interface Asked {
   prints: (unit: Unit) => Promise<{ hash: string; whole: string }>;
   /** The film folder as the command found it, which no page copy goes outside. */
   border: FilmBorder;
-  /** The film's pin: only a film HyperFrames draws is rendered. */
-  runners: HyperframesRunners;
+  /** The film's pin, which says what draws its pages. */
+  runners: Runners;
 }
 
 /** A render running or finished but not yet answered. */
@@ -197,6 +211,8 @@ export interface Render {
   misses: Miss[];
   /** What a done render says of its fonts. */
   notes: Set<string>;
+  /** By each page that scenes share, those of them made again since something in it changed. */
+  again: Map<string, Set<string>>;
   /** Asked for on the motion test's step, which may be over once it is done. */
   motionTest: boolean;
   /** The picture each whole scene was drawn as. */
@@ -223,6 +239,11 @@ export function createWork({
     log,
     runners: [
       hyperframesRunner(options.hyperframes),
+      pageFilmRunner({
+        log,
+        ...options.pages,
+        ...(options.freeDiskGb ? { freeDiskGb: options.freeDiskGb } : {}),
+      }),
       mixRunner(options.mix),
       assembleRunner(),
       localVoiceRunner(options.voice),
@@ -262,8 +283,9 @@ export function createWork({
     ...(options.mix ? { mix: options.mix } : {}),
   });
 
-  const ensureFits = async (dir: string) => {
-    const needs = PEAKS.hyperframes.memGb;
+  const ensureFits = async (dir: string, runners: Runners) => {
+    const own = "page" in runners;
+    const needs = PEAKS[own ? "page-film" : "hyperframes"].memGb;
     if (budgetGb < needs) {
       throw refuse(
         `a render needs ${needs} GB of memory and this machine has ${totalGb.toFixed(1)} GB, ` +
@@ -271,8 +293,8 @@ export function createWork({
         "budget",
       );
     }
-    // Chunks are drawn outside the film, which may be another volume than the film's.
-    const drawn = options.hyperframes?.scratch ?? tmpdir();
+    // Drawn outside the film, which may be another volume than the film's.
+    const drawn = own ? pageBase() : (options.hyperframes?.scratch ?? tmpdir());
     mkdirSync(drawn, { recursive: true, mode: 0o700 });
     for (const at of [dir, drawn]) {
       const free = await freeDiskGb(at);
@@ -344,6 +366,10 @@ export function createWork({
     const fontsChanged =
       replacedSince(film.dir, frames).length > 0 || drawnWith(frames).standIns.length > 0;
     const kept = framesMatch(stamp(), hash) || framesMatch(stamp(), whole as string);
+    if (!kept && !moment && part.ofFilm && part.dir && readText(stamp()) !== undefined) {
+      const page = part.roots[format] as string;
+      render.again.set(page, (render.again.get(page) ?? new Set()).add(part.id));
+    }
     if (!kept || fontsChanged) {
       // A killed engine's renderer may still be writing here, so the delete is retried.
       rmSync(filmPath(film.dir, folder), { recursive: true, force: true, maxRetries: 10 });
@@ -356,22 +382,39 @@ export function createWork({
     if (moment) markStill(film.dir, moment.id, format);
     // The film's intended black is timed on the film, which a sketch is no part of.
     const black = sketch ? [] : blackFrames(spec, part.offset);
-    const input: HyperframesInput = {
-      project,
-      composition,
-      runners: asked.runners,
-      fps: spec.fps,
-      from: unit.from,
-      to: unit.to,
-      frames,
-      film: film.dir,
-      scene,
-      ...(black.length > 0 ? { intendedBlack: black } : {}),
+    const { runners } = asked;
+    const draws = {
+      ...{ project, composition, fps: spec.fps, from: unit.from, to: unit.to, scene },
       ...(picture === undefined ? {} : { of: { beat: sceneOf(unit), format, picture } }),
     };
-    const handle = scheduler.submit({ film: film.slug, kind: HYPERFRAMES_KIND, input });
-    render.job = handle.id;
-    const { job, output } = await handle.done;
+    const { w, h } = spec.formats[format] ?? { w: 0, h: 0 };
+    const own = moment ? `${folder}/${frameFile(unit.from)}` : sceneVideo(part.id, format);
+    const wanted =
+      "page" in runners
+        ? {
+            kind: PAGE_FILM_KIND,
+            input: {
+              ...{ ...draws, runners, film: asked.border, w, h, path: own },
+              ...(moment ? { still: true } : {}),
+            } satisfies PageFilmInput,
+          }
+        : {
+            kind: HYPERFRAMES_KIND,
+            input: {
+              ...{ ...draws, runners, film: film.dir, frames },
+              ...(black.length > 0 ? { intendedBlack: black } : {}),
+            } satisfies HyperframesInput,
+          };
+    // HyperFrames looks for its finished chunks by itself; a video is there whole or not at all.
+    const finished =
+      wanted.kind === PAGE_FILM_KIND && !moment && existsSync(filmPath(film.dir, own));
+    let done: Awaited<ReturnType<typeof scheduler.submit>["done"]> | undefined;
+    if (!finished) {
+      const handle = scheduler.submit({ film: film.slug, ...wanted });
+      render.job = handle.id;
+      done = await handle.done;
+    }
+    const { job, output } = done ?? {};
     const fonts = (output as HyperframesOutput | undefined)?.fonts;
     // Frames are kept only for the picture they were drawn from, so it is looked at after every
     // job, one that failed among them.
@@ -386,7 +429,7 @@ export function createWork({
     const written = readText(stamp());
     if (edited && written !== undefined) writeFileSync(stamp(), DISCARDED);
     // Why the job failed says more than what reading the film now says, a link it refused among it.
-    if (job.status !== "done") {
+    if (job && job.status !== "done") {
       throw new Error(`${what}: the render ${job.status}: ${job.reason ?? "no reason"}`);
     }
     if (unread !== undefined) throw unread;
@@ -402,6 +445,9 @@ export function createWork({
     }
     // From the record, so frames that were kept say what their drawing did.
     for (const note of drawnWith(frames).notes) render.notes.add(note);
+    for (const note of (output as Partial<PageFilmOutput> | undefined)?.notes ?? []) {
+      render.notes.add(note);
+    }
     for (const family of fonts?.whole ?? []) noteRedraw(film, spec, family, render);
     // Drawn in the wrong font, a sketch is failed like the render that says so: no video of it.
     if (sketch && standIn) {
@@ -410,7 +456,8 @@ export function createWork({
     if (sketch) return drawnSketch(scheduler, film, spec, unit, hash, render, asked, began, before);
     if (!moment) {
       if (picture !== undefined) render.scenes.push({ beat: part.id, format, picture });
-      render.outputs.push({ beat: part.id, format, path: folder, frames: unit.to - unit.from });
+      const path = wanted.kind === PAGE_FILM_KIND ? own : folder;
+      render.outputs.push({ beat: part.id, format, path, frames: unit.to - unit.from });
       return;
     }
     const seen = areasUp(film.dir, unit);
@@ -423,7 +470,8 @@ export function createWork({
       ...(moment.look ? { look: moment.look } : {}),
       format,
       frame: join(frames, frameFile(unit.from)),
-      job: handle.id,
+      job: job?.id as string,
+      by: wanted.kind === PAGE_FILM_KIND ? "framevise" : "hyperframes",
       seen: { frame: part.offset + unit.from, fps: spec.fps, areas: seen },
       page: pageCopiesOf(
         spec,
@@ -471,6 +519,7 @@ export function createWork({
       outputs: [],
       misses: [],
       notes: new Set(),
+      again: new Map(),
       motionTest,
       scenes: [],
       settled: false,
@@ -497,6 +546,7 @@ export function createWork({
           );
           await run(film, spec, unit, render, asked);
         }
+        for (const [page, scenes] of render.again) render.notes.add(againNote(page, [...scenes]));
         for (const note of timeNotes(journal, film.slug, spec, render)) render.notes.add(note);
       } catch (e) {
         // A job that failed ends the render: the ones after it would fail the same way.
@@ -547,9 +597,6 @@ export function createWork({
       const border = filmBorder(film.dir);
       const spec = readFilm(film.dir).film;
       const { runners } = spec;
-      if ("page" in runners) {
-        throw refuse("framevise can check this film's pages but not make its video yet");
-      }
       let units: Unit[];
       if (sketch) {
         const found = sketchUnit(journal, film, spec, request);
@@ -583,7 +630,7 @@ export function createWork({
         ]),
       ]);
       // Asked before the look-up, so the same request made twice still starts one render.
-      if (!renders.has(key)) await ensureFits(film.dir);
+      if (!renders.has(key)) await ensureFits(film.dir, runners);
       let render = renders.get(key);
       if (!render) {
         for (const [other, r] of renders) {
@@ -694,6 +741,17 @@ function timeNotes(journal: Journal, film: string, spec: FilmSpec, render: Rende
     .sort((a, b) => b.high - a.high);
   return [timeSentence(heaviest)];
 }
+
+/** Why scenes were made again whole, which a person who changed one of them may wonder at. */
+const againNote = (page: string, scenes: readonly string[]) => {
+  const [last, ...rest] = [...scenes].reverse();
+  const all = rest.length > 0 ? `scenes ${rest.reverse().join(", ")} and ${last}` : `scene ${last}`;
+  const [are, them] = rest.length > 0 ? ["are", "each of them"] : ["is", "it"];
+  return (
+    `${all} ${are} drawn by ${page}, and that page, a file beside it or the length of a scene ` +
+    `changed: framevise cannot know which seconds that touches, so it made ${them} again whole`
+  );
+};
 
 /** The stills a render of `units` writes. */
 const ownStills = (units: Unit[]) =>

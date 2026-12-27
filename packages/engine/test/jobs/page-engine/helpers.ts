@@ -68,7 +68,14 @@ export function draw(
   return drawPage(
     {
       ...{ root: given.root ?? project(dir, files), page: "index.html", version: VERSION },
-      ...{ ...SIZE, seconds: [1], unpaint: "none", scratch, limits: { noPictureMs: 20_000 } },
+      ...{
+        ...SIZE,
+        fps: 30,
+        seconds: [1],
+        unpaint: "none",
+        scratch,
+        limits: { noPictureMs: 20_000 },
+      },
       ...given,
     },
     exec,

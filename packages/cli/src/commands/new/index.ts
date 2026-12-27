@@ -1,18 +1,21 @@
 /**
- * `framevise new <slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>]`: the engine
- * makes the film folder `<dir>/<slug>` (`--dir` defaults to the current folder) and registers it, at
- * its first step. `--after` makes a new version of a film, in a folder beside it. The idea file is
- * read here and its words are kept as they are, in `idea.md`.
+ * `framevise new <slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>]
+ * [--pages <own|hyperframes>]`: the engine makes the film folder `<dir>/<slug>` (`--dir` defaults to
+ * the current folder) and registers it, at its first step. `--after` makes a new version of a film,
+ * in a folder beside it. The idea file is read here and its words are kept as they are, in
+ * `idea.md`. framevise draws the pages of the film itself, unless `--pages hyperframes` has
+ * HyperFrames draw them, in the earlier steps.
  */
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { FormatId, IDEA_MAX, Slug } from "@framevise/spec";
+import { FormatId, IDEA_MAX, PagesBy, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { told, UsageError } from "../../output/index.ts";
 
-const USAGE = "<slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>] [--json]";
+const USAGE =
+  "<slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>] [--pages <own|hyperframes>] [--json]";
 
 const newCommand: Command = {
   usage: USAGE,
@@ -21,6 +24,7 @@ const newCommand: Command = {
     format: { type: "string" },
     idea: { type: "string" },
     dir: { type: "string" },
+    pages: { type: "string" },
   },
   run: async ({ positionals, values }) => {
     const [slug, ...extra] = positionals;
@@ -48,6 +52,12 @@ const newCommand: Command = {
     if (!format.success) {
       throw new UsageError(`--format is one of ${FormatId.options.join(", ")}`);
     }
+    const pages = PagesBy.optional().safeParse(values.pages);
+    if (!pages.success) {
+      throw new UsageError(
+        "--pages is own, for pages framevise draws itself, or hyperframes: leave it out for own",
+      );
+    }
     const file = values.idea as string | undefined;
     const idea = file === undefined ? undefined : readIdea(file);
 
@@ -59,6 +69,7 @@ const newCommand: Command = {
         ...(after === undefined ? {} : { after }),
         ...(idea === undefined ? {} : { idea }),
         ...(format.data === undefined ? {} : { format: format.data }),
+        ...(pages.data === undefined ? {} : { pages: pages.data }),
       });
       const now = await engine.next({ film: film.dir });
       const lines = now && "lines" in now ? now.lines : [];

@@ -35,8 +35,11 @@ export interface AgentLine {
   tone: "agent" | "still";
 }
 
+/** The jobs that make a film's pictures, by what draws its pages: HyperFrames, or framevise. */
+const RENDERS = ["hyperframes", "page-film"];
+
 function jobLine({ kind, status, progress }: Job): AgentLine {
-  const verb = kind === "hyperframes" ? "Rendering" : "Working";
+  const verb = RENDERS.includes(kind) ? "Rendering" : "Working";
   if (status === "queued") {
     return { words: verb === "Working" ? "Waiting to start" : "Waiting to render", tone: "agent" };
   }

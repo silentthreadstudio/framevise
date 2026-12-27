@@ -346,12 +346,17 @@ export type ImportResponse = z.infer<typeof ImportResponse>;
  */
 export const IDEA_MAX = 128 * 1024;
 
+/** What draws a new film's pages: framevise itself, or HyperFrames. */
+export const PagesBy = z.enum(["own", "hyperframes"]);
+export type PagesBy = z.infer<typeof PagesBy>;
+
 /**
  * `framevise new <slug>`: the engine makes the film folder `<root>/<slug>`, which must not exist
  * yet or be empty, and registers it in film mode. `idea` is the user's own words, written to
  * `idea.md` as given; without it the file is empty. `format` is the one format the film starts
  * with; without it that is 9:16. `after` names the film this one is a new version of: its folder is
- * made beside that one's, whatever `root` says.
+ * made beside that one's, whatever `root` says. `pages` says what draws its pages; without it
+ * framevise does. A film HyperFrames draws goes the earlier steps.
  */
 export const NewFilmRequest = z.strictObject({
   slug: Slug,
@@ -359,6 +364,7 @@ export const NewFilmRequest = z.strictObject({
   idea: z.string().max(IDEA_MAX).optional(),
   format: FormatId.optional(),
   after: Slug.optional(),
+  pages: PagesBy.optional(),
 });
 export type NewFilmRequest = z.infer<typeof NewFilmRequest>;
 
@@ -389,15 +395,15 @@ export const RenderRequest = FilmScoped.extend({
 });
 export type RenderRequest = z.infer<typeof RenderRequest>;
 
-/** One thing rendered: a beat's frame folder, or one moment's still, in one format. */
+/** One thing rendered: a beat's frame folder or video, or one moment's still, in one format. */
 export const RenderOutput = z.strictObject({
   beat: Slug,
   format: FormatId,
   /** Present on a styleframe. */
   moment: Slug.optional(),
-  /** The still, or the frame folder. */
+  /** The still, the frame folder, or the scene's video where framevise draws the pages itself. */
   path: Path,
-  /** How many frames the folder holds; absent on a styleframe. */
+  /** How many frames it holds; absent on a styleframe. */
   frames: z.int().positive().optional(),
   /** What the text floor check measured on a still. */
   floors: z.string().min(1).optional(),

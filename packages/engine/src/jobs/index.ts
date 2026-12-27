@@ -5,6 +5,7 @@ export {
   type AssembleOutput,
   assembleRunner,
 } from "./assemble.ts";
+export { type Clip, clipJob } from "./clip.ts";
 export {
   ELEVENLABS_KEY,
   ELEVENLABS_KIND,

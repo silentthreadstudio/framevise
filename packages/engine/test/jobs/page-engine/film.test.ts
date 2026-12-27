@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, describe } from "node:test";
 import { GaveUp, PageStopped } from "../../../src/jobs/page-engine/browser.ts";
 import { filmScene, type SceneFilming } from "../../../src/jobs/page-engine/film.ts";
-import { localExec } from "../../../src/media/exec.ts";
+import { localExec, withSignal } from "../../../src/media/exec.ts";
 import { type Frames, frames, probe } from "../../../src/media/measure.ts";
 import { test } from "../../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../../media/fixtures.ts";
@@ -372,6 +372,73 @@ test("a slow page has the whole limit for each picture", real, (t) =>
       (await film({ "index.html": html }, { limits: { noPictureMs: 2_000 } })).frames,
       20,
     );
+  }),
+);
+
+describe("a film whose page is asked for its run-up ends, though the page", () => {
+  const asked = (does: string) => ({
+    "index.html": page(
+      `window.draw = () => {}; Object.defineProperty(window, "film", { get() { ${does} } });`,
+    ),
+  });
+  const limits = { noPictureMs: 2_000 };
+
+  test("never answers", real, (t) =>
+    onGpu(t, async () => {
+      const said = await stopped(film(asked("for (;;);"), { limits }));
+      assert.match(
+        said,
+        /^the page stood still for 2 s before its first picture: .* window\.film /,
+      );
+    }),
+  );
+
+  test("opens a dialog", real, (t) =>
+    onGpu(t, async () => {
+      assert.match(
+        await stopped(film(asked('alert("hi");'))),
+        /^the page opens a dialog \(alert\) /,
+      );
+    }),
+  );
+
+  for (const [name, end, says] of [
+    ["loses its browser", "kill", /^the browser closed by itself before its first picture$/],
+    ["is cancelled", "cancel", /the person stopped it/],
+  ] as const) {
+    test(name, real, (t) =>
+      onGpu(t, async () => {
+        const cancel = new AbortController();
+        const over = withSignal(cancel.signal, () => film(asked("for (;;);"))).then(
+          () => assert.fail("it was filmed"),
+          (e: Error) => e.message,
+        );
+        await new Promise((r) => setTimeout(r, 2_000));
+        if (end === "cancel") cancel.abort(new Error("the person stopped it"));
+        else {
+          for (const { pid, type } of browsersOf(tmp.dir)) {
+            if (type === "browser") process.kill(pid, "SIGKILL");
+          }
+        }
+        assert.match(await over, says);
+        nothingLeft();
+      }),
+    );
+  }
+});
+
+test("a page cannot make its time longer by telling of pictures nobody asked for", real, (t) =>
+  onGpu(t, async () => {
+    const script = `window.draw = (t) => {
+  if (t < 1.2) return;
+  let n = 13;
+  setInterval(() => window.__fvTell(String(n++)), 1000);
+  return new Promise(() => {});
+};`;
+    const began = performance.now();
+    await stopped(film(broken(script), { limits: { noPictureMs: 2_000 } }));
+    // Eight more of the ten asked for at a time, at most.
+    assert.ok(performance.now() - began < 20_000);
   }),
 );
 

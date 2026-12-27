@@ -26,8 +26,9 @@ export interface StillInput {
   format: FormatId;
   /** The rendered frame, a PNG. */
   frame: string;
-  /** The job that rendered it. */
+  /** The job that rendered it, and what drew its page; HyperFrames by default. */
   job: string;
+  by?: "framevise" | "hyperframes";
   /** The page it was drawn from, asked about anything under the floor. */
   page?: PageCopies;
   /** The film's frame this is, the film's rate, and the areas up then, in the film's frames. */
@@ -88,9 +89,9 @@ function record(input: StillInput, path: string, sha256: string): void {
       id: `styleframe-${moment}-${format}-${n}`,
       kind: "image",
       files: [{ path, sha256 }],
-      tool: "hyperframes",
+      tool: input.by ?? "hyperframes",
       capability: "render",
-      provider: "hyperframes",
+      provider: input.by ?? "hyperframes",
       params: { beat: input.beat, t: input.t, ...(input.look ? { look: input.look } : {}) },
       cost: { credits: 0 },
       licence: { id: "unknown", commercial: "unknown" },

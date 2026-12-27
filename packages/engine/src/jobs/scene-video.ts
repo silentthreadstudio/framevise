@@ -9,9 +9,14 @@ import { framesFolder, type Part } from "../film/picture.ts";
 import type { FilmFolder } from "../film/read.ts";
 import type { BeatRender } from "../media/assemble.ts";
 import { HYPERFRAMES_KIND } from "./hyperframes.ts";
+import { PAGE_FILM_KIND } from "./page-film.ts";
 
 /** Whether jobs of `kind` render a scene: HyperFrames', and `page-film`, of framevise's own pages. */
-export const rendersScene = (kind: string) => kind === HYPERFRAMES_KIND || kind === "page-film";
+export const rendersScene = (kind: string) => kind === HYPERFRAMES_KIND || kind === PAGE_FILM_KIND;
+
+/** Where the video of a scene of framevise's own pages is kept, by its path in the film. */
+export const sceneVideo = (part: string, format: FormatId) =>
+  `${framesFolder(part, format)}/scene.mp4`;
 
 /** Where the render of `part` in `format` is kept, there yet or not. */
 export function renderOf(
@@ -19,9 +24,8 @@ export function renderOf(
   part: Pick<Part, "id" | "first">,
   format: FormatId,
 ): BeatRender {
-  const folder = framesFolder(part.id, format);
   if (runnerOf(film.runners).kind === "page") {
-    return { video: filmPath(dir, `${folder}/scene.mp4`) };
+    return { video: filmPath(dir, sceneVideo(part.id, format)) };
   }
-  return { frames: filmPath(dir, folder), start: part.first };
+  return { frames: filmPath(dir, framesFolder(part.id, format)), start: part.first };
 }

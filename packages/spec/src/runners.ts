@@ -8,7 +8,7 @@
 export const DEFAULT_HYPERFRAMES_VERSION = "0.10.52";
 
 /**
- * The version of framevise's own pages: what a page has to set, and the browser it is drawn in.
- * No new film pins it yet.
+ * The version of framevise's own pages a new film pins: what a page has to set, and the browser it
+ * is drawn in.
  */
 export const DEFAULT_PAGE_VERSION = "1.0.0";

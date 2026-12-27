@@ -217,6 +217,8 @@ const OPTIONS: Record<string, string> = {
     "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's, and a sketch's first",
   "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
   "--after": "the film this one is a new version of; it is made beside that one",
+  "--pages":
+    "what draws the film's pages: own, framevise itself, or hyperframes, in the earlier steps; own without it",
   "--brought": "the user brought this step along, as intent.md, explore.md or plan.md",
   "yes --pick": "the id of the answer the user picked",
   "--idea": "a file with your own words about the film, copied into idea.md",

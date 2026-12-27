@@ -7,7 +7,13 @@
  * `.fv/sketches/r<n>/<idea>/`.
  */
 import { renameSync, rmSync } from "node:fs";
-import type { BeatFilm, Film as FilmSpec, FormatId, RenderRequest } from "@framevise/spec";
+import {
+  type BeatFilm,
+  type Film as FilmSpec,
+  type FormatId,
+  type RenderRequest,
+  runnerOf,
+} from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { filmPath } from "../film/confine.ts";
 import { FRAMES, type Part, sources } from "../film/picture.ts";
@@ -67,8 +73,11 @@ const NOT_MARKUP = new RegExp(
   "gi",
 );
 
-/** The attributes of the page's root, the first element with `data-composition-id`. */
-function rootOf(html: string): Map<string, string> | undefined {
+/**
+ * The attributes of the page's root, the first element that has `mark`: `data-composition-id` in a
+ * HyperFrames page, and `data-duration` in one framevise draws itself, which has no other mark.
+ */
+function rootOf(html: string, mark: string): Map<string, string> | undefined {
   const tags = html
     .replace(NOT_MARKUP, "")
     .matchAll(new RegExp(`<[a-z][^\\s/>]*(${INSIDE})>`, "gi"));
@@ -78,7 +87,7 @@ function rootOf(html: string): Map<string, string> | undefined {
         (m) => [(m[1] as string).toLowerCase(), m[2] ?? m[3] ?? m[4] ?? ""],
       ),
     );
-    if (attributes.has("data-composition-id")) return attributes;
+    if (attributes.has(mark)) return attributes;
   }
   return undefined;
 }
@@ -131,7 +140,8 @@ export function sketchUnit(
   }
   const page = sketchFile(id, `${format}.html`);
   const html = readFilmFile(film.dir, page).toString("utf8");
-  const root = rootOf(html);
+  const own = runnerOf(spec.runners).kind === "page";
+  const root = rootOf(html, own ? "data-duration" : "data-composition-id");
   const seconds = numberOf(root, "data-duration");
   const round = sketchRound(journal, film.slug);
   const part: Part = {
@@ -143,7 +153,8 @@ export function sketchUnit(
     offset: 0,
   };
   const unit = { part, format, from: 0, to: part.count };
-  const why = unfit(page, seconds, root, spec.formats[format], format);
+  // framevise gives its own pages the size of the format.
+  const why = unfit(page, seconds, root, own ? undefined : spec.formats[format], format);
   if (why !== undefined) {
     clearSketch(film.dir, id);
     keepRecord(

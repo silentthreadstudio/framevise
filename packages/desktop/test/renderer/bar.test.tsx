@@ -68,6 +68,8 @@ describe("the bar's words", () => {
       tone: "agent",
     });
     expect(agentLine("online", [film("b", 2, rendering(), false)])?.words).toBe("Rendering");
+    const own = { job: { id: "j", kind: "page-film", status: "running", progress: 0.2 } } as const;
+    expect(agentLine("online", [film("b", 2, own, false)])?.words).toBe("Rendering,");
     expect(agentLine("online", [film("b", 2, rendering(0, "queued"), false)])?.words).toBe(
       "Waiting to render",
     );

@@ -4,7 +4,8 @@
  * it, so a scene made again is the one made before, whatever the page remembers.
  *
  * The browser's own screenshot of the picture in the middle is the witness: the way the page is
- * painted into the stage is young, and where it goes wrong nobody else would notice.
+ * painted into the stage is young, and where it goes wrong nobody else would notice. A draft has
+ * none: it is looked at once and thrown away.
  */
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ import {
 } from "./browser.ts";
 import { chromeFor } from "./chrome.ts";
 import { STAGE_PAGE } from "./gate.ts";
-import { TELL } from "./in-page.ts";
+import { drawing, runUp } from "./run-up.ts";
 import { STAGE, type Staged, type Unlike } from "./stage.ts";
 
 /** Near-lossless (ADR 003): the film is packed once more, by ffmpeg, when it is put together. */
@@ -34,9 +35,6 @@ const PACKING_MS = 20_000;
 const OFF_MAX = 0.01;
 /** From here on a page looks different where it was opened: one that remembers nothing has 0. */
 const OFF_SEEN = 0.0002;
-
-/** Only for a film: Chrome else waits for the screen's next picture before it paints the stage. */
-const UNHELD = ["--disable-frame-rate-limit", "--disable-gpu-vsync"];
 
 export interface SceneFilming {
   /** The page's own copy of the project: the browser can read all of it and nothing else. */
@@ -51,6 +49,8 @@ export interface SceneFilming {
   /** The pictures `[from, to)` of the page's clock. */
   from: number;
   to: number;
+  /** Set for a draft: the size of its pictures, of a page laid out at `w` x `h` all the same. */
+  draft?: { w: number; h: number } | undefined;
   /** The packed pictures go here, bare H.264: no times yet, and no file around them. */
   out: string;
   /** A folder to work in; nothing is left there. */
@@ -81,12 +81,10 @@ export async function filmScene(
   }
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(scratch, "browser-"));
-  const unheld: Exec = ([program = "", ...rest], options) =>
-    exec([program, ...UNHELD, ...rest], options);
   try {
     return await inBrowser(
       { root, w, h, work, chrome, limits, stage: STAGE, turn },
-      unheld,
+      exec,
       (browser) => filmed(scene, browser, progress),
     );
   } finally {
@@ -95,7 +93,7 @@ export async function filmScene(
 }
 
 async function filmed(
-  { page, w, h, fps, from, to, out, limits }: SceneFilming,
+  { page, w, h, fps, from, to, out, limits, draft }: SceneFilming,
   browser: OpenPage,
   progress: (fraction: number) => void,
 ): Promise<{ frames: number; notes: string[] }> {
@@ -103,20 +101,27 @@ async function filmed(
   const drawn = await drawing(browser, fps);
   const middle = from + Math.floor((to - from) / 2);
 
-  // The witness: the browser shows the page, with nothing of ours around it.
   await browser.open(page);
   const back = await runUp(browser, fps);
   const start = (picture: number) => Math.max(0, picture - back);
-  await drawn(start(middle), () => ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`));
-  const witness = await drawn(middle, async () => {
-    await browser.draw(middle / fps, true);
-    return (await browser.screenshot()).toString("base64");
-  });
+  // The witness: the browser shows the page, with nothing of ours around it.
+  const witnessed = async () => {
+    await drawn(start(middle), middle, () =>
+      ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`),
+    );
+    return drawn(middle, middle + 1, async () => {
+      await browser.draw(middle / fps, true);
+      return (await browser.screenshot()).toString("base64");
+    });
+  };
+  const witness = draft ? undefined : await witnessed();
 
-  // The stage draws that one picture as well, before the hour a long scene may take.
   // Less than the page may stand still, so that the chip is not taken for the page.
   const packingMs = Math.min(PACKING_MS, (limits?.noPictureMs ?? PACKING_MS) / 2);
-  const staged: Staged = { w, h, fps, quality: QUALITY, packingMs };
+  const staged: Staged = {
+    ...{ ...(draft ?? { w, h }), page: { w, h }, draft: draft !== undefined },
+    ...{ fps, quality: QUALITY, packingMs },
+  };
   const stage = async () => {
     await browser.load(STAGE_PAGE);
     await ask(`__fvStage.set(${JSON.stringify(staged)})`);
@@ -131,11 +136,15 @@ async function filmed(
     await within(opened(), still("window.ready"));
   };
   const before = (picture: number) =>
-    drawn(start(picture), () => ask(`__fvStage.before(${start(picture)}, ${picture})`));
-  await open();
-  await before(middle);
-  const seen = () => ask(`__fvStage.witness(${middle}, "${witness}")`);
-  const notes = painted(await drawn(middle, seen), middle / fps);
+    drawn(start(picture), picture, () => ask(`__fvStage.before(${start(picture)}, ${picture})`));
+  const notes: string[] = [];
+  if (witness) {
+    // The stage draws that one picture as well, before the hour a long scene may take.
+    await open();
+    await before(middle);
+    const seen = () => ask(`__fvStage.witness(${middle}, "${witness}")`);
+    notes.push(...painted(await drawn(middle, middle + 1, seen), middle / fps));
+  }
 
   // Anew: what that picture left in the page would else be in the film.
   await open();
@@ -144,13 +153,13 @@ async function filmed(
   let frames = 0;
   for (let at = from; at < to; at += TOGETHER) {
     const end = Math.min(to, at + TOGETHER);
-    await drawn(at, async () => {
-      await ask(`__fvStage.film(${at}, ${end}, ${middle})`);
+    await drawn(at, end, async () => {
+      await ask(`__fvStage.film(${at}, ${end}, ${witness ? middle : -1})`);
       if (await browser.answered()) await ask("__fvStage.late()");
       const { count, video } = await ask(`__fvStage.take(${end === to})`);
       appendFileSync(out, Buffer.from(video, "base64"));
       frames = count;
-      if (at <= middle && middle < end) {
+      if (witness && at <= middle && middle < end) {
         notes.push(...remembered(await ask("__fvStage.remembered()"), middle / fps));
       }
       // Chrome keeps a copy of each canvas in the page for every picture until it is swept.
@@ -193,38 +202,4 @@ function remembered({ share }: Unlike, second: number): string[] {
     "such as window.film = { before: 2 }";
   if (share > OFF_MAX) throw new PageStopped(why + mend);
   return [why + mend];
-}
-
-/**
- * How to wait for pictures that are drawn, from the first of them on: the browser is told which one
- * is begun, so that a stop can name it and each has the whole limit for itself.
- */
-async function drawing(browser: OpenPage, fps: number) {
-  await browser.send("Runtime.addBinding", { name: TELL });
-  let next = 0;
-  const now = (picture: number) => {
-    browser.at = `at ${secondOf(picture / fps)}`;
-  };
-  browser.begun = (picture) => {
-    // Any script of the page can tell this too, so only the picture that comes next counts.
-    if (picture !== next) return false;
-    next++;
-    now(picture);
-    return true;
-  };
-  return <T>(first: number, drawn: () => Promise<T>): Promise<T> => {
-    next = first;
-    now(first);
-    return browser.within(drawn(), browser.still("window.draw"));
-  };
-}
-
-/** How many pictures a page that remembers what it drew wants drawn before any that is kept. */
-async function runUp(browser: OpenPage, fps: number): Promise<number> {
-  const before = await browser.ask("window.film?.before ?? 0");
-  if (typeof before === "number" && before >= 0) return Math.ceil(before * fps);
-  throw new PageStopped(
-    "the page's window.film.before is no number of seconds: write how long the page has to run " +
-      "before a scene, such as window.film = { before: 2 }",
-  );
 }
