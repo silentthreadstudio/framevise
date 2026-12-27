@@ -63,7 +63,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `intent` | Intent | `title`, `format`, up to three grey sketches in `pictures`, and in `rows` what can be changed with a press; one question only if its answer changes the film. For a raw idea two or three `answers` instead, each with its picture. `fv-intent` has the whole sheet |
 | `explore` | Explore | two or three `answers` in words; `found`, with sources. What was tried for real stands beside them in `file`, a picture or a clip |
 | `plan` | Film Plan | `"page": "plan.md"` |
-| `looks` | Tests: the look | two or three `answers`, each a picture or a clip. `"alsoMoment": true` if the same clips also settle the big moment |
+| `looks` | Tests: the look | two or three `answers`, each a clip of the same seconds (or a picture) with its `colours` and `letters`: `fv-tests` says how. `"alsoMoment": true` if the same clips also settle the big moment |
 | `moment` | Tests: the big moment | two or three `answers`, each a clip |
 | `cut` | Film | `file`: the whole film, one clip with its sound. If they want none, `silent` with their words |
 
