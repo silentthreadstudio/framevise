@@ -30,6 +30,8 @@ import {
   GateWaitResponse,
   HostAnswer,
   type HostEvent,
+  type HostListenRequest,
+  HostListenResponse,
   type ImportRequest,
   ImportResponse,
   type JobCancelRequest,
@@ -184,6 +186,8 @@ export interface EngineClient {
   makeWait(request: MakeWaitRequest): Promise<MakeWaitResponse>;
   /** What a host's hook or plugin asks. */
   host(event: HostEvent): Promise<HostAnswer>;
+  /** Holds until there is a note for a conversation at rest; `pending` means ask again. */
+  hostListen(request: HostListenRequest): Promise<HostListenResponse>;
   submit(request: SubmitRequest): Promise<SubmitResponse>;
   gateOpen(request: GateOpenRequest): Promise<GateOpenResponse>;
   /** Where the named gate, or the one waiting on a film, is read. It opens nothing. */
@@ -332,6 +336,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     makeSay: async (request) => MakeStarted.parse(await added("make/say", request)),
     makeWait: async (request) => MakeWaitResponse.parse(await added("make/wait", request)),
     host: async (event) => HostAnswer.parse(await added("host", event)),
+    hostListen: async (request) => HostListenResponse.parse(await added("host/listen", request)),
     submit: async (request) => SubmitResponse.parse(await post("submit", request)),
     gateOpen: async (request) => {
       const body = await post("gate/open", request);

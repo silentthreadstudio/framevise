@@ -9,6 +9,8 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   type HostAnswer,
   type HostEvent,
+  type HostListenRequest,
+  type HostListenResponse,
   type RoomWork,
   Slug,
   STEP_NAMES,
@@ -22,6 +24,7 @@ import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
 import { STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
+import { openTeam, type Team } from "./team.ts";
 import { fromTheUser } from "./words.ts";
 import { helpersIn, workOf } from "./work.ts";
 
@@ -41,6 +44,8 @@ interface Unled {
 
 export interface Host {
   answer(event: HostEvent): HostAnswer;
+  /** Holds until there is a note for a conversation at rest. */
+  listen(request: HostListenRequest): Promise<HostListenResponse>;
   /** The new film meant in `folder` when none is named: the one worked on last. */
   which(folder: string): NewFilm | undefined;
 }
@@ -59,18 +64,22 @@ export interface HostMemory {
   led: Map<string, string | undefined>;
   /** When each helper last did something that the host asks about. */
   seen: Map<string, number>;
+  team: Team;
 }
 
 export const openMemory = (): HostMemory => ({
   unled: new Map(),
   led: new Map(),
   seen: new Map(),
+  team: openTeam(),
 });
 
 /** The work at hand in `film`; none when it is finished, or goes the earlier steps. */
 export function workIn(journal: Journal, memory: HostMemory, film: Film): RoomWork | undefined {
   const step = film.steps?.now().step;
-  return step ? workOf(journal.host(film.slug), step, film.dir, memory.seen) : undefined;
+  if (!step) return undefined;
+  const director = memory.team.director(film.slug);
+  return { director, ...workOf(journal.host(film.slug), step, film.dir, memory.seen) };
 }
 
 /** All the user wrote in the conversations that lead `film`, oldest first. */
@@ -376,7 +385,7 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     }
   };
 
-  const answer: Host["answer"] = (event) => {
+  const decide = (event: HostEvent): HostAnswer => {
     if (event.kind === "may") {
       if (event.helper) memory.seen.set(event.helper, Date.now());
       const deny = mayRun(event);
@@ -413,7 +422,49 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
     return { say: led.steps.now().lines.join("\n") };
   };
 
-  return { answer, which };
+  /** Whether the conversation asks to show a step of the film it leads. */
+  const shows = (event: HostEvent) =>
+    event.kind === "may" &&
+    SHELLS.has(event.tool.toLowerCase()) &&
+    orderIn(text(event.input.command))?.name === "show";
+
+  /** `decide`, and with it the user's notes to the team where the Director reads the answer. */
+  const answer: Host["answer"] = (event) => {
+    const { session, who, pid } = event;
+    if (event.kind === "handed") {
+      const led = ledBy(session);
+      if (led) memory.team.handed(led, event.notes);
+      return {};
+    }
+    const said = decide(event);
+    // A helper is not the Director, and what a host drops was never handed over.
+    if (who !== "main" || !event.reads) return said;
+    const led = ledBy(session);
+    if (!led?.steps.now().step) return said;
+    if (event.kind === "rested") {
+      memory.team.rests(led, session, event.closed === true, pid);
+      return said;
+    }
+    memory.team.works(led, session, pid);
+    if (said.deny !== undefined) return said;
+    const letters = memory.team.hand(led);
+    if (!letters) return said;
+    const { notes } = letters;
+    // Read first, so that what is shown can answer it.
+    if (shows(event)) {
+      const deny = `Nothing was shown yet, because a note came before it.\n${letters.say}\nThen run framevise show again.`;
+      return { deny, notes };
+    }
+    return { say: said.say ? `${said.say}\n${letters.say}` : letters.say, notes };
+  };
+
+  const listen: Host["listen"] = async ({ session, pid, maxMs }) => {
+    const led = ledBy(session);
+    if (!led?.steps.now().step) return { status: "over" };
+    return memory.team.listen(led, session, pid, maxMs);
+  };
+
+  return { answer, listen, which };
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");

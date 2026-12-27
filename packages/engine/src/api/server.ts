@@ -19,6 +19,8 @@ import {
   GateWaitRequest,
   type HostAnswer,
   HostEvent,
+  HostListenRequest,
+  type HostListenResponse,
   ImportRequest,
   type ImportResponse,
   JobCancelRequest,
@@ -224,6 +226,8 @@ export function createApi(options: ApiOptions): Handler {
 
   if (host) {
     routes.host = (body): HostAnswer => host.answer(parseRecord(HostEvent, body, "request"));
+    routes["host/listen"] = (body): Promise<HostListenResponse> =>
+      host.listen(parseRecord(HostListenRequest, body, "request"));
     routes["steps/which"] = (body): StepWhichResponse => {
       const { folder } = parseRecord(StepWhichRequest, body, "request");
       const film = host.which(folder);

@@ -90,7 +90,7 @@ export function workOf(
   step: StepId,
   dir: string,
   seen: ReadonlyMap<string, number>,
-): RoomWork {
+): Omit<RoomWork, "director"> {
   const helpers = helpersIn(rows)
     .filter((h) => h.step === step)
     .map((h) => ({
@@ -103,7 +103,6 @@ export function workOf(
     .slice(0, WORK_HELPERS_MAX);
   const told = rows.findLast(({ row }) => row.what === "told")?.row;
   return {
-    director: "away",
     helpers,
     ...(told?.what === "told" ? { told: { text: told.text, at: told.at } } : {}),
     files: filesIn(dir, EARLY.has(step) ? FOLDERS : LATER_FOLDERS),
@@ -146,6 +145,14 @@ function filesIn(dir: string, within: readonly string[]): RoomWork["files"] {
     found.push(...pictures, ...here.filter((f) => f.kind === "video"));
   }
   return found.sort(newest).slice(0, WORK_FILES_MAX);
+}
+
+/** Whether `path` is a picture or a clip in one of the team's folders. */
+export function isWorkFile(dir: string, path: string): boolean {
+  const [folder = "", ...rest] = path.split("/");
+  if (rest.length === 0 || !LATER_FOLDERS.includes(folder)) return false;
+  if (!KINDS[extname(path).toLowerCase()]) return false;
+  return lstatSync(join(dir, path), { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
 /** The clips in `tried/`, the newest first. */

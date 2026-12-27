@@ -1,0 +1,150 @@
+/**
+ * Carries the user's notes to the team into the Director's conversation, and knows whether anybody
+ * is there to read them. While the Director is in its turn, a note comes with the answer to its next
+ * hook; at rest, a listener that its host started ends with the note and wakes it. A note counts as
+ * read once the host's side tells that it arrived (`handed`), and until then it is nobody's.
+ */
+import type { HostListenResponse, RoomWork } from "@framevise/spec";
+import { MAX_WAIT_MS } from "../gates/index.ts";
+import type { StepsFilm } from "./film.ts";
+
+/** How long notes that were answered to a hook wait to be told as arrived, before they go again. */
+const ARRIVES_MS = 10_000;
+/** How long a listener may take to ask again before nobody is thought to listen. */
+const ASKS_AGAIN_MS = 5_000;
+
+/** Notes in words for the Director, with their ids. */
+export interface Letters {
+  say: string;
+  notes: string[];
+}
+
+type Led = { slug: string; steps: StepsFilm };
+
+interface Leader {
+  session: string;
+  pid?: number | undefined;
+  turn: "on" | "over";
+  listener?: { asked: number; end?: (answer: HostListenResponse) => void };
+}
+
+export interface Team {
+  /** The conversation goes on with its turn. */
+  works(film: Led, session: string, pid?: number): void;
+  /** Its turn is over; `closed`: so is the conversation. */
+  rests(film: Led, session: string, closed: boolean, pid?: number): void;
+  /** The unread notes, for the conversation that asks now; undefined with none, or while others are on their way. */
+  hand(film: Led): Letters | undefined;
+  handed(film: Led, notes: readonly string[]): void;
+  /** Holds until there is a note, at most `maxMs`. */
+  listen(film: Led, session: string, pid?: number, maxMs?: number): Promise<HostListenResponse>;
+  /** A note to the team was written. */
+  wrote(film: Led): void;
+  director(slug: string): RoomWork["director"];
+  close(): void;
+}
+
+function alive(pid: number | undefined): boolean {
+  if (pid === undefined) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+export function openTeam(arrivesMs = ARRIVES_MS): Team {
+  /** By film: the conversation that led it last. */
+  const leaders = new Map<string, Leader>();
+  /** By film: the notes on their way, and when they go again. */
+  const underway = new Map<string, NodeJS.Timeout>();
+
+  /** The film's leader is `session` from now on, and what listened for it before has ended. */
+  const take = (slug: string, session: string, turn: Leader["turn"], pid?: number): Leader => {
+    leaders.get(slug)?.listener?.end?.({ status: "over" });
+    const leader: Leader = { session, turn, pid };
+    leaders.set(slug, leader);
+    return leader;
+  };
+
+  const hand: Team["hand"] = (film) => {
+    if (underway.has(film.slug)) return undefined;
+    const letters = film.steps.letters();
+    if (!letters) return undefined;
+    const again = setTimeout(() => {
+      underway.delete(film.slug);
+      wrote(film);
+    }, arrivesMs);
+    again.unref();
+    underway.set(film.slug, again);
+    return letters;
+  };
+
+  const wrote: Team["wrote"] = (film) => {
+    const leader = leaders.get(film.slug);
+    const end = leader?.listener?.end;
+    const letters = end && hand(film);
+    if (!letters) return;
+    end({ status: "notes", ...letters });
+    // It wakes with them.
+    leader.turn = "on";
+  };
+
+  return {
+    hand,
+    wrote,
+    works: ({ slug }, session, pid) => {
+      take(slug, session, "on", pid);
+    },
+    rests: ({ slug }, session, closed, pid) => {
+      const leader = leaders.get(slug);
+      // Another conversation goes on with the film.
+      if (leader && leader.session !== session) return;
+      if (closed) {
+        leader?.listener?.end?.({ status: "over" });
+        leaders.delete(slug);
+      } else if (leader) leader.turn = "over";
+      else take(slug, session, "over", pid);
+    },
+    handed: (film, notes) => {
+      clearTimeout(underway.get(film.slug));
+      underway.delete(film.slug);
+      film.steps.read(notes);
+      // What was written since then.
+      wrote(film);
+    },
+    listen: (film, session, pid, maxMs = MAX_WAIT_MS) => {
+      const leader = take(film.slug, session, "over", pid);
+      return new Promise((resolve) => {
+        const listener: NonNullable<Leader["listener"]> = { asked: Date.now() };
+        const pending = setTimeout(
+          () => listener.end?.({ status: "pending" }),
+          Math.min(maxMs, MAX_WAIT_MS),
+        );
+        listener.end = (answer) => {
+          clearTimeout(pending);
+          delete listener.end;
+          if (answer.status === "pending") listener.asked = Date.now();
+          else delete leader.listener;
+          resolve(answer);
+        };
+        leader.listener = listener;
+        wrote(film);
+      });
+    },
+    director: (slug) => {
+      const leader = leaders.get(slug);
+      if (!leader || !alive(leader.pid)) return "away";
+      if (leader.turn === "on") return "working";
+      const { listener } = leader;
+      const listens =
+        listener && (listener.end !== undefined || Date.now() - listener.asked < ASKS_AGAIN_MS);
+      return listens ? "resting" : "away";
+    },
+    close: () => {
+      for (const timer of underway.values()) clearTimeout(timer);
+      for (const { listener } of leaders.values()) listener?.end?.({ status: "over" });
+    },
+  };
+}

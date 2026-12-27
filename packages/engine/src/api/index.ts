@@ -119,8 +119,14 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   if (fault) throw new SocketPathError(fault);
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const events = createEvents();
+  const memory = openMemory();
+  /** Wakes the Director for a note, once there are films. */
+  let toTeam = (_film: string) => {};
   // Every writer goes through this one, so the room hears of every change.
-  const journal = publishing(await takeJournal(paths, options.openDb), events.publish);
+  const journal = publishing(await takeJournal(paths, options.openDb), (event) => {
+    events.publish(event);
+    if (event.type === "note" && event.note.to === "team" && !event.note.read) toTeam(event.film);
+  });
   const listeners: Listener[] = [];
   /** The socket, the token and the lock, in the order they are removed. */
   const files: { socket?: Owned; token?: Owned; lock?: Owned } = {};
@@ -136,6 +142,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const cleanup = async () => {
     unwatch();
     events.close();
+    memory.team.close();
     await Promise.all(listeners.map((l) => l.stop()));
     // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
     await work?.close();
@@ -177,7 +184,6 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
     files.token = place(tokenFile, paths.token);
 
-    const memory = openMemory();
     const films = openFilms({
       journal,
       heard: (film) => heardIn(journal, memory, film),
@@ -188,6 +194,10 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
         ),
       log,
     });
+    toTeam = (slug) => {
+      const { steps } = films.byGate(`${slug}.intent`);
+      if (steps) memory.team.wrote({ slug, steps });
+    };
     let pagePort = 0;
     const gatePage = createPage({
       journal,
