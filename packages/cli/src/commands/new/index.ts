@@ -1,7 +1,8 @@
 /**
  * `framevise new <slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>]
- * [--pages <own|hyperframes>]`: the engine makes the film folder `<dir>/<slug>` (`--dir` defaults to
- * the current folder) and registers it, at its first step. `--after` makes a new version of a film,
+ * [--pages <own|hyperframes>]`: the engine makes the film folder `<dir>/<slug>` and
+ * registers it, at its first step. `--dir` defaults to the folder framevise is installed in, at or
+ * above the current one, or else the current one; it is never a hidden folder. `--after` makes a new version of a film,
  * in a folder beside it. The idea file is read here and its words are kept as they are, in
  * `idea.md`. framevise draws the pages of the film itself, unless `--pages hyperframes` has
  * HyperFrames draw them, in the earlier steps.
@@ -11,6 +12,7 @@ import { resolve } from "node:path";
 import { FormatId, IDEA_MAX, PagesBy, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
+import { filmsRoot, isHidden } from "../../engine-link/root.ts";
 import type { Command } from "../../main.ts";
 import { told, UsageError } from "../../output/index.ts";
 
@@ -44,9 +46,15 @@ const newCommand: Command = {
     }
     const dir = values.dir as string | undefined;
     if (dir === "") throw new UsageError("--dir needs a folder: pass --dir <path>");
-    const root = resolve(dir ?? ".");
+    const here = process.cwd();
+    const root = dir === undefined ? filmsRoot(here) : resolve(dir);
     if (hasControl(root)) {
       throw new UsageError(`the folder ${quoted(root)} holds a control character`);
+    }
+    if (dir !== undefined && isHidden(root)) {
+      throw new UsageError(
+        `the folder ${quoted(root)} is hidden, and nobody would find the film there: leave --dir out, or name another folder`,
+      );
     }
     const format = FormatId.optional().safeParse(values.format);
     if (!format.success) {
@@ -73,7 +81,9 @@ const newCommand: Command = {
       });
       const now = await engine.next({ film: film.dir });
       const lines = now && "lines" in now ? now.lines : [];
-      return { body: { ...film, now }, text: [`Made in ${film.dir}.`, ...lines] };
+      const elsewhere = dir === undefined && after === undefined && root !== here;
+      const made = `Made in ${film.dir}${elsewhere ? ", not in the folder you are in now" : ""}.`;
+      return { body: { ...film, now }, text: [made, ...lines] };
     } catch (e) {
       return told(e);
     }

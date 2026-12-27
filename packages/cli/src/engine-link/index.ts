@@ -15,6 +15,7 @@ import {
 import { escaped, hasControl, quoted } from "../control/index.ts";
 import { UsageError } from "../output/index.ts";
 import { CopyError, word } from "./copy.ts";
+import { filmsRoot } from "./root.ts";
 
 /**
  * The film folder, absolute: `flag` resolved against `cwd`, else the nearest folder at or above
@@ -74,7 +75,8 @@ function isFile(path: string): boolean {
 
 /**
  * The new film a command means, with a client of its engine: the one `flag` names or the folder is
- * in, else, where the folder's own folders hold films, the one worked on last.
+ * in, else, where the folder's own folders or those of the folder films go to hold films, the one
+ * worked on last.
  */
 export async function linkFilm(
   flag: string | undefined,
@@ -84,10 +86,12 @@ export async function linkFilm(
   try {
     film = findFilm(flag, cwd);
   } catch (e) {
-    if (flag !== undefined || hasControl(cwd) || filmsIn(cwd).length === 0) throw e;
+    if (flag !== undefined || hasControl(cwd)) throw e;
+    const folder = [cwd, filmsRoot(cwd)].find((dir) => filmsIn(dir).length > 0);
+    if (folder === undefined) throw e;
     const engine = await linkEngine();
     try {
-      return { engine, film: (await engine.stepWhich({ folder: cwd })).film };
+      return { engine, film: (await engine.stepWhich({ folder })).film };
     } catch (none) {
       // Only earlier films are there, which are named with `--film`.
       if (none instanceof EngineError && none.body.error === "not_found") throw e;

@@ -71,6 +71,35 @@ test("new defaults to the current folder and says in plain lines what comes now"
     assert.equal(existsSync(join(root, "spoken", "idea.md")), false);
   }));
 
+test("new makes the film beside .claude from any folder below, and never in a hidden one", () =>
+  withRig(async ({ root, home }) => {
+    const skill = join(root, "work", ".claude", "skills", "fv-intent");
+    const below = join(root, "work", "notes");
+    for (const dir of [skill, below, join(root, "work", ".fv")])
+      mkdirSync(dir, { recursive: true });
+    writeFileSync(join(root, "work", ".fv", "install.json"), "{}");
+    const work = join(realpathSync(root), "work");
+    for (const [slug, from] of [
+      ["one", skill],
+      ["two", below],
+    ] as const) {
+      const made = await framevise(["new", slug], from, home);
+      assert.equal(made.code, 0, made.stdout);
+      const where = made.stdout.split("\n")[0];
+      assert.equal(where, `Made in ${join(work, slug)}, not in the folder you are in now.`);
+      const next = await framevise(["next"], from, home);
+      assert.match(next.stdout, new RegExp(`^Video ${slug}\\. Step: Intent\\.`));
+    }
+    const hidden = await framevise(["new", "three", "--dir", ".", "--json"], skill, home);
+    assert.equal(hidden.code, 2);
+    assert.match((hidden.json as { message: string }).message, /is hidden.*leave --dir out/);
+    // Without an install too.
+    const other = join(root, "other", ".claude", "skills");
+    mkdirSync(other, { recursive: true });
+    assert.equal((await framevise(["new", "four"], other, home)).code, 0);
+    assert.ok(existsSync(join(root, "other", "four", "film.json")));
+  }));
+
 test("new refuses bad arguments with exit 2 before any engine starts", () =>
   withRig(async ({ root, home }) => {
     writeFileSync(join(root, "latin1.txt"), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
