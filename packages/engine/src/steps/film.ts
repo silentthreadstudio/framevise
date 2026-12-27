@@ -47,7 +47,7 @@ import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
-import { applyOrder, openDrafts, writePage } from "./plan.ts";
+import { applyOrder, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
 import { PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
@@ -230,6 +230,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
         who.length > 0
           ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}${step === "explore" ? "; and the second says what they bring: Brings: song, or Brings: test from <find>" : ""}`
           : "Who may work now: nobody else. You write it yourself.",
+        ...(who.length > 0
+          ? [`Files for it are saved in ${dir}: name them with that path in every message.`]
+          : []),
         `When it is ready, write show/${step}.json and run framevise show ${step}. For example: ${example}`,
       );
       if (PAGES[step]) {
@@ -355,7 +358,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const sheet = readSheet(dir, step);
+      const read = readSheet(dir, step);
+      const sheet = read.moments ? { ...read, moments: sketched(dir, read.moments) } : read;
       if (sheet.silent !== undefined && !heard().some((s) => holds(s.text, sheet.silent ?? ""))) {
         throw refuse(
           'The user never wrote the words in "silent". A film without sound needs their own words; ' +

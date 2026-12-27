@@ -137,6 +137,30 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
   ];
 }
 
+/** The size an SVG says it has; undefined where it is none. */
+export function svgSize(
+  text: string,
+): { w: number; h: number } | Record<string, never> | undefined {
+  const head = /<svg\b[^>]*>/.exec(text)?.[0];
+  if (!head) return undefined;
+  const box = /viewBox\s*=\s*["']\s*[\d.+-]+[\s,]+[\d.+-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(head);
+  const [w = 0, h = 0] = box
+    ? box.slice(1).map(Number)
+    : ["width", "height"].map((side) =>
+        Number(new RegExp(`\\s${side}\\s*=\\s*["']([\\d.]+)(?:px)?["']`).exec(head)?.[1]),
+      );
+  return w > 0 && h > 0 ? { w: Math.ceil(w), h: Math.ceil(h) } : {};
+}
+
+/** `file`, or the picture beside it with the same name and another ending, where only that is there. */
+export function pictureThere(dir: string, file: string): string {
+  const is = (path: string) => statSync(filmPath(dir, path), { throwIfNoEntry: false })?.isFile();
+  if (is(file)) return file;
+  const bare = file.slice(0, file.length - extname(file).length);
+  const pictures = Object.keys(KINDS).filter((ending) => KINDS[ending] === "picture");
+  return pictures.map((ending) => `${bare}${ending}`).find(is) ?? file;
+}
+
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What is wrong with the copy, or what was measured of it; `tell` hears what refuses nothing. */
@@ -154,7 +178,8 @@ async function measured(
   }
   if (kind === "page") return { path };
   if (extname(copy).toLowerCase() === ".svg") {
-    return readFileSync(copy, "utf8").includes("<svg") ? { path } : "is no picture that opens";
+    const size = svgSize(readFileSync(copy, "utf8"));
+    return size ? { path, ...size } : "is no picture that opens";
   }
   let of: Awaited<ReturnType<typeof probe>>;
   try {

@@ -63,6 +63,19 @@ describe("the film plan", () => {
       r.app("notes", { film: "lio", text: "Colder", at: { step: "plan", moment } });
     assert.equal((await note(2)).status, 200);
     assert.equal((await note(3)).status, 422);
+    // Drawn as another kind of picture than the sheet says, it is still the sketch.
+    r.put(
+      "tried/plan-2.svg",
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"></svg>',
+    );
+    const drawn = await draft();
+    assert.equal(drawn.moments[1]?.file, "tried/plan-2.svg");
+    assert.deepEqual(drawn.media[1], { path: "tried/plan-2.svg", w: 160, h: 90 });
+    const beside = { file_path: join(r.dir, "..", "tried", "plan-3.svg"), content: "<svg/>" };
+    assert.match(
+      await r.host.may("Write", beside, { who: "helper", agent: "fv-art-director" }),
+      /saved in its own folder: .*lio\/tried\/plan-3\.svg/,
+    );
     assert.match(await r.host.bash("framevise next"), /^$/);
   });
 

@@ -28,7 +28,7 @@ const two = (ext: string) =>
 
 /** One moment of the film plan. */
 export const MOMENT =
-  '{ "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.png", ' +
+  '{ "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.svg", ' +
   '"see": "Pieces of a page fall into a heap.", "hear": "A quiet start.", ' +
   '"becomes": "The heap falls away." }';
 

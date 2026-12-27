@@ -26,7 +26,7 @@ import {
 import { filmPath } from "../film/confine.ts";
 import { readFilmFile } from "../film/read.ts";
 import { probe } from "../media/index.ts";
-import { KINDS } from "./shown.ts";
+import { KINDS, pictureThere, svgSize } from "./shown.ts";
 
 const SHEET = "show/plan.json";
 const PAGE = "plan.md";
@@ -79,6 +79,12 @@ export function openDrafts(dir: string): Drafts {
     }
     if (known.has(key)) return known.get(key);
     let of: ShownMedia | undefined;
+    if (extname(path).toLowerCase() === ".svg") {
+      const text = readFileSync(filmPath(dir, path), "utf8");
+      const size = svgSize(text);
+      // Half written, it would show a hole.
+      return size && text.includes("</svg>") ? { path, ...size } : undefined;
+    }
     try {
       const { video, duration } = await probe(filmPath(dir, path));
       if (kind === "sound") of = duration > 0 ? { path, seconds: duration } : undefined;
@@ -92,9 +98,12 @@ export function openDrafts(dir: string): Drafts {
     return of;
   };
   const momentsIn = (raw: Json | undefined) =>
-    list(raw?.moments)
-      .flatMap((one) => SheetMoment.safeParse(one).data ?? [])
-      .slice(0, MOMENTS_MAX);
+    sketched(
+      dir,
+      list(raw?.moments)
+        .flatMap((one) => SheetMoment.safeParse(one).data ?? [])
+        .slice(0, MOMENTS_MAX),
+    );
   return {
     moments: () => momentsIn(written(dir)),
     read: async () => {
@@ -126,6 +135,10 @@ export function openDrafts(dir: string): Drafts {
     },
   };
 }
+
+/** `moments` with the sketches that are there, however these were saved. */
+export const sketched = (dir: string, moments: readonly SheetMoment[]): SheetMoment[] =>
+  moments.map((one) => ({ ...one, file: pictureThere(dir, one.file) }));
 
 /** `value` with the film's new length in place of the old number, as it is written. */
 const withLength = (value: string, seconds: number) =>

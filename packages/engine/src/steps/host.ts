@@ -317,10 +317,12 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
         return "The Director writes what the user is shown. Hand back your work, and say where its files are.";
       }
       if (film && path !== undefined) return wrongFind(film, path, input);
-      // Beside the film it would never come to the table, and nobody would know.
-      return path !== undefined && led?.steps.now().step === "explore" && IS_FIND.test(path)
-        ? `A find is saved in the folder of the video: ${join(led.dir, "finds", basename(path))}`
-        : undefined;
+      // Beside the film the user would never see it, and nobody would know.
+      const { step } = led?.steps.now() ?? {};
+      if (!led || !step || path === undefined) return undefined;
+      if (step === "explore" && IS_FIND.test(path)) return saveIn(led, "finds", basename(path));
+      const beside = relative(dirname(led.dir), path).split(sep);
+      return OURS.has(beside[0] ?? "") ? saveIn(led, ...beside) : undefined;
     }
     if (HELPERS.has(tool)) {
       const said = text(input.prompt) || text(input.message);
@@ -532,6 +534,12 @@ function pathOf(input: Record<string, unknown>, cwd: string): string | undefined
 function within(film: NewFilm, path: string): string[] {
   return inside(film.dir, path) ? relative(film.dir, path).split(sep) : [];
 }
+
+/** The folders of a film that its helpers fill while nothing else is there yet. */
+const OURS = new Set(["tried", "research"]);
+
+const saveIn = (film: NewFilm, ...names: string[]) =>
+  `What is made for this video is saved in its own folder: ${join(film.dir, ...names)}`;
 
 const IS_FIND = /[\\/]finds[\\/][^\\/]+\.json$/;
 

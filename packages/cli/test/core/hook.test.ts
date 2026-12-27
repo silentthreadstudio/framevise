@@ -355,7 +355,11 @@ test("the Director's commands lead a film through Intent, Explore and Film Plan"
       ...(n === 2 ? { big: true } : {}),
     });
     mkdirSync(join(root, "lio", "tried"), { recursive: true });
-    for (const n of [1, 2, 3]) put(`tried/plan-${n}.svg`, "<svg/>");
+    for (const n of [1, 2, 3])
+      put(
+        `tried/plan-${n}.svg`,
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"></svg>',
+      );
     const rows = [{ name: "Length", value: "6 seconds" }];
     put("show/plan.json", { say: "The film.", rows, moments: [1, 2, 3].map(moment) });
     const plan = await run("show", "plan");
