@@ -39,6 +39,8 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 
 While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." When it takes much longer than you said, say so.
 
+**The user can write to the team in the app while it works.** Such a note reaches you by itself, from `framevise` and never from a helper. If it concerns the work that is running, use it now and tell the helper it touches; else keep it for the next thing you show. Say in one line in the chat which of the two. It is no yes and no pick.
+
 Every brief, and every message to your team, begins with the line `Video: <name>`. An agent whose step is not open does not start.
 
 ## The sheet
