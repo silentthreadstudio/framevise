@@ -110,7 +110,8 @@ export function publishing(journal: Journal, publish: (event: RoomEvent) => void
     },
     appendHost: (film, row) => {
       const seq = journal.appendHost(film, row);
-      if (["called", "runs", "ended", "told"].includes(row.what)) emit({ type: "work", film, seq });
+      if (["began", "called", "runs", "ended", "told"].includes(row.what))
+        emit({ type: "work", film, seq });
       return seq;
     },
     transaction: (fn) => {

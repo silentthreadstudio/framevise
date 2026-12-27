@@ -41,6 +41,19 @@ test("publishes committed gate, note and job rows, and nothing of a rolled back 
   }
 });
 
+test("tells an open app that a film began, without a word from the host", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fv-events-"));
+  const seen: RoomEvent[] = [];
+  const journal = publishing(openJournal(join(dir, "journal.sqlite")), (e) => seen.push(e));
+  try {
+    const seq = journal.appendHost("toy", { session: "", what: "began" });
+    assert.deepEqual(seen, [RoomEvent.parse({ type: "work", film: "toy", seq })]);
+  } finally {
+    journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ends a stream whose reader falls behind, holding no more than its buffer", async () => {
   const events = createEvents();
   const reader = events.stream().getReader();
