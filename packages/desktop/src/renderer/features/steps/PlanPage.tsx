@@ -2,22 +2,24 @@
  * The film plan as one sheet: a row for each thing that happens, with room for a note, and under it
  * the rest of the page as written. In a small window each row is a card.
  */
-import type { StepId } from "@framevise/spec";
+import type { Note, StepId } from "@framevise/spec";
 import type { CSSProperties } from "react";
 import { type Read, TextBody } from "../../shared/review/Files.tsx";
 import { type FirstTable, Line, Markdown } from "../../shared/review/Markdown.tsx";
 import { Paper } from "../../shared/ui/index.ts";
 import { placeOf } from "./model.ts";
-import { noteId, Pencil, type Pens } from "./Pencil.tsx";
+import { Notes, Pencil } from "./Pencil.tsx";
+import type { Pen } from "./use-pen.ts";
 
 export function PlanPage(props: {
   step: StepId;
   path: string;
   read: Read;
   table: FirstTable | undefined;
-  pens: Pens;
+  pen: Pen;
+  sent: readonly Note[];
 }) {
-  const { step, path, read, table, pens } = props;
+  const { step, path, read, table, pen, sent } = props;
   if (!table || table.head.length < 3) {
     return (
       <Paper>
@@ -27,13 +29,6 @@ export function PlanPage(props: {
   }
   const { head, rows } = table;
   const rest = `${table.before}\n\n${table.after}`.trim();
-  const write = (row: number) => {
-    // A press on the row takes up the pencil; words being marked to copy do not.
-    if (!pens.write || !window.getSelection()?.isCollapsed) return;
-    const at = document.getElementById(noteId({ step, row }));
-    if (at instanceof HTMLTextAreaElement) at.focus();
-    else at?.click();
-  };
   return (
     <Paper>
       <div className="plan" style={{ "--more": head.length - 3 } as CSSProperties}>
@@ -54,9 +49,12 @@ export function PlanPage(props: {
                 key={row}
                 id={`row-${row}`}
                 className="plan-row"
-                data-open={pens.write ? "" : undefined}
+                data-open={pen.write ? "" : undefined}
+                data-now={pen.open?.at.step === step && pen.open.at.row === row ? "" : undefined}
                 onClick={(event) => {
-                  if (!(event.target as HTMLElement).closest("button, textarea, a")) write(row);
+                  if ((event.target as HTMLElement).closest("button, a")) return;
+                  // Words being marked to copy are no press on the row.
+                  if (window.getSelection()?.isCollapsed) pen.write?.({ at: { step, row }, on });
                 }}
               >
                 <p className="plan-when">
@@ -75,7 +73,10 @@ export function PlanPage(props: {
                   </div>
                 ))}
                 <div className="plan-note">
-                  <Pencil at={{ step, row }} on={on} pens={pens} />
+                  <Pencil at={{ step, row }} on={on} pen={pen} />
+                </div>
+                <div className="plan-notes">
+                  <Notes at={{ step, row }} pen={pen} sent={sent} />
                 </div>
               </li>
             );

@@ -1,6 +1,6 @@
 /*
- * One step of a new film. What was made takes the page; the answer is held at the bottom of the
- * window, in the same place on every step.
+ * One step of a new film. What was made takes the page; the bar for his notes and his answer floats
+ * at the bottom of the window, in the same place on every step.
  */
 .step {
   --page: 1240px;
@@ -22,8 +22,14 @@
 }
 
 /* What takes the keyboard is never left under the bar or behind the answer. */
-.step-page :is(button, a, textarea, input) {
-  scroll-margin: calc(var(--bar-height) + var(--space-5)) 0 200px;
+.step-page :is(button, a, input, .choice, .plan-row) {
+  scroll-margin: calc(var(--bar-height) + 44px) 0 calc(var(--foot, 90px) + var(--space-2));
+}
+
+.step > .films {
+  flex: 1;
+  align-content: start;
+  width: 100%;
 }
 
 .step-skip {
@@ -53,7 +59,7 @@
 }
 
 /* A sheet alone: its question stands over it, at its own edge. */
-.step[data-sheet] :is(.step-head, .look-back) {
+.step-page[data-sheet] :is(.step-head, .look-back) {
   justify-self: center;
   width: 100%;
   max-width: 680px;
@@ -320,7 +326,7 @@
   padding: var(--space-2) var(--space-4) var(--space-3);
 }
 
-/* His pencil */
+/* His pencil, and what he wrote with it */
 
 .pencil {
   display: inline-flex;
@@ -328,105 +334,27 @@
   gap: 6px;
 }
 
-.pencil-note {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: var(--space-1);
-  width: 100%;
-}
-
-.pencil-text,
-.pencil-said {
+.pencil-said,
+button.pencil-said:is(:hover, :active):not(:disabled) {
+  display: block;
   width: 100%;
   padding: var(--space-2) var(--space-3);
-  border: 0;
   border-left: 4px solid var(--ink-2);
   border-radius: var(--radius-paper);
   background: var(--owner);
+  box-shadow: none;
   color: var(--ink);
   font-weight: 500;
   line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
 }
 
-.pencil-text,
-.reply-words {
-  field-sizing: content;
-  resize: none;
+.pencil-said + .pencil-said {
+  margin-top: var(--space-1);
 }
 
-.pencil-text::placeholder {
-  color: var(--ink);
-}
-
-.pencil-text:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-/* The field beside the place he marked */
-
-.note-field {
-  position: fixed;
-  inset: auto;
-  position-area: bottom;
-  position-try-fallbacks: flip-block, right, left;
-  width: min(320px, calc(100vw - 2 * var(--space-4)));
-  margin: var(--space-2);
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-choice);
-  background: var(--key);
-  box-shadow:
-    0 0 0 1px var(--mark-edge),
-    0 8px 28px var(--shade-held);
-  color: var(--text);
-}
-
-.note-field .pencil-text {
-  min-height: var(--control-hero);
-  max-height: 30vh;
-  border-left: 0;
-}
-
-.note-on {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
-}
-
-.note-on button.quiet {
-  min-height: var(--control-small);
-  padding-inline: var(--space-2);
-  color: var(--text-2);
-  font-size: var(--type-mono);
-}
-
-/* What the note is on stands out. */
-.note-on button[aria-pressed="true"] {
-  background: var(--deck);
-  color: var(--owner);
-}
-
-.note-on .note-done {
-  display: inline-grid;
-  place-items: center;
-  min-width: var(--control);
-  min-height: var(--control-small);
-  margin-left: auto;
-  padding: 0;
-}
-
-.note-on .note-remove {
-  margin-left: auto;
-}
-
-.note-on .note-remove + .note-done {
-  margin-left: 0;
-}
-
-.paper .pencil-text:focus-visible {
+.paper button.pencil-said:focus-visible {
   outline-color: var(--ink);
 }
 
@@ -476,11 +404,17 @@
 }
 
 .plan-row[data-open] {
-  cursor: text;
+  cursor: pointer;
 }
 
 .plan-row[data-open]:hover {
   background: var(--paper-2);
+}
+
+/* The one he writes on. */
+.plan-row[data-now] {
+  background: var(--paper-2);
+  box-shadow: inset 5px 0 0 var(--owner);
 }
 
 .plan-when {
@@ -519,9 +453,13 @@
   clip-path: inset(50%);
 }
 
-.plan-note:has(.pencil-note, .pencil-said) {
+.plan-notes:not(:empty) {
   grid-column: 3 / -1;
   margin-top: var(--space-2);
+}
+
+.plan-notes:empty {
+  display: none;
 }
 
 .paper button.quiet {
@@ -1012,12 +950,22 @@
   margin-left: 0;
 }
 
-/* The player stands over his answer */
+/* The player stands over the bar, and what is under both of them passes behind them */
 
 .step-foot {
   position: sticky;
   bottom: 0;
   z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--deck) 30px, transparent 110px);
+}
+
+.step-foot :is(.deck, .note-bar) {
+  pointer-events: auto;
+}
+
+.step-foot:has(.deck) {
+  background: var(--deck);
 }
 
 .deck {
@@ -1043,129 +991,56 @@
   top: var(--space-1);
 }
 
-/* The answer */
+/* What he answered, over what he answered it about */
 
-.reply {
-  border-top: 1px solid var(--line);
-  background: var(--panel);
-}
-
-.reply-inner {
+.said-block {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-2) var(--space-3);
-  max-width: var(--page);
-  margin: 0 auto;
-  padding: var(--space-3) var(--space-5);
-}
-
-.reply-inner > :is(.notice, .reply-why) {
-  grid-column: 1 / -1;
-}
-
-.reply-words {
-  min-height: var(--control-hero);
-  max-height: 30vh;
-  padding: 12px var(--space-3);
-  border-radius: var(--radius-choice);
-  font-size: var(--type-heading);
-}
-
-.reply-keys {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.reply-keys button {
-  min-height: var(--control-hero);
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-choice);
-  font-size: var(--type-heading);
-}
-
-.reply-keys .reply-yes {
-  min-width: 128px;
-}
-
-.reply-why {
-  color: var(--text-2);
-}
-
-.reply-kept {
-  max-height: 30vh;
-  overflow-y: auto;
-}
-
-.reply-kept summary {
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.reply-list {
-  display: grid;
-  gap: var(--space-2);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.said-inner {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2) var(--space-5);
-}
-
-.said-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.said-head:focus-visible {
-  outline: none;
-}
-
-.said-where {
-  display: grid;
-  font-weight: 600;
-}
-
-.said-when {
-  font-size: var(--type-mono);
-  font-weight: 400;
-}
-
-.said-words {
-  display: grid;
+  justify-items: start;
   gap: var(--space-1);
-  max-height: 24vh;
+  max-height: 34vh;
   overflow-y: auto;
 }
 
-.said-words .said {
+.said-note {
   margin: 0;
-  padding-left: var(--space-3);
-  border-left: 3px solid var(--owner);
   font-size: var(--type-heading);
   font-weight: 500;
+  white-space: pre-line;
 }
 
 .said-notes {
   display: grid;
   gap: 2px;
   margin: 0;
-  padding: 0 0 0 var(--space-3);
-  border-left: 3px solid var(--owner);
+  padding: 0;
   list-style: none;
 }
 
-.said-next {
+.to-team {
   display: grid;
-  justify-items: start;
   gap: var(--space-2);
-  max-width: 260px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.to-team li {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--owner);
+  background: var(--raise);
+}
+
+.to-team p {
+  white-space: pre-line;
+}
+
+.to-team span {
   color: var(--text-2);
+  font-size: var(--type-mono);
+}
+
+.to-team span[data-heard] {
+  color: var(--agent);
 }
 
 /* A small window: everything stands under everything, and the answer keeps to two lines. */
@@ -1376,35 +1251,8 @@
     grid-column: 3;
   }
 
-  .plan-note:has(.pencil-note, .pencil-said) {
-    grid-row: auto;
+  .plan-notes:not(:empty) {
     grid-column: 1 / -1;
-  }
-
-  .reply-inner {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-  }
-
-  .reply-keys button {
-    flex: 1;
-  }
-
-  .reply-keys .reply-yes {
-    flex: 1.4;
-  }
-
-  .said-inner {
-    align-items: start;
-  }
-
-  .said-words {
-    max-height: 30vh;
-  }
-
-  .said-next {
-    max-width: none;
   }
 }
 

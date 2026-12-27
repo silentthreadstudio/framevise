@@ -3,15 +3,18 @@ import {
   type Decision,
   type NoteAt,
   type RoomFile,
+  type RoomFilmResponse,
+  type RoomGate,
   type Sheet,
   type SheetFound,
   STEP_IDS,
   STEP_NAMES,
   StepId,
 } from "@framevise/spec";
-import type { Draft } from "../../shared/review/draft.ts";
+import { type About, type Draft, isWhole, stampOf } from "../../shared/review/draft.ts";
 import { safeAddress } from "../../shared/review/Markdown.tsx";
-import { moment } from "../../shared/words.ts";
+import { count } from "../../shared/review/model.ts";
+import { clock, moment } from "../../shared/words.ts";
 
 /** The step of a new film that a gate id names; none for a film of the older steps. */
 export function stepOf(gateId: string): StepId | undefined {
@@ -71,38 +74,81 @@ export const isWatched = (step: StepId) => step === "looks" || step === "moment"
 export const nextStep = (step: StepId, sheet?: Sheet): StepId | undefined =>
   STEP_IDS[STEP_IDS.indexOf(step) + (sheet?.alsoMoment ? 2 : 1)];
 
-/** What a yes does. The plan is also where one writes on the page. */
+/** What a yes does. */
 export function onYes(step: StepId, sheet?: Sheet): string {
   const next = nextStep(step, sheet);
   if (sheet?.alsoMoment) return "Yes settles the look and the big moment. The film comes next.";
-  const goes = next ? `Yes goes on to ${STEP_NAMES[next]}.` : "Yes finishes the film.";
-  return step === "plan" ? `Press a row to write on it. ${goes}` : goes;
+  return next ? `Yes goes on to ${STEP_NAMES[next]}.` : "Yes finishes the film.";
 }
 
-/** How many notes go with the answer. */
-export const written = ({ pins = [], marks = [] }: Draft) =>
-  [...pins, ...marks].filter(({ text }) => text.trim()).length;
+/** Whose move it is, as far as his notes go, and whose they are: always those of the open step. */
+export interface Standing {
+  /**
+   * `answer`: the step on screen waits for him; `elsewhere`: another one does; `change`: the film is
+   * finished, and only a change can be asked for; `team`: nothing is asked, so a note goes at once.
+   */
+  turn: "answer" | "elsewhere" | "change" | "team";
+  gateId: string;
+  step: StepId;
+  /** Names what is offered there, so that words stay with what they were written about. */
+  stamp: string;
+}
 
-/** Why a yes, or a change, cannot be sent yet. */
-export function missing(
-  draft: Draft,
-  choices: number,
-  step?: StepId,
-): { yes?: string; change?: string } {
-  const said = draft.note.trim() !== "";
-  const noted = written(draft) > 0;
+const asks = (row: RoomGate | undefined) =>
+  row?.gate.status === "pending" && row.submission?.shown !== undefined;
+
+/** None on the earlier steps of a finished film: there is nobody to write to. */
+export function standing(detail: RoomFilmResponse, gateId: string): Standing | undefined {
+  const done = detail.stage === null;
+  const step = done ? "cut" : StepId.safeParse(detail.stage).data;
+  if (!step) return undefined;
+  const at = `${detail.film}.${step}`;
+  if (done && at !== gateId) return undefined;
+  const row = detail.gates.find(({ gate }) => gate.gate_id === at);
+  const turn = done ? "change" : !asks(row) ? "team" : at === gateId ? "answer" : "elsewhere";
+  return { turn, gateId: at, step, stamp: stampOf(detail, at) };
+}
+
+/** The notes that go with the answer, the unfinished one with them. */
+export const waiting = ({ marks = [], writing }: Draft) =>
+  marks.filter(({ key }) => key !== writing?.key).length + (writing?.text.trim() ? 1 : 0);
+
+/** Why a yes cannot be given yet: what he sees in its place. */
+export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
+  if (!sheet.answers || draft.pick) return undefined;
   // What is seen side by side is chosen by its picture: words alone leave open which one.
-  const byPick = step === "looks" || step === "moment";
-  return {
-    ...(choices > 0 && !draft.pick && (byPick || !said)
-      ? {
-          yes: byPick
-            ? "Pick one to say yes, or write what to change."
-            : "Pick one, or say in your own words what you want.",
-        }
-      : {}),
-    ...(said || noted ? {} : { change: "Write what to change, then press it again." }),
-  };
+  if (step === "looks" || step === "moment") return "Pick one to say yes";
+  const { marks = [], writing } = draft;
+  const said = [...marks, ...(writing ? [writing] : [])];
+  return said.some((mark) => isWhole(mark) && mark.text.trim())
+    ? undefined
+    : "Pick one, or write what you want";
+}
+
+/** The words on the yes: which one, and what goes with it. */
+export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
+  const at = sheet.answers?.findIndex(({ id }) => id === draft.pick) ?? -1;
+  const notes = waiting(draft);
+  const half = notes === 1 && Boolean(draft.writing?.text.trim());
+  const parts = [
+    ...(at < 0 ? [] : [`number ${at + 1}`]),
+    ...(half ? ["with this note"] : notes ? [`with ${count(notes, "note")}`] : []),
+    // The first yes that sets the team to making something.
+    ...(at < 0 && !notes && step === "explore" ? ["plan the film"] : []),
+  ];
+  return ["Yes", ...parts].join(", ");
+}
+
+/** What a note is on, for the bar: its thing, its second, or both. */
+export const nameOf = (title: string | undefined, time: number | undefined) =>
+  [title, time === undefined ? undefined : clock(time)].filter(Boolean).join(", ") || undefined;
+
+/** The next wider thing: a second's clip, and after that all of the step. */
+export function wider({ at, time, region }: About, sheet: Sheet): About {
+  const title = sheet.answers?.find(({ id }) => id === at.answer)?.title;
+  return title && (time !== undefined || region)
+    ? { at: { step: at.step, answer: at.answer }, on: title }
+    : { at: { step: at.step } };
 }
 
 /** How the owner answered, as a sentence about him. */
