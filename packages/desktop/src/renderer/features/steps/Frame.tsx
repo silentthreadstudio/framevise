@@ -15,9 +15,6 @@ export interface Marked {
   open: boolean;
 }
 
-/** What the note's field is held at. */
-export const ANCHOR = "--note" as const;
-
 const percent = (box: Box, { w, h }: Size): CSSProperties => ({
   left: `${(box.x / w) * 100}%`,
   top: `${(box.y / h) * 100}%`,
@@ -91,7 +88,7 @@ export function Frame(props: {
           key={key}
           className="mark"
           data-open={open ? "" : undefined}
-          style={{ ...percent(region, size), ...(open ? { anchorName: ANCHOR } : {}) }}
+          style={percent(region, size)}
         >
           <button
             type="button"

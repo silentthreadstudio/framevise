@@ -22,6 +22,8 @@ export function Controls(props: {
   /** The file on screen has no sound track. */
   silent: boolean;
   disabled: boolean;
+  /** Letters are his notes, and no keys of the player. */
+  letters?: false;
 }) {
   const { transport, fps, offset, disabled } = props;
   const playing = useStanding(transport, (p) => p.playing);
@@ -90,7 +92,7 @@ export function Controls(props: {
         <button
           type="button"
           className="mute"
-          title="Mute (M)"
+          title={props.letters === false ? "Mute" : "Mute (M)"}
           aria-label="Mute"
           aria-pressed={props.muted}
           onClick={() => props.onMute(!props.muted)}

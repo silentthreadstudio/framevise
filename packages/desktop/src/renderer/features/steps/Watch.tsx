@@ -4,7 +4,7 @@
  * notes lie on the picture where he marked it.
  */
 import type { Box, Note, SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type TimelineState, useTimelines } from "../../shared/engine/use-timeline.ts";
 import { Controls } from "../../shared/player/Controls.tsx";
@@ -14,15 +14,16 @@ import { Screen, type Seen } from "../../shared/player/Screen.tsx";
 import { type Pin, Timeline } from "../../shared/player/Timeline.tsx";
 import { usePictures } from "../../shared/player/use-pictures.ts";
 import { useStanding } from "../../shared/player/use-transport.ts";
-import type { Mark } from "../../shared/review/draft.ts";
+import type { About, Mark } from "../../shared/review/draft.ts";
 import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
 import { Button, Icon, Segmented } from "../../shared/ui/index.ts";
 import { words } from "../../shared/words.ts";
 import { Choices } from "./Choices.tsx";
 import { Frame, type Marked } from "./Frame.tsx";
 import { type Files, fileOf } from "./files.ts";
-import { NoteField } from "./NoteField.tsx";
+import { nameOf } from "./model.ts";
 import { type Listed, NoteList } from "./NoteList.tsx";
+import type { Pen } from "./use-pen.ts";
 
 /** One picture or clip on screen. */
 interface Item {
@@ -60,10 +61,7 @@ export interface WatchProps {
   earlier: readonly Before[];
   picked: string | undefined;
   onPick?: ((id: string) => void) | undefined;
-  /** What he has written and not sent. */
-  marks: readonly Mark[];
-  /** Absent once the step is answered. */
-  onMark?: ((mark: Mark) => void) | undefined;
+  pen: Pen;
   /** His notes on this step that the engine has, of every round. */
   notes: readonly Note[];
   /** Where the controls stand: held over his answer, at the foot of the window. */
@@ -71,7 +69,7 @@ export interface WatchProps {
 }
 
 export function Watch(props: WatchProps) {
-  const { step, round, answers, film, files, source, earlier, picked, onPick, onMark } = props;
+  const { step, round, answers, film, files, source, earlier, picked, onPick, pen } = props;
   const { client, revision, loads, report, film: slug } = source;
   const now: Item[] = [
     ...answers.flatMap(({ id, title, file }) =>
@@ -141,17 +139,15 @@ export function Watch(props: WatchProps) {
   const audible = large !== undefined && heard !== large ? undefined : heard;
   useEffect(() => group.lead(audible), [group, audible]);
 
-  /** The note under his pencil. It joins the others with its first letter. */
-  const [open, setOpen] = useState<{ mark: Mark; second: number | undefined }>();
+  /** The note in the bar, when it is on what is watched here. */
+  const open = pen.open?.at.step === step ? pen.open : undefined;
+  const openKey = open?.key;
+  const own = pen.marks.filter(({ key, at }) => at.step === step && key !== openKey);
   const all = [
-    ...props.marks.map((mark) => ({ mark, round, own: true, reply: undefined })),
-    ...(open && !props.marks.some(({ key }) => key === open.mark.key)
-      ? [{ mark: open.mark, round, own: true, reply: undefined }]
-      : []),
+    ...[...own, ...(open ? [open] : [])].map((mark) => ({ mark, round, reply: undefined })),
     ...props.notes.map((note) => ({
       mark: { key: note.id, text: note.text, ...note.where, at: note.where.at ?? { step } },
       round: note.where.at?.round ?? round,
-      own: false,
       reply: note.reply,
     })),
   ];
@@ -179,39 +175,41 @@ export function Watch(props: WatchProps) {
     if (mark.time !== undefined) group.go(Math.floor(mark.time * group.rate() + 1e-3));
     else group.pause();
   };
-  const secondOf = (item: Item) =>
-    isClip(item) && ready.has(item.key) ? group.seconds(item.key) : undefined;
-  const write = (mark: Mark) => {
-    setOpen((last) => last && { ...last, mark });
-    onMark?.(mark);
+  /** All of a picture or clip, or the second it stands on: at its very start nothing says which. */
+  const aboutIt = (item: Item, region?: Box): About => {
+    const second = isClip(item) && ready.has(item.key) ? group.seconds(item.key) : undefined;
+    const time = second !== undefined && (region || second > 0) ? second : undefined;
+    return {
+      at: item.answer ? { step, answer: item.answer } : { step },
+      ...(time === undefined ? {} : { time }),
+      ...(region ? { region } : {}),
+      on: nameOf(item.answer && item.title, time),
+    };
   };
   const begin = (item: Item, region?: Box) => {
     group.pause();
-    const second = secondOf(item);
-    // At its very start, nothing says yet that he means this second and not the whole clip.
-    const time = second !== undefined && (region || second > 0) ? { time: second } : {};
-    const at = item.answer ? { step, answer: item.answer } : { step };
-    setOpen({
-      second,
-      mark: {
-        key: `mark-${crypto.randomUUID()}`,
-        at,
-        ...time,
-        ...(region ? { region } : {}),
-        text: "",
-      },
-    });
+    pen.write?.(aboutIt(item, region));
+  };
+  // He just starts to write: on the film, on the one that is large, or on his pick.
+  pen.chosen.current = () => {
+    const item = items.find(({ key }) => key === (large ?? picked));
+    if (!item || item.round !== round) return undefined;
+    group.pause();
+    return aboutIt(item);
   };
   const reopen = (mark: Mark, item: Item) => {
     go(mark, item);
-    if (onMark && props.marks.some(({ key }) => key === mark.key))
-      setOpen({ mark, second: mark.time ?? secondOf(item) });
+    if (own.some(({ key }) => key === mark.key)) pen.edit(mark);
   };
-  const done = (back: boolean) => {
-    setOpen(undefined);
-    // Space and the arrows are the player's again at once.
-    if (back) requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
+  // A note opened from the bar brings its picture and its second with it.
+  const follow = useRef<() => void>(() => {});
+  follow.current = () => {
+    const item = open && now.find(({ answer }) => answer === open.at.answer);
+    if (!item || open.time === undefined) return;
+    if (Math.abs(group.seconds(item.key) - open.time) > 0.02) go(open, item);
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each note
+  useEffect(() => follow.current(), [openKey]);
 
   const show = (key: string | undefined) => {
     if (key && !items.some((item) => item.key === key)) {
@@ -232,16 +230,9 @@ export function Watch(props: WatchProps) {
     const tag = at?.tagName.toLowerCase() ?? "body";
     const chord = event.ctrlKey || event.metaKey || event.altKey;
     if (event.defaultPrevented || chord || tag === "textarea") return;
-    const lower = event.key.toLowerCase();
-    if (lower === "x" && others.length > 1) return flip();
-    if (lower === "n" && onMark) {
-      const item = items.find(({ key }) => key === (large ?? picked ?? heard)) ?? now[0];
-      if (item && item.round === round) {
-        event.preventDefault();
-        begin(item);
-      }
-      return;
-    }
+    // Letters are his notes, so that he can just start to write.
+    if (/^\p{L}$/u.test(event.key)) return;
+    if (event.key === "0" && others.length > 1) return flip();
     if (event.key === "Escape" && !film) return setLarge(undefined);
     if (clips.length === 0) return;
     const type = at instanceof HTMLInputElement ? { type: at.type } : {};
@@ -251,7 +242,6 @@ export function Watch(props: WatchProps) {
     else if (told.do === "step") group.step(told.by * (told.second ? Math.round(rate) : 1));
     else if (told.do === "first") group.go(0);
     else if (told.do === "last") group.go(group.current().frames - 1);
-    else if (told.do === "mute") setQuiet((q) => !q);
     else return;
     event.preventDefault();
   };
@@ -266,14 +256,14 @@ export function Watch(props: WatchProps) {
     const size = sizeOf(item);
     const clip = isClip(item);
     const marks = lies(item).flatMap(({ mark }): Marked[] =>
-      mark.region && (near.includes(mark.key) || mark.key === open?.mark.key)
+      mark.region && (near.includes(mark.key) || mark.key === open?.key)
         ? [
             {
               key: mark.key,
               number: numberOf.get(mark.key) ?? 1,
               region: mark.region,
               text: mark.text,
-              open: mark.key === open?.mark.key,
+              open: mark.key === open?.key,
             },
           ]
         : [],
@@ -293,7 +283,7 @@ export function Watch(props: WatchProps) {
           if (!clip) show(large === undefined ? key : film ? key : undefined);
           else if (!wasPlaying) group.toggle();
         }}
-        onPlace={onMark && item.round === round ? (box) => begin(item, box) : undefined}
+        onPlace={pen.write && item.round === round ? (box) => begin(item, box) : undefined}
         onMark={(id) => {
           const mark = lies(item).find((one) => one.mark.key === id)?.mark;
           if (mark) reopen(mark, item);
@@ -325,22 +315,17 @@ export function Watch(props: WatchProps) {
   };
 
   const noteKey = (item: Item) =>
-    onMark &&
+    pen.write &&
     item.round === round && (
       <Button
         variant="quiet"
         className="clip-key"
-        title="Write on this second (N), or drag on the picture to mark a place"
-        style={
-          open && !open.mark.region && open.mark.at.answer === item.answer
-            ? ({ anchorName: "--note" } as CSSProperties)
-            : undefined
-        }
+        title="Write on this second, or drag on the picture to mark a place"
         onClick={() => begin(item)}
       >
         <Icon name="pencil" />
         <span>Note</span>
-        {!film && <span className="sr-only"> on {item.title}</span>}
+        <span className="sr-only"> on {item.title}</span>
       </Button>
     );
 
@@ -355,7 +340,7 @@ export function Watch(props: WatchProps) {
               type="button"
               aria-pressed={key === large}
               aria-label={title}
-              title={`${title} (X for the next)`}
+              title={`${title} (0 for the next)`}
               onClick={() => show(key)}
             >
               {i + 1}
@@ -366,7 +351,7 @@ export function Watch(props: WatchProps) {
       <Button
         variant="quiet"
         className="clip-key"
-        title={large === undefined ? "Alone and large (X)" : `${together} again (Esc)`}
+        title={large === undefined ? "Alone and large" : `${together} again (Esc)`}
         onClick={() => {
           show(large === undefined ? item.key : undefined);
           if (large === undefined) scrollTo({ top: 0 });
@@ -386,7 +371,7 @@ export function Watch(props: WatchProps) {
             item.media?.sound === false
               ? "This clip has no sound"
               : audible === item.key && !quiet
-                ? "You hear this one (M for silence)"
+                ? "You hear this one"
                 : "Hear this one"
           }
           onClick={() => {
@@ -407,23 +392,19 @@ export function Watch(props: WatchProps) {
   const list = (item: Item) => (
     <NoteList
       notes={order
-        .filter((one) => one.item.key === item.key && one.mark.text.trim())
+        .filter(({ item: { key }, mark }) => key === item.key && mark.key !== openKey)
         .map(
-          ({ mark, own, reply }): Listed => ({
-            ...{ mark, own, reply },
+          ({ mark, reply }): Listed => ({
+            ...{ mark, reply },
             number: numberOf.get(mark.key) ?? 1,
           }),
         )}
       onOpen={(mark) => reopen(mark, item)}
-      {...(onMark && item.round === round
-        ? { onRemove: (mark: Mark) => onMark({ ...mark, text: "" }) }
-        : {})}
     />
   );
 
   const one = (id: string) => items.find(({ key }) => key === id);
   const current = one(large ?? "") ?? now[0];
-  const under = open && now.find(({ answer }) => answer === open.mark.at.answer);
 
   const mp4 = film && current && /\.mp4$/i.test(current.path) ? current.path : undefined;
   const timelines = useTimelines(client, slug, mp4 ? [{ path: mp4, revision }] : []);
@@ -456,6 +437,7 @@ export function Watch(props: WatchProps) {
         muted={quiet}
         onMute={setQuiet}
         silent={false}
+        letters={false}
         disabled={ready.size === 0}
         {...(large === undefined && clips.length > 1
           ? { plays: clips.length === 2 ? "Play both" : "Play all three" }
@@ -475,7 +457,7 @@ export function Watch(props: WatchProps) {
         folded={false}
         pins={pins}
         holdsNotes={order.some(({ mark }) => mark.time !== undefined && mark.text.trim())}
-        selected={open?.mark.key}
+        selected={openKey}
         onPick={toPin}
         onPickMany={toPin}
       />
@@ -515,7 +497,7 @@ export function Watch(props: WatchProps) {
                       key={key}
                       type="button"
                       aria-pressed={key === large}
-                      title="X shows the other one at the same second"
+                      title="0 shows the other one at the same second"
                       onClick={() => show(key)}
                     >
                       {title}
@@ -524,9 +506,8 @@ export function Watch(props: WatchProps) {
                   ))}
                 </Segmented>
               )}
-              {current && noteKey(current)}
-              {onMark && current?.round === round && (
-                <p className="muted clip-hint">Or drag on the picture to mark a place.</p>
+              {pen.write && current?.round === round && (
+                <p className="muted clip-hint">Drag on the picture to mark a place.</p>
               )}
             </div>
           </>
@@ -545,7 +526,8 @@ export function Watch(props: WatchProps) {
                 onPick(id);
               })
             }
-            pens={{ text: () => "", sent: [] }}
+            pen={pen}
+            sent={[]}
             large={large}
             watched={{
               picture: (id) => {
@@ -563,21 +545,6 @@ export function Watch(props: WatchProps) {
                 const item = one(id);
                 return item && list(item);
               },
-            }}
-          />
-        )}
-        {open && under && onMark && (
-          <NoteField
-            key={open.mark.key}
-            mark={open.mark}
-            on={film ? "the film" : under.title}
-            size={sizeOf(under)}
-            second={open.second}
-            onWrite={write}
-            onDone={done}
-            onRemove={() => {
-              onMark({ ...open.mark, text: "" });
-              done(true);
             }}
           />
         )}

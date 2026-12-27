@@ -26,19 +26,15 @@ export interface OpenNote {
   fields: { x: string; y: string; w: string; h: string };
 }
 
-/** A note on an answer or a row of what a new film's step showed. There is one for each. */
-export interface Pin {
-  at: NoteAt;
-  text: string;
-}
-
 /**
- * A note on a picture or a clip that a new film's step showed: on all of it, at one of its seconds,
- * on a place in it, or both. There may be many on one.
+ * A note on what a new film's step showed: on all of it, on an answer or a row, at a second of a
+ * clip, on a place in its picture, or both. There may be many on one.
  */
 export interface Mark {
   key: string;
   at: NoteAt;
+  /** What it is on, as he read it; absent when it is on all of it. */
+  on?: string | undefined;
   /** Seconds of the clip. */
   time?: number | undefined;
   /** In the picture's own pixels. */
@@ -46,8 +42,11 @@ export interface Mark {
   text: string;
 }
 
-export const pinKey = ({ step, answer, row }: NoteAt) =>
-  [step, answer && `answer-${answer}`, row && `row-${row}`].filter(Boolean).join(".");
+export type About = Omit<Mark, "key" | "text">;
+
+/** On nothing in particular: words about the whole of it. */
+export const isWhole = ({ at, time, region }: About) =>
+  !at.answer && !at.row && !at.file && time === undefined && !region;
 
 /** Words written about an earlier version. A region is not carried: it marked another picture. */
 export interface Earlier {
@@ -56,6 +55,7 @@ export interface Earlier {
   moment?: string;
   format?: FormatId;
   at?: NoteAt;
+  on?: string;
   time?: number;
 }
 
@@ -65,8 +65,10 @@ export interface Draft {
   note: string;
   pick?: string;
   notes: DraftNote[];
-  pins?: Pin[];
+  /** Of a new film's step: the notes that go with his answer. */
   marks?: Mark[];
+  /** The one he has not finished. It never goes by itself, and nothing but he takes it away. */
+  writing?: Mark;
   open?: OpenNote;
   earlier: Earlier[];
   /** Numbers the earlier words, so a number is never used twice. */
@@ -101,6 +103,10 @@ export function stampOf(detail: RoomFilmResponse, gateId: string): string {
   return `${text.length}.${hash >>> 0}`;
 }
 
+/** What a note says when what it was on is no longer on screen. */
+const named = ({ on, text }: { on?: string | undefined; text: string }) =>
+  on ? `${on}: ${text}` : text;
+
 /** Clears the pick and moves every unsent word to `earlier`, for the version now stamped `on`. */
 export function moveAside(draft: Draft, on: string): Draft {
   const stills = [...draft.notes, ...(draft.open?.text.trim() ? [draft.open] : [])];
@@ -112,20 +118,24 @@ export function moveAside(draft: Draft, on: string): Draft {
       format: s.format,
       text: s.text,
     })),
-    ...(draft.pins ?? []).filter((p) => p.text.trim()).map(({ at, text }) => ({ at, text })),
     ...(draft.marks ?? [])
-      .filter((mark) => mark.text.trim())
-      .map(({ key, at, time, text }) => ({
+      .filter((mark) => mark.text.trim() && mark.key !== draft.writing?.key)
+      .map(({ key, at, on, time, text }) => ({
         ...{ key, at, text },
+        ...(on ? { on } : {}),
         ...(time === undefined ? {} : { time }),
       })),
   ];
+  const { writing } = draft;
   const from = draft.next ?? 0;
   return {
     on,
     note: "",
     notes: [],
     next: from + words.length,
+    ...(writing?.text.trim()
+      ? { writing: { key: writing.key, at: { step: writing.at.step }, text: named(writing) } }
+      : {}),
     earlier: [
       ...draft.earlier,
       // A kept note holds on to its key, so one already on its way is still found once sent.
@@ -143,7 +153,6 @@ export function settle(stored: unknown, on: string): Draft {
     note: typeof kept.note === "string" ? kept.note : "",
     notes: Array.isArray(kept.notes) ? kept.notes : [],
     earlier: Array.isArray(kept.earlier) ? kept.earlier : [],
-    ...(Array.isArray(kept.pins) ? { pins: kept.pins } : {}),
     ...(Array.isArray(kept.marks) ? { marks: kept.marks } : {}),
     next: typeof kept.next === "number" ? kept.next : 0,
   };
@@ -163,12 +172,6 @@ export function putBack(draft: Draft, key: string, time?: number): Draft {
   return { ...draft, earlier, notes: [...draft.notes, note] };
 }
 
-/** Writes on an answer or a row. No words take the note away. */
-export function writePin(draft: Draft, at: NoteAt, text: string): Draft {
-  const others = (draft.pins ?? []).filter((pin) => pinKey(pin.at) !== pinKey(at));
-  return { ...draft, pins: text ? [...others, { at, text }] : others };
-}
-
 /** Puts a mark as it is now in place of itself. No words take it away. */
 export function writeMark(draft: Draft, mark: Mark): Draft {
   const marks = draft.marks ?? [];
@@ -178,6 +181,31 @@ export function writeMark(draft: Draft, mark: Mark): Draft {
     ...draft,
     marks: known ? marks.map((one) => (one.key === mark.key ? mark : one)) : [...marks, mark],
   };
+}
+
+/** The open note joins those that wait. Without words it is gone, and so is the one it was. */
+export function addNote({ writing, ...draft }: Draft): Draft {
+  return writing ? writeMark(draft, { ...writing, text: writing.text.trim() }) : draft;
+}
+
+/**
+ * He points at a thing to write on. Words on no thing yet are now on this one; those that are on
+ * another are a note of their own when `adds`, else they come along.
+ */
+export function begin(draft: Draft, about: About, adds: boolean): Draft {
+  const { writing } = draft;
+  const done = adds && writing?.text.trim() && !isWhole(writing);
+  const { key, text } = (!done && writing) || { key: `mark-${crypto.randomUUID()}`, text: "" };
+  return { ...(done ? addNote(draft) : draft), writing: { ...about, key, text } };
+}
+
+/** Words about an earlier version wait again, on the whole of what is there now. */
+export function bringBack(draft: Draft, key: string): Draft {
+  const word = draft.earlier.find((e) => e.key === key);
+  const step = word?.at?.step;
+  if (!word || !step) return draft;
+  const earlier = draft.earlier.filter((e) => e.key !== key);
+  return writeMark({ ...draft, earlier }, { key, at: { step }, text: named(word) });
 }
 
 /** What a mark is sent as, about the round he saw. */
@@ -205,40 +233,57 @@ export function noteRequest(film: string, draft: DraftNote): RoomNoteRequest {
 
 export type Update = (change: (draft: Draft) => Draft) => void;
 
+/** What the window's storage did not take. */
+const memory = new Map<string, unknown>();
+const keyOf = (gateId: string) => `fv-draft:${gateId}`;
+
+function stored(gateId: string): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(keyOf(gateId)) ?? "null") ?? memory.get(gateId);
+  } catch {
+    return memory.get(gateId);
+  }
+}
+
+function store(gateId: string, draft: Draft): void {
+  memory.set(gateId, draft);
+  try {
+    localStorage.setItem(keyOf(gateId), JSON.stringify(draft));
+  } catch {}
+}
+
+/** Changes a gate's draft for the version stamped `on`, whether or not that one is on screen yet. */
+export const changeDraft = (gateId: string, on: string, change: (draft: Draft) => Draft) =>
+  store(gateId, change(settle(stored(gateId), on)));
+
+/** What he wrote on `from` and did not send comes along to `to`, to be used there or thrown away. */
+export function takeAlong(from: string, to: string, on: string): void {
+  const { earlier, writing } = moveAside(settle(stored(from), ""), "");
+  if (earlier.length === 0 && !writing) return;
+  changeDraft(to, on, (draft) => ({
+    ...draft,
+    earlier: [...draft.earlier, ...earlier],
+    ...(writing && !draft.writing?.text.trim() ? { writing } : {}),
+  }));
+  store(from, settle({}, ""));
+}
+
 /**
  * The gate's draft, kept across leaving the gate, a reload and a restart. It is read from storage
  * on every change, so an answer that arrives after the person left still lands on the right words.
  */
 export function useDraft(gateId: string, on: string): [Draft, Update] {
-  const key = `fv-draft:${gateId}`;
-  const memory = useRef<unknown>(undefined);
-  const read = useCallback(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "null") ?? memory.current;
-    } catch {
-      return memory.current;
-    }
-  }, [key]);
-  const write = useCallback(
-    (next: Draft) => {
-      memory.current = next;
-      try {
-        localStorage.setItem(key, JSON.stringify(next));
-      } catch {}
-    },
-    [key],
-  );
   const [, setTurn] = useState(0);
   const now = useRef(on);
   now.current = on;
   const update = useCallback<Update>(
     (change) => {
-      write(change(settle(read(), now.current)));
+      changeDraft(gateId, now.current, change);
       setTurn((turn) => turn + 1);
     },
-    [read, write],
+    [gateId],
   );
   // What a change of version moved aside is stored at once, so it cannot come back by itself.
-  useEffect(() => write(settle(read(), on)), [on, read, write]);
-  return [settle(read(), on), update];
+  useEffect(() => changeDraft(gateId, on, (draft) => draft), [gateId, on]);
+  return [settle(stored(gateId), on), update];
 }

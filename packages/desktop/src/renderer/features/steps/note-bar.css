@@ -1,0 +1,345 @@
+/*
+ * The one bar of every step: his notes and his answer. It floats over the page in its own place, so
+ * that the page is never under it at its end.
+ */
+
+.note-bar {
+  --hit: 44px;
+  position: relative;
+  width: fit-content;
+  max-width: calc(100vw - 48px);
+  margin: var(--space-3) auto 20px;
+  overflow: clip;
+  border-radius: 16px;
+  background: var(--raise);
+  box-shadow:
+    0 0 0 1px var(--lit),
+    0 18px 50px 6px var(--shade-held);
+  font-size: 16px;
+}
+
+.note-bar[data-open] {
+  width: 820px;
+}
+
+/* What it is about stays with the first line, and what sends it with the last. */
+.bar-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.bar-row > * {
+  flex: none;
+}
+
+.bar-row > .bar-write {
+  flex: 0 1 auto;
+}
+
+.bar-row > :is(.bar-on, .bar-count, .bar-place) {
+  align-self: flex-start;
+}
+
+.note-bar button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: var(--hit);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-card);
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.note-bar :is(.bar-write, .bar-count, .bar-square, button.bar-on):not(:hover, :active) {
+  background: none;
+}
+
+.note-bar :is(.bar-write, .bar-count, .bar-square, button.bar-on) {
+  box-shadow: none;
+}
+
+.note-bar .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.note-bar .bar-write {
+  min-width: 0;
+  padding-right: 22px;
+  font-weight: 500;
+}
+
+.bar-write .icon {
+  color: var(--owner);
+}
+
+.note-bar .bar-square {
+  justify-content: center;
+  width: var(--hit);
+  padding: 0;
+}
+
+.note-bar .bar-place {
+  color: var(--text-2);
+}
+
+.note-bar .bar-place[aria-pressed="true"] {
+  color: var(--owner);
+}
+
+.note-bar .bar-send:not(:disabled) {
+  background: var(--owner);
+  box-shadow: none;
+  color: var(--deck);
+}
+
+.note-bar .bar-send:is(:hover, :active):not(:disabled) {
+  background: color-mix(in srgb, var(--owner), var(--text) 35%);
+}
+
+.bar-on {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 300px;
+  min-height: var(--hit);
+  padding-left: 3px;
+  color: var(--owner);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.note-bar button.bar-on {
+  padding-inline: 3px var(--space-2);
+  color: var(--owner);
+}
+
+.bar-on > span:last-child:not(.bar-thumb) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-row > span.bar-on:not(:has(.bar-thumb)) {
+  padding-left: var(--space-3);
+}
+
+.bar-thumb {
+  flex: none;
+  width: 52px;
+  height: 38px;
+  overflow: hidden;
+  outline: 2px solid var(--owner);
+  border-radius: 7px;
+  background: var(--well);
+}
+
+.bar-thumb > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Beside the words it is on, the ring of the keyboard has room. */
+.bar-row > span.bar-on:has(.bar-thumb) {
+  padding-right: var(--space-1);
+}
+
+.bar-count b {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--owner);
+  color: var(--deck);
+  font-size: 14px;
+}
+
+/* Grows with his words up to six lines, and then scrolls. */
+.note-bar .bar-text {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--hit);
+  max-height: calc(6 * 24px + 20px);
+  padding: 10px var(--space-2);
+  border: 0;
+  outline: none;
+  background: none;
+  caret-color: var(--owner);
+  color: var(--text);
+  field-sizing: content;
+  font-size: 17px;
+  line-height: 24px;
+  resize: none;
+}
+
+.bar-text::placeholder {
+  color: var(--text-2);
+}
+
+.bar-text[data-cut] {
+  mask-image: linear-gradient(to bottom, transparent, var(--mark-edge) 36px);
+}
+
+.bar-half {
+  overflow: hidden;
+  max-width: 210px;
+  color: var(--text-2);
+  font-style: italic;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
+.bar-gap {
+  flex: 1;
+}
+
+/* What the bar tells: a step that is ready, and what became of his note. */
+.bar-news {
+  display: contents;
+}
+
+.bar-ready,
+.bar-said {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--hit);
+  padding: 0 10px 0 var(--space-3);
+  font-weight: 600;
+}
+
+.bar-ready {
+  color: var(--owner);
+}
+
+.bar-said {
+  padding-right: 20px;
+}
+
+.bar-said:focus-visible {
+  outline: none;
+}
+
+.bar-said[data-heard] {
+  color: var(--agent);
+}
+
+.bar-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Over his words, so that nothing of them moves. */
+.bar-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: var(--space-1) 18px;
+  background: var(--key);
+}
+
+.bar-strip[data-yours] {
+  background: color-mix(in srgb, var(--owner) 16%, transparent);
+}
+
+.bar-strip[data-yours] :is(.bar-dot, strong) {
+  color: var(--owner);
+}
+
+.bar-list {
+  max-height: min(46vh, 420px);
+  padding: var(--space-2) var(--space-2) 0;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--lit);
+}
+
+.bar-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+}
+
+.bar-list .bar-on {
+  flex: none;
+  width: 196px;
+}
+
+.bar-list li[data-before] .bar-on {
+  padding-left: var(--space-3);
+  color: var(--text-2);
+}
+
+.bar-list p {
+  flex: 1;
+  min-width: 0;
+  padding-block: var(--space-1);
+  font-size: 17px;
+  line-height: 1.35;
+  white-space: pre-line;
+}
+
+.note-bar .bar-list .bar-square {
+  color: var(--text-2);
+}
+
+/* A small window: the words have a line of their own. */
+@media (max-width: 719px) {
+  .bar-row {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .note-bar[data-open] > .bar-row {
+    justify-content: flex-start;
+  }
+
+  .note-bar .bar-text {
+    flex: 1 1 calc(100% - 100px);
+    order: 1;
+  }
+
+  .bar-row:has(.bar-text) > .bar-send {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .bar-list li {
+    flex-wrap: wrap;
+  }
+
+  .bar-list p {
+    flex-basis: 100%;
+    order: 1;
+    padding: 0 var(--space-2) var(--space-2);
+  }
+
+  .bar-list .bar-on {
+    flex: 1;
+  }
+}
+
+/* One box that changes its width. */
+@media (prefers-reduced-motion: no-preference) {
+  .note-bar {
+    interpolate-size: allow-keywords;
+    transition: width 0.22s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+}

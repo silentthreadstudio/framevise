@@ -1,7 +1,7 @@
 /** Sends a decision: only on what is still offered, with the notes on it first. */
-import type { Verdict } from "@framevise/spec";
+import { ROOM_TEXT_MAX, type Verdict } from "@framevise/spec";
 import type { RoomClient } from "../engine/index.ts";
-import { type Draft, markRequest, noteRequest, pinKey, stampOf } from "./draft.ts";
+import { type Draft, isWhole, type Mark, markRequest, noteRequest, stampOf } from "./draft.ts";
 
 export class Changed extends Error {
   constructor() {
@@ -38,22 +38,23 @@ export async function send({
     await client.note(noteRequest(film, note));
     sent(note.key);
   }
-  for (const { at, text } of draft.pins ?? []) {
-    if (!text.trim()) continue;
-    await client.note(markRequest(film, { key: "", at, text }, round));
-    sent(pinKey(at));
-  }
+  // Words on the whole of it are his answer's own; what is on a thing is a note there.
+  let words = draft.note.trim();
+  const placed: Mark[] = [];
   for (const mark of draft.marks ?? []) {
-    if (!mark.text.trim()) continue;
+    const more = [words, mark.text.trim()].filter(Boolean).join("\n");
+    if (isWhole(mark) && more.length <= ROOM_TEXT_MAX) words = more;
+    else if (mark.text.trim()) placed.push(mark);
+  }
+  for (const mark of placed) {
     await client.note(markRequest(film, mark, round));
     sent(mark.key);
   }
   const offered = detail.gates.find((g) => g.gate.gate_id === gateId)?.options;
   const pick = offered?.some((o) => o.id === draft.pick) ? draft.pick : undefined;
-  const note = draft.note.trim();
   await client.decide(gateId, {
     verdict,
-    ...(note ? { note } : {}),
+    ...(words ? { note: words } : {}),
     ...(pick ? { pick } : {}),
     ...(round === undefined ? {} : { round }),
   });

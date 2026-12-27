@@ -76,7 +76,7 @@ module.exports = async ({ app, win }) => {
       return n;
     })`);
   const send = async (button) => {
-    await js(`document.querySelector('.reply-${button}').click()`);
+    await js(`document.querySelector('.bar-${button}').click()`);
     await until("document.querySelector('#said')", "the answer sent");
   };
 
@@ -85,12 +85,17 @@ module.exports = async ({ app, win }) => {
 
   // Intent: a pick by its number, a note on another answer, and words.
   await opened("words", "intent");
-  await key("2", "2");
-  await js("document.querySelector('#note-street').click()");
-  await until("document.activeElement.matches('.pencil-note textarea')", "the pencil in the hand");
+  const writing = "document.activeElement.matches('.bar-text')";
+  await key("3", "3");
+  await js("document.querySelector('.bar-write').click()");
+  await until(writing, "the bar on his pick");
   await type("The lit window should be in every reading, “always”.");
-  await js("document.querySelector('#reply-words').focus()");
+  await key("Enter");
+  await key("2", "2");
+  await js("document.querySelector('.bar-write').click()");
+  await js("document.querySelector('button.bar-on').click()");
   await type("The dough, and the baker has the last word.");
+  await key("Escape");
   await send("yes");
   same(
     await heard("words"),
@@ -106,8 +111,9 @@ module.exports = async ({ app, win }) => {
   // The plan: the row he presses in the app is the row that the Director is told.
   await opened("table", "plan");
   await js("document.querySelector('#row-4 .plan-cell p').click()");
-  await until("document.activeElement.id === 'note-4'", "the pencil on row 4");
+  await until(writing, "the bar on row 4");
   await type("Leave the light on.");
+  await key("Enter");
   same(
     await js("document.querySelector('#row-4').textContent.includes('It sleeps')"),
     true,
@@ -143,7 +149,7 @@ module.exports = async ({ app, win }) => {
   await key("1", "1");
   const still = await box(".frame");
   await drag(spot(still, 0.25, 0.25), spot(still, 0.5, 0.75));
-  await until("document.activeElement.matches('.note-field textarea')", "a note beside the place");
+  await until("document.activeElement.matches('.bar-text')", "a note beside the place");
   await type("More flour in this light.");
   await key("Enter");
   await expect("!document.querySelector('.deck')", "no player for pictures");
@@ -201,7 +207,7 @@ module.exports = async ({ app, win }) => {
   // Pressing on a playing clip holds the picture he saw; the drag from there marks the place.
   const clip = await box(".frame", 1);
   await drag(spot(clip, 0.25, 0.25), spot(clip, 0.5, 0.5));
-  await until("document.activeElement.matches('.note-field textarea')", "a note beside the place");
+  await until("document.activeElement.matches('.bar-text')", "a note beside the place");
   await type("The light should start lower, here.");
   await picture("moment-mark-1200", 1200);
   await key("Enter");
@@ -209,23 +215,26 @@ module.exports = async ({ app, win }) => {
   await key("1", "1");
   await key("Home");
   await key("ArrowRight", undefined, true);
-  await key("n", "n");
-  await type("Too still.");
+  await key("T", "T");
+  await type("oo still.");
   // Without the mouse: a place, moved to the right by an arrow key.
-  await key("Tab");
-  await key("Tab");
+  await js("document.querySelector('.bar-place').focus()");
   await key("Enter");
   await key("ArrowRight");
   await picture("moment-keyboard-1200", 1200);
-  await key("Escape");
-  await until("document.activeElement.matches('.watch')", "Escape gives the keys back");
+  await js("document.querySelector('.bar-text').focus()");
+  await key("Enter");
+  await until("document.activeElement.matches('.watch')", "the keys are the player's again");
   await both("moment-noted");
-  await key("x", "x");
+  await key("0", "0");
   await until("document.querySelectorAll('.choice[data-now]').length === 1", "one alone");
   await both("moment-large");
   await key("Escape");
-  await js("document.querySelector('#reply-words').focus()");
+  await js("document.querySelector('.bar-write').click()");
+  await js("document.querySelector('button.bar-on').click()");
+  await js("document.querySelector('button.bar-on').click()");
   await type("The first one, with the light of the second.");
+  await key("Enter");
   await send("yes");
   await both("moment-sent");
   same(
@@ -249,10 +258,10 @@ module.exports = async ({ app, win }) => {
   await both("tall");
   await key("2", "2");
   await expect(
-    "document.querySelector('.reply-why').textContent === 'Yes settles the look and the big moment. The film comes next.'",
+    "document.querySelector('.bar-yes').title === 'Yes settles the look and the big moment. The film comes next.'",
     "what a yes does",
   );
-  await key("x", "x");
+  await key("0", "0");
   await until("document.querySelectorAll('.choice[data-now]').length === 1", "one alone");
   await both("tall-large");
   await send("yes");
@@ -272,7 +281,7 @@ module.exports = async ({ app, win }) => {
   await key("ArrowRight");
   await key("ArrowRight");
   await until("document.querySelector('.readout').dataset.frame === '242'", "on picture 242");
-  await key("x", "x");
+  await key("0", "0");
   await until("document.querySelectorAll('.watch video').length === 2", "round 1 beside it");
   await until("document.querySelector('.deck .play:not(:disabled)')", "round 1 read");
   await until("document.querySelector('.readout').dataset.frame === '242'", "still on picture 242");
@@ -288,12 +297,12 @@ module.exports = async ({ app, win }) => {
   };
   same(await glass(), "lit", "round 1 is what is seen");
   await both("film-round-1");
-  await key("x", "x");
+  await key("0", "0");
   await pause(200);
   same(await glass(), "dark", "round 2 is what is seen again");
   const film = await box(".film-frame[data-now] .frame");
   await drag(spot(film, 0.5, 0.25), spot(film, 0.75, 0.5));
-  await until("document.activeElement.matches('.note-field textarea')", "a note on the film");
+  await until("document.activeElement.matches('.bar-text')", "a note on the film");
   await type("Warmer, less white.");
   await both("film-mark");
   await key("Enter");
@@ -319,20 +328,23 @@ module.exports = async ({ app, win }) => {
   await both("film-finished");
 
   // After the last yes he still marks a place, and only a change can be sent.
-  await expect(
-    "!document.querySelector('.reply-yes') && document.querySelector('.reply').textContent.includes('Change this')",
+  await until(
+    "!document.querySelector('.bar-yes') && document.querySelector('.bar-write')",
     "a change, and no second yes",
   );
   const finished = await box(".film-frame[data-now] .frame");
   await key("ArrowRight", undefined, true);
   await drag(spot(finished, 0.25, 0.25), spot(finished, 0.75, 0.5));
-  await until("document.activeElement.matches('.note-field textarea')", "a note after the yes");
+  await until("document.activeElement.matches('.bar-text')", "a note after the yes");
   await type("One more thing: this is too dark.");
   await key("Enter");
-  await expect("!document.querySelector('.reply-yes')", "still no second yes");
+  await expect("!document.querySelector('.bar-yes')", "still no second yes");
   await both("film-reopen");
-  await js("document.querySelector('.reply-change').click()");
-  await until("document.querySelector('#said')?.textContent.includes('Change')", "the change sent");
+  await js("document.querySelector('.bar-change').click()");
+  await until(
+    "document.querySelector('#said')?.textContent.includes('You asked for a change')",
+    "the change sent",
+  );
   same(
     (await heard("post")).map((line) => line.replace("Note on at", "Note at")),
     [
@@ -342,7 +354,7 @@ module.exports = async ({ app, win }) => {
     "a change to a finished film, as the Director hears it",
   );
   await make("finish");
-  await until("document.querySelector('.reply-yes')", "the new round can have its yes");
+  await until("document.querySelector('.bar-yes')", "the new round can have its yes");
   await send("yes");
   await make("second-version");
   await js("document.querySelector('.films-button').click()");
