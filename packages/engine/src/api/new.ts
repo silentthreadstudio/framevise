@@ -24,7 +24,7 @@ import {
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
 import { codeOf, filmPath, realTarget } from "../film/confine.ts";
 import { discardImport, inside, readFilm, readFilmJson } from "../film/index.ts";
-import { skeleton } from "../film/skeleton.ts";
+import { NEW_FORMATS, skeleton } from "../film/skeleton.ts";
 import { stageGraph } from "../film/stages.ts";
 import { gateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
@@ -55,13 +55,14 @@ const KINDS: Record<PagesBy, { runners: Runners; steps: () => ProcessDefinition 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function newFilm(
-  { slug, root, idea, format = "9x16", after, pages = PAGES }: NewFilmRequest,
+  { slug, root, idea, format, after, pages = PAGES }: NewFilmRequest,
   { journal, films, home, log, earlier }: NewFilmOptions,
 ): NewFilmResponse {
   const { runners, steps } = KINDS[pages];
   const definition = earlier ? stageGraph() : steps();
   refuseLongSlug(slug, definition);
-  const dir = filmFolder(slug, after === undefined ? root : besideOf(after, films));
+  const old = after === undefined ? undefined : olderFilm(after, films);
+  const dir = filmFolder(slug, old === undefined ? root : dirname(old));
   refuseTaken(slug, dir, { journal, films, home });
 
   // A link put at the film's name since the check above is refused before anything is made.
@@ -73,7 +74,7 @@ export function newFilm(
     throw refuse(`${dir} cannot be made (${String(codeOf(e))})`);
   }
   try {
-    const film = skeleton(slug, format, runners, after);
+    const film = skeleton(slug, format ?? shapeOf(old), runners, after);
     write(dir, "film.json", `${JSON.stringify(film, null, 2)}\n`);
     if (earlier || idea) write(dir, "idea.md", idea ?? "");
     readFilm(dir);
@@ -98,13 +99,21 @@ export function newFilm(
   return { film: slug, dir };
 }
 
-/** The folder that holds the film `after` names. */
-function besideOf(after: string, films: Films): string {
+/** The shape of the film in `old`, for its new version; upright where there is none to follow. */
+function shapeOf(old: string | undefined): NonNullable<NewFilmRequest["format"]> {
+  if (old === undefined) return "9x16";
+  const { formats = {} } = readFilmJson(old, "film.json") as { formats?: object };
+  const [id] = Object.keys(formats);
+  return Object.keys(NEW_FORMATS).find((f): f is keyof typeof NEW_FORMATS => f === id) ?? "9x16";
+}
+
+/** The folder of the film `after` names. */
+function olderFilm(after: string, films: Films): string {
   const old = loadedAt(films, after);
   if (old === undefined) {
     throw refuse(`there is no film ${after} to make a new version of: write its folder's name`);
   }
-  return dirname(old);
+  return old;
 }
 
 /** The real path of `<root>/<slug>`, which must be new or an empty folder. */
