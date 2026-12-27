@@ -270,6 +270,8 @@ export const RoomGate = z.strictObject({
   gate: Gate,
   options: z.array(GateOption).optional(),
   submission: RoomSubmission.optional(),
+  /** Of a new film's step shown more than once: what the rounds before the last showed, in order. */
+  earlier: z.array(RoomSubmission).min(1).optional(),
 });
 export type RoomGate = z.infer<typeof RoomGate>;
 
