@@ -83,6 +83,18 @@ export async function video(
   return path;
 }
 
+/** A light 480x270 picture with five letters E, 20 px high from `top` on: too small to be read. */
+export async function smallLine(path: string, top: number, signal?: AbortSignal): Promise<void> {
+  const ink = "color=0x1e1e1e:t=fill";
+  const boxes = [40, 57, 74, 91, 108].flatMap((x) => [
+    `drawbox=x=${x}:y=${top}:w=3:h=20:${ink}`,
+    ...[0, 10, 17].map((down) => `drawbox=x=${x}:y=${top + down}:w=12:h=3:${ink}`),
+  ]);
+  const paper = "color=c=0xe1e1e1:s=480x270,format=rgb24";
+  const graph = [paper, ...boxes].join(",");
+  await ffmpeg(["-f", "lavfi", "-i", graph, "-frames:v", "1", path], signal);
+}
+
 /** A sine tone as a WAV file. */
 export async function tone(
   path: string,

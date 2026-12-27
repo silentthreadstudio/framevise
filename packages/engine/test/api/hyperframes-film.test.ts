@@ -32,7 +32,7 @@ import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { type Exec, localExec } from "../../src/media/exec.ts";
 import { test } from "../helpers/deadline.ts";
 import { settled } from "../helpers/spawning.ts";
-import { ffmpeg, scratch, smallFormat } from "../media/fixtures.ts";
+import { ffmpeg, scratch, smallFormat, smallLine } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-old-film-");
 const FAKE = `
@@ -90,20 +90,13 @@ async function started(word: string, doing: () => Promise<{ status: string }>) {
 const rendered: string[][] = [];
 
 before(async () => {
-  // Five letters E, 20 px high, at another height for each scene: a line of its own.
+  // At another height for each scene: a line of its own.
   for (const [picture, top] of [
     ["a1.24", 40],
     ["pages1.24", 110],
     ["pages1.04", 180],
   ] as const) {
-    const ink = "color=0x1e1e1e:t=fill";
-    const boxes = [40, 57, 74, 91, 108].flatMap((x) => [
-      `drawbox=x=${x}:y=${top}:w=3:h=20:${ink}`,
-      ...[0, 10, 17].map((down) => `drawbox=x=${x}:y=${top + down}:w=12:h=3:${ink}`),
-    ]);
-    const paper = "color=c=0xe1e1e1:s=480x270,format=rgb24";
-    const png = join(tmp.dir, `${picture}.png`);
-    await ffmpeg(["-f", "lavfi", "-i", [paper, ...boxes].join(","), "-frames:v", "1", png]);
+    await smallLine(join(tmp.dir, `${picture}.png`), top);
   }
   writeFileSync(join(tmp.dir, "fake.mjs"), FAKE);
   write("film.json", {

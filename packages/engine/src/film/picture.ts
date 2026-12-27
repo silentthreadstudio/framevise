@@ -17,7 +17,7 @@ import {
 import { open } from "node:fs/promises";
 import { basename, dirname, join, posix, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Film as FilmSpec, FormatId } from "@framevise/spec";
+import { type Film as FilmSpec, type FormatId, runnerOf } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
 import { drawnWith, replacedSince } from "../jobs/fonts/record.ts";
 import { askedAbout, CLIP_FRAME_FORMAT, frameFile } from "../jobs/hyperframes.ts";
@@ -55,6 +55,8 @@ export interface Part {
   count: number;
   /** The film frame its composition's frame 0 falls on. */
   offset: number;
+  /** Its composition counts the film's time: a window's, or a page that scenes share. */
+  ofFilm?: true;
 }
 
 /** How often a film is read again when it moves while its stills are hashed. */
@@ -66,7 +68,7 @@ export function parts(spec: FilmSpec): Part[] {
     return spec.composition.windows.map((w) => {
       const first = toFrame(w.from, spec.fps);
       const count = toFrame(w.to, spec.fps) - first;
-      return { id: w.id, roots: spec.composition.roots, first, count, offset: 0 };
+      return { id: w.id, roots: spec.composition.roots, first, count, offset: 0, ofFilm: true };
     });
   }
   const spans = beatSpans(spec.beats, spec.fps);
@@ -77,14 +79,35 @@ export function parts(spec: FilmSpec): Part[] {
   });
 }
 
+/** Whether a page lies in the folder of the beat it draws. */
+const inOwnFolder = (dir: string, part: Part, root: string) =>
+  part.dir ? inside(join(dir, part.dir), join(dir, root)) : false;
+
 /**
- * One of the film's `parts` with the pages that draw it: a beat's from its `beat.json`, which
- * `readFilm` has validated; a window has them already.
+ * One of the `parts` of the whole film with the pages that draw it, and the clock they keep: a
+ * beat's from its `beat.json`, which `readFilm` has validated; a window has them already.
+ *
+ * Of the pages framevise draws itself, one in its scene's folder counts that scene's time, and one
+ * that lies elsewhere, for several scenes to name, counts the film's, as a window's does. A
+ * HyperFrames page counts its scene's time wherever it lies.
  */
 export function drawnPart(dir: string, spec: FilmSpec, part: Part): Part {
   if ("composition" in spec) return part;
   const file = `${part.dir?.replace(/\/?$/, "/")}beat.json`;
-  return { ...part, roots: (readFilmJson(dir, file) as { roots: Part["roots"] }).roots };
+  const { roots } = readFilmJson(dir, file) as { roots: Part["roots"] };
+  const own = { ...part, roots };
+  if (runnerOf(spec.runners).kind === "hyperframes") return own;
+  const pages = Object.values(roots);
+  const shared = pages.filter((root) => !inOwnFolder(dir, part, root));
+  if (shared.length === 0) return own;
+  if (shared.length < pages.length) {
+    throw refuse(
+      `scene ${part.id} has pages in its own folder, which count its own time, and ` +
+        `${shared.join(" and ")} elsewhere, which counts the film's: put them all in ${part.dir}, ` +
+        "or all in one folder that is no scene's",
+    );
+  }
+  return { ...own, first: part.offset, offset: 0, ofFilm: true };
 }
 
 /**
@@ -101,7 +124,7 @@ export function sources(dir: string, part: Part, format: FormatId) {
       throw refuse(`${path} is in .hyperframes/, the renderer's own state folder; move it out`);
     }
   }
-  const own = part.dir && inside(join(dir, part.dir), join(dir, root)) ? part.dir : undefined;
+  const own = inOwnFolder(dir, part, root) ? part.dir : undefined;
   const project = join(dir, own ?? dirname(root));
   // The renderer writes in the folder it is given.
   filmPath(dir, own ?? dirname(root), { insideLinks: true });
@@ -416,11 +439,17 @@ export function pictureInputs(
   const { runners } = spec;
   // A version alone, as every frame kept before there was another kind of page is known by.
   const pin = "page" in runners ? runners : runners.hyperframes;
+  // One video holds a whole scene, so which frames of the page it holds is part of it: a page that
+  // scenes share is drawn again when the scene moves. HyperFrames' frames are kept by their number.
+  const held = "page" in runners ? [part.first, part.count] : [];
   const served = relative(dir, project);
   return {
     /** Each scene's `beat.json`, by its path in the film. */
     beatFiles: "beats" in spec ? spec.beats.map((b) => posix.join(b.dir, "beat.json")) : [],
-    settings: [...[format, w, h, spec.fps, black, pin, served, composition], CLIP_FRAME_FORMAT],
+    settings: [
+      ...[format, w, h, spec.fps, black, pin, served, composition],
+      ...[CLIP_FRAME_FORMAT, ...held],
+    ],
     entries: projectEntries(dir, project, savedIn(spec), left),
   };
 }

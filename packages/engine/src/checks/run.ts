@@ -529,22 +529,24 @@ async function pagesOf(
   file: string,
 ): Promise<PageCopies | undefined> {
   if (!context.recorded) return undefined;
-  const { dir } = context.folder;
+  const { dir, film: whole } = context.folder;
   const origin = await context.origin(relative(dir, file));
   if ("unjudged" in origin || origin.note) return undefined;
   const at = (frame: number): PageFrame | { why: string } => {
     try {
       // The frame's beat or window, by the number the film gives the frame.
-      const part = parts(film).find(
+      const shown = parts(film).find(
         (p) => p.offset + p.first <= frame && frame < p.offset + p.first + p.count,
       );
-      if (!part) return { why: "no beat of the film holds this frame" };
-      const drawn = sources(dir, drawnPart(dir, film, part), format);
+      // Its place is the whole film's, also where the file shows that one beat alone.
+      const listed = parts(whole).find((p) => p.id === shown?.id);
+      if (!shown || !listed) return { why: "no beat of the film holds this frame" };
+      const part = drawnPart(dir, whole, listed);
       const many = Object.keys(film.formats).length > 1;
-      // A window, which has no folder of its own, counts its frames from the film's start.
-      const ofFilm = part.dir === undefined;
-      const scene = { name: part.id, ...(many && { format }), ...(ofFilm && { ofFilm }) };
-      return { film: context.border, ...drawn, frame: frame - part.offset, scene };
+      const { id: name, ofFilm } = part;
+      const scene = { name, ...(many && { format }), ...(ofFilm && { ofFilm }) };
+      const page = part.first + frame - shown.offset - shown.first;
+      return { film: context.border, ...sources(dir, part, format), frame: page, scene };
     } catch (e) {
       return { why: e instanceof Error ? e.message : String(e) };
     }
