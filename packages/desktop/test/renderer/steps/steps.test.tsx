@@ -8,10 +8,12 @@ import {
   kindOf,
   lacksPick,
   onYes,
+  pickOf,
   placeOf,
   sourceOf,
   spotOf,
   standing,
+  struck,
   wider,
   yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
@@ -130,10 +132,49 @@ describe("which screen", () => {
 describe("a step on screen", () => {
   test("asks its question over the answers, and takes no yes before a pick", () => {
     const html = page("three.intent");
-    expect(html).toContain("Who tells it?</h1>");
+    expect(html).toContain("Which video is it?</h1>");
     for (const title of ["The baker", "The dough", "The street"]) expect(html).toContain(title);
     expect(html).toMatch(/<button[^>]*class="primary bar-yes"[^>]*disabled=""/);
-    expect(read(html)).toContain("Write a note Pick one, or write what you want");
+    expect(read(html)).toContain("Write a note Pick one first");
+  });
+
+  test("Intent shows the film, what can be changed, and the answer it would take", () => {
+    const html = page("clear.intent");
+    expect(html).toContain("The loaf that takes thirty hours</h1>");
+    expect(html).toContain('aria-label="Change Length, 60 seconds"');
+    expect(html).toContain('aria-label="Play Voice: Calm"');
+    expect(html).toMatch(/id="pick-crumbs"[^>]*aria-pressed="true"/);
+    expect(read(html)).toContain("Only crumbs are left Suggested");
+    expect(read(html)).toContain("Yes, go on");
+    // The one place to write is the bar.
+    expect(html).not.toMatch(/<textarea|<input/);
+  });
+
+  test("what is not made yet has its place, and no key to play it", () => {
+    const html = page("clear-gaps.intent");
+    expect(read(html)).toContain("The sketch comes here");
+    expect(html).not.toContain("Play Voice");
+    expect(html).toContain("Play Sound: Quiet");
+    expect(html).not.toContain("late.svg");
+  });
+
+  test("a new round says what he wrote and what is no longer as it was", () => {
+    const html = read(page("clear-again.intent"));
+    expect(html).toContain("Your note Make it tall, for phones. 30 seconds is enough.");
+    expect(html).toContain("Length not 60 30 seconds Change");
+    expect(html).toContain("Shape not Wide Tall Change");
+    expect(html).toContain("Voice Calm Change");
+  });
+
+  test("before there is anything to judge he sees his idea, and each sketch in its place", () => {
+    const wait = page("begun.intent");
+    expect(wait).toContain("A video about why good bread takes thirty hours.</h1>");
+    expect(read(wait)).toContain("The Director is reading it. One to three minutes.");
+    expect(read(wait)).toContain("Add something");
+    const drawn = page("begun-drawn.intent");
+    expect(drawn.match(/aria-current|media\/begun-drawn\/tried/g)?.length).toBeGreaterThan(2);
+    // The one that came first stays first.
+    expect(read(drawn)).toMatch(/Beginning\s+Middle/);
   });
 
   test("with words alone it is a sheet to say yes to", () => {
@@ -202,7 +243,15 @@ describe("the rules", () => {
     const yes = (more: Partial<Draft>, step: StepId = "intent") =>
       yesWords(step, three, draft(more));
     const marks = [whole("One."), whole("Two.")];
-    expect(yes({ pick: "b" })).toBe("Yes, number 2");
+    expect(yes({ pick: "b" }, "looks")).toBe("Yes, number 2");
+    // On Intent the picture says which one, and a question is not what the yes is about.
+    expect(yes({ pick: "b" })).toBe("Yes, go on");
+    expect(yes({})).toBe("Yes, go on");
+    const ways = { ...three, answers: three.answers?.map((one) => ({ ...one, file: "a.svg" })) };
+    expect(yesWords("intent", ways, draft({ pick: "b" }))).toBe("Yes, this one");
+    const changed = { ...whole("Tall"), was: "Wide" };
+    expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
+    expect(yes({ marks: [changed, ...marks] })).toBe("Yes, with 1 change and 2 notes");
     expect(yes({}, "explore")).toBe("Yes, plan the film");
     expect(yes({ marks })).toBe("Yes, with 2 notes");
     expect(yes({ marks, writing: whole("Three.") })).toBe("Yes, with 3 notes");
@@ -210,6 +259,45 @@ describe("the rules", () => {
       "Yes, with 2 notes",
     );
     expect(yes({ writing: whole("Only this.") })).toBe("Yes, with this note");
+  });
+
+  test("the suggested answer goes with a yes, until he takes another or writes his own", () => {
+    const sheet: Sheet = {
+      say: "x",
+      ask: "How should it end?",
+      answers: [
+        { id: "a", title: "A", suggested: true },
+        { id: "b", title: "B" },
+      ],
+    };
+    const own = { ...whole("It never ends."), at: { step: "intent", ask: true } } as Mark;
+    expect(pickOf(sheet, draft())).toBe("a");
+    expect(pickOf(sheet, draft({ pick: "b" }))).toBe("b");
+    expect(pickOf(sheet, draft({ writing: own }))).toBeUndefined();
+    expect(lacksPick("intent", sheet, draft({ marks: [own] }))).toBeUndefined();
+  });
+
+  test("a changed value strikes only what is no longer so", () => {
+    expect(struck("60 seconds", "30 seconds")).toBe("60");
+    expect(struck("Wide", "Tall")).toBe("Wide");
+    expect(struck("A calm voice", "A dry voice")).toBe("A calm");
+  });
+
+  test("a picture that comes later takes nothing from him; another round moves his words", () => {
+    const detail = detailOf("clear-gaps");
+    const [row] = detail.gates;
+    const shown = row?.submission?.shown;
+    if (!row?.submission || !shown) throw new Error("nothing shown");
+    const media = [...shown.media, { path: "shown/intent/1/late.svg", w: 1, h: 1 }];
+    const now = (more: object): RoomFilmResponse => ({
+      ...detail,
+      gates: [
+        { ...row, submission: { ...row.submission, files: [], shown: { ...shown, ...more } } },
+      ] as RoomGate[],
+    });
+    const stamp = stampOf(detail, "clear-gaps.intent");
+    expect(stampOf(now({ media }), "clear-gaps.intent")).toBe(stamp);
+    expect(stampOf(now({ round: 2 }), "clear-gaps.intent")).not.toBe(stamp);
   });
 
   test("whose move it is: his here, his on another step, the team's, or a change at the end", () => {

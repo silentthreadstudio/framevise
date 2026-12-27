@@ -50,8 +50,9 @@ module.exports = async ({ app, win }) => {
         if (e === document.body || e.closest('.note-bar, .bar')) return false;
         const { top, bottom } = e.getBoundingClientRect();
         const bar = document.querySelector('.note-bar')?.getBoundingClientRect().top ?? innerHeight;
-        const ring = getComputedStyle(e).outlineStyle;
-        return bottom < 48 || top > bar || ring === 'none';
+        // Where all of a row is pressed, the ring is around the row.
+        const bare = [undefined, '::after'].every((p) => getComputedStyle(e, p).outlineStyle === 'none');
+        return bottom < 48 || top > bar || bare;
       })()`);
       if (hidden) throw new Error(`the keyboard is out of sight on "${at}"`);
       if (at === wanted) return passed;
@@ -72,6 +73,9 @@ module.exports = async ({ app, win }) => {
   const pages = [
     ["three", "intent"],
     ["three-tall", "intent"],
+    ["clear", "intent"],
+    ["clear-gaps", "intent"],
+    ["begun-drawn", "intent"],
     ["words", "intent"],
     ["ways", "explore"],
     ["plan", "plan"],
@@ -116,7 +120,7 @@ module.exports = async ({ app, win }) => {
   await expect(`${yes}.disabled`, "no yes without a pick or words");
   await key("3", "3");
   await until("document.querySelector('#pick-street[aria-pressed=true]')", "picked by its number");
-  await expect(`${yes}.textContent === 'Yes, number 3'`, "a pick can be sent");
+  await expect(`${yes}.textContent === 'Yes, this one'`, "a pick can be sent");
   await key("T", "T");
   await until(writing, "a letter opens the bar");
   await expect(`${field}.value === 'T'`, "and is the first one in it");
@@ -126,7 +130,7 @@ module.exports = async ({ app, win }) => {
   );
   await type("he lit window should be in every reading.");
   await key("Enter");
-  await until(`${yes}?.textContent === 'Yes, number 3, with 1 note'`, "the note waits");
+  await until(`${yes}?.textContent === 'Yes, this one, with 1 note'`, "the note waits");
   await key("2", "2");
   await key("T", "T");
   await type("he dough, and the baker has the last word.");
@@ -143,12 +147,12 @@ module.exports = async ({ app, win }) => {
   await key("Escape");
   await until("document.activeElement.matches('.bar-write')", "the bar keeps the keyboard");
   win().webContents.reload();
-  await until(`${yes}?.textContent === 'Yes, number 2, with 2 notes'`, "kept over a reload");
+  await until(`${yes}?.textContent === 'Yes, this one, with 2 notes'`, "kept over a reload");
   await expect(
     "document.querySelector('.bar-half').textContent.startsWith('The dough, and')",
     "the open words too",
   );
-  await tabTo("Yes, number 2, with 2 notes");
+  await tabTo("Yes, this one, with 2 notes");
   await shot("keyboard-1200", 1200, 800);
   await key("Enter");
   await until("document.querySelector('.bar-said')?.textContent === 'Sent'", "sent");
@@ -320,5 +324,29 @@ module.exports = async ({ app, win }) => {
       ["https://www.example.com/music/first-tram", "_blank", "No licence named"],
     ],
     "sources and licences",
+  );
+
+  // Intent in two: a row is changed in its place with the keyboard, and goes with the yes.
+  await opened("clear", "intent");
+  await js("document.querySelector('#row-2 .trait-key').focus()");
+  await key("Enter");
+  await until("document.activeElement.textContent === 'Wide'", "the row opens on what it is now");
+  await key("Escape");
+  await until(
+    "document.activeElement === document.querySelector('#row-2 .trait-key')",
+    "closed, with the keyboard on its row",
+  );
+  await key("Enter");
+  await until("document.activeElement.textContent === 'Wide'", "open again");
+  await key("Tab");
+  await key("Enter");
+  await until(`${yes}?.textContent === 'Yes, with 1 change'`, "the change waits");
+  await expect("document.querySelector('.sight-cut') !== null", "the picture is cut to it");
+  await js(`${yes}.click()`);
+  await until("document.querySelector('.said-block')", "answered");
+  same(
+    sent().at(-1).body,
+    { verdict: "approve", pick: "crumbs", changes: [{ row: 2, value: "Tall" }], round: 1 },
+    "his change and the suggested answer",
   );
 };

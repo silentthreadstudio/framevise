@@ -85,6 +85,8 @@ interface Step {
   before?: Decision[];
   notes?: Note[];
   tall?: boolean;
+  /** The sheet of the round before. */
+  earlier?: Sheet;
 }
 
 export interface Film {
@@ -112,48 +114,74 @@ function film(slug: string, title: string, steps: Step[], next?: Step): Film {
       next: { ...(submission ? { submission } : {}), ...(options ? { options } : {}) },
     };
   }
-  const gates = steps.map(({ step, sheet, files: own = {}, round = 1, decision, tall }) => {
-    const folder = `shown/${step}/${round}/`;
-    for (const [path, data] of Object.entries(own)) files[folder + path] = data;
-    const path = (one: string | undefined) => (one ? { file: folder + one } : {});
-    const shown: Shown = {
-      round,
-      sheet: {
-        ...sheet,
-        ...(sheet.page ? { page: folder + sheet.page } : {}),
-        ...(sheet.answers
-          ? { answers: sheet.answers.map((one) => ({ ...one, ...path(one.file) })) }
-          : {}),
-        ...(sheet.found
-          ? { found: sheet.found.map((one) => ({ ...one, ...path(one.file) })) }
-          : {}),
-      },
-      media: Object.keys(own).map((path) => ({
-        path: folder + path,
-        ...sizeOf(path, !tall),
-        ...(/\.wav$/.test(path) ? { seconds: 24, sound: true } : {}),
-      })),
-    };
-    const gate_id = `${slug}.${step}`;
-    const brought = decision?.brought;
-    return {
-      gate: decision
-        ? { gate_id, stage: step, status: "decided", decision }
-        : { gate_id, stage: step, status: "pending" },
-      ...(sheet.answers
-        ? { options: sheet.answers.map(({ id, title }) => ({ id, line: title })) }
-        : {}),
-      submission: {
-        files: Object.entries(own).map(([path, data]) => ({
+  const gates = steps.map(
+    ({ step, sheet, files: own = {}, round = 1, decision, tall, earlier }) => {
+      const folder = `shown/${step}/${round}/`;
+      for (const [path, data] of Object.entries(own)) files[folder + path] = data;
+      const path = (one: string | undefined) => (one ? { file: folder + one } : {});
+      const shown: Shown = {
+        round,
+        sheet: {
+          ...sheet,
+          ...(sheet.page ? { page: folder + sheet.page } : {}),
+          ...(sheet.answers
+            ? { answers: sheet.answers.map((one) => ({ ...one, ...path(one.file) })) }
+            : {}),
+          ...(sheet.pictures
+            ? { pictures: sheet.pictures.map((one) => ({ ...one, ...path(one.file) })) }
+            : {}),
+          ...(sheet.rows
+            ? {
+                rows: sheet.rows.map((row) => ({
+                  ...{ ...row, ...path(row.file) },
+                  ...(row.others
+                    ? { others: row.others.map((one) => ({ ...one, ...path(one.file) })) }
+                    : {}),
+                })),
+              }
+            : {}),
+          ...(sheet.found
+            ? { found: sheet.found.map((one) => ({ ...one, ...path(one.file) })) }
+            : {}),
+        },
+        media: Object.keys(own).map((path) => ({
           path: folder + path,
-          kind: kinds.find(([test]) => test.test(path))?.[1] ?? "other",
-          bytes: data.length,
+          ...sizeOf(path, !tall),
+          ...(/\.wav$/.test(path) ? { seconds: 24, sound: true } : {}),
         })),
-        truncated: false,
-        ...(brought ? {} : { shown }),
-      },
-    } satisfies RoomGate;
-  });
+      };
+      const gate_id = `${slug}.${step}`;
+      const brought = decision?.brought;
+      return {
+        gate: decision
+          ? { gate_id, stage: step, status: "decided", decision }
+          : { gate_id, stage: step, status: "pending" },
+        ...(sheet.answers
+          ? { options: sheet.answers.map(({ id, title }) => ({ id, line: title })) }
+          : {}),
+        submission: {
+          files: Object.entries(own).map(([path, data]) => ({
+            path: folder + path,
+            kind: kinds.find(([test]) => test.test(path))?.[1] ?? "other",
+            bytes: data.length,
+          })),
+          truncated: false,
+          ...(brought ? {} : { shown }),
+        },
+        ...(earlier
+          ? {
+              earlier: [
+                {
+                  files: [],
+                  truncated: false,
+                  shown: { round: round - 1, sheet: earlier, media: [] },
+                },
+              ],
+            }
+          : {}),
+      } satisfies RoomGate;
+    },
+  );
   const decisions = steps.flatMap(({ step, before = [], decision }) =>
     [...before, ...(decision ? [decision] : [])].map((one) => ({
       gate_id: `${slug}.${step}`,
@@ -170,7 +198,10 @@ function film(slug: string, title: string, steps: Step[], next?: Step): Film {
     jobs: [],
     steps: true,
     // Nobody listens to the one whose conversation was closed.
-    work: { director: slug === "asked" ? "away" : "working", helpers: [], files: [] },
+    work: {
+      ...{ director: slug === "asked" ? "away" : "working", idea: IDEA },
+      ...{ helpers: [], files: [] },
+    },
   });
   return { slug, title, answer, files };
 }
@@ -183,7 +214,6 @@ const pictures = (w: number, h: number): Put => ({
 
 const readings: Sheet = {
   say: "Your bakery lets its bread rest for thirty hours, and nobody who buys it knows. The video can be told by three different people. **Each one makes another film.**",
-  ask: "Who tells it?",
   title: "Thirty Hours",
   format: "16x9",
   answers: [
@@ -207,6 +237,40 @@ const readings: Sheet = {
     },
   ],
 };
+
+const names = ["Beginning", "Middle", "End"];
+const sketches = names.map((title, i) => ({ title, file: `${"abc"[i]}.svg` }));
+const clear: Sheet = {
+  title: "The loaf that takes thirty hours",
+  format: "16x9",
+  say: "A baker starts a loaf on Friday night, so that a stranger can eat it on Sunday.",
+  pictures: sketches,
+  rows: [
+    { name: "Length", value: "60 seconds" },
+    { name: "Shape", value: "Wide" },
+    {
+      ...{ name: "Voice", value: "Calm", file: "calm.wav" },
+      others: [{ value: "Curious", file: "curious.wav" }, { value: "Dry" }],
+    },
+    {
+      ...{ name: "Sound", value: "Quiet", file: "quiet.wav" },
+      others: [{ value: "Music", file: "music.wav" }, { value: "No sound" }],
+    },
+    { name: "Language", value: "English", others: [{ value: "Spanish" }] },
+  ],
+  ask: "How should it end?",
+  answers: [
+    { id: "crumbs", title: "Only crumbs are left", suggested: true },
+    { id: "oven", title: "The next loaf goes in" },
+  ],
+};
+const voices: Put = {
+  "calm.wav": song(110, 131, 4),
+  "curious.wav": song(196, 262, 4),
+  "quiet.wav": song(82, 98, 4),
+  "music.wav": song(220, 330, 4),
+};
+const IDEA = "A video about why good bread takes thirty hours.";
 
 const inWords: Sheet = {
   title: "Thirty Hours",
@@ -379,6 +443,27 @@ const note = (id: string, text: string, where: Note["where"], reply?: string): N
   ...(reply ? { reply } : {}),
 });
 
+/** A film that has only its idea, and what the Director saved so far. */
+function begun(slug: string, saved: Put): Film {
+  const one = film(slug, "New film", []);
+  const files = Object.fromEntries(
+    Object.entries(saved).map(([name, data]) => [`tried/${name}`, data]),
+  );
+  const made = Object.entries(files).map(([path, data], i) => ({
+    ...{ path, kind: "image" as const, bytes: data.length },
+    at: new Date(Date.parse(at) + i * 1_000).toISOString(),
+  }));
+  return {
+    ...one,
+    files,
+    answer: {
+      ...one.answer,
+      stage: "intent",
+      work: { director: "working", idea: IDEA, helpers: [], files: made.reverse() },
+    },
+  };
+}
+
 /** Every film of the room, with the fonts its samples are written in. */
 export function films(sans: Uint8Array = new Uint8Array(1), mono = sans): Film[] {
   const threeWide = { step: "intent", sheet: readings, files: pictures(1280, 720) } as const;
@@ -405,6 +490,67 @@ export function films(sans: Uint8Array = new Uint8Array(1), mono = sans): Film[]
         tall: true,
       },
     ]),
+    film("clear", "The loaf that takes thirty hours", [
+      { step: "intent", sheet: clear, files: { ...pictures(1280, 720), ...voices } },
+    ]),
+    // His note was heard: shorter, and for phones.
+    film("clear-again", "The loaf that takes thirty hours", [
+      {
+        step: "intent",
+        round: 2,
+        sheet: {
+          ...clear,
+          format: "9x16",
+          rows: (clear.rows ?? []).map((row) =>
+            row.name === "Length"
+              ? { ...row, value: "30 seconds" }
+              : row.name === "Shape"
+                ? { ...row, value: "Tall" }
+                : row,
+          ),
+          ask: undefined,
+          answers: undefined,
+        },
+        earlier: clear,
+        files: { ...pictures(720, 1280), ...voices },
+        tall: true,
+        before: [
+          {
+            ...{ verdict: "changes", at, from: "app" },
+            note: "Make it tall, for phones. 30 seconds is enough.",
+          },
+        ],
+      },
+    ]),
+    // One sketch and one voice are not made yet, and there are more pictures than fit.
+    film("clear-gaps", "The loaf that takes thirty hours", [
+      {
+        step: "intent",
+        sheet: {
+          ...clear,
+          pictures: [
+            ...sketches.slice(0, 2),
+            { title: "End", file: "late.svg" },
+            ...["The window", "The bowl", "The street at four"].map((title, i) => ({
+              ...{ title, file: `${"cba"[i]}.svg` },
+            })),
+          ],
+          rows: (clear.rows ?? []).map((row) =>
+            row.name === "Voice" ? { ...row, file: "late.wav" } : row,
+          ),
+        },
+        files: { ...pictures(1280, 720), "quiet.wav": song(82, 98, 4) },
+      },
+    ]),
+    film("clear-one", "The loaf that takes thirty hours", [
+      {
+        step: "intent",
+        sheet: { ...clear, pictures: sketches.slice(0, 1), ask: undefined, answers: undefined },
+        files: { "a.svg": baker(1280, 720) },
+      },
+    ]),
+    begun("begun", {}),
+    begun("begun-drawn", { "beginning.svg": baker(1280, 720), "middle.svg": dough(1280, 720) }),
     film("words", "Thirty Hours", [{ step: "intent", sheet: inWords }]),
     film("long", "A film whose name is much longer than any bar has room for, and then some", [
       { step: "intent", sheet: longWords, decision: yes({ from: "app", note: LONG }) },
