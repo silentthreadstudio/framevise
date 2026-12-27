@@ -12,7 +12,14 @@ import { join } from "node:path";
 import { DETERMINISM_TOLERANCE } from "../../checks/determinism.ts";
 import type { Exec } from "../../media/exec.ts";
 import { imageDiff } from "../../media/measure.ts";
-import { BrowserGone, discard, inBrowser, type OpenPage, PageStopped } from "./browser.ts";
+import {
+  BrowserGone,
+  discard,
+  inBrowser,
+  type OpenPage,
+  PageStopped,
+  secondOf,
+} from "./browser.ts";
 import { chromeFor } from "./chrome.ts";
 import type { PageElement } from "./elements.ts";
 
@@ -108,7 +115,7 @@ async function pictures(
   await browser.open(page);
   const out: DrawnPage[] = [];
   for (const second of seconds) {
-    browser.at = `at second ${Number(second.toFixed(2))}`;
+    browser.at = `at ${secondOf(second)}`;
     const picture = async (): Promise<DrawnPage> => {
       await browser.draw(second, unpaint !== "text");
       const elements: PageElement[] = await browser.ask(`__fvPage.list(${second})`);

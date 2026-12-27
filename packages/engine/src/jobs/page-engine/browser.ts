@@ -18,11 +18,24 @@ export class PageStopped extends Error {}
 /** The browser, or the connection to it, ended with nothing said by the page: worth one more try. */
 export class BrowserGone extends Error {}
 
+/** The browser or the chip gave up while it drew the page; a film tries that once more. */
+export class GaveUp extends PageStopped {
+  /** What happened, without what to do about it. */
+  readonly what: string;
+  constructor(what: string, mend: string) {
+    super(`${what}: ${mend}`);
+    this.what = what;
+  }
+}
+
 /** How long the page may take to be ready, and then for each picture. */
 const PICTURE_MS = 60_000;
 
 /** How soon a browser that ended is known to have: only then is a lost connection itself the news. */
 const ENDED_MS = 2_000;
+
+/** Where a drawing stands before it has drawn anything. */
+export const AT_START = "before its first picture";
 
 export interface Opening {
   /** The page's own copy of the project: the browser can read all of it and nothing else. */
@@ -33,6 +46,10 @@ export interface Opening {
   work: string;
   chrome: string;
   limits?: { noPictureMs?: number } | undefined;
+  /** What the gate gives at `STAGE_PAGE`. */
+  stage?: string;
+  /** Resolves once the browser may start, where `exec` has it wait for its turn. */
+  turn?: Promise<void> | undefined;
 }
 
 /** A browser at work, with one page in it. */
@@ -41,13 +58,22 @@ export interface OpenPage {
   at: string;
   /** Asks the browser for one thing about the page. */
   send: Protocol["send"];
-  /** What an expression gives in the page, awaited. */
+  /** What an expression gives in the page, awaited; a fault it gives is thrown as its sentence. */
   // biome-ignore lint/suspicious/noExplicitAny: the page's own answers, read where they are used.
   ask(expression: string): Promise<any>;
   /** Waits for a step until something breaks; one that takes the whole limit is `stuck`. */
   within<T>(step: Promise<T>, stuck: () => string): Promise<T>;
   /** What to say of a page that stood still while it was asked for `look`. */
   still(look: string): () => string;
+  /**
+   * Hears which picture is begun, where the page can tell (`TELL`): whether it is a new one, for
+   * which the limit of the step under way then begins anew.
+   */
+  begun: (picture: number) => boolean;
+  /** Waits until the page has all it asked for; whether it asked since this was last called. */
+  answered(): Promise<boolean>;
+  /** Goes to a page of the copy, or to the stage, and waits until it is loaded. */
+  load(page: string): Promise<void>;
   /** Opens a page of the copy and waits until it is ready. */
   open(page: string): Promise<void>;
   /** Draws a second and waits until all it shows is there; `text` is told to the page. */
@@ -58,11 +84,11 @@ export interface OpenPage {
 
 /** Runs `use` with a browser of its own, which is gone when this ends, however it does. */
 export async function inBrowser<T>(
-  { root, w, h, work, chrome, limits }: Opening,
+  { root, w, h, work, chrome, limits, stage, turn }: Opening,
   exec: Exec,
   use: (page: OpenPage) => Promise<T>,
 ): Promise<T> {
-  let at = "before its first picture";
+  let at = AT_START;
   // The first thing that goes wrong is the one to tell: the others follow from it.
   let fail: (e: Error) => void = () => {};
   const broken = new Promise<never>((_, no) => {
@@ -71,8 +97,15 @@ export async function inBrowser<T>(
   broken.catch(() => {});
   const stop = (sentence: string) => fail(new PageStopped(sentence));
   const limitMs = limits?.noPictureMs ?? PICTURE_MS;
+  /** Gives the step under way its whole limit again. */
+  let rewind = () => {};
   const within = async <T>(step: Promise<T>, stuck: () => string): Promise<T> => {
-    const timer = setTimeout(() => stop(stuck()), limitMs);
+    let timer: ReturnType<typeof setTimeout>;
+    rewind = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop(stuck()), limitMs);
+    };
+    rewind();
     return Promise.race([step, broken]).finally(() => clearTimeout(timer));
   };
 
@@ -81,24 +114,35 @@ export async function inBrowser<T>(
     `${look} that never settles`;
 
   const profile = mkdtempSync(join(work, "profile-"));
-  const gate = await pageGate(root, (what) => stop(deniedSentence(what, at)));
+  const gate = await pageGate(root, (what) => stop(deniedSentence(what, at)), stage);
   const browser = launch({ chrome, profile, gate: gate.port, w, h }, exec);
   const ended = new AbortController();
-  void browser.exited.then(({ error }) => {
+  void browser.exited.then(({ error, code, signal, stderr }) => {
     ended.abort();
+    const cause = `${signal ?? `exit ${code}`}; ${stderr.trim() || "it said nothing"}`;
     // Stopped from outside: that is no fault of the page, and there is nothing to try again.
-    fail(error ? new Error(error) : new BrowserGone(`the browser closed by itself ${at}`));
+    fail(
+      error ? new Error(error) : new BrowserGone(`the browser closed by itself ${at}`, { cause }),
+    );
   });
   const requests = openRequests();
   let loaded = () => {};
   const heard = (said: Said) => {
     requests.heard(said);
     if (said.method === "Page.loadEventFired") loaded();
+    if (said.method === "Runtime.bindingCalled" && page?.begun(Number(said.params.payload))) {
+      rewind();
+    }
     if (said.method === "Runtime.exceptionThrown") {
       stop(scriptSentence(said.params.exceptionDetails, at));
     }
     if (said.method === "Inspector.targetCrashed") {
-      stop(`the page crashed the browser ${at}: it may need too much memory, so make it lighter`);
+      fail(
+        new GaveUp(
+          `the page crashed the browser ${at}`,
+          "it may need too much memory, so make it lighter",
+        ),
+      );
     }
     if (said.method === "Page.javascriptDialogOpening") {
       stop(
@@ -112,7 +156,9 @@ export async function inBrowser<T>(
     setTimeout(told, ENDED_MS).unref();
   };
   let close = () => {};
+  let page: OpenPage | undefined;
   try {
+    if (turn) await Promise.race([turn, broken]);
     const { send, ask } = await within(
       connect(profile, ended.signal, heard, lost).then((talk) => {
         // Some callers' way to run programs knows no stop: the browser is asked as well.
@@ -122,11 +168,19 @@ export async function inBrowser<T>(
       () =>
         `the browser did not start in ${limitMs / 1000} s: try again when this Mac is less busy`,
     );
-    const askPage = async (expression: string) => {
-      const fault: PageFault | undefined = await ask(expression);
-      if (fault) throw new PageStopped(faultSentence(fault, at));
+    const askPage: OpenPage["ask"] = async (expression) => {
+      const answer = await ask(expression);
+      if (answer?.fault) throw faulty(answer, at);
+      return answer;
     };
-    return await use({
+    const load = async (name: string) => {
+      const there = new Promise<void>((done) => {
+        loaded = done;
+      });
+      await send("Page.navigate", { url: addressOf(name) });
+      await there;
+    };
+    page = {
       get at() {
         return at;
       },
@@ -134,18 +188,15 @@ export async function inBrowser<T>(
         at = now;
       },
       send,
-      ask,
+      ask: askPage,
       within,
       still,
-      async open(page) {
+      begun: () => false,
+      answered: requests.done,
+      load,
+      async open(name) {
         const ready = async () => {
-          const load = new Promise<void>((done) => {
-            loaded = done;
-          });
-          await send("Page.navigate", {
-            url: HOME + page.split("/").map(encodeURIComponent).join("/"),
-          });
-          await load;
+          await load(name);
           await askPage("__fvPage.ready()");
           await requests.done();
         };
@@ -163,7 +214,8 @@ export async function inBrowser<T>(
         });
         return Buffer.from(data, "base64");
       },
-    });
+    };
+    return await use(page);
   } finally {
     close();
     await browser.stop();
@@ -203,9 +255,7 @@ async function blankPage(talk: Protocol, w: number, h: number, at: () => string)
     async ask(expression: string) {
       const asked = { expression, awaitPromise: true, returnByValue: true };
       const said = await send("Runtime.evaluate", asked).catch(() => {
-        throw new PageStopped(
-          `the page went to another address or loaded itself anew ${at()}: take out what does that`,
-        );
+        throw new PageStopped(goneSentence(at()));
       });
       if (said.exceptionDetails) {
         throw new PageStopped(scriptSentence(said.exceptionDetails, at()));
@@ -250,19 +300,59 @@ function openRequests() {
   };
 }
 
+/** A second as a sentence names it. */
+export const secondOf = (second: number) => `second ${Number(second.toFixed(2))}`;
+
+/** The address of a page of the copy. */
+export const addressOf = (page: string) => HOME + page.split("/").map(encodeURIComponent).join("/");
+
 const CONTRACT = "a page sets window.ready (a promise) and window.draw(second), so add it";
 
-function faultSentence(told: PageFault, at: string): string {
+/** A fault the page told, as what ends its drawing. */
+function faulty(told: PageFault, at: string): PageStopped {
   switch (told.fault) {
+    case "chip":
+      return new GaveUp(
+        `the graphics chip gave up on the page's 3D ${at}`,
+        "try again, and if it happens again make that 3D lighter",
+      );
+    case "paint":
+      return new GaveUp(
+        `the browser could not paint the page ${at} (${shownText(told.name)})`,
+        "try again",
+      );
+    case "packing":
+      return new GaveUp(`the video chip gave up ${at} (${shownText(told.name)})`, "try again");
+    default:
+      return new PageStopped(faultSentence(told, at));
+  }
+}
+
+const goneSentence = (at: string) =>
+  `the page went to another address or loaded itself anew ${at}: take out what does that`;
+
+function faultSentence(
+  told: Exclude<PageFault, { fault: "chip" | "paint" | "packing" }>,
+  at: string,
+): string {
+  switch (told.fault) {
+    case "gone":
+      return goneSentence(at);
+    case "size":
+      return (
+        "Chrome cannot pack a video of this size on this Mac: give the format another size in " +
+        "film.json, such as 1080 x 1920"
+      );
+    case "late":
+      return (
+        `the page asks for ${shownText(told.name.replace(HOME, ""))} only when it is to be seen, ` +
+        `at ${secondOf(told.second)}, so the film would be without it for a moment: have ` +
+        "window.ready wait until it is loaded"
+      );
     case "ready":
       return `the page has no window.ready, seen ${at}: ${CONTRACT}`;
     case "draw":
       return `the page has no window.draw, seen ${at}: ${CONTRACT}`;
-    case "chip":
-      return (
-        `the graphics chip gave up on the page's 3D ${at}: try again, and if it happens ` +
-        "again make that 3D lighter"
-      );
     case "no font":
       return (
         `the font ${shownText(told.name)} is neither in the film nor on this Mac, seen ${at}: ` +

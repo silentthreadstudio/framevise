@@ -16,10 +16,13 @@ import { frames } from "../../../src/media/measure.ts";
 import { test } from "../../helpers/deadline.ts";
 import { ffmpeg, scratch } from "../../media/fixtures.ts";
 import {
+  broken,
   browsersOf,
   CHROME,
   colourAt,
   draw,
+  FAULTS,
+  HANGS,
   onGpu,
   page,
   project,
@@ -304,123 +307,15 @@ describe("a page that draws its letters on a canvas", () => {
   );
 });
 
-/** What is wrong, the page's script, and its sentence. */
-const FAULTS: [name: string, script: string, says: RegExp][] = [
-  [
-    "an error in draw",
-    `window.draw = (t) => {
-  if (t > 1.2) nothing.here();
-};`,
-    /^the page's script failed at second 1\.5 \(index\.html, line 9\): ReferenceError: nothing is not defined\. Mend/,
-  ],
-  [
-    "an error in a timer",
-    `window.draw = (t) => {
-  if (t > 1.2) setTimeout(() => { throw Error("oh no"); }, 0);
-};`,
-    /^the page's script failed at second 1\.5 \(index\.html, line 9\): oh no\. Mend/,
-  ],
-  [
-    "an error in ready",
-    "window.ready = Promise.reject(Error(location.href + ' is broken')); window.draw = () => {};",
-    /^the page's script failed before its first picture \(index\.html, line 8\): index\.html is broken\./,
-  ],
-  [
-    "a script that is no script",
-    "let x = ;",
-    /^the page's script failed before its first picture \(index\.html, line 8\): SyntaxError: /,
-  ],
-  ["no draw", "", /^the page has no window\.draw, seen before its first picture: .*add it$/],
-  [
-    "no ready",
-    "delete window.ready; window.draw = () => {};",
-    /^the page has no window\.ready, seen before its first picture: .*add it$/,
-  ],
-  [
-    "a font file that is not there",
-    "window.draw = (t) => { if (t > 1.2) a.style.fontFamily = 'Gone'; };",
-    /^the page asks for fonts\/gone\.ttf at second 1\.5, which is not in the film: put the file there/,
-  ],
-  [
-    "a font file that is no font",
-    "window.draw = (t) => { if (t > 1.2) a.style.fontFamily = 'Junk'; };",
-    /^the font Junk could not be read at second 1\.5: put a whole font file there$/,
-  ],
-  [
-    "a font that is nowhere",
-    "window.draw = (t) => { if (t > 1.2) a.style.fontFamily = 'Nowhere Sans, Arial'; };",
-    /^the font Nowhere Sans is neither in the film nor on this Mac, seen at second 1\.5: put its file/,
-  ],
-  [
-    "a picture that is no picture",
-    "window.draw = (t) => { if (t > 1.2 && !window.b) a.innerHTML = '<img id=b src=junk.png>'; };",
-    /^the picture junk\.png could not be shown at second 1\.5: put a whole file there$/,
-  ],
-  [
-    "a clip that is no clip",
-    "window.draw = (t) => { if (t > 1.2 && !window.b) a.innerHTML = '<video id=b src=junk.mp4></video>'; };",
-    /^the clip junk\.mp4 could not be shown at second 1\.5: put a whole file there$/,
-  ],
-  [
-    "an address outside",
-    "window.draw = (t) => { if (t > 1.2) new Image().src = 'https://example.com/a.png'; };",
-    /^the page asks for something at example\.com at second 1\.5, and a page reaches nothing outside its film/,
-  ],
-  [
-    "a chip that gives up",
-    `const g = a.appendChild(document.createElement("canvas")).getContext("webgl2");
-window.draw = (t) => { if (t > 1.2) g.getExtension("WEBGL_lose_context").loseContext(); };`,
-    /^the graphics chip gave up on the page's 3D at second 1\.5: try again/,
-  ],
-  [
-    "a page that goes away",
-    "window.draw = (t) => { if (t > 1.2) { location.href = 'other.html'; return new Promise(() => {}); } };",
-    /^the page went to another address or loaded itself anew at second 1\.5: take out what does that$/,
-  ],
-  ...["alert", "confirm", "prompt"].map((dialog): (typeof FAULTS)[number] => [
-    `a dialog, ${dialog}`,
-    `window.draw = (t) => { if (t > 1.2) ${dialog}("Go on?"); };`,
-    new RegExp(
-      `^the page opens a dialog \\(${dialog}\\) at second 1\\.5, and nobody is there to answer it: take it out$`,
-    ),
-  ]),
-];
-
-/** The same, where nothing comes back: the limit ends it. */
-const HANGS: typeof FAULTS = [
-  [
-    "a loop that never ends",
-    "window.draw = (t) => { while (t > 1.2); };",
-    /^the page stood still for 2 s at second 1\.5: look for a loop that never ends, or a window\.draw that never settles$/,
-  ],
-  [
-    "a draw that never ends",
-    "window.draw = (t) => t > 1.2 ? new Promise(() => {}) : 0;",
-    /^the page stood still for 2 s at second 1\.5: /,
-  ],
-  [
-    "a ready that never comes",
-    "window.ready = new Promise(() => {}); window.draw = () => {};",
-    /^the page stood still for 2 s before its first picture: .*window\.ready that never settles$/,
-  ],
-];
-
-const OWN_FONTS =
-  "@font-face { font-family: Gone; src: url(fonts/gone.ttf) } @font-face { font-family: Junk; src: url(junk.ttf) }";
-const files = (script: string) => ({
-  "index.html": page(script, { css: OWN_FONTS }),
-  "other.html": "elsewhere",
-  "junk.ttf": "no font",
-  "junk.png": "no picture",
-  "junk.mp4": "no clip",
-});
-
 describe("a broken page ends in one sentence, with", () => {
   for (const [name, script, says] of FAULTS) {
     test(name, real, (t) =>
       onGpu(t, async () => {
         const began = performance.now();
-        assert.match(await stopped(draw(tmp.dir, files(script), { seconds: [0.5, 1.5] })), says);
+        assert.match(
+          await stopped(draw(tmp.dir, broken(script), { seconds: [0.5, 1.5] })),
+          says("1.5"),
+        );
         // At once, not at the limit.
         assert.ok(performance.now() - began < 10_000);
       }),
@@ -430,7 +325,7 @@ describe("a broken page ends in one sentence, with", () => {
     test(name, real, (t) =>
       onGpu(t, async () => {
         const given = { seconds: [0.5, 1.5], limits: { noPictureMs: 2_000 } };
-        assert.match(await stopped(draw(tmp.dir, files(script), given)), says);
+        assert.match(await stopped(draw(tmp.dir, broken(script), given)), says("1.5"));
       }),
     );
   }

@@ -1,17 +1,19 @@
 /**
  * The only way out of the browser a page is drawn in. It is the browser's proxy, so whatever the
  * page asks for comes here, this Mac's own addresses included: the files of the page's copy are
- * given, all else is refused and told.
+ * given, and framevise's own stage to one that films; all else is refused and told.
  */
 import { closeSync, createReadStream, realpathSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { openSource } from "../../film/confine.ts";
 
 /** The name the copy is served under: a browser trusts it as it does https. */
 const HOST = "film.localhost";
 export const HOME = `http://${HOST}/`;
+/** Where the stage of a whole film is served: a copy never holds a `.fv`, so no file is hidden. */
+export const STAGE_PAGE = ".fv/stage.html";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -47,9 +49,17 @@ export interface Gate {
   close(): void;
 }
 
-/** Opens the gate to the copy at `root`; `denied` is told of a thing before the page is. */
-export async function pageGate(root: string, denied: (what: Denied) => void): Promise<Gate> {
-  const real = realpathSync.native(root);
+/**
+ * Opens the gate to the copy at `root`; `denied` is told of a thing before the page is. `stage` is
+ * the HTML given at `STAGE_PAGE`.
+ */
+export async function pageGate(
+  root: string,
+  denied: (what: Denied) => void,
+  stage?: string,
+): Promise<Gate> {
+  // Its folder's real path: the copy itself may be made only once the browser's turn has come.
+  const real = join(realpathSync.native(dirname(root)), basename(root));
   const server = createServer((request, response) => {
     let url: URL;
     try {
@@ -62,6 +72,10 @@ export async function pageGate(root: string, denied: (what: Denied) => void): Pr
     if (url.host !== HOST) {
       denied({ outside: url.host });
       response.writeHead(403).end();
+      return;
+    }
+    if (stage !== undefined && url.pathname === `/${STAGE_PAGE}`) {
+      response.writeHead(200, { "content-type": TYPES[".html"] }).end(stage);
       return;
     }
     serve(real, url.pathname, request, response, denied);
