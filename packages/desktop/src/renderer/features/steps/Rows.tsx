@@ -56,11 +56,12 @@ export function Rows(props: {
   useEffect(() => {
     if (open === undefined) return;
     list.current?.querySelector(`#row-${open}`)?.scrollIntoView({ block: "nearest" });
-    const press = (event: PointerEvent) => {
-      if (!(event.target as Element).closest(".trait[data-open]")) onOpen(undefined);
+    // After the press, not while the mouse is down: the rows under this one move up.
+    const press = (event: MouseEvent) => {
+      if (!(event.target as Element).closest(".trait[data-open], .trait-key")) onOpen(undefined);
     };
-    addEventListener("pointerdown", press);
-    return () => removeEventListener("pointerdown", press);
+    addEventListener("click", press);
+    return () => removeEventListener("click", press);
   }, [open, onOpen]);
 
   const take = (row: number, { name, value: was }: SheetRow, value: string) => {
