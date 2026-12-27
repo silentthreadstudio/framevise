@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { momentChanges, momentsNow, putMoment, type SheetMoment } from "@framevise/spec";
+import { linesIn } from "../../../src/renderer/features/steps/plan/Board.tsx";
 import { lay } from "../../../src/renderer/features/steps/plan/lay.ts";
 import {
   orderOf,
@@ -51,6 +52,14 @@ describe("the moments on the board", () => {
       }
     },
   );
+});
+
+test("the words of a moment stand between its sign and its name, three lines at most", () => {
+  const at = (w: number, h: number) => ({ x: 0, y: 0, w, h });
+  expect(linesIn(at(214, 380), "So it floats", true, true)).toBe(3);
+  expect(linesIn(at(260, 146), "The fish", false, false)).toBe(3);
+  expect(linesIn(at(260, 146), "So it floats, and all of them with it", true, true)).toBe(1);
+  expect(linesIn(at(160, 90), "The fish", false, true)).toBe(0);
 });
 
 describe("his own order", () => {

@@ -17,6 +17,7 @@ import {
   wider,
   yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
+import { nameWidth } from "../../../src/renderer/features/steps/Rows.tsx";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
   addNote,
@@ -336,6 +337,12 @@ describe("the rules", () => {
     expect(onYes("looks", { say: "x", alsoMoment: true })).toBe(
       "Yes settles the look and the big moment. The film comes next.",
     );
+  });
+
+  test("a long name of a row has two lines, and its words stay whole", () => {
+    expect(nameWidth(["Length", "Voice"])).toBe(6);
+    expect(nameWidth(["Length", "Words on screen"])).toBe(8);
+    expect(nameWidth(["Everything that is heard while nobody speaks"])).toBe(14);
   });
 
   test("a source opens only an address of the web, by its site's name", () => {
