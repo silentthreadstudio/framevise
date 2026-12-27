@@ -11,6 +11,6 @@ On the finished file:
 - **First picture:** is it the one that should stand in the feed when nothing plays?
 - **Fast flashes:** not more than three in a second.
 - **Rights:** every song, font, picture and voice has a licence that allows this use; the credits stand ready to copy. Invented products and numbers are said to be invented where it matters.
-- **The phone copy:** H.264, yuv420p, about 720 wide, starts at once, a few megabytes, and with sound.
+- **The phone copy:** framevise makes it after the yes. Watch it once: can every word still be read?
 
 Posting is the user's decision, always.

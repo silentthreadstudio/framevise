@@ -14,10 +14,10 @@ Most of the film exists already: the approved movements, frames and sounds. This
 ## The moves
 
 1. **Join.** Put the approved pieces at their seconds in one scene, and make the easy moves between them. An approved piece goes in as it is; if a join needs a change, change its first or last moment only, never what the user liked, and tell them. See [joining](references/joining.md).
-2. **First cut.** The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. Then render it once in full size, a draft cannot be shown, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
+2. **First cut.** The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. Then render it once in full size, a draft cannot be shown, as one clip from second 0 into `film/film.mp4`, so that the user sees how many of its seconds are ready, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
 3. **Repair.** The user's notes first, then the weakest seconds you see yourself. Nothing else is touched.
 4. **Finish.** Light, small details, final mix. Only when they said that the whole holds. Say on the sheet of the first cut what is still missing: a yes there ends the film, "good, now finish it" is a change.
-5. **Deliver.** Check the finished file, not the project. See [the last check](references/last-check.md).
+5. **Deliver.** Check the file before you show it, not the project: a yes ends the film. After it framevise itself puts the film and a small copy for the phone into `finished/`. See [the last check](references/last-check.md).
 
 ## One film, not pieces
 
@@ -33,6 +33,7 @@ Read the first cut for these five before anything else:
 ## Notes from the user
 
 - Write each one down with its second and their words. Ask only if two readings make two different repairs.
+- The sheet of the next round says in `asked` what came of every one. "Not done" always has a reason they can judge: what you tried, and what was worse. Never leave one out.
 - Change that, and compare with the version they saw. If the new one is not clearly better, the old one stays.
 - The same place refused twice: stop repairing and change what it is.
 - The whole refused: do not polish. Go back to the plan, or to the direction.
@@ -44,7 +45,7 @@ The film in full size, with a label: first cut or finished, how long, with sound
 
 ## What you save
 
-`film/` with the scene and one command that renders it again from nothing; each version that was shown keeps its number; `final/` with the full file, the phone copy and the credits that must be published with it. In `plan.md`: what was approved, in the user's words. For the next film: what they liked, what they refused, and why.
+`film/` with the scene and one command that renders it again from nothing; each version that was shown keeps its number. The line that must be published with the song stands in `credit` on the sheet. `finished/` is framevise's own: put nothing there. In `plan.md`: what was approved, in the user's words. For the next film: what they liked, what they refused, and why.
 
 ## How it goes wrong
 
