@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import type { ClipRequest, MakeStarted } from "@framevise/spec";
@@ -18,7 +18,7 @@ beforeEach(async () => {
   // The stand-in for the audio tools: a tone of one second, and a word for each word.
   const speaks = (argv: readonly string[]) => {
     const settings = join(r.root, "voice.json");
-    writeFileSync(settings, "{}");
+    if (!existsSync(settings)) writeFileSync(settings, "{}");
     return [process.execPath, WORKER, settings, ...argv.slice(argv.indexOf("--project") + 2)];
   };
   r = await rig("lio", { work: { voice: { command: speaks } } });
@@ -194,6 +194,42 @@ test("a text is spoken into the file that was asked for, and nothing else is lef
   assert.match(made.lines[1] ?? "", /It 0, rains 0\.33, again\. 0\.67/);
   assert.ok(!existsSync(join(r.dir, "voice")));
   assert.match(await refusal(say("tests/a/voice.mp3")), /has to end in \.wav/);
+});
+
+test("a word the voice cannot say is refused with the command that gives its sound", async () => {
+  await toLooks();
+  const say = (spoken?: Record<string, string>) =>
+    r.client.makeSay({
+      ...{ ...at(), text: "A zorblax's hum.", out: "tests/a/voice.wav" },
+      ...(spoken ? { spoken } : {}),
+    });
+  const settings = join(r.root, "voice.json");
+  const error =
+    'the word "zorblax\'s" would be silent or only partly said: give its spoken form in input.spoken, or write it in the script as it is said';
+  writeFileSync(settings, JSON.stringify({ fail: { task: "speak", error } }));
+  const refused = await ended(await say());
+  assert.ok(refused.status === "failed", JSON.stringify(refused));
+  assert.ok(
+    refused.message.includes(
+      `framevise say "<the same text>" 'tests/a/voice.wav' --voice af_heart --as 'zorblax'\\''s=<how it sounds>'`,
+    ),
+    refused.message,
+  );
+  assert.doesNotMatch(refused.message, /input\.spoken/);
+  assert.match(await refusal(say({ zorblak: "zor blacks" })), /does not hold "zorblak"/);
+  const unread =
+    "the spoken form 'zor blax' of \"zorblax's\" cannot be said (the word 'zor' would be silent or only partly said)";
+  writeFileSync(settings, JSON.stringify({ fail: { task: "speak", error: unread } }));
+  const again = await ended(await say({ "zorblax's": "zor blax" }));
+  assert.ok(again.status === "failed" && /common English words, as in --as/.test(again.message));
+
+  writeFileSync(settings, "{}");
+  const spoken = { "zorblax's": "zor blaxes" };
+  const made = await ended(await say(spoken));
+  assert.ok(made.status === "done", JSON.stringify(made));
+  assert.match(made.lines[1] ?? "", /zorblax's 0\.33/);
+  const jobs = readFileSync(`${settings}.jobs`, "utf8").trim().split("\n").slice(-2);
+  for (const job of jobs) assert.deepEqual(JSON.parse(job).input.spoken, spoken);
 });
 
 test("the big moment and the film are shown with what was measured, or refused", async () => {

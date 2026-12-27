@@ -39,6 +39,7 @@ import {
   type LocalVoiceOptions,
   pendingRow,
   takeFolder,
+  usedKeys,
   VOICE_KIND,
 } from "../jobs/local-voice.ts";
 import { AUDIO_WORKER } from "../jobs/mix.ts";
@@ -249,14 +250,22 @@ export function createMakers({
       });
     },
 
-    say(film, { folder, out, text, voice = "af_heart" }) {
+    say(film, { folder, out, text, voice = "af_heart", spoken }) {
       open(film, "say");
       const path = outOf(film, folder, out, ".wav");
       const why = cannotSpeak(speaking);
       if (why !== undefined) throw refuse(noVoice(why, speaking));
+      const used = usedKeys([text], spoken ?? {});
+      const idle = Object.keys(spoken ?? {}).find((word) => !used.has(word));
+      if (idle !== undefined) {
+        throw refuse(
+          `The text does not hold ${JSON.stringify(idle)}: write it in --as as it stands in the text.`,
+        );
+      }
       const take = `say-${randomBytes(4).toString("hex")}`;
       const input: LocalVoiceInput = {
         ...{ dir: film.dir, take, lines: [text], voice, speed: 1, settings: take },
+        ...(spoken === undefined ? {} : { spoken }),
       };
       const handle = scheduler.submit({ film: film.slug, kind: VOICE_KIND, input });
       const own = takeFolder(take);
@@ -285,7 +294,7 @@ export function createMakers({
           };
         },
         clear,
-        (reason) => reason && noVoice(reason, speaking),
+        (reason) => reason && inSay(noVoice(reason, speaking), out, voice),
       );
     },
 
@@ -326,6 +335,32 @@ function noVoice(why: string, { worker = AUDIO_WORKER }: LocalVoiceOptions): str
     return why.replace("framevise job run voice", "framevise say");
   }
   return `The free English voice is not installed, and nothing was downloaded. Ask the user first; ${installHelp(worker)}`;
+}
+
+/** Why a text was not spoken, with the command that gives a refused word its sound. */
+function inSay(why: string, out: string, voice: string): string {
+  const refused = [
+    ...why.matchAll(/(?<!\()the word (?:'([^']+)'|"([^"]+)") (?:would be silent|cannot be)/g),
+  ]
+    .map(([, plain, quoted]) => plain ?? quoted ?? "")
+    .filter((word) => /[\p{L}\d]/u.test(word));
+  const shell = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`;
+  const sounds = refused.map((word) => `--as ${shell(`${word}=<how it sounds>`)}`).join(" ");
+  const command = `framevise say "<the same text>" ${shell(out)} --voice ${voice} ${sounds}`;
+  // A sound written as no English word: the voice cannot read it either.
+  const unread = /the spoken form .* cannot be said \(/.test(why)
+    ? ". A sound is common English words, as in --as 'nginx=engine X'"
+    : "";
+  const told = why
+    .replace(
+      "give its spoken form in input.spoken",
+      () => `say how it sounds in common English words, as in 'nginx=engine X': ${command}`,
+    )
+    .replace(/\{"([^"]+)": "([^"]+)"\}/g, (_, word, form) => `--as '${word}=${form}'`)
+    .replace("in input.spoken, give", "with --as, give")
+    .replaceAll("input.spoken", "--as")
+    .replaceAll("in the script", "in the text");
+  return told + unread;
 }
 
 /** What is said of a job that made nothing. */

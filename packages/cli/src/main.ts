@@ -264,6 +264,8 @@ const OPTIONS: Record<string, string> = {
   "--draft": "half the size and quick, to look at once",
   "say --voice":
     "which English voice, such as af_heart, am_michael or bm_george; af_heart without it",
+  "--as":
+    "how a word sounds, in common English words, when the voice cannot say it; once for each such word: --as 'nginx=engine X'",
   "--host": "the agent app: claude or opencode",
   "--scope": "project (this folder, the default) or user (your own config)",
   "--check": "write nothing; list what differs from a fresh install",

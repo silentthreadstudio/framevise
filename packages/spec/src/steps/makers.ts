@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { FilePath } from "../film/common.ts";
 import { JobId } from "../jobs/jobs.ts";
-import { KokoroVoice } from "../workers/voice.ts";
+import { KokoroVoice, SpokenForms } from "../workers/voice.ts";
 
 /** The most seconds one strip shows. */
 export const STRIP_MAX = 24;
@@ -43,6 +43,8 @@ export type ClipRequest = z.infer<typeof ClipRequest>;
 export const SayRequest = Asked.extend({
   text: z.string().regex(/\p{L}|\d/u, "has no word to say"),
   voice: KokoroVoice.optional(),
+  /** How words of the text sound, where the voice would not know. */
+  spoken: SpokenForms.optional(),
 });
 export type SayRequest = z.infer<typeof SayRequest>;
 

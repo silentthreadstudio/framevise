@@ -40,7 +40,7 @@ export type KokoroVoice = z.infer<typeof KokoroVoice>;
  * table, and one that no line holds is ignored. Every currency amount needs one for the whole amount.
  * `/phonemes/` are not taken for a written stretch with both a currency and a digit.
  */
-const Spoken = ownKeys(
+export const SpokenForms = ownKeys(
   z.record(z.string().regex(/^(?!__proto__$)\S+(?: \S+)*$/), said("give a shorter spoken form")),
 );
 
@@ -49,7 +49,7 @@ export const SpeakInput = z.strictObject({
   voice: KokoroVoice,
   /** How fast to speak; 1 when absent. */
   speed: z.number().min(0.5).max(2).optional(),
-  spoken: Spoken.optional(),
+  spoken: SpokenForms.optional(),
   /** The folder `take.wav` goes to. */
   outDir: z.string().min(1),
 });
@@ -67,7 +67,7 @@ export const AlignInput = z.strictObject({
   /** Where to look; the whole file when absent. Word times stay file seconds. */
   window: AudioWindow.optional(),
   /** As for `speak`; the aligner is told the words, and keeps the script's word for `/phonemes/`. */
-  spoken: Spoken.optional(),
+  spoken: SpokenForms.optional(),
   /** The folder `words.json` goes to. */
   outDir: z.string().min(1),
 });
