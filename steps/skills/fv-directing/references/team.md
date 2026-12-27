@@ -23,6 +23,16 @@ Say what it is for, **never how it should look or move**, and never "like this v
 - Two makers at once is plenty, and one that renders.
 - Somebody who made something goes on with it: write to them again, with your notes. A new one starts from nothing.
 
+## Which model
+
+You hold the whole video, and that needs the strongest model. A helper has one clear job from your brief: a middle model does it well, faster and for much less.
+
+- **Name a model in every call that lets you,** one step below yours. In Claude Code that is `model: "sonnet"` when you run on Opus. Without it the helper runs on yours.
+- It must be able to see pictures if the job is to make or judge one.
+- Where the call has no place for a model, leave it. The helpers then run on the model of the session.
+- The same thing came back weak twice, and the idea is right? Then a stronger model for that one job may help. It costs more, so ask the user first.
+- **What the user says about models wins,** for the whole video.
+
 ## When something comes back
 
 You did not make it, so you can judge it. Look at the strips and the frames, large and at phone size, and answer in writing:
