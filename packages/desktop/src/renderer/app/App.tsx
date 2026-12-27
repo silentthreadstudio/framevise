@@ -14,6 +14,9 @@ import type { Route } from "./route.ts";
 import { useSilent, useStart } from "./use-start.ts";
 import { nextWaiting } from "./words.ts";
 
+/** How often it is asked whether somebody works on the film on screen. */
+const LOOK_MS = 5_000;
+
 export function App({
   route,
   connection,
@@ -25,12 +28,19 @@ export function App({
 }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const state = useConnection(connection);
-  const { data: films } = useResource(
+  const { data: films, reload } = useResource(
     connection,
     "bar",
     (client) => client.films(),
     () => true,
   );
+  // That the Director went, or came back, tells nobody: it is looked for while the team has the film.
+  const theirs = films?.some((f) => f.film === gateId?.split(".")[0] && f.steps && !f.gate);
+  useEffect(() => {
+    if (!theirs) return;
+    const timer = setInterval(reload, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [theirs, reload]);
   const screened = gateId === null ? undefined : screenedGate(gateId);
   const start = useStart(state.status === "online", () => bridge.startEngine());
   // Two ways to learn that framevise is there and says nothing: the first connection, and a start.

@@ -11,6 +11,7 @@ import {
   filmLine,
   filmsLine,
   type Status,
+  workLine,
 } from "./words.ts";
 
 export function Bar({
@@ -32,6 +33,8 @@ export function Bar({
   const slug = gone || gateId === null ? undefined : gateId.split(".")[0];
   const film = films?.find((f) => f.film === slug);
   const onScreen = slug === undefined ? (films ?? []) : film ? [film] : [];
+  /** Said once, under the film's name, and not on the right too. */
+  const work = film && status === "online" ? workLine(film) : undefined;
   const waiting = films?.filter((f) => f.gate).length ?? 0;
   const title = slug === undefined ? "Films" : (film?.title ?? slug);
   const line = gone
@@ -60,7 +63,10 @@ export function Bar({
         <p dir="auto" title={title}>
           {title}
         </p>
-        <p>{line}</p>
+        <p data-work={work && !work.away ? "" : undefined} title={work?.words} role="status">
+          {work && !work.away && <span className="dot" aria-hidden="true" />}
+          {line}
+        </p>
       </div>
       <div className="bar-middle">
         {film && (
@@ -73,7 +79,7 @@ export function Bar({
           />
         )}
       </div>
-      <Agent line={agentLine(status, onScreen)} />
+      <Agent line={work ? undefined : agentLine(status, onScreen)} />
     </header>
   );
 }

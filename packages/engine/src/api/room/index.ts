@@ -64,12 +64,14 @@ export interface RoomOptions {
   log: (message: string) => void;
   /** What the team does in a new film. */
   work?: (film: Film) => RoomWork | undefined;
+  /** Whether nobody would hear a note to a film's team now. */
+  away?: (film: Film) => boolean;
   /** The files of a new film that has its last yes. */
   finished?: Finished;
 }
 
 export function createRoom(options: RoomOptions): Handler {
-  const { journal, films, events, home, token, port, maxBody, log, work, finished } = options;
+  const { journal, films, events, home, token, port, maxBody, log, work, away, finished } = options;
   const allowed = tokenCheck(token);
   const timeline = createTimeline({ home, journal, log });
 
@@ -105,6 +107,7 @@ export function createRoom(options: RoomOptions): Handler {
           job: job("running") ?? job("queued") ?? null,
           approvals: roomApprovals(film, gates, stage, gate),
           ...newFilm(film),
+          ...(film.steps && stage && !gate && away?.(film) ? { away: true } : {}),
         });
         told.delete(dir);
       } catch (e) {

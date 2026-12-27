@@ -62,6 +62,18 @@ describe("the bar's words", () => {
     expect(filmLine(film("kite", 6))).toBe("All approved");
   });
 
+  test("say what the team does, once, and when nobody does it", () => {
+    const at = (stage: string, over: Partial<RoomFilmSummary> = {}) =>
+      film("kite", 1, { steps: true, stage, ...over }, false);
+    expect(filmLine(at("explore"))).toBe("The team is looking");
+    expect(filmLine(at("plan"))).toBe("The plan is being drawn");
+    expect(filmLine(at("plan", { away: true }))).toBe("Go on in the chat");
+    expect(filmLine(at("cut", { away: true, ...rendering(0.4) }))).toBe("The film is being made");
+    const html = bar([at("cut", rendering(0.4))], "kite.cut");
+    expect(html.match(/<\/span>The film is being made</g)).toHaveLength(1);
+    expect(html).not.toContain("Rendering");
+  });
+
   test("say how many films wait", () => {
     expect(filmsLine(undefined)).toBe("");
     expect(filmsLine([film("a", 6)])).toBe("Nothing waits for you");

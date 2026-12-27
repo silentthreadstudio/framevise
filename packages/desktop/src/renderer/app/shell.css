@@ -72,6 +72,10 @@
   font-size: var(--type-label);
 }
 
+.bar-title p[data-work] {
+  color: var(--agent);
+}
+
 /* What is left of the bar is the approvals'; how they are shown goes by how much that is. */
 .bar-middle {
   display: flex;
@@ -251,6 +255,24 @@
   height: 7px;
   border: 1px solid;
   border-radius: 50%;
+}
+
+.bar-title .dot {
+  display: inline-block;
+  margin: 0 7px 0 1px;
+  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar-title .dot {
+    animation: at-work 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes at-work {
+  50% {
+    opacity: 0.25;
+  }
 }
 
 .agent[data-tone="agent"] .dot {
