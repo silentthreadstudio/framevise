@@ -44,6 +44,8 @@ One thing at a time, with a label: what it is, what to judge, what to ignore, an
 
 **The look** goes on the sheet as two or three clips of the same seconds: they play together. Each has a short `title`, one `line`, its `colours` (two to eight, the ground first, as `"#1f35f2"`) and `letters`, a picture twice as wide as high with a word of the film in its letters. Mark the one you would take with `"suggested": true`; the user still picks. `say` is one line: "The same seconds, three ways. Click the one you like."
 
+**The big moment** goes on the sheet as one or two clips with their sound, never three. `title` is the name of the moment ("The honey lands"), `say` one line with what one should feel there ("You should want to touch it."), `weak` what you are not sure of, as a question.
+
 ## After the answer
 
 | Answer | Then |

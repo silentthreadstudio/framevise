@@ -18,7 +18,7 @@ How one video goes from a sentence to a film, with several people making it and 
 | **1. Intent** | `fv-intent` | the film in two sentences, with quick pictures | that film; for a raw idea first one of up to three ways | Art Director, only for the quick grey pictures |
 | **2. Explore** | `fv-explore` | what is true, what was found, two or three ways to tell it | one way | Researcher, Scout |
 | **3. Film Plan** | `fv-plan` | the film in rows, on one page | the plan | nobody: you write it |
-| **4. Tests** | `fv-tests` | **the look, then the big moment,** each in two answers side by side | one look, one big moment | Art Director, Animator, Sound, Viewer |
+| **4. Tests** | `fv-tests` | **the look, then the big moment,** each in versions side by side | one look, one big moment | Art Director, Animator, Sound, Viewer |
 | **5. Film** | `fv-film` | the whole film, with sound | the film | Animator, Sound, Viewer |
 
 1. **Load the skill of the step when you enter it.** Every time, also when you know it from the last video: it holds what you must not forget.
@@ -64,7 +64,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `explore` | Explore | two or three `answers` in words; `found`, with sources. What was tried for real stands beside them in `file`, a picture or a clip |
 | `plan` | Film Plan | `"page": "plan.md"` |
 | `looks` | Tests: the look | two or three `answers`, each a clip of the same seconds (or a picture) with its `colours` and `letters`: `fv-tests` says how. `"alsoMoment": true` if the same clips also settle the big moment |
-| `moment` | Tests: the big moment | two or three `answers`, each a clip |
+| `moment` | Tests: the big moment | one or two `answers`, each a clip; `title` and `say` as `fv-tests` says |
 | `cut` | Film | `file`: the whole film, one clip with its sound. If they want none, `silent` with their words |
 
 ## Where to begin
