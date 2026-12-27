@@ -119,10 +119,11 @@ export function usePen(props: {
   useEffect(() => {
     if (!news) return;
     const done = () => setNews(false);
-    addEventListener("pointerdown", done);
+    // Once the press is done: a bar that gets shorter before would take the button from under it.
+    addEventListener("click", done);
     addEventListener("keydown", done);
     return () => {
-      removeEventListener("pointerdown", done);
+      removeEventListener("click", done);
       removeEventListener("keydown", done);
     };
   }, [news]);
