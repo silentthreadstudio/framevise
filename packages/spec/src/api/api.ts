@@ -273,7 +273,8 @@ export type GateOpenResponse = z.infer<typeof GateOpenResponse>;
 export const GateLinkRequest = z.union([FilmScoped, z.strictObject({ gate_id: GateId })]);
 export type GateLinkRequest = z.infer<typeof GateLinkRequest>;
 
-export const GateLinkResponse = GateOpenResponse.omit({ status: true });
+/** A new film is judged in the app alone, so its answer has no `url`. */
+export const GateLinkResponse = GateOpenResponse.omit({ status: true }).partial({ url: true });
 export type GateLinkResponse = z.infer<typeof GateLinkResponse>;
 
 export const GateWaitRequest = z.strictObject({

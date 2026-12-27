@@ -39,6 +39,10 @@ const open: Command = {
     const engine = await linkEngine();
     const { gate_id, link, url } = await engine.gateLink(request);
     if (await handOver(link)) return { body: { gate_id, opened: "app", link } };
+    if (url === undefined) {
+      const message = "No app took the link. Open the framevise app: this film is judged there.";
+      return { body: { gate_id, opened: "nothing", link, message } };
+    }
     return {
       body: {
         gate_id,

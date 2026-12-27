@@ -303,6 +303,8 @@ export const RoomDecideRequest = z.strictObject({
   note: RoomText.optional(),
   /** The id of the option picked, one the stage's latest submission offered. */
   pick: Slug.optional(),
+  /** On a new film: the round he saw, so that he approves nothing that was shown since. */
+  round: z.int().positive().optional(),
 });
 export type RoomDecideRequest = z.infer<typeof RoomDecideRequest>;
 
