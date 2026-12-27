@@ -18,7 +18,10 @@ const SETTINGS = ".claude/settings.json";
  */
 const GUARDED = [
   ["UserPromptSubmit", undefined],
-  ["PreToolUse", "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit"],
+  [
+    "PreToolUse",
+    "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit|CronCreate|ScheduleWakeup",
+  ],
   ["PostToolUse", "Skill|AskUserQuestion"],
 ] as const;
 

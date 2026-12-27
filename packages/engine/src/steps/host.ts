@@ -60,9 +60,11 @@ export function heardIn(journal: Journal, memory: HostMemory, film: string): Sai
   // The conversation that made the film, before any later call of its own.
   for (const [session, { makes }] of memory.unled) if (makes === film) leaders.add(session);
   const said = [...leaders].flatMap((session) => [
-    ...journal
-      .toldBy(session)
-      .flatMap(({ seq, row }) => (row.what === "said" ? [{ seq, text: row.text }] : [])),
+    ...journal.toldBy(session).flatMap(({ seq, row }) => {
+      // Asked again: an earlier framevise wrote down the reports of helpers too.
+      const text = row.what === "said" ? fromTheUser(row.text) : undefined;
+      return text === undefined ? [] : [{ seq, text }];
+    }),
     ...(memory.unled.get(session)?.said ?? []),
   ]);
   return said.sort((a, b) => a.seq - b.seq);
@@ -71,6 +73,9 @@ export function heardIn(journal: Journal, memory: HostMemory, film: string): Sai
 const SHELLS = new Set(["bash", "shell", "monitor"]);
 const HELPERS = new Set(["agent", "task", "sendmessage"]);
 const WRITERS = new Set(["write", "edit", "multiedit", "notebookedit", "patch", "apply_patch"]);
+
+/** What a host lets an agent send itself later: it comes as a message of the user, with no mark. */
+const LATER = new Set(["croncreate", "schedulewakeup"]);
 
 const COMMANDS = DIRECTOR.map((name) => `framevise ${name}`).join(", ");
 
@@ -277,6 +282,9 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       }
       return undefined;
     }
+    if (led?.steps.now().step && LATER.has(tool)) {
+      return "What is sent later comes as if the user had written it, so it stays closed while a film is open. Run framevise wait in the background: it ends when the user answers.";
+    }
     if (led?.steps.now().step && WRITERS.has(tool)) {
       const path = pathOf(input, cwd);
       const names = path === undefined ? [] : within(led, path);
@@ -305,8 +313,8 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       else remembered(session).opened.add(skill);
       return {};
     }
-    const { text: said } = event;
-    if (!fromTheUser(said)) return {};
+    const said = fromTheUser(event.text);
+    if (said === undefined) return {};
     const led = ledBy(session);
     if (!led) {
       const kept = remembered(session).said;

@@ -1,9 +1,20 @@
 /** Finding the words a Director quotes among what the user really wrote. */
 
-/** Text that a host puts into a conversation by itself: it is not the user's. */
-const NOT_THE_USER = /^\s*(?:<task-notification|\[SYSTEM|<system-reminder)/;
+/**
+ * What a host sends into a conversation by itself, as if it were a message of the user: a helper's
+ * report, the end of a task, a word of another session. It begins with a tag of two words or more,
+ * which nobody types; `<pasted_content>` is no such tag, and holds what the user pasted.
+ */
+const FROM_THE_HOST = /^\s*(?:<[a-z]+(?:-[a-z]+)+[\s>]|\[SYSTEM)/i;
+/** The same, after words of the user. */
+const ADDED = /<(?:agent-message|task-notification|cross-session-message|system-reminder)[\s>]/i;
 
-export const fromTheUser = (text: string): boolean => !NOT_THE_USER.test(text) && /\S/.test(text);
+/** What the user wrote in `text`; nothing when it came from the host or from an agent. */
+export function fromTheUser(text: string): string | undefined {
+  if (FROM_THE_HOST.test(text)) return undefined;
+  const [own = ""] = text.split(ADDED);
+  return /\S/.test(own) ? own.trimEnd() : undefined;
+}
 
 const APOSTROPHES = /['’‘‛`´ʼ′＇]/gu;
 /** Alphabets that write no space between words. */

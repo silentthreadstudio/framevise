@@ -152,7 +152,8 @@ describe("the new set, for the six steps of a film", () => {
     assert.deepEqual(hook("UserPromptSubmit"), { hooks: guard });
     assert.deepEqual(hook("PostToolUse"), { matcher: "Skill|AskUserQuestion", hooks: guard });
     assert.deepEqual(hook("PreToolUse"), {
-      matcher: "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit",
+      matcher:
+        "Agent|Task|SendMessage|Bash|Monitor|Write|Edit|NotebookEdit|CronCreate|ScheduleWakeup",
       hooks: guard,
     });
   });
