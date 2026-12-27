@@ -180,7 +180,7 @@ test("what was tried in Explore is made there, shown beside the words, and misse
   const way = (id: string, file?: string) => ({ id, title: `Way ${id}`, line: "So.", file });
   const found = [{ title: "Waves bend", line: "Only how it moves.", file: "tried/wave.mp4" }];
   const first = await r.show("explore", { answers: [way("a"), way("b")], found });
-  const untold = (lines: string[]) => lines.filter((line) => /not on the sheet/.test(line));
+  const untold = (lines: string[]) => lines.filter((line) => /not on the table/.test(line));
   assert.match(untold(first.notes).join("\n"), /^tried\/wall\.mp4: tried/);
 
   await r.decide("explore", { verdict: "changes", note: "Show me the wall." });

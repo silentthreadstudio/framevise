@@ -36,8 +36,13 @@ export const SheetAnswer = z.strictObject({
   line: TextLine.optional(),
   /** Its picture or clip. */
   file: FilePath.optional(),
-  /** The one the Director would take, on Intent's question: it is chosen until he takes another. */
+  /**
+   * The one the Director would take. On Intent's question it is chosen until he takes another; on a
+   * direction of Explore it only says so.
+   */
   suggested: z.literal(true).optional(),
+  /** Of a direction: the finds it came from, by their ids. */
+  from: z.array(Slug).min(1).max(4).optional(),
 });
 export type SheetAnswer = z.infer<typeof SheetAnswer>;
 
@@ -139,6 +144,13 @@ export const Shown = z.strictObject({
 });
 export type Shown = z.infer<typeof Shown>;
 
+/**
+ * What the user says of a find with one press. `like` and `no` stand until he says another or `none`;
+ * `again` and `leave` are his answers to a source that did not open.
+ */
+export const FindMark = z.enum(["like", "no", "none", "again", "leave"]);
+export type FindMark = z.infer<typeof FindMark>;
+
 /** What a note on a new film is about: the step it was shown in, and an answer or a row of it. */
 export const NoteAt = z.strictObject({
   step: StepId,
@@ -152,6 +164,10 @@ export const NoteAt = z.strictObject({
   ask: z.literal(true).optional(),
   /** While the team works: one of the pictures and clips it saved (`RoomWork.files`). */
   file: FilePath.optional(),
+  /** One of the finds on the table, by its id. */
+  find: Slug.optional(),
+  /** What he said of that find with one press. */
+  mark: FindMark.optional(),
 });
 export type NoteAt = z.infer<typeof NoteAt>;
 

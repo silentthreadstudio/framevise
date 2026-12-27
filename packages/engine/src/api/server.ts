@@ -109,9 +109,11 @@ export function createApi(options: ApiOptions): Handler {
     return film.steps ? { link } : { link, url };
   };
   const routes: Record<string, (body: unknown) => unknown> = {
-    next: (body) => {
+    next: async (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
       const { steps, process } = films.byDir(film);
+      // What the team saved wrongly is told with the step.
+      await steps?.table();
       return steps ? steps.now() : process.next();
     },
     submit: (body) => {

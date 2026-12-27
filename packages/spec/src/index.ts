@@ -24,6 +24,7 @@ export * from "./research/research.ts";
 export * from "./runners.ts";
 export * from "./schema.ts";
 export * from "./steps/commands.ts";
+export * from "./steps/finds.ts";
 export * from "./steps/host.ts";
 export * from "./steps/makers.ts";
 export * from "./steps/rows.ts";

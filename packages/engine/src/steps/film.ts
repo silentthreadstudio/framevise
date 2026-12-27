@@ -11,9 +11,11 @@ import {
   type Decision,
   type GateDecideResponse,
   type Note,
+  type NoteAt,
   type ProcessDefinition,
   type RoomDecideRequest,
   type RoomNoteRequest,
+  type RoomTable,
   type RowChange,
   rowValues,
   type Sheet,
@@ -37,6 +39,7 @@ import { gateId, openGates } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
+import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, fillShown, missingOf, sameShown } from "./shown.ts";
@@ -75,6 +78,8 @@ export interface StepsFilm {
   missing(): string[];
   /** Puts those that were made meanwhile into their places, in the same round. */
   fill(): Promise<void>;
+  /** What the team found, on the table of Explore. */
+  table(): Promise<RoomTable | undefined>;
   /** The `seq` after which the current step began: the yes before it. */
   beganAt(): number;
 }
@@ -101,6 +106,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const { journal, slug, dir, definition, onProjectionError, heard } = options;
   const machine = openProcess({ journal, film: slug, dir, definition, onProjectionError });
   const gates = openGates(journal, slug, dir, onProjectionError);
+  const finds = openFinds({ journal, slug, dir });
   const gateOf = (step: StepId) => gateId(slug, step);
 
   /** Each round as it was shown last: one that was filled in is there once. */
@@ -218,6 +224,15 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
     }
+    if (step === "explore" && state !== "waiting") {
+      const wrong = finds.faults();
+      if (wrong.length > 0) {
+        lines.push(
+          "On the table, these need a correction:",
+          ...wrong.slice(0, 8).map((w) => `- ${w}`),
+        );
+      }
+    }
     if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
     return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
   };
@@ -261,7 +276,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           ]
         : []),
       ...(note ? [`The user's words: ${note}`] : []),
-      ...notes.map((n) => noteLine(n, shown)),
+      ...lastMarks(notes).map((n) => noteLine(n, shown)),
     ];
     return {
       film: slug,
@@ -322,6 +337,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
             "without them, add the sound.",
         );
       }
+      if (step === "explore") await checkFrom(sheet);
       const same = await unchanged(step, sheet);
       if (same) return same;
       const { shown, notes } = await copied(step, sheet);
@@ -403,18 +419,41 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return { film: slug, step, shown, link, notes, lines };
   };
 
+  /** Refuses directions that came from a find which nobody saved. */
+  const checkFrom = async ({ answers = [] }: Sheet) => {
+    const ids = ((await finds.table())?.finds ?? []).flatMap((f) => (f.gone ? [] : [f.id]));
+    const misses = answers.flatMap(({ from = [], title }) =>
+      from
+        .filter((id) => !ids.includes(id))
+        .map((id) => ({
+          message: `"${title}" came from "${id}", and no find has that name. ${
+            ids.length > 0 ? `There are: ${ids.join(", ")}.` : 'Take "from" out.'
+          }`,
+        })),
+    );
+    if (misses.length === 0) return;
+    throw new RefusalError({
+      error: "validation",
+      message: "Explore cannot be shown yet: show/explore.json has to be corrected.",
+      misses,
+    });
+  };
+
   const answeredMeanwhile = (step: StepId) =>
     early(`The user answered while ${STEP_NAMES[step]} was being shown. Run framevise next.`);
 
   /** What was tried in motion and is not on `sheet`. */
   const untold = ({ answers = [], found = [] }: Sheet): string[] => {
-    const told = new Set([...answers, ...found].map((item) => item.file));
+    const onTable = [...journal.host(slug)].flatMap(({ row }) =>
+      row.what === "find" ? row.media.map((m) => m.path) : [],
+    );
+    const told = new Set([...[...answers, ...found].map((item) => item.file), ...onTable]);
     const clips = triedClips(dir).filter((path) => !told.has(path));
     if (clips.length === 0) return [];
     const more = clips.length > 3 ? ` and ${clips.length - 3} more` : "";
     return [
-      `${clips.slice(0, 3).join(", ")}${more}: tried, but not on the sheet, so the user does not see ` +
-        'it. Put what still counts in "file" beside what it proves, and show it again.',
+      `${clips.slice(0, 3).join(", ")}${more}: tried, but not on the table, so the user does not see ` +
+        'it. Save what still counts as a find of the kind "test": finds/<id>.json.',
     ];
   };
 
@@ -689,6 +728,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     if (at?.file !== undefined) {
       throw refuse(`${STEP_NAMES[step]} waits for your answer. Write the note on what it shows.`);
     }
+    if (at?.find !== undefined) {
+      const { round } = (done ?? waiting(step)).shown;
+      return kept({ text, where: { ...where, at: { ...onFind(step, at), round } } });
+    }
     const { shown } = done ?? waiting(step);
     if (at?.round !== undefined && at.round !== shown.round) {
       throw early(`${STEP_NAMES[step]} was shown again since you opened it. Look at it first.`);
@@ -715,6 +758,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
       }
       return kept({ text, where: { ...where, at: { step, file: at.file } }, to: "team" });
     }
+    if (at?.find !== undefined) {
+      return kept({ text, where: { ...where, at: onFind(step, at) }, to: "team" });
+    }
     const thing = at?.round ?? at?.answer ?? at?.row ?? at?.ask;
     if (thing === undefined && !place) {
       return kept({ text, where: { ...where, at: { step } }, to: "team" });
@@ -725,6 +771,23 @@ export function openStepsFilm(options: StepsFilmOptions): {
     onShown(step, shown, { at, ...where });
     const on = { ...at, step, round: shown.round };
     return kept({ text, where: { ...where, at: on }, to: "team" });
+  };
+
+  /** The place of a note on a find; refuses one that is not on the table. */
+  const onFind = (step: StepId, { find, mark }: NoteAt): NoteAt => {
+    if (step !== "explore" || !find || !finds.known(find)) {
+      throw refuse(`There is no find "${find}" any more. Write the note on the whole step.`);
+    }
+    return { step, find, ...(mark ? { mark } : {}) };
+  };
+
+  /** `notes`, and of what he pressed on a find only the last. */
+  const lastMarks = (notes: readonly Note[]) => {
+    const last = marksIn(notes);
+    return notes.filter(({ id, where: { at } }) => {
+      if (!at?.find || !at.mark) return true;
+      return last.get(at.find)?.note.id === id;
+    });
   };
 
   /** Refuses a place that `shown` does not have. */
@@ -778,7 +841,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const letters: StepsFilm["letters"] = () => {
     const notes = unread();
     if (notes.length === 0) return undefined;
-    const lines = notes.map((n) => {
+    const lines = lastMarks(notes).map((n) => {
       const { step, round } = n.where.at ?? {};
       const shown = step && rounds(step).find((s) => s.stage.shown?.round === round)?.stage.shown;
       const on = step ? `${STEP_NAMES[step]}${shown ? `, as shown in round ${round}` : ""}. ` : "";
@@ -805,6 +868,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const noteLine = ({ where, text }: Note, shown: Shown | undefined): string => {
     const sheet = shown?.sheet;
     const { at, time, range, region } = where;
+    const it = at?.find && `${at.find} (${finds.known(at.find)?.find.title ?? "gone"})`;
+    if (it && at?.mark) return MARKED[at.mark](it, at.find ?? "");
     const places: string[] = [];
     const name = at?.row === undefined ? undefined : sheet?.rows?.[at.row - 1]?.name;
     if (name) places.push(`on ${name}`);
@@ -824,6 +889,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       );
     }
     if (at?.file) places.push(`on the file ${at.file}`);
+    if (it) places.push(`on the find ${it}`);
     if (range) places.push(`from second ${range[0]} to ${range[1]}`);
     else if (time !== undefined) places.push(`at second ${time}`);
     if (region) {
@@ -878,8 +944,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return journal.host(slug).find((r) => r.row.what === "began")?.seq ?? 0;
   };
 
+  const { table } = finds;
   return {
-    steps: { now, show, yes, change, wait, decide, note, letters, read, missing, fill, beganAt },
+    steps: {
+      ...{ now, show, yes, change, wait, decide, note, letters, read },
+      ...{ missing, fill, table, beganAt },
+    },
     process,
   };
 }
@@ -890,5 +960,15 @@ const stillToMake = (late: readonly { file: string }[]): string | undefined =>
     ? undefined
     : `Still missing, and made now: ${late.map(({ file }) => file).join(", ")}. The user sees their ` +
       "places. Each comes into its own by itself as soon as it is made; nothing else is made until the answer.";
+
+/** What he pressed on a find, as the Director reads it. */
+const MARKED: Record<NonNullable<NoteAt["mark"]>, (it: string, id: string) => string> = {
+  like: (it, id) =>
+    `The user likes ${it}. Whatever is made or looked for because of it says "from": "${id}" in its find.`,
+  no: (it) => `The user says no to ${it}: nothing more like it.`,
+  none: (it) => `The user took back what they had said of ${it}.`,
+  again: (it) => `The user wants another try at ${it}, whose source did not open.`,
+  leave: (it) => `The user says to leave ${it}, whose source did not open.`,
+};
 
 const ordinal = (n: number) => ["", "first", "second", "third"][n] ?? `${n}th`;

@@ -1,0 +1,135 @@
+/** The table of Explore: a saved find is there at once, keeps its place, and a like reaches the team. */
+import assert from "node:assert/strict";
+import { rmSync, utimesSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { RoomFind, RoomTable, RoomWork } from "@framevise/spec";
+import { broughtBy, readFind } from "../../src/steps/finds.ts";
+import { png, rig } from "./rig.ts";
+
+type Rig = Awaited<ReturnType<typeof rig>>;
+
+const exploring = async (work: (r: Rig) => Promise<void>) => {
+  const r = await rig();
+  try {
+    await r.begin();
+    await r.through("intent");
+    await r.host.opened("fv-explore");
+    await work(r);
+  } finally {
+    await r.close();
+  }
+};
+/** Saves a find, `at` seconds after the first one. */
+const save = (r: Rig, id: string, at: number, find: Record<string, unknown>) => {
+  r.put(`finds/${id}.json`, JSON.stringify(find));
+  utimesSync(join(r.dir, `finds/${id}.json`), 1_800_000_000 + at, 1_800_000_000 + at);
+};
+const tableOf = async (r: Rig) => (await r.app("films/lio")).body.table as RoomTable | undefined;
+const ids = (table: RoomTable | undefined) => table?.finds.map((f) => f.id);
+const press = (r: Rig, find: string, mark: string) =>
+  r.app("notes", { film: "lio", text: mark, at: { step: "explore", find, mark } });
+
+test("a saved find is on the table without a show, and keeps its place there", () =>
+  exploring(async (r) => {
+    assert.equal(await tableOf(r), undefined);
+    r.put("explore.md", "# We look for: how rain stops\n\nWords.");
+    r.put("research/kettle.png", png());
+    save(r, "kettle", 2, { kind: "inspiration", title: "Steam", file: "research/kettle.png" });
+    save(r, "ten", 1, { kind: "fact", title: "10%", line: "of days are dry" });
+    const table = await tableOf(r);
+    assert.equal(table?.look, "How rain stops");
+    assert.deepEqual(ids(table), ["ten", "kettle"]);
+    assert.deepEqual(table?.finds[1]?.media, [{ path: "research/kettle.png", w: 16, h: 9 }]);
+
+    // Written again and one more: nobody loses his place, nor the size he came with.
+    save(r, "ten", 9, { kind: "fact", title: "12%", line: "of days are dry" });
+    save(r, "song", 0, { kind: "music", title: "Slow", url: "https://a.b/c" });
+    const later = await tableOf(r);
+    assert.deepEqual(ids(later), ["ten", "kettle", "song"]);
+    assert.equal(later?.finds[0]?.find.title, "12%");
+    assert.deepEqual(
+      [later?.finds[2]?.find.kind, later?.finds[2]?.find.source],
+      ["song", "https://a.b/c"],
+    );
+    assert.deepEqual(later?.finds[1]?.first, { kind: "inspiration", files: 1, w: 16, h: 9 });
+    rmSync(join(r.dir, "finds/ten.json"));
+    assert.deepEqual(
+      (await tableOf(r))?.finds.map((f) => Boolean(f.gone)),
+      [true, false, false],
+    );
+  }));
+
+test("a like reaches the Director once, and what grew from it says so", () =>
+  exploring(async (r) => {
+    save(r, "kettle", 1, { kind: "inspiration", title: "Steam" });
+    save(r, "broken", 2, { kind: "film", title: "A film", failed: "The site refused us." });
+    await tableOf(r);
+    assert.equal((await press(r, "nobody", "like")).status, 422);
+    // Pressed twice and taken back: only what stands is told.
+    for (const mark of ["no", "none", "like"]) await press(r, "kettle", mark);
+    await press(r, "broken", "again");
+    const marked = (await tableOf(r))?.finds.map((f) => f.mark);
+    assert.deepEqual(marked, ["like", "again"]);
+
+    const used = { kind: "used" as const, session: "s1", who: "main" as const, cwd: r.folder };
+    const { say = "", notes = [] } = await r.client.host({ ...used, reads: true });
+    assert.match(say, /The user likes kettle \(Steam\)\..*"from": "kettle"/);
+    assert.match(say, /another try at broken/);
+    assert.doesNotMatch(say, /says no|took back/);
+    assert.equal(notes.length, 4);
+    await r.client.host({ ...used, kind: "handed", notes });
+    assert.deepEqual(await r.client.host({ ...used, reads: true }), {});
+
+    // The animator tries it because of the like; what it brings names the like.
+    const prompt = "Video: lio\nBrings: test from kettle\nTry it.";
+    await r.host.may("Agent", { subagent_type: "fv-animator", description: "Tries it", prompt });
+    const work = (await r.app("films/lio")).body.work as RoomWork;
+    assert.deepEqual([work.helpers[0]?.brings, work.helpers[0]?.from], ["test", "kettle"]);
+  }));
+
+test("a find that cannot be read is refused as it is written, or told with the next step", () =>
+  exploring(async (r) => {
+    const helper = { who: "helper", agent: "fv-scout" };
+    const write = (content: string) =>
+      r.host.may("Write", { file_path: join(r.dir, "finds/a.json"), content }, helper);
+    assert.match(await write('{ "title": "No kind" }'), /was not saved: "kind" is missing/);
+    assert.equal(await write('{ "kind": "song", "title": "Slow" }'), "");
+    save(r, "a", 1, { kind: "song", title: "Slow", file: "material/slow.mp3", from: "b" });
+    await tableOf(r);
+    const { lines } = (await r.client.next({ film: r.dir })) as { lines: string[] };
+    assert.match(lines.join("\n"), /finds\/a\.json: material\/slow\.mp3 is not there/);
+    assert.match(lines.join("\n"), /from "b", and there is no such find/);
+  }));
+
+test("a direction names the finds it came from, and only those there are", () =>
+  exploring(async (r) => {
+    save(r, "kettle", 1, { kind: "inspiration", title: "Steam" });
+    const way = (id: string, from: string[]) => ({ id, title: id, line: "One.", from });
+    const answers = [{ ...way("a", ["kettle"]), suggested: true }, way("b", ["kettel"])];
+    await assert.rejects(r.show("explore", { answers }), /has to be corrected|no find/);
+    const { shown } = await r.show("explore", {
+      answers: [answers[0], way("b", ["kettle"])],
+    });
+    assert.deepEqual(shown.sheet.answers?.[0]?.from, ["kettle"]);
+    // Pressed while Explore waits, it goes with the answer.
+    await press(r, "kettle", "like");
+    const { body } = await r.decide("explore", { verdict: "approve", pick: "a" });
+    assert.equal((body as { error?: string }).error, undefined);
+    const { answer } = (await r.client.stepWait({ film: r.dir })) as unknown as {
+      answer: { lines: string[] };
+    };
+    assert.match(answer.lines.join("\n"), /The user likes kettle/);
+    const kept = (await tableOf(r))?.finds as RoomFind[];
+    assert.equal(kept[0]?.mark, "like");
+  }));
+
+test("what a helper brings is read from its brief, else guessed from its task", () => {
+  assert.deepEqual(broughtBy("fv-scout", "x", "Video: a\nBrings: song, from ball\n"), {
+    brings: "song",
+    from: "ball",
+  });
+  assert.deepEqual(broughtBy("fv-scout", "Songs of rain", "Look."), { brings: "song" });
+  assert.deepEqual(broughtBy("fv-animator", "Songs of rain", "Look."), { brings: "test" });
+  assert.deepEqual(readFind('{"kind":"test","title":"a","colour":"red"}').faults.length, 1);
+});

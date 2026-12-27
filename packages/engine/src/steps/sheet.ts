@@ -170,7 +170,7 @@ function faults(raw: Json, issue: Issue): Miss[] {
 
 /** What one thing in a list may hold. */
 const INSIDE: Record<string, readonly string[]> = {
-  answers: ["id", "title", "line", "file", "suggested"],
+  answers: ["id", "title", "line", "file", "suggested", "from"],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
   rows: ["name", "value", "file", "others", "kind"],
@@ -178,7 +178,7 @@ const INSIDE: Record<string, readonly string[]> = {
 };
 
 /** The field that `key` was meant for. */
-function near(key: string, known: readonly string[]): string | undefined {
+export function near(key: string, known: readonly string[]): string | undefined {
   const plain = key.toLowerCase().replace(/[^a-z]/g, "");
   const meant = MEANT[plain];
   if (meant && known.includes(meant)) return meant;
@@ -232,6 +232,8 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return text ? oneLine(text).slice(0, 60) : "60 seconds";
     case "kind":
       return "voice";
+    case "from":
+      return typeof value === "string" ? [value] : ["ball"];
     case "suggested":
       return true;
     case "rows":
@@ -259,7 +261,8 @@ function better(field: string, value: unknown, inside: boolean): unknown {
   }
 }
 
-const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
+export const oneLine = (text: string) =>
+  text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
 
 /** The fields that belong to another step. */
 function misplaced(raw: Json, step: StepId): Miss[] {
@@ -347,6 +350,11 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
       ),
     );
   }
+  if (step === "explore" && answers.filter((a) => a.suggested).length > 1) {
+    misses.push({
+      message: 'Only one of the directions has "suggested": true, the one you would take.',
+    });
+  }
   const ids = answers.map((a) => a.id);
   for (const [i, id] of ids.entries()) {
     if (ids.indexOf(id) < i) {
@@ -356,9 +364,14 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
   }
   const ways = step === "intent" && answers.length > 1 && answers.some((a) => a.file);
   for (const [i, a] of answers.entries()) {
-    if (step !== "intent" && a.suggested) {
+    if (step !== "intent" && step !== "explore" && a.suggested) {
       misses.push({
         message: `In "answers", number ${i + 1}: "suggested" belongs to Intent's question. Take it out.`,
+      });
+    }
+    if (step !== "explore" && a.from) {
+      misses.push({
+        message: `In "answers", number ${i + 1}: "from" belongs to Explore. Take it out.`,
       });
     }
     if (a.line === undefined && (step !== "intent" || ways)) {

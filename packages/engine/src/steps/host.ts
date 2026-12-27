@@ -22,6 +22,7 @@ import { inside, realTarget } from "../film/confine.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
+import { broughtBy, readFind } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
@@ -315,7 +316,7 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       if (film && path !== undefined && /^(?:show|shown)$/.test(within(film, path)[0] ?? "")) {
         return "The Director writes what the user is shown. Hand back your work, and say where its files are.";
       }
-      return undefined;
+      return film && path !== undefined ? wrongFind(film, path, input) : undefined;
     }
     if (HELPERS.has(tool)) {
       const said = text(input.prompt) || text(input.message);
@@ -337,9 +338,23 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       const sheet = first === "show" && rest.length === 1 && rest[0]?.endsWith(".json");
       const page = first !== "" && first !== "shown" && names.at(-1)?.endsWith(".md");
       if (sheet || page) return undefined;
-      return `You write words only: .md pages and show/<step>.json in the folder ${led.dir}. This is work for one of your helpers.`;
+      if (path !== undefined && first === "finds" && rest.length === 1) {
+        return wrongFind(led, path, input);
+      }
+      return `You write words only: .md pages, show/<step>.json and finds/<id>.json in the folder ${led.dir}. This is work for one of your helpers.`;
     }
     return undefined;
+  };
+
+  /** What keeps a find that is about to be written from the table. */
+  const wrongFind = (film: NewFilm, path: string, input: Record<string, unknown>) => {
+    const [folder, name = "", ...deeper] = within(film, path);
+    const content = text(input.content);
+    if (folder !== "finds" || deeper.length > 0 || !name.endsWith(".json") || !content) {
+      return undefined;
+    }
+    const { find, faults } = readFind(content);
+    return find ? undefined : `finds/${name} was not saved: ${faults.join(" ")}`;
   };
 
   /** Writes down that the Director called a helper, or wrote to one that goes on. */
@@ -361,6 +376,13 @@ export function openHost({ journal, films, home, memory }: HostOptions): Host {
       task: (text(input.description) || text(input.summary) || known?.task || "").slice(0, 200),
       ...(name ? { name } : {}),
       ...(known?.id ? { helper: known.id } : {}),
+      ...(step === "explore"
+        ? broughtBy(
+            known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper"),
+            text(input.description) || text(input.summary) || known?.task || "",
+            text(input.prompt) || text(input.message),
+          )
+        : {}),
     });
   };
 

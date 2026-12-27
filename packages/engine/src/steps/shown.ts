@@ -27,9 +27,9 @@ import { RefusalError } from "../process/refusal.ts";
 import { heard } from "./heard.ts";
 import { PAGES, planFaults } from "./sheet.ts";
 
-type Kind = "picture" | "clip" | "sound" | "font" | "page";
+export type Kind = "picture" | "clip" | "sound" | "font" | "page";
 
-const KINDS: Record<string, Kind> = {
+export const KINDS: Record<string, Kind> = {
   ".png": "picture",
   ".jpg": "picture",
   ".jpeg": "picture",
@@ -87,7 +87,7 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
         ? [
             {
               ...{ file: a.file, as: a.id, kinds: only, of: `The answer ${i + 1}, "${a.title}"` },
-              ...(step === "intent" ? LATE : {}),
+              ...(step === "intent" || step === "explore" ? LATE : {}),
             },
           ]
         : [],

@@ -7,6 +7,7 @@ import { lstatSync, readdirSync } from "node:fs";
 import { extname, join } from "node:path";
 import {
   FilePath,
+  type FindKind,
   type RoomFile,
   type RoomHelper,
   type RoomWork,
@@ -41,6 +42,9 @@ export interface Helper {
   since: string;
   /** When it last ended. */
   until?: string | undefined;
+  /** What it brings to the table of Explore, and because of which find. */
+  brings?: FindKind | undefined;
+  from?: string | undefined;
 }
 
 /** The helpers of a film, in the order they were first called. */
@@ -96,6 +100,8 @@ export function workOf(
     .map((h) => ({
       ...{ agent: h.agent, task: h.task, since: h.since },
       ...stateOf(h, h.id === undefined ? undefined : seen.get(h.id)),
+      ...(h.brings ? { brings: h.brings } : {}),
+      ...(h.from ? { from: h.from } : {}),
     }))
     // Reversed first, so that of two calls in one moment the later one leads.
     .reverse()
