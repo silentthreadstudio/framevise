@@ -137,9 +137,11 @@ export function Versions(props: {
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onPick?.(id)}
           >
-            <span className="version-number" aria-hidden="true">
-              {i + 1}
-            </span>
+            {answers.length > 1 && (
+              <span className="version-number" aria-hidden="true">
+                {i + 1}
+              </span>
+            )}
             <span>
               <strong dir="auto">{title}</strong>
               <span className="version-line" dir="auto">

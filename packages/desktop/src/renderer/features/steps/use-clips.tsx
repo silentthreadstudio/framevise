@@ -180,7 +180,9 @@ export function useClips(props: {
   };
   // He just starts to write: on the film, on the one that is large, or on his pick.
   pen.chosen.current = () => {
-    const item = items.find(({ key }) => key === chosen);
+    // On a second with nothing picked, it is the one he hears.
+    const item =
+      items.find(({ key }) => key === chosen) ?? (group.current().wanted > 0 ? leads : undefined);
     if (item?.round !== round) return undefined;
     group.pause();
     return aboutIt(item);

@@ -114,8 +114,9 @@ const looks = (ext: string, more: Partial<Sheet> = {}): Sheet => ({
   ...more,
 });
 const moment = (more: Partial<Sheet> = {}): Sheet => ({
-  say: "Second 31 of the film: the crust opens. In the first the light comes at once and the song stops with it. In the second it takes its time.",
-  ask: "How does the crust open?",
+  title: "The crust opens",
+  say: "You should smell the bread.",
+  weak: "Is the light too white in the second one?",
   answers: [
     answer(
       "cut",
@@ -234,6 +235,17 @@ const make: Record<string, () => Promise<unknown>> = {
       ...{ light: [2.5, 2] as [number, number], notes: [220, 330] as [number, number] },
     });
     await one.show("moment", moment());
+  },
+  "moment-one": async () => {
+    const one = await upright("moment-one", "Bread", 720, 1280);
+    await one.decide("looks", { verdict: "changes", note: "The moment by itself, please." });
+    await one.show("looks", looks("mp4", { answers: looks("mp4").answers?.slice(0, 2) }));
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    const { answers = [] } = moment();
+    await one.show(
+      "moment",
+      moment({ answers: [{ ...answers[0], file: "tests/warm.mp4" }] as never }),
+    );
   },
   "look-tall": () => told("look-tall", "Bread", 720, 1280),
   "look-wide": () => told("look-wide", "Bread", 1280, 720),

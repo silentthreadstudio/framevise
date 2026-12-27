@@ -11,6 +11,8 @@ const hand = require("./hand.cjs");
 
 const { ROOT, DESKTOP, BUN, PART } = process.env;
 const HEIGHTS = { 1440: 900, 1000: 720 };
+/** The blocks along a clip's foot that say its picture's number (clips.ts). */
+const BITS = 12;
 
 module.exports = async ({ app, win }) => {
   const { js, until, expect, go, shot, pause } = lib({ app, win });
@@ -27,7 +29,7 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, press } = await hand(win(), pause);
+  const { key, type, drag, press } = await hand(win(), pause);
   const both = async (name) => {
     for (const width of [1000, 1440]) {
       win().setContentSize(width, HEIGHTS[width]);
@@ -60,6 +62,45 @@ module.exports = async ({ app, win }) => {
     await js(`document.querySelector('.bar-${button}').click()`);
     await until("document.querySelector('#said')", "the answer sent");
   };
+  /** The numbers of the pictures that are on screen, read from the pictures themselves. */
+  const numbers = () =>
+    js(`[...document.querySelectorAll('.frame video')].map((video) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext('2d');
+      context.drawImage(video, 0, 0);
+      const block = Math.floor(canvas.width / 2 / ${BITS}) * 2;
+      let n = 0;
+      for (let bit = 0; bit < ${BITS}; bit++) {
+        const at = context.getImageData(block * (bit + 0.5), canvas.height - 5, 1, 1).data;
+        if (at[0] > 128) n += 2 ** bit;
+      }
+      return n;
+    })`);
+  /** How far apart the first and the last clip are while they play, in ms: at most, and in the middle. */
+  const apart = async (what, times = 60) => {
+    const seen = [];
+    for (let i = 0; i < times; i++) {
+      seen.push(
+        await js(
+          "(() => { const all = [...document.querySelectorAll('.watch video')].map((v) => v.currentTime); return Math.max(...all) - Math.min(...all); })()",
+        ),
+      );
+      await pause(25);
+    }
+    seen.sort((a, b) => a - b);
+    const ms = (n) => Math.round(n * 1000);
+    console.log(`APART ${what}: ${ms(seen.at(-1))} ms at most, ${ms(seen[times / 2])} ms mostly`);
+    if (seen.at(-1) > 0.05) throw new Error(`${what}: ${ms(seen.at(-1))} ms apart`);
+  };
+  const stopped = () =>
+    until(
+      "document.querySelector('.track-now')?.dataset.frame && [...document.querySelectorAll('.watch video')].every((v) => v.paused && !v.seeking)",
+      "all stopped",
+    );
+  const frame = (n) =>
+    until(`document.querySelector('.track-now').dataset.frame === '${n}'`, `on picture ${n}`);
   const parts = {};
 
   parts.look = async () => {
@@ -110,6 +151,87 @@ module.exports = async ({ app, win }) => {
     await make("tall");
     await opened("tall", "looks");
     await both("look-plain");
+  };
+
+  parts.moment = async () => {
+    // Two clips of 30 and 60 pictures a second, played as one.
+    await make("moment");
+    await opened("hours", "moment");
+    await both("moment");
+    const sound = "[...document.querySelectorAll('.watch video')].map((v) => !v.muted)";
+    same(await js(sound), [true, false], "one is heard");
+    await key(" ", " ");
+    await until(
+      "[...document.querySelectorAll('.watch video')].every((v) => v.currentTime > 0.3)",
+      "both play",
+    );
+    await apart("two clips from the start");
+    await js("document.querySelectorAll('.hear')[1].click()");
+    same(await js(sound), [false, true], "the other is heard");
+    // A jump holds them all on its picture; from there they go on together.
+    await key("Home");
+    await key("ArrowRight", undefined, true);
+    await frame(60);
+    await key(" ", " ");
+    await until(
+      "[...document.querySelectorAll('.watch video')].every((v) => !v.paused && !v.seeking && v.currentTime > 1.1)",
+      "both play again",
+    );
+    await apart("two clips after a jump");
+    await key(" ", " ");
+    await stopped();
+    await pause(200);
+    const at = Number(await js("document.querySelector('.track-now').dataset.frame"));
+    same(await numbers(), [Math.floor(at / 2), at], "both on the same second");
+    // To an exact picture, by keys: the start, and 2 seconds and 6 pictures on.
+    await key("Home");
+    await key("ArrowRight", undefined, true);
+    await key("ArrowRight", undefined, true);
+    for (let i = 0; i < 6; i++) await key("ArrowRight");
+    await frame(126);
+    same(await numbers(), [63, 126], "the pictures themselves");
+    // A drag marks the place, on the picture he saw.
+    const clip = await box(".frame", 1);
+    await drag(spot(clip, 0.25, 0.25), spot(clip, 0.5, 0.5));
+    await until("document.activeElement.matches('.bar-text')", "a note beside the place");
+    await type("The light should start lower, here.");
+    await both("moment-mark");
+    await key("Enter");
+    await until("document.activeElement.matches('.watch')", "the keys are the player's again");
+    await key("1", "1");
+    await key("Home");
+    await key("ArrowRight", undefined, true);
+    await key("T", "T");
+    await type("oo still.");
+    // Without the mouse: a place, moved to the right by an arrow key.
+    await js("document.querySelector('.bar-place').focus()");
+    await key("Enter");
+    await key("ArrowRight");
+    await js("document.querySelector('.bar-text').focus()");
+    await key("Enter");
+    await until("document.activeElement.matches('.watch')", "the keys are the player's again");
+    await both("moment-noted");
+    await send("yes");
+    same(
+      await heard("hours"),
+      [
+        "Big moment: yes, in the app.",
+        "The user picked cut: At once",
+        "Note on slow: Like a sunrise, at second 2.1, at the place 320, 180, 320 wide and 180 high, in pixels of the picture: The light should start lower, here.",
+        "Note on cut: At once, at second 1, at the place 480, 252, 384 wide and 216 high, in pixels of the picture: Too still.",
+      ],
+      "the big moment, as the Director hears it",
+    );
+    // One version, upright: nothing to pick, and a press plays it.
+    await make("moment-one");
+    await opened("moment-one", "moment");
+    await both("moment-one");
+    await press(...spot(await box(".frame"), 0.5, 0.2));
+    await until("!document.querySelector('.watch video').paused", "a press plays it");
+    await press(...spot(await box(".frame"), 0.5, 0.2));
+    await until("document.querySelector('.watch video').paused", "a press stops it");
+    await send("yes");
+    same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
   };
 
   for (const [name, walk] of Object.entries(parts)) if (!PART || PART === name) await walk();
