@@ -81,7 +81,11 @@ export function App({
         onFilms={() => route.open(null)}
         onOpen={route.open}
       />
-      <div className="screens" inert={offline}>
+      <div
+        className="screens"
+        inert={offline}
+        data-older={gateId !== null && !stepOf(gateId) ? "" : undefined}
+      >
         {gateId === null ? (
           <Films connection={connection} onOpen={route.open} />
         ) : stepOf(gateId) ? (

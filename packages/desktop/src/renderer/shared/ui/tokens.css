@@ -76,13 +76,17 @@
 
   --font: "Geist", -apple-system, sans-serif;
   --mono: "Geist Mono", ui-monospace, Menlo, monospace;
-  --type-label: 11px;
-  --type-mono: 12px;
-  --type-body: 13px;
-  --type-heading: 15px;
-  --type-title: 20px;
-  /* A screen that says one thing, such as framevise not running. */
-  --type-display: 34px;
+  /* The five sizes: small, read, a group's name, a page's name, one thing said large. */
+  --type-label: 14px;
+  --type-body: 16px;
+  --type-heading: 20px;
+  --type-title: 28px;
+  --type-display: 44px;
+  /* Of figures and code, as large as the small one. */
+  --type-mono: var(--type-label);
+  /* The two weights. */
+  --weight-plain: 400;
+  --weight-strong: 600;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -92,18 +96,50 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  --radius-control: 6px;
-  --radius-choice: 8px;
+  /* The three corners: a small thing on another, a card or a button, what floats over the page. */
+  --radius-small: 6px;
   --radius-card: 10px;
-  --radius-paper: 3px;
+  --radius-float: 16px;
+  /* Their earlier names. */
+  --radius-paper: var(--radius-small);
+  --radius-control: var(--radius-card);
+  --radius-choice: var(--radius-card);
 
-  --control-small: 24px;
-  --control: 30px;
-  --control-large: 36px;
-  --control-hero: 46px;
-  --bar-height: 48px;
+  /* The one mark of what is chosen: the dark gap keeps it readable round a yellow picture. */
+  --ring-chosen: 0 0 0 3px var(--deck), 0 0 0 6px var(--owner);
+  /* Under a word or a sign that lies on a picture. */
+  --on-picture: rgba(12, 11, 11, 0.92);
+  /* Round a light button on a picture. */
+  --shade-round: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 4px 18px rgba(0, 0, 0, 0.45);
+
+  --control-small: 32px;
+  --control: 44px;
+  --control-large: 44px;
+  --control-hero: 52px;
+  --bar-height: 64px;
   --inspector: 320px;
 
   --time: 0.12s;
   --time-press: 0.08s;
+}
+
+/*
+ * The reviews of films that do not go the six steps keep the smaller sizes they were drawn with. No
+ * new screen is built on these.
+ */
+[data-older] {
+  --type-label: 11px;
+  --type-mono: 12px;
+  --type-body: 13px;
+  --type-heading: 15px;
+  --type-title: 20px;
+  --type-display: 34px;
+  --radius-paper: 3px;
+  --radius-control: 6px;
+  --radius-choice: 8px;
+  --control-small: 24px;
+  --control: 30px;
+  --control-large: 36px;
+  --control-hero: 46px;
+  font-size: var(--type-body);
 }

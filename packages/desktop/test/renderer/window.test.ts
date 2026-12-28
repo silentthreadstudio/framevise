@@ -18,9 +18,9 @@ const MAIN = "/repo/packages/engine/src/main.ts";
 
 describe("the window buttons", () => {
   test("stay at the middle of the bar at every zoom", () => {
-    expect(buttonPosition(1)).toEqual({ x: 14, y: 17 });
-    expect(buttonPosition(2)).toEqual({ x: 14, y: 41 });
-    expect(buttonPosition(0.5)).toEqual({ x: 14, y: 5 });
+    expect(buttonPosition(1)).toEqual({ x: 14, y: 25 });
+    expect(buttonPosition(2)).toEqual({ x: 14, y: 57 });
+    expect(buttonPosition(0.5)).toEqual({ x: 14, y: 9 });
   });
 
   test("zoom goes by steps, stops at its ends and resets", () => {

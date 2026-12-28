@@ -3,5 +3,6 @@ export { Field } from "./Field.tsx";
 export { Icon } from "./Icon.tsx";
 export { Notice } from "./Notice.tsx";
 export { Paper } from "./Paper.tsx";
+export { Card, LikeNo, Line, Play, Tag } from "./parts.tsx";
 export { Segmented } from "./Segmented.tsx";
 export { Well } from "./Well.tsx";

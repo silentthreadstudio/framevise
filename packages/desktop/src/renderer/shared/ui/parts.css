@@ -1,0 +1,299 @@
+/*
+ * The parts that all six steps are built of: a card, a row, a play button, a tag on a picture, and
+ * the pair that says "like" or "no". Each says in one way what is chosen, refused or playing.
+ */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+
+.card-picture {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: var(--ratio, 16 / 9);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--well);
+}
+
+.card-picture > :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.card-picture > span.tag {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+}
+
+.card-words {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.card-words h3 {
+  color: var(--text);
+  font-size: var(--type-body);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.card-words p {
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.4;
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* All of it takes the press, but for what lies on it and is pressed itself. */
+.card-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.card:has(.card-open) {
+  cursor: pointer;
+}
+
+.card:has(.card-open:hover) {
+  background: var(--raise);
+}
+
+button.card-open:focus-visible {
+  outline: none;
+}
+
+.card:has(.card-open:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.card :is(.card-foot, .card-picture) :is(button, a) {
+  position: relative;
+  z-index: 1;
+}
+
+.card[data-chosen] {
+  box-shadow: var(--ring-chosen);
+}
+
+.card[data-refused] .card-picture > :is(img, video) {
+  filter: grayscale(1) brightness(0.38);
+}
+
+.card[data-refused] h3 {
+  color: var(--text-3);
+}
+
+/* One line of a list: a sign, a name, and at its end what is so or what one may do. */
+.line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 14px;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+
+.line > .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.line > img {
+  flex: none;
+  width: 58px;
+  height: 33px;
+  border-radius: var(--radius-small);
+  object-fit: cover;
+}
+
+.line-kind {
+  flex: none;
+  min-width: 64px;
+  color: var(--text-2);
+}
+
+.line-name {
+  min-width: 0;
+  font-weight: var(--weight-strong);
+  text-align: left;
+}
+
+.line-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.line-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+}
+
+.line:has(.line-open:hover) {
+  background: var(--raise);
+}
+
+button.line-open:focus-visible {
+  outline: none;
+}
+
+.line-open:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.line-end :is(button, a) {
+  position: relative;
+  z-index: 1;
+}
+
+.line[data-chosen] {
+  box-shadow: var(--ring-chosen);
+}
+
+/* A few words on a picture. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-small);
+  background: var(--on-picture);
+  color: var(--text);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.tag .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.tag[data-tone="owner"] {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.tag[data-tone="agent"] {
+  background: var(--agent);
+  color: var(--deck);
+}
+
+.tag[data-tone="light"] {
+  background: var(--text);
+  color: var(--deck);
+}
+
+/* The one way to play: a light circle. */
+button.play.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  min-width: 0;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+
+button.play.round:not(:active, :disabled) {
+  box-shadow: var(--shade-round);
+}
+
+button.play.round .icon {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+/* Over the middle of a picture that can be played. */
+button.play.round[data-large] {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 80px;
+  height: 80px;
+  translate: -50% -50%;
+}
+
+button.play.round[data-large] .icon {
+  width: 36px;
+  height: 36px;
+}
+
+/* Like and no, side by side. */
+.like-no {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--on-picture);
+}
+
+button.like-no-key {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 36px;
+  color: var(--text);
+}
+
+button.like-no-key:focus-visible {
+  outline-offset: -2px;
+}
+
+button.like-no-key + button.like-no-key {
+  border-left: 1px solid var(--line);
+}
+
+button.like-no-key:hover:not(:disabled) {
+  background: var(--lit);
+}
+
+button.like-no-key[data-says="like"][aria-pressed="true"]:not(:disabled) {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+button.like-no-key[data-says="like"][aria-pressed="true"] .icon {
+  fill: currentColor;
+}
+
+button.like-no-key[data-says="no"][aria-pressed="true"]:not(:disabled) {
+  background: var(--text);
+  color: var(--deck);
+}

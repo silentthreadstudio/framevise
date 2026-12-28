@@ -194,9 +194,9 @@ function drawn(sheet: string, selector: string): { color?: string; grounds?: str
 
 describe("a pressed button", () => {
   // Pressed by keyboard there is no pointer over it, so only its own rules and the plain one apply.
-  const plain = drawn("button.css", "button:active:not(:disabled)");
+  const plain = drawn("button.css", "button:active:not(:disabled, .bare)");
   test.each([
-    ["button.css", "button", "button:active:not(:disabled)"],
+    ["button.css", "button", "button:active:not(:disabled, .bare)"],
     ["button.css", "button.primary", "button.primary:active:not(:disabled)"],
     ["button.css", "button.quiet", "button.quiet:active:not(:disabled)"],
     ["button.css", "button.play", "button.play:active:not(:disabled)"],
@@ -214,6 +214,20 @@ describe("a pressed button", () => {
       drawn("button.css", `button.primary${state}`).grounds?.join(" "),
     );
     expect(new Set(grounds).size).toBe(3);
+  });
+});
+
+describe("a button that is pressed whole", () => {
+  test("gets no face under the mouse, held down or pressed: every rule of a face leaves it out", () => {
+    const css = readFileSync(join(UI, "button.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const faces = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , body = ""]) => /background|box-shadow/.test(body))
+      .flatMap(([, selectors = ""]) => selectors.split(/,(?![^(]*\))/).map((one) => one.trim()))
+      // The rules of every button, not of a kind of them.
+      .filter((one) => /^button(?=[:[])/.test(one) && one !== "button:disabled");
+    expect(faces.length).toBeGreaterThan(4);
+    expect(faces.filter((one) => !one.includes(".bare"))).toEqual([]);
+    expect(drawn("button.css", "button.bare").grounds).toEqual([]);
   });
 });
 

@@ -7,7 +7,7 @@
 import type { BrowserWindow } from "electron";
 
 /** `--bar-height` in the page's tokens, in the page's own pixels. */
-export const BAR_HEIGHT = 48;
+export const BAR_HEIGHT = 64;
 
 /** The bar's padding, and the height of the Mac's window buttons, in window pixels. */
 const INSET = 14;
