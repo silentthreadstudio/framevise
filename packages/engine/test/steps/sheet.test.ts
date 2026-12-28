@@ -232,6 +232,15 @@ test("what was tried in Explore is made there, shown beside the words, and misse
   );
 });
 
+test("after a change, what he chose may be shown alone", async () => {
+  await r.through("intent");
+  const one = { answers: [{ id: "a", title: "Ink", line: "It spreads." }] };
+  assert.match(await refusal(r.show("explore", one)), /two or three answers/);
+  await r.show("explore");
+  await r.decide("explore", { verdict: "changes", note: "a, but let the letters melt." });
+  assert.equal((await r.show("explore", one)).shown.sheet.answers?.length, 1);
+});
+
 test("a look has its colours and a picture of its letters, and one of them is suggested", async () => {
   for (const step of ["intent", "explore", "plan"] as const) await r.through(step);
   const look = (id: string, more = {}) => ({

@@ -368,7 +368,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const read = readSheet(dir, step);
+      const read = readSheet(dir, step, current()?.state === "changes");
       const sheet = withShape(
         read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
         shape(),
