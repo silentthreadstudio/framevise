@@ -48,6 +48,7 @@ import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
+import { NotesList, NotesSlot, YourNotes } from "./YourNotes.tsx";
 
 /** How often what the team saves is looked for. */
 const LOOK_MS = 3_000;
@@ -203,7 +204,7 @@ export function StepView(props: StepViewProps) {
     return () => size.disconnect();
   }, []);
   pen.chosen.current = undefined;
-  return (
+  const page = (
     <div
       ref={whole}
       className="step"
@@ -249,6 +250,7 @@ export function StepView(props: StepViewProps) {
               : "It is being made, and opens here by itself once there is something to see."}
           </p>
           <ToTheTeam notes={detail.notes} step={step} />
+          <YourNotes />
         </Waiting>
       )}
       <div className="step-foot" ref={foot}>
@@ -268,6 +270,11 @@ export function StepView(props: StepViewProps) {
         )}
       </div>
     </div>
+  );
+  return (
+    <NotesSlot value={bar && <NotesList {...{ bar, detail, client }} revision={version} />}>
+      {page}
+    </NotesSlot>
   );
 }
 
@@ -388,6 +395,7 @@ function Step(
       {/* What he brought along was not shown: its page is here to be read. */}
       {!shown &&
         files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
+      <YourNotes />
     </main>
   );
 }

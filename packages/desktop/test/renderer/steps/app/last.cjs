@@ -277,12 +277,12 @@ module.exports = async ({ app, win }) => {
     await type("Too dark.");
     await expect("!document.querySelector('.bar-yes')", "no yes while he writes");
     await key("Enter");
-    same(await text(".bar-change"), "Make this change", "one note, one button");
+    same(await text(".bar-change"), "Send 1 note", "one note, one button");
     await key("ArrowRight", undefined, true);
     await key("T", "T");
     await type("oo still.");
     await key("Enter");
-    same(await text(".bar-change"), "Make these 2 changes", "two notes, one button");
+    same(await text(".bar-change"), "Send 2 notes", "two notes, one button");
     await expect("!document.querySelector('.bar-yes')", "no yes with notes");
     await both("film-noted");
     await send("change");
@@ -294,14 +294,13 @@ module.exports = async ({ app, win }) => {
     );
     await until("document.querySelector('.track-play:not(:disabled)')", "his last round");
     await make("called-back");
-    const busy =
-      "document.querySelector('.side-work')?.textContent.includes('Lighter, and quieter')";
+    const busy = "document.querySelector('.who')?.textContent.includes('Lighter, and quieter')";
     await until(busy, "the helper that was called back");
     await both("film-again");
     // Once it is sure that nobody works, the page and the bar say so together.
     await make("helper-stops");
     await until(
-      "document.body.innerText.includes('Nobody works on your film now') && document.querySelector('.bar-title').textContent.includes('Go on in the chat')",
+      "document.body.innerText.includes('Nobody works on your film now') && document.querySelector('.who').textContent.includes('Nobody is listening')",
       "nobody works, in both places",
     );
 
@@ -345,7 +344,7 @@ module.exports = async ({ app, win }) => {
     await make("film-last");
     await until("document.querySelector('.bar-yes:not(:disabled)')", "round 3");
     await send("yes");
-    const files = "document.querySelectorAll('.card .card-key').length === 3";
+    const files = "document.querySelectorAll('.done-card .done-key').length === 3";
     await until(files, "both files and the line of the song");
     await opened("whole", "cut");
     await until(files, "they stay");
@@ -354,14 +353,14 @@ module.exports = async ({ app, win }) => {
     await make("finish");
     await opened("post", "cut");
     await send("yes");
-    await until("document.querySelector('.film-room > .phone-copy .card-key')", "the phone copy");
+    await until("document.querySelector('.film-room > .phone-copy .done-key')", "the phone copy");
     await until("document.querySelector('.phone-copy video').readyState >= 2", "its picture");
     await both("film-done");
     // He may still write: then only the change can be sent.
     await key("T", "T");
     await type("oo dark here.");
     await key("Enter");
-    same(await text(".bar-change"), "Make this change", "one more change");
+    same(await text(".bar-change"), "Send 1 note", "one more change");
     await expect("!document.querySelector('.bar-yes')", "no second yes");
 
     await make("wait");

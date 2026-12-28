@@ -17,7 +17,6 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useR
 import { type About, type Mark, type Update, writeMark } from "../../shared/review/draft.ts";
 import { Icon } from "../../shared/ui/index.ts";
 import { struck } from "./model.ts";
-import { Notes } from "./Pencil.tsx";
 import { PlayKey } from "./PlayKey.tsx";
 import type { Pen } from "./use-pen.ts";
 
@@ -216,7 +215,6 @@ export function Rows(props: {
                 )}
               </div>
             )}
-            {!isOpen && !own && <Notes at={{ step, row: at }} pen={pen} sent={[]} />}
           </li>
         );
       })}

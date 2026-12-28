@@ -13,6 +13,7 @@ import {
   type About,
   type Draft,
   isWhole,
+  type Mark,
   orderChanges,
   stampOf,
 } from "../../shared/review/draft.ts";
@@ -173,36 +174,69 @@ export const askedFor = ({ decisions }: RoomFilmResponse, gateId: string): Decis
   decisions.findLast((one) => one.gate_id === gateId && one.decision.verdict === "changes")
     ?.decision;
 
-/** The words on the one button of the film while notes wait. */
-export const changeWords = (n: number) =>
-  n === 1 ? "Make this change" : `Make these ${n} changes`;
+/** His own notes, and not the rows he changed. */
+const notesOf = (marks: readonly Mark[]) => marks.filter(({ was }) => was === undefined);
+
+/** The order one meets them in: by their second, then those on a thing, and last those on all of it. */
+export const inOrder = (marks: readonly Mark[]): Mark[] => {
+  const late = (mark: Mark) => mark.time ?? (isWhole(mark) ? Number.POSITIVE_INFINITY : 1e9);
+  return marks.toSorted((a, b) => (late(a) === late(b) ? 0 : late(a) - late(b)));
+};
+
+/** The number of each note that waits, the same in the list, on the picture and on its line. */
+export function numbersOf({ marks = [], writing }: Draft): ReadonlyMap<string, number> {
+  const notes = inOrder(notesOf(marks));
+  const numbers = new Map(notes.map(({ key }, i) => [key, i + 1]));
+  // A new one is the next until it is there; its place among the others comes then.
+  if (writing && !numbers.has(writing.key)) numbers.set(writing.key, notes.length + 1);
+  return numbers;
+}
+
+/** What goes with either button: his notes, and the rows he changed. */
+function along(draft: Draft): { notes: number; words: string } {
+  const { changes } = counted(draft);
+  const notes = waiting(draft) - changes;
+  const parts = [
+    ...(notes ? [count(notes, "note")] : []),
+    ...(changes ? [count(changes, "change")] : []),
+  ];
+  return { notes, words: parts.join(" and ") };
+}
+
+/** The one button that sends what waits. */
+export const sendWords = (draft: Draft) => `Send ${along(draft).words}`;
+
+/** Whether he wrote anything, beside the rows he changed. */
+export const wrote = (draft: Draft) => along(draft).notes > 0;
 
 /** The words on the yes: which one, and what goes with it. */
 export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
-  const at = sheet.answers?.findIndex(({ id }) => id === pickOf(step, sheet, draft)) ?? -1;
-  const { changes } = counted(draft);
-  const notes = waiting(draft) - changes;
-  const half = notes === 1 && Boolean(draft.writing?.text.trim());
-  const along = [
-    ...(changes ? [count(changes, "change")] : []),
-    ...(half ? ["this note"] : notes ? [count(notes, "note")] : []),
-  ];
-  const intent = step === "intent" || step === "plan";
-  // Where he picks by eye it is seen which one, and these questions are not what the yes is about.
-  const byEye = intent || step === "explore" || isWatched(step);
-  const seen = step === "explore" || areWays(sheet);
-  const which = !byEye ? `number ${at + 1}` : seen ? "this one" : undefined;
-  const parts = [
-    ...(at < 0 || !which ? [] : [which]),
-    ...(along.length > 0 ? [`with ${along.join(" and ")}`] : []),
-  ];
   if (step === "cut") return "Yes, it is done";
-  if (parts.length === 0) {
-    // The first yes that sets the team to making something.
-    if (step === "explore") parts.push("plan the film");
-    if (intent) parts.push("go on");
+  const { notes, words } = along(draft);
+  if (notes > 0) return "Yes, with my notes";
+  if (words) return `Yes, with ${words}`;
+  if (step === "explore") return "Yes, plan the film";
+  const at = sheet.answers?.findIndex(({ id }) => id === pickOf(step, sheet, draft)) ?? -1;
+  // Where he picks by eye it is seen which one.
+  if (at >= 0 && (sheet.answers?.length ?? 0) > 1 && (areWays(sheet) || isWatched(step))) {
+    return "Yes, this one";
   }
-  return ["Yes", ...parts].join(", ");
+  return "Yes, go on";
+}
+
+/**
+ * Where the film is, seen from a step it has left behind: this one is only looked at. None on the
+ * open step, and on one that is still to come.
+ */
+export function backTo(
+  { stage, gates }: Pick<RoomFilmResponse, "stage" | "gates">,
+  step: StepId,
+): StepId | undefined {
+  const now = stage === null ? "cut" : StepId.safeParse(stage).data;
+  if (!now || STEP_IDS.indexOf(step) >= STEP_IDS.indexOf(now)) return undefined;
+  return gates.some(({ gate }) => gate.stage === step && gate.status === "decided")
+    ? now
+    : undefined;
 }
 
 /** What a note is on, for the bar: its thing, its second, or both. */
@@ -212,7 +246,9 @@ export const nameOf = (title: string | undefined, time: number | undefined) =>
 /** The next wider thing: a second's clip, and after that all of the step. */
 export function wider({ at, time, region }: About, sheet: Sheet): About {
   const title = sheet.answers?.find(({ id }) => id === at.answer)?.title;
-  return title && (time !== undefined || region)
+  // One version alone is all of the step.
+  const several = (sheet.answers?.length ?? 0) > 1;
+  return title && several && (time !== undefined || region)
     ? { at: { step: at.step, answer: at.answer }, on: title }
     : { at: { step: at.step } };
 }

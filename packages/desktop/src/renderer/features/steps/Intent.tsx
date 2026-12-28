@@ -29,6 +29,7 @@ import { Say } from "./Say.tsx";
 import { Stage } from "./Stage.tsx";
 import type { Pen } from "./use-pen.ts";
 import { Ways } from "./Ways.tsx";
+import { YourNotes } from "./YourNotes.tsx";
 
 export const ratioOf = (format: FormatId = "16x9") => {
   const [w = 16, h = 9] = format.split("x").map(Number);
@@ -127,6 +128,7 @@ export function Intent(
             still={open !== undefined}
           />
         )}
+        <YourNotes />
       </div>
       {ways ? (
         <Ways
@@ -264,6 +266,7 @@ export function Making(props: StepViewProps) {
             : `The Director is ${items.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
         </p>
         <ToTheTeam notes={notes} step={step} />
+        <YourNotes />
       </div>
       <Stage
         items={places.slice(0, Math.max(3, items.length))}

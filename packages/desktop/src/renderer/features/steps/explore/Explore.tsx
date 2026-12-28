@@ -15,6 +15,7 @@ import { askedFor, placeOf, question } from "../model.ts";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
 import type { Pen } from "../use-pen.ts";
+import { YourNotes } from "../YourNotes.tsx";
 import { BAR, Canvas } from "./Canvas.tsx";
 import { cardId } from "./Card.tsx";
 import { Directions } from "./Directions.tsx";
@@ -286,6 +287,7 @@ export function Explore(props: ExploreProps) {
                 Back to the table
               </Button>
             )}
+            <YourNotes />
           </div>
           <Directions
             {...{ answers, things, files }}
@@ -315,6 +317,7 @@ export function Explore(props: ExploreProps) {
             </Quote>
           )}
           <ToTheTeam notes={detail.notes} step={step} />
+          <YourNotes />
         </Side>
       )}
       <Canvas

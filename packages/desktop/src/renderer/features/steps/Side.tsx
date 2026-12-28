@@ -15,6 +15,7 @@ import { askedFor, pickOf, spotOf } from "./model.ts";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import type { Pen } from "./use-pen.ts";
+import { YourNotes } from "./YourNotes.tsx";
 
 export type JudgeProps = StepViewProps & {
   row: RoomGate;
@@ -100,6 +101,7 @@ export function Side(props: {
           {children}
         </>
       )}
+      <YourNotes />
     </div>
   );
 }

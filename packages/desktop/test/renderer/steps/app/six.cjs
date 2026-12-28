@@ -89,12 +89,12 @@ module.exports = async ({ app, win }) => {
         `<script>window.ready = true; window.draw = (t) => { drop.style.top = 8 + 24 * t + "%"; ${more} };</script></body>`,
     );
   const at = (step) => `document.querySelector('.step')?.dataset.step === '${step}'`;
-  /** After his yes the page goes on by itself, and the bar says what the team does there. */
+  /** After his yes the page goes on by itself, and the top line says what the team does there. */
   const led = async (step, words) => {
     await until(at(step), `led on to ${step}`);
     await until(
-      `document.querySelector('.bar-title').textContent.includes('${words}')`,
-      `the bar says: ${words}`,
+      `document.querySelector('.who').textContent.includes('${words}')`,
+      `the top line says: ${words}`,
     );
   };
   const show = async (step, sheet) => {
@@ -155,7 +155,7 @@ module.exports = async ({ app, win }) => {
   };
   put("explore.md", "# We look for: what one drop can do\n");
   put("finds/lamp.json", JSON.stringify(kettle));
-  await led("explore", "The team is looking");
+  await led("explore", "Looks for ideas and facts");
   await until("document.querySelector('[data-thing=\"lamp\"] button')", "the find on the table");
   await press('[data-thing="lamp"] button');
   await until("document.querySelector('.bar-like')", "the find open");
@@ -203,13 +203,18 @@ module.exports = async ({ app, win }) => {
   execFileSync("ffmpeg", [
     ...["-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=3", "-ar", "48000", tone],
   ]);
-  await led("plan", "The plan is being drawn");
+  await led("plan", "Draws the film plan");
   await shot("six-plan-drawn", ...size);
   // He looks back at Explore; the plan becomes ready, and he is taken there.
-  await press(".approvals button[title=Explore]");
+  await press(".steps-line button[title=Explore]");
   await until(at("explore"), "back at Explore");
   await pause(1500);
   await expect(at("explore"), "he stays where he went by himself");
+  await expect(
+    "document.querySelector('.note-bar').textContent === 'Nothing changes hereBack to Film Plan'",
+    "a look back, and the way on",
+  );
+  await shot("six-looked-back", ...size);
   await show("plan", plan);
   // The sketches play with the song, and the sketch on screen is the one of that second.
   const sound = "document.querySelector('.film-plan audio')";
@@ -239,11 +244,7 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.moment-key').textContent.includes('The street')", "moved");
   await pause(400);
   await shot("six-plan-moved", ...size);
-  same(
-    await js("document.querySelector('.bar-yes').textContent"),
-    "Yes, with 1 change and 1 note",
-    "the yes",
-  );
+  same(await js("document.querySelector('.bar-yes').textContent"), "Yes, with my notes", "the yes");
   await yes();
   same(
     await heard(),
@@ -261,7 +262,8 @@ module.exports = async ({ app, win }) => {
     throw new Error(`the plan for the makers: ${written}`);
   }
 
-  await until("document.querySelector('.planned')?.naturalWidth > 0", "his big moment, at Look");
+  await until("document.querySelector('.judged img')?.naturalWidth > 0", "his plan stays, at Look");
+  await shot("six-plan-stays", ...size);
   await step();
   // Look and big moment: clips of pages, with a sound.
   const clip = (from, out, ...more) =>
@@ -275,7 +277,9 @@ module.exports = async ({ app, win }) => {
   await pick(2);
   await yes();
   same((await heard())[1], "The user picked b: The blue hour", "the look");
-  await until("document.querySelector('.planned')?.naturalWidth > 0", "his big moment again");
+  await until("document.querySelector('.judged video')?.readyState >= 2", "his look stays");
+  await pause(300);
+  await shot("six-look-stays", ...size);
   await step();
   await show("moment", { say: "One should look up.", title: "It falls", answers: clips });
   await pick(1);
@@ -318,7 +322,7 @@ module.exports = async ({ app, win }) => {
   await shot("six-done", ...size);
 
   // The steps in the bar lead back, by the keyboard and by the mouse, in a narrow window too.
-  await tabTo(".approvals button[title=Look]");
+  await tabTo(".steps-line button[title=Look]");
   await key("Enter");
   await until("document.querySelector('.step').dataset.step === 'looks'", "Look again");
   for (const [width, height] of [
@@ -328,11 +332,11 @@ module.exports = async ({ app, win }) => {
   ]) {
     win().setContentSize(width, height);
     await until(`innerWidth === ${width}`, `${width} wide`);
-    await hover(".approvals button[title=Explore]");
+    await hover(".steps-line button[title=Explore]");
     await pause(250);
     await shot(`six-bar-${width}`, width, height);
     if (width !== 480) continue;
-    await press(".approvals button[title=Explore]");
+    await press(".steps-line button[title=Explore]");
     await until("document.querySelector('.step').dataset.step === 'explore'", "Explore again");
   }
 

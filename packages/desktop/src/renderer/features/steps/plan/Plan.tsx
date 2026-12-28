@@ -27,11 +27,11 @@ import { Ask } from "../Ask.tsx";
 import { useWave } from "../explore/media.ts";
 import { Asked, ratioOf, SkipToAnswer } from "../Intent.tsx";
 import { askedFor, spotOf } from "../model.ts";
-import { Notes } from "../Pencil.tsx";
 import { Rows } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import type { Pen } from "../use-pen.ts";
 import { useSpace } from "../use-space.ts";
+import { YourNotes } from "../YourNotes.tsx";
 import { Board } from "./Board.tsx";
 import { useClock } from "./clock.ts";
 import { inPlan, lengthsNear, momentAt, orderOf, reorder, type Tile, tilesOf } from "./order.ts";
@@ -302,6 +302,7 @@ export function Plan(
             <ToTheTeam notes={detail.notes} step={step} />
           </>
         )}
+        <YourNotes />
       </div>
       <section className="film-plan" aria-label="The film">
         {plays && (
@@ -420,7 +421,6 @@ function One(props: {
         {moment?.hear && <Fact name="We hear" text={moment.hear} />}
         {moment?.becomes && <Fact name="It becomes" text={moment.becomes} />}
       </dl>
-      {of !== undefined && <Notes at={{ step: "plan", moment: of }} pen={pen} sent={[]} />}
       {update && (
         <div className="plan-keys">
           <Button onClick={props.onRemove} disabled={props.last}>

@@ -38,7 +38,7 @@
   flex: 0 1 auto;
 }
 
-.bar-row > :is(.bar-on, .bar-count, .bar-place) {
+.bar-row > :is(.bar-on, .bar-place) {
   align-self: flex-start;
 }
 
@@ -54,11 +54,11 @@
   white-space: nowrap;
 }
 
-.note-bar :is(.bar-write, .bar-count, .bar-square, button.bar-on):not(:hover, :active) {
+.note-bar :is(.bar-write, .bar-square, button.bar-on):not(:hover, :active) {
   background: none;
 }
 
-.note-bar :is(.bar-write, .bar-count, .bar-square, button.bar-on) {
+.note-bar :is(.bar-write, .bar-square, button.bar-on) {
   box-shadow: none;
 }
 
@@ -149,18 +149,6 @@
   padding-right: var(--space-1);
 }
 
-.bar-count b {
-  display: grid;
-  place-items: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 6px;
-  border-radius: var(--radius-small);
-  background: var(--owner);
-  color: var(--deck);
-  font-size: var(--type-label);
-}
-
 /* Grows with his words up to six lines, and then scrolls. */
 .note-bar .bar-text {
   flex: 1;
@@ -221,10 +209,6 @@
   background: var(--lit);
 }
 
-.bar-gap {
-  flex: 1;
-}
-
 /* What the bar tells: a step that is ready, and what became of his note. */
 .bar-news {
   display: contents;
@@ -282,47 +266,139 @@
   color: var(--owner);
 }
 
-.bar-list {
-  max-height: min(46vh, 420px);
-  padding: var(--space-2) var(--space-2) 0;
-  overflow-y: auto;
-  border-bottom: 1px solid var(--lit);
+.bar-back {
+  display: flex;
+  align-items: center;
+  min-height: var(--hit);
+  margin: 0;
+  padding: 0 var(--space-3) 0 14px;
 }
 
-.bar-list ul {
+/* His notes, at the left of every step */
+
+.your-notes {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: 28px;
+  /* One that was just added is seen over the bar. */
+  scroll-margin-bottom: calc(max(var(--clear, 96px), var(--foot, 0px)) + var(--space-2));
+}
+
+.your-notes > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+}
+
+.step .your-notes h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+}
+
+.your-notes small {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.your-notes ul {
+  display: grid;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.bar-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 56px;
+.your-notes li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-2) 14px;
+  border-radius: var(--radius-card);
+  background: var(--panel);
 }
 
-.bar-list .bar-on {
-  flex: none;
-  width: 196px;
+.your-notes li:not([data-note]) {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.bar-list li[data-before] .bar-on {
-  padding-left: var(--space-3);
+/* The one that is open in the bar. */
+.your-notes li[data-open] {
+  box-shadow: inset 0 0 0 2px var(--owner);
+}
+
+.note-number {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: var(--radius-small);
+  background: var(--owner);
+  color: var(--deck);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+}
+
+.note-words strong {
+  display: block;
+  color: var(--owner);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  line-height: 1.4;
+}
+
+.your-notes li[data-before] strong {
   color: var(--text-2);
 }
 
-.bar-list p {
-  flex: 1;
-  min-width: 0;
-  padding-block: var(--space-1);
+.your-notes .note-words p {
+  margin: 2px 0 var(--space-1);
   font-size: var(--type-body);
-  line-height: 1.35;
+  line-height: 1.4;
   white-space: pre-line;
 }
 
-.note-bar .bar-list .bar-square {
-  color: var(--text-2);
+.note-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.note-side > .bar-thumb {
+  width: 80px;
+  height: 45px;
+  margin-right: var(--space-1);
+  outline: none;
+}
+
+.note-keys {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+}
+
+.note-keys button {
+  min-height: 36px;
+  font-size: var(--type-label);
+}
+
+.note-keys button.quiet {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+}
+
+.note-side .note-keys .icon {
+  width: 18px;
+  height: 18px;
 }
 
 /* A small window: the words have a line of their own. */
@@ -349,20 +425,6 @@
   .bar-on:has(+ .bar-like) > span:last-child,
   .bar-part {
     display: none;
-  }
-
-  .bar-list li {
-    flex-wrap: wrap;
-  }
-
-  .bar-list p {
-    flex-basis: 100%;
-    order: 1;
-    padding: 0 var(--space-2) var(--space-2);
-  }
-
-  .bar-list .bar-on {
-    flex: 1;
   }
 }
 

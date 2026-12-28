@@ -19,7 +19,7 @@ import {
   useDraft,
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
-import { pickOf, type Standing, standing, stepOf } from "./model.ts";
+import { inOrder, numbersOf, pickOf, type Standing, standing, stepOf } from "./model.ts";
 
 /** What the things of a step need, to be written on. */
 export interface Pen {
@@ -29,6 +29,8 @@ export interface Pen {
   edit(mark: Mark): void;
   /** Those that wait to go with his answer. */
   marks: readonly Mark[];
+  /** Their numbers, by their keys: the same in the list and on the picture. */
+  numbers: ReadonlyMap<string, number>;
   /** The one in the bar while it is open. */
   open: Mark | undefined;
   /** What a note is on when he just starts to write: the screen's own idea of what he looks at. */
@@ -36,7 +38,7 @@ export interface Pen {
 }
 
 /** What became of what he sent last. */
-export type Sent = { note?: string } | undefined;
+export type Sent = { notes: readonly string[] } | undefined;
 
 export interface BarState {
   at: Standing;
@@ -50,12 +52,15 @@ export interface BarState {
   held: StepId | undefined;
   /** The step on screen became ready under his eyes. */
   news: boolean;
+  numbers: ReadonlyMap<string, number>;
   start(): void;
   type(text: string): void;
   close(): void;
   add(): void;
   edit(mark: Mark): void;
   answer(verdict: Verdict): void;
+  /** Sends all that waits to the team, which works. */
+  tell(): void;
   /** Tells the team what he pressed on a find; false where it did not reach them. */
   mark(find: string, mark: FindMark): Promise<boolean>;
 }
@@ -133,7 +138,7 @@ export function usePen(props: {
     setOpen(true);
   };
   const write = (about: About) => {
-    update((d) => begin(d, about, at?.turn !== "team"));
+    update((d) => begin(d, about, true));
     show();
   };
   const edit = (mark: Mark) => {
@@ -184,20 +189,33 @@ export function usePen(props: {
     }
   };
 
-  /** While the team works there is nothing to wait for: the note goes to them at once. */
-  const tell = (mark: Mark) =>
-    once(async () => {
-      const { step } = mark.at;
-      const last = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
-      // A moment of the plan that is being written is of no round yet.
-      const round = mark.at.moment === undefined ? last : undefined;
-      const text = mark.text.trim();
-      const { id } = await client.note(
-        isWhole(mark) ? { film, text } : markRequest(film, mark, round),
-      );
-      update(({ writing, ...d }) => (writing && writing.key !== mark.key ? { ...d, writing } : d));
-      setSent({ note: id });
+  /** While the team works nothing is answered: his notes go to them one by one, all with one press. */
+  const tell = () =>
+    void once(async () => {
+      if (!at) return;
+      const { marks = [] } = addNote(draft);
+      update(addNote);
       setOpen(false);
+      const notes: string[] = [];
+      for (const mark of inOrder(marks)) {
+        const { step } = mark.at;
+        const last = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
+        // A moment of the plan that is being written is of no round yet.
+        const round = mark.at.moment === undefined ? last : undefined;
+        const text = mark.text.trim();
+        const { id } = await client.note(
+          isWhole(mark) ? { film, text } : markRequest(film, mark, round),
+        );
+        notes.push(id);
+        // Sent once: a second try after a failure must not send it twice. The step may have been
+        // shown by then, which moved the words aside.
+        update((d) => ({
+          ...d,
+          marks: d.marks?.filter(({ key }) => key !== mark.key) ?? [],
+          earlier: d.earlier.filter(({ key }) => key !== mark.key),
+        }));
+      }
+      setSent({ notes });
     });
   /** One press, and no note of his: the bar stays as it is. */
   const mark = async (find: string, mark: FindMark) => {
@@ -212,9 +230,7 @@ export function usePen(props: {
     return done;
   };
   const add = () => {
-    const { writing } = draft;
     if (!now) return;
-    if (writing?.text.trim() && now.turn === "team") return void tell(writing);
     // To what is there now: he may have written while the step became ready.
     changeDraft(now.gateId, now.stamp, addNote);
     setError(undefined);
@@ -241,7 +257,7 @@ export function usePen(props: {
         sent: (key) =>
           update((d) => ({ ...d, marks: d.marks?.filter((mark) => mark.key !== key) ?? [] })),
       });
-      setSent({});
+      setSent({ notes: [] });
       // The step may already read as answered, which moved the words aside.
       update(({ pick: _, order: __, ...d }) => ({
         ...d,
@@ -250,10 +266,12 @@ export function usePen(props: {
       }));
     });
 
+  const numbers = numbersOf(draft);
   const pen: Pen = {
     write: !at || at.turn === "elsewhere" ? undefined : write,
     edit,
     marks: draft.marks ?? [],
+    numbers,
     open: open ? draft.writing : undefined,
     chosen,
   };
@@ -266,8 +284,8 @@ export function usePen(props: {
     ...(at
       ? {
           bar: {
-            ...{ at, draft, update, open, sending, error, sent, held, news },
-            ...{ start, type, close, add, edit, answer, mark },
+            ...{ at, draft, update, open, sending, error, sent, held, news, numbers },
+            ...{ start, type, close, add, edit, answer, tell, mark },
           },
         }
       : {}),

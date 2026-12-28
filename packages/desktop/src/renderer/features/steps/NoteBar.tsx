@@ -2,17 +2,7 @@
  * The one bar of every step: his notes, and his answer. It is small until he writes: a press, a
  * letter or a thing he chooses opens it. Nothing he wrote leaves it but by his own hand.
  */
-import {
-  type FindMark,
-  type MomentChange,
-  type PlanDraft,
-  ROOM_TEXT_MAX,
-  type RoomFilmResponse,
-  type RoomTable,
-  type Shown,
-  STEP_NAMES,
-  type Verdict,
-} from "@framevise/spec";
+import { type FindMark, ROOM_TEXT_MAX, type RoomFilmResponse, STEP_NAMES } from "@framevise/spec";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -24,28 +14,13 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import type { RoomClient } from "../../shared/engine/index.ts";
-import {
-  type About,
-  bringBack,
-  isWhole,
-  type Mark,
-  orderChanges,
-  writeMark,
-} from "../../shared/review/draft.ts";
+import { type About, isWhole, type Mark } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
 import { looksOf, oneOf, type Thing } from "./explore/things.ts";
-import {
-  changeWords,
-  counted,
-  lacksPick,
-  onYes,
-  struck,
-  waiting,
-  wider,
-  yesWords,
-} from "./model.ts";
-import { brief, onNow, orderOf, reorder, undo } from "./plan/order.ts";
+import { lacksPick, onYes, sendWords, waiting, wider, wrote, yesWords } from "./model.ts";
+import { onNow } from "./plan/order.ts";
+import { pictureOf, Still, shownFor, Thumb } from "./Thumb.tsx";
 import type { BarState } from "./use-pen.ts";
 
 /** How long "Sent" is there to be read. */
@@ -75,22 +50,11 @@ export function NoteBar(props: {
   const { turn, step } = at;
   const box = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [listed, setListed] = useState(false);
-  const { writing, marks = [], earlier } = draft;
+  const { writing, order } = draft;
   const half = writing?.text.trim() ? writing : undefined;
-  const { order } = draft;
-  const { changes, notes } = counted({ marks, ...(order ? { order } : {}) });
-  const waitingNow = changes + notes;
-  const waits = changes > 0 && notes === 0 ? "change" : "note";
-  const list = listed && !open && waitingNow + earlier.length > 0;
   const hint = useId();
   const off = !online || sending;
   const team = turn === "team";
-  const sheetOf = (mark: About): Pick<Shown, "sheet" | "media"> | undefined => {
-    // A moment is also one of the plan that is being written.
-    if (mark.at.moment !== undefined && detail.draft) return written(detail.draft);
-    return detail.gates.find(({ gate }) => gate.stage === mark.at.step)?.submission?.shown;
-  };
   const moments = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown
     ?.sheet.moments;
 
@@ -102,7 +66,6 @@ export function NoteBar(props: {
     if (!open || !text) return;
     text.focus({ preventScroll: true });
     text.setSelectionRange(text.value.length, text.value.length);
-    setListed(false);
   }, [open, key]);
 
   const back = () => {
@@ -118,7 +81,7 @@ export function NoteBar(props: {
   };
   const add = () => {
     bar.add();
-    if (!team || !half) back();
+    back();
   };
 
   const latest = useRef({ bar, half });
@@ -151,21 +114,14 @@ export function NoteBar(props: {
 
   const point = (region: Mark["region"]) =>
     update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d));
-  const about = (mark: Mark) => (
-    <Thumb
-      mark={mark}
-      file={fileFor(mark, sheetOf(mark), detail.table)}
-      url={(path) => client.mediaUrl(detail.film, path, revision)}
-    />
-  );
+  const url = (path: string) => client.mediaUrl(detail.film, path, revision);
+  const about = (mark: Mark) => <Thumb mark={mark} detail={detail} url={url} />;
   const onWhat = (mark: About) =>
     // Its second may be another by now: he moved it, or one before it.
     mark.at.moment !== undefined && moments && order
       ? `On ${onNow(moments, order.put, { of: mark.at.moment, time: mark.time })}`
       : isWhole(mark)
-        ? team
-          ? "To the team"
-          : "On the whole film"
+        ? "On all of it"
         : `On ${mark.on ?? "this"}`;
   const said = useSaid(bar, detail);
   // The button he sent it with is gone: the keyboard stays here.
@@ -175,7 +131,7 @@ export function NoteBar(props: {
   }, [said]);
 
   if (open && writing) {
-    const size = pictureOf(writing, sheetOf(writing));
+    const size = pictureOf(writing, shownFor(detail, writing));
     const wide = isWhole(writing);
     return (
       <Bar
@@ -211,7 +167,7 @@ export function NoteBar(props: {
             className="bar-on"
             title="Write on more than this"
             onClick={() => {
-              const shown = sheetOf(writing);
+              const shown = shownFor(detail, writing);
               const { key: same, text } = writing;
               const next = shown ? wider(writing, shown.sheet) : { at: { step } };
               update((d) => ({ ...d, writing: { ...next, key: same, text } }));
@@ -223,33 +179,22 @@ export function NoteBar(props: {
           </button>
         )}
         {size && <Place mark={writing} size={size} onPlace={point} />}
-        {waitingNow > 0 && (
-          <Count
-            n={waitingNow}
-            of={waits}
-            open={false}
-            onPress={() => {
-              bar.close();
-              setListed(true);
-            }}
-          />
-        )}
         <Words
           field={field}
           asks={writing.fresh === undefined ? undefined : "What do we see?"}
-          label={`Your note ${wide && team ? "to the team" : onWhat(writing).replace(/^O/, "o")}`}
+          label={`Your note ${onWhat(writing).replace(/^O/, "o")}`}
           hint={hint}
           text={writing.text}
           onText={bar.type}
           onDone={add}
         />
         <span id={hint} className="sr-only">
-          {team ? "Return sends it" : "Return adds it"}. Shift and Return start a new line. Escape
-          puts it away and keeps your words.
+          Return adds it to your notes. Shift and Return start a new line. Escape puts it away and
+          keeps your words.
         </span>
         {half && (
-          <Button className="bar-send" disabled={off} onClick={add}>
-            {team && !held ? "Send" : "Add"}
+          <Button className="bar-send" onClick={add}>
+            Add
           </Button>
         )}
       </Bar>
@@ -260,65 +205,30 @@ export function NoteBar(props: {
   const lacks = shown && lacksPick(step, shown.sheet, draft);
   const answers = turn === "answer" || turn === "change";
   const news = turn === "elsewhere" || (turn === "answer" && bar.news);
-  const plain = draft.earlier.length + waitingNow === 0;
+  const owed = waiting(draft);
   // Before the first thing is shown he adds to his idea.
-  const first = team && step === "intent" && !shown;
-  const says = first
-    ? "Add something"
-    : team && !thing
-      ? "Write to the team"
-      : turn === "change" && plain && !thing
+  const says =
+    team && step === "intent" && !shown
+      ? "Add something"
+      : turn === "change" && owed + draft.earlier.length === 0 && !thing
         ? "Ask for one more change"
-        : plain && !thing
-          ? "Write a note"
-          : "Write";
+        : "Write a note";
   /** The film ends with a yes, so with notes that wait only the change is offered. */
   const film = step === "cut";
-  const owed = film ? waiting(draft) : waitingNow;
-  const send = (verdict: Verdict) => () => {
-    setListed(false);
-    bar.answer(verdict);
-  };
+  const asks = answers && !thing && !aside;
+  const sends = owed > 0 && (asks || team);
+  const yes = turn === "answer" && shown !== undefined && asks && !(film && owed > 0);
+  /** Notes are sent first of all; rows he only changed go with a yes. */
+  const sendsFirst = team || film || wrote(draft);
   return (
     <Bar
       box={box}
-      open={list}
+      open={false}
       strip={
         error && (
           <p className="bar-strip" role="alert">
             {error}
           </p>
-        )
-      }
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || !list) return;
-        event.stopPropagation();
-        setListed(false);
-        requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(".bar-count")?.focus());
-      }}
-      above={
-        list && (
-          <List
-            order={
-              order && moments
-                ? {
-                    changes: orderChanges({ order }),
-                    onUndo: (change) =>
-                      update((d) => reorder(d, moments, undo(orderOf(d, moments), change))),
-                  }
-                : undefined
-            }
-            marks={marks}
-            earlier={earlier}
-            about={about}
-            onWhat={(mark) => (mark.was === undefined ? onWhat(mark) : (mark.on ?? ""))}
-            onEdit={bar.edit}
-            onDelete={(mark) => update((d) => writeMark(d, { ...mark, text: "" }))}
-            onAgain={(at) => update((d) => bringBack(d, at))}
-            onDrop={(at) =>
-              update((d) => ({ ...d, earlier: d.earlier.filter(({ key }) => key !== at) }))
-            }
-          />
         )
       }
     >
@@ -344,18 +254,7 @@ export function NoteBar(props: {
               Go there
             </Button>
           )}
-          {thing && (
-            <Press {...thing} url={(path) => client.mediaUrl(detail.film, path, revision)} />
-          )}
-          {!plain && !thing && (
-            <Count
-              n={waitingNow}
-              of={waits}
-              before={earlier.length}
-              open={list}
-              onPress={() => setListed(!list)}
-            />
-          )}
+          {thing && <Press {...thing} url={url} />}
           {half && !isWhole(half) && <span className="bar-on">{about(half)}</span>}
           <button
             type="button"
@@ -377,33 +276,30 @@ export function NoteBar(props: {
               <Icon name="bin" />
             </button>
           )}
-          {list && <span className="bar-gap" />}
-          {answers && !thing && !aside && owed > 0 && (
+          {yes && (
             <Button
-              {...(film ? { variant: "decide" } : {})}
-              className="bar-change"
-              disabled={off}
-              onClick={send("changes")}
-            >
-              {film ? changeWords(owed) : "Change this"}
-            </Button>
-          )}
-          {turn === "answer" && shown && !thing && !aside && !(film && owed > 0) && (
-            <Button
-              variant="decide"
+              variant={sends && sendsFirst ? "plain" : "decide"}
               className="bar-yes"
               disabled={off || lacks !== undefined}
               title={lacks ? undefined : onYes(step, shown.sheet)}
-              onClick={send("approve")}
+              onClick={() => bar.answer("approve")}
             >
               {sending ? "Sending" : (lacks ?? yesWords(step, shown.sheet, draft))}
             </Button>
           )}
+          {sends && (
+            <Button
+              variant={sendsFirst ? "decide" : "plain"}
+              className="bar-change"
+              disabled={off}
+              onClick={team ? bar.tell : () => bar.answer("changes")}
+            >
+              {sending && !yes ? "Sending" : sendWords(draft)}
+            </Button>
+          )}
         </>
       )}
-      <span className="sr-only">
-        {waiting(draft) > 0 && turn === "answer" && "Your notes go with either answer."}
-      </span>
+      <span className="sr-only">{owed > 0 && yes && "Your notes go with either answer."}</span>
     </Bar>
   );
 }
@@ -412,8 +308,7 @@ function Bar(props: {
   box: React.RefObject<HTMLElement | null>;
   open: boolean;
   strip: ReactNode;
-  above?: ReactNode;
-  onKeyDown(event: KeyboardEvent): void;
+  onKeyDown?(event: KeyboardEvent): void;
   children: ReactNode;
 }) {
   return (
@@ -426,7 +321,6 @@ function Bar(props: {
       onKeyDown={props.onKeyDown}
     >
       {props.strip}
-      {props.above}
       <div className="bar-row">{props.children}</div>
     </section>
   );
@@ -435,12 +329,12 @@ function Bar(props: {
 /** What was just sent, and whether the team has it: only the engine knows, and only then is it said. */
 function useSaid(bar: BarState, { notes, work }: RoomFilmResponse) {
   const { sent } = bar;
-  const mine = notes.find(({ id }) => id === sent?.note);
-  const heard = Boolean(mine?.read);
+  const mine = notes.filter(({ id }) => sent?.notes.includes(id));
+  const heard = mine.length > 0 && mine.every(({ read }) => read);
   // A helper that comes back wakes the Director, and he reads it then.
-  const alone = Boolean(mine) && !heard && work?.away === true && work.director === "away";
+  const alone = mine.length > 0 && !heard && work?.away === true && work.director === "away";
   const [over, setOver] = useState<string>();
-  const now = sent && `${sent.note ?? "answer"} ${heard}`;
+  const now = sent && `${sent.notes.join() || "answer"} ${heard}`;
   useEffect(() => {
     if (!now) return;
     const timer = setTimeout(() => setOver(now), alone ? LONG_MS : SENT_MS);
@@ -455,21 +349,9 @@ function useSaid(bar: BarState, { notes, work }: RoomFilmResponse) {
     words: heard
       ? "The team has it"
       : alone
-        ? "Sent. Nobody listens now, so it waits until you go on in the chat."
+        ? "Sent. Nobody is listening, so it is kept until you go on in the chat."
         : "Sent",
   };
-}
-
-function Count(props: { n: number; of: string; before?: number; open: boolean; onPress(): void }) {
-  const { n, of, before = 0, open, onPress } = props;
-  return (
-    <button type="button" className="bar-count" aria-expanded={open} onClick={onPress}>
-      <b>{n || before}</b>
-      {(n || before) === 1 ? of : `${of}s`}
-      {n === 0 && " from before"}
-      <Icon name={open ? "down" : "up"} />
-    </button>
-  );
 }
 
 function Words(props: {
@@ -538,83 +420,6 @@ function Press(props: { thing: Thing; onMark(mark: FindMark): void; url(path: st
   );
 }
 
-const written = ({ media, ...sheet }: PlanDraft): Pick<Shown, "sheet" | "media"> => ({
-  sheet: { ...sheet, say: sheet.say ?? "" },
-  media,
-});
-
-/** The picture or clip that a note is on. */
-function fileFor(
-  { at }: About,
-  shown: Pick<Shown, "sheet" | "media"> | undefined,
-  table?: RoomTable,
-) {
-  if (at.find) {
-    const media = table?.finds.find(({ id }) => id === at.find)?.media;
-    return media?.find(({ w }) => w);
-  }
-  const path = at.moment
-    ? shown?.sheet.moments?.[at.moment - 1]?.file
-    : at.answer
-      ? shown?.sheet.answers?.find(({ id }) => id === at.answer)?.file
-      : at.row
-        ? undefined
-        : shown?.sheet.file;
-  return shown?.media.find((one) => one.path === path);
-}
-
-/** The size of the picture a place can be marked on. */
-function pictureOf(
-  mark: About,
-  shown: Pick<Shown, "sheet" | "media"> | undefined,
-): Size | undefined {
-  const { w, h } = fileFor(mark, shown) ?? {};
-  // Only the steps that are watched have a picture to point at.
-  const watched = ["looks", "moment", "cut"].includes(mark.at.step);
-  return watched && w && h && !isWhole(mark) ? { w, h } : undefined;
-}
-
-/** The thing itself, small: a clip at the second of the note. */
-function Thumb({
-  mark,
-  file,
-  url,
-}: {
-  mark: Mark;
-  file: ReturnType<typeof fileFor>;
-  url(path: string): string;
-}) {
-  return file && !isWhole(mark) ? <Still file={file} time={mark.time} url={url} /> : null;
-}
-
-function Still({
-  file,
-  time,
-  url,
-}: {
-  file: { path: string; seconds?: number | undefined };
-  time?: number | undefined;
-  url(path: string): string;
-}) {
-  return (
-    <span className="bar-thumb">
-      {file.seconds === undefined ? (
-        <img crossOrigin="anonymous" src={url(file.path)} alt="" />
-      ) : (
-        <video
-          key={time}
-          crossOrigin="anonymous"
-          src={`${url(file.path)}#t=${time ?? 0}`}
-          muted
-          preload="metadata"
-          tabIndex={-1}
-          aria-hidden="true"
-        />
-      )}
-    </span>
-  );
-}
-
 /** A place in the picture, without the mouse: the arrow keys move it, and with Shift they size it. */
 function Place(props: { mark: Mark; size: Size; onPlace(region: Mark["region"]): void }) {
   const { mark, size, onPlace } = props;
@@ -664,124 +469,5 @@ function Place(props: { mark: Mark; size: Size; onPlace(region: Mark["region"]):
     >
       <Icon name="place" />
     </button>
-  );
-}
-
-function List(props: {
-  /** What he changed of the film plan. */
-  order: { changes: MomentChange[]; onUndo(change: MomentChange): void } | undefined;
-  marks: readonly Mark[];
-  earlier: BarState["draft"]["earlier"];
-  about(mark: Mark): ReactNode;
-  onWhat(mark: Mark): string;
-  onEdit(mark: Mark): void;
-  onDelete(mark: Mark): void;
-  onAgain(key: string): void;
-  onDrop(key: string): void;
-}) {
-  const { marks, earlier, about, onWhat } = props;
-  return (
-    <div className="bar-list">
-      <ul aria-label="Your notes">
-        {props.order?.changes.map((change) => {
-          const { on, was, now } = brief(change);
-          return (
-            <li key={`${change.what}-${change.of}`} data-change="">
-              <span className="bar-on">
-                <span dir="auto">{on}</span>
-              </span>
-              <p dir="auto">
-                {was && (
-                  <>
-                    <s>
-                      <span className="sr-only">not </span>
-                      {struck(was, now)}
-                    </s>{" "}
-                  </>
-                )}
-                {now}
-              </p>
-              <Button
-                className="bar-again"
-                aria-label={`Undo: ${on}, ${now}`}
-                onClick={() => props.order?.onUndo(change)}
-              >
-                Undo
-              </Button>
-            </li>
-          );
-        })}
-        {marks.map((mark) =>
-          mark.was !== undefined ? (
-            <li key={mark.key} data-change="">
-              <span className="bar-on">
-                <span dir="auto">{onWhat(mark)}</span>
-              </span>
-              <p dir="auto">
-                <s>
-                  <span className="sr-only">not </span>
-                  {struck(mark.was, mark.text)}
-                </s>{" "}
-                {mark.text}
-              </p>
-              <Button
-                className="bar-again"
-                aria-label={`Undo: ${onWhat(mark)} is ${mark.was} again`}
-                onClick={() => props.onDelete(mark)}
-              >
-                Undo
-              </Button>
-            </li>
-          ) : (
-            <li key={mark.key}>
-              <span className="bar-on">
-                {about(mark)}
-                <span dir="auto">{onWhat(mark)}</span>
-              </span>
-              <p dir="auto">{mark.text}</p>
-              <button
-                type="button"
-                className="bar-square"
-                aria-label={`Change your note ${onWhat(mark)}`}
-                title="Change"
-                onClick={() => props.onEdit(mark)}
-              >
-                <Icon name="pencil" />
-              </button>
-              <button
-                type="button"
-                className="bar-square"
-                aria-label={`Delete your note ${onWhat(mark)}`}
-                title="Delete"
-                onClick={() => props.onDelete(mark)}
-              >
-                <Icon name="bin" />
-              </button>
-            </li>
-          ),
-        )}
-        {/* Words on what is no longer there are not sent unless he says so. */}
-        {earlier.map(({ key, on, text }) => (
-          <li key={key} data-before="">
-            <span className="bar-on" dir="auto">
-              From before{on && `, ${on}`}
-            </span>
-            <p dir="auto">{text}</p>
-            <Button className="bar-again" onClick={() => props.onAgain(key)}>
-              Use it
-            </Button>
-            <button
-              type="button"
-              className="bar-square"
-              aria-label={`Delete: ${text}`}
-              title="Delete"
-              onClick={() => props.onDrop(key)}
-            >
-              <Icon name="bin" />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

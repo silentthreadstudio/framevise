@@ -1,11 +1,10 @@
 /** The Director's one question. What he suggests is taken from the start, and a press takes another. */
 import type { Sheet, SheetAnswer, StepId } from "@framevise/spec";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { Draft, Update } from "../../shared/review/draft.ts";
 import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
 import { Icon } from "../../shared/ui/index.ts";
 import { pickOf, question, saysElse } from "./model.ts";
-import { Notes } from "./Pencil.tsx";
 import type { Pen } from "./use-pen.ts";
 
 export function Ask(props: {
@@ -31,11 +30,6 @@ export function Ask(props: {
     still ? undefined : take,
   );
   const own = saysElse(draft) || pen.open?.at.ask;
-  const said = pen.marks.filter(({ at }) => at.ask).length;
-  useEffect(() => {
-    // What he added is seen over the bar.
-    if (said > 0) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
-  }, [said]);
   return (
     <section className="ask" aria-labelledby="ask">
       <h2 id="ask" dir="auto">
@@ -78,7 +72,6 @@ export function Ask(props: {
               <Icon name="pencil" />
               Something else
             </button>
-            <Notes at={{ step, ask: true }} pen={pen} sent={[]} />
           </li>
         )}
       </ul>

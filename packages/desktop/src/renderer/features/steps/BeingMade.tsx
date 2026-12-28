@@ -19,6 +19,7 @@ import { TALL } from "./Stage.tsx";
 import { Track } from "./Track.tsx";
 import { itemsOf, ratioOf, useClips } from "./use-clips.tsx";
 import type { Pen } from "./use-pen.ts";
+import { YourNotes } from "./YourNotes.tsx";
 
 export function BeingMade(props: StepViewProps & { pen: Pen }) {
   const { gateId, step, detail, client, online, version, pen, onOpen } = props;
@@ -69,6 +70,7 @@ export function BeingMade(props: StepViewProps & { pen: Pen }) {
           />
         )}
         <ToTheTeam notes={detail.notes} step={step} />
+        <YourNotes />
       </div>
       {seen && (
         <section className="watch judged" tabIndex={-1} aria-label={seen.title}>

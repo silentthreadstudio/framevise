@@ -7,6 +7,7 @@ import { type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { AtWork } from "./AtWork.tsx";
 import { SkipToAnswer, ratioOf as shapeOf } from "./Intent.tsx";
 import { TALL } from "./Stage.tsx";
+import { YourNotes } from "./YourNotes.tsx";
 
 export function Coming(props: StepViewProps) {
   const { step, detail, client, online, version } = props;
@@ -39,6 +40,7 @@ export function Coming(props: StepViewProps) {
         </p>
         <AtWork work={work} />
         <ToTheTeam notes={detail.notes} step={step} />
+        <YourNotes />
       </div>
       {big && (
         <section className="watch judged" tabIndex={-1} aria-label="The big moment of your plan">

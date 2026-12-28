@@ -95,7 +95,7 @@ export function Choices(props: {
               {line}
             </p>
             <div className="choice-foot">
-              <Notes at={{ step, answer: id }} pen={pen} sent={sent} />
+              <Notes at={{ step, answer: id }} sent={sent} />
             </div>
           </li>
         );

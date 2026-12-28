@@ -76,7 +76,7 @@ export function PlanPage(props: {
                   <Pencil at={{ step, row }} on={on} pen={pen} />
                 </div>
                 <div className="plan-notes">
-                  <Notes at={{ step, row }} pen={pen} sent={sent} />
+                  <Notes at={{ step, row }} sent={sent} />
                 </div>
               </li>
             );

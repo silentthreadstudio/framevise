@@ -152,7 +152,10 @@ export function useClips(props: {
   const order = items
     .flatMap((item) => lies(item).map((one) => ({ ...one, item })))
     .sort((a, b) => (a.mark.time ?? -1) - (b.mark.time ?? -1));
-  const numberOf = new Map(order.map(({ mark }, i) => [mark.key, i + 1]));
+  // Those that wait have the numbers of his list; those the team has are counted on after them.
+  const numberOf = new Map(pen.numbers);
+  let next = Math.max(0, ...pen.numbers.values());
+  for (const { mark } of order) if (!numberOf.has(mark.key)) numberOf.set(mark.key, ++next);
   /** Those whose second is on screen, as one word, so that playing draws nothing anew. */
   const near = useStanding(group, ({ wanted }) =>
     order

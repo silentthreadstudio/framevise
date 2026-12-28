@@ -112,7 +112,7 @@ module.exports = async ({ app, win }) => {
       }
       await size(width);
     }
-    await press(".films-button");
+    await press(".film-name");
     await until("document.querySelector('.film-row')", "all films again");
   }
 
@@ -135,13 +135,13 @@ module.exports = async ({ app, win }) => {
   );
   await type("he lit window should be in every reading.");
   await key("Enter");
-  await until(`${yes}?.textContent === 'Yes, this one, with 1 note'`, "the note waits");
+  await until(`${yes}?.textContent === 'Yes, with my notes'`, "the note waits");
   await key("2", "2");
   await key("T", "T");
   await type("he dough, and the baker has the last word.");
   await press("button.bar-on");
   await until(
-    `${writing} && document.querySelector('.bar-on').textContent === 'On the whole film'`,
+    `${writing} && document.querySelector('.bar-on').textContent === 'On all of it'`,
     "made to be about all of it",
   );
   await shot("written-wide", WIDE, HIGH);
@@ -152,12 +152,15 @@ module.exports = async ({ app, win }) => {
   await key("Escape");
   await until("document.activeElement.matches('.bar-write')", "the bar keeps the keyboard");
   win().webContents.reload();
-  await until(`${yes}?.textContent === 'Yes, this one, with 2 notes'`, "kept over a reload");
+  await until(
+    "document.querySelector('.bar-change')?.textContent === 'Send 2 notes'",
+    "kept over a reload",
+  );
   await expect(
     "document.querySelector('.bar-half').textContent.startsWith('The dough, and')",
     "the open words too",
   );
-  await tabTo("Yes, this one, with 2 notes");
+  await tabTo("Yes, with my notes");
   await shot("keyboard-wide", WIDE, HIGH);
   await key("Enter");
   await until("document.querySelector('.bar-said')?.textContent === 'Sent'", "sent");
@@ -219,9 +222,9 @@ module.exports = async ({ app, win }) => {
   );
   await shot("plan-lines-wide", WIDE, HIGH);
   await key("Enter");
-  await until("document.querySelector('#row-7 .pencil-said')", "the note on its row");
-  await press(".bar-count");
-  await press(".bar-list [aria-label^=Change]");
+  const notes = "document.querySelectorAll('.your-notes li').length";
+  await until(`${notes} === 1`, "the note in his list");
+  await press(".your-notes [aria-label^=Change]");
   await until(writing, "opened again from the list");
   await selectAll();
   await type("One second less.");
@@ -229,13 +232,13 @@ module.exports = async ({ app, win }) => {
   await press("#note-9");
   await type("Gone again.");
   await key("Enter");
-  await press(".bar-count");
+  await until(`${notes} === 2`, "two in his list");
   await shot("plan-note-wide", WIDE, HIGH);
   await size(480);
   await shot("plan-note-480", 480, 900);
   await size(WIDE);
-  await press(".bar-list li:last-child [aria-label^=Delete]");
-  await until("document.querySelectorAll('.bar-list li').length === 1", "one deleted");
+  await press(".your-notes li:last-child [aria-label^=Delete]");
+  await until(`${notes} === 1`, "one deleted");
   await press(".bar-change");
   await until("document.querySelector('#said')", "the change sent");
   same(
@@ -255,20 +258,23 @@ module.exports = async ({ app, win }) => {
     "the note stays on its row",
   );
 
-  // The team works: a note goes at once, and is said to be read only when it is.
+  // The team works: a note waits for his send as well, and is said to be read only when it is.
   const news = () => js("document.querySelector('.bar-news').textContent");
   await opened("making", "plan");
-  await expect("document.querySelector('.bar-write').textContent === 'Write to the team'", "team");
+  await expect("document.querySelector('.bar-write').textContent === 'Write a note'", "team");
   await key("r", "r");
   await type("efuse this");
   await key("Enter");
+  await press(".bar-change");
   await until(
-    `document.querySelector('.bar-strip')?.textContent === 'Not sent. Nobody took this.' && ${field}.value === 'refuse this'`,
+    `document.querySelector('.bar-strip')?.textContent === 'Not sent. Nobody took this.' && ${notes} === 1`,
     "his words stay with the reason",
   );
+  await press(".your-notes [aria-label^=Change]");
   await selectAll();
   await type("Quiet at the end.");
   await key("Enter");
+  await press(".bar-change");
   await until("document.querySelector('.bar-said')", "taken");
   same(await news(), "Sent", "not read yet");
   await until("document.querySelector('.bar-said')?.textContent === 'The team has it'", "read");
@@ -278,8 +284,9 @@ module.exports = async ({ app, win }) => {
   await key("S", "S");
   await type("horter.");
   await key("Enter");
+  await press(".bar-change");
   await until(
-    "document.querySelector('.bar-said')?.textContent.startsWith('Sent. Nobody listens now')",
+    "document.querySelector('.bar-said')?.textContent.startsWith('Sent. Nobody is listening')",
     "nobody listens",
   );
   await opened("making", "plan");
@@ -299,12 +306,12 @@ module.exports = async ({ app, win }) => {
   await shot("ready-writing-wide", WIDE, HIGH);
   await key("Enter");
   await until(
-    `document.querySelector('.plan-row') && ${yes}?.textContent === 'Yes, with 1 note'`,
+    `document.querySelector('.plan-row') && ${yes}?.textContent === 'Yes, with my notes'`,
     "in",
   );
   await opened("making", "intent");
-  await until("document.querySelector('.bar-send')?.textContent === 'Go there'", "led there");
-  await press(".bar-send");
+  await until("document.querySelector('.bar-back')", "a look back");
+  await press(".bar-back + button");
   await until("document.querySelector('.plan-row')", "there");
 
   // The table of Explore by keyboard: a thing opens and goes back to its place, and a like is sent.

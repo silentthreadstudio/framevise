@@ -5,11 +5,13 @@ import { FilmList } from "../../../src/renderer/features/films/index.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
-  changeWords,
+  backTo,
   lacksPick,
+  numbersOf,
   onYes,
   pickOf,
   placeOf,
+  sendWords,
   sourceOf,
   spotOf,
   standing,
@@ -250,21 +252,57 @@ describe("the rules", () => {
     expect(yesWords("intent", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     // The film ends with a yes: with notes there is none, and words from before are not lost.
     expect(yesWords("cut", { say: "", file: "film.mp4" }, draft())).toBe("Yes, it is done");
-    expect([changeWords(1), changeWords(4)]).toEqual(["Make this change", "Make these 4 changes"]);
     expect(
       lacksPick("cut", { say: "" }, draft({ earlier: [{ key: "e", text: "Lower." }] })),
     ).toBeDefined();
     expect(yesWords("looks", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     const changed = { ...whole("Tall"), was: "Wide" };
     expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
-    expect(yes({ marks: [changed, ...marks] })).toBe("Yes, with 1 change and 2 notes");
+    // With words of his the notes are sent first, and the yes stands beside.
+    expect(yes({ marks: [changed, ...marks] })).toBe("Yes, with my notes");
     expect(yes({}, "explore")).toBe("Yes, plan the film");
-    expect(yes({ marks })).toBe("Yes, with 2 notes");
-    expect(yes({ marks, writing: whole("Three.") })).toBe("Yes, with 3 notes");
-    expect(yes({ marks, writing: { ...whole("Two again."), key: "Two." } })).toBe(
-      "Yes, with 2 notes",
+    expect(yes({ marks })).toBe("Yes, with my notes");
+    expect(yes({ writing: whole("Only this.") })).toBe("Yes, with my notes");
+  });
+
+  test("one button sends all that waits, and says how much it is", () => {
+    const marks = [whole("One."), whole("Two.")];
+    const changed = { ...whole("Tall"), was: "Wide" };
+    expect(sendWords(draft({ marks }))).toBe("Send 2 notes");
+    expect(sendWords(draft({ marks, writing: whole("Three.") }))).toBe("Send 3 notes");
+    expect(sendWords(draft({ marks, writing: { ...whole("Two again."), key: "Two." } }))).toBe(
+      "Send 2 notes",
     );
-    expect(yes({ writing: whole("Only this.") })).toBe("Yes, with this note");
+    expect(sendWords(draft({ marks: [changed, ...marks] }))).toBe("Send 2 notes and 1 change");
+    expect(sendWords(draft({ writing: whole("Only this.") }))).toBe("Send 1 note");
+  });
+
+  test("notes are numbered by their second, those on all of it last", () => {
+    const at = (key: string, time?: number): Mark => ({
+      ...{ key, at: { step: "cut" }, text: key },
+      ...(time === undefined ? {} : { time }),
+    });
+    const numbers = numbersOf(
+      draft({ marks: [at("all"), at("late", 11), at("early", 5)], writing: at("new", 7) }),
+    );
+    expect([...numbers]).toEqual([
+      ["early", 1],
+      ["late", 2],
+      ["all", 3],
+      ["new", 4],
+    ]);
+  });
+
+  test("a step the film has left behind leads back to where the film is", () => {
+    const row = (stage: string, status: string) => ({ gate: { stage, status } });
+    const film = {
+      stage: "moment",
+      gates: [row("explore", "decided"), row("moment", "pending")],
+    } as unknown as RoomFilmResponse;
+    expect(backTo(film, "explore")).toBe("moment");
+    expect(backTo(film, "moment")).toBeUndefined();
+    expect(backTo(film, "cut")).toBeUndefined();
+    expect(backTo({ ...film, stage: null }, "explore")).toBe("cut");
   });
 
   test("the suggested answer goes with a yes, until he takes another or writes his own", () => {
@@ -559,7 +597,7 @@ describe("what is watched", () => {
     };
     const html = making({ making: { seconds: 26, of: 42 } });
     expect(html).toContain("Your film is being made 26 of 42 seconds ready Until then");
-    expect(html).toContain("Write to the team");
+    expect(html).toContain("Write a note");
     expect(making({ making: { seconds: 26, of: 42, left: 890 } })).toContain(
       "ready About 15 minutes left",
     );
