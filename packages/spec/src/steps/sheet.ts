@@ -54,6 +54,8 @@ export const SheetAnswer = z.strictObject({
   weak: TextLine.max(WEAK_MAX, `is one short line, at most ${WEAK_MAX} letters`).optional(),
   /** Of a direction: the finds it came from, by their ids. */
   from: z.array(Slug).min(1).max(4).optional(),
+  /** Of a direction: what the film is called when this one is taken, where it brings a name. */
+  name: TextLine.max(60).optional(),
 });
 export type SheetAnswer = z.infer<typeof SheetAnswer>;
 
@@ -78,6 +80,8 @@ export type SheetPicture = z.infer<typeof SheetPicture>;
 /** What a row is, or could be; `file` is what it sounds like. */
 export const SheetValue = z.strictObject({
   value: TextLine.max(60),
+  /** Of a song: what kind of song it is, in a few words. */
+  line: TextLine.max(60).optional(),
   file: FilePath.optional(),
 });
 export type SheetValue = z.infer<typeof SheetValue>;
@@ -203,6 +207,8 @@ export type PlanDraft = z.infer<typeof PlanDraft>;
 export const Shown = z.strictObject({
   /** 1 for the first time the step is shown. */
   round: z.int().positive(),
+  /** When it was shown; absent of what an earlier framevise showed. */
+  at: z.iso.datetime({ offset: true }).optional(),
   sheet: Sheet,
   media: z.array(ShownMedia),
   /**
@@ -245,6 +251,18 @@ export const NoteAt = z.strictObject({
   mark: FindMark.optional(),
 });
 export type NoteAt = z.infer<typeof NoteAt>;
+
+/** What a look is made of, each of which may come from another version than the one he picked. */
+export const LOOK_PARTS = ["movement", "letters", "colours"] as const;
+export type LookPart = (typeof LOOK_PARTS)[number];
+
+/** On Look: from which answer, by its id, each part comes. One that he left alone is absent. */
+export const LookMix = z.strictObject({
+  movement: Slug.optional(),
+  letters: Slug.optional(),
+  colours: Slug.optional(),
+});
+export type LookMix = z.infer<typeof LookMix>;
 
 /** A row that the user changed with his answer: what it was, and what it is now. */
 export const RowChange = z.strictObject({ name: TextLine, from: TextLine, to: TextLine });
