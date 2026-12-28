@@ -5,7 +5,7 @@
  * the step was shown: the order of the journal says so, and no clock.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type Decision,
@@ -13,6 +13,8 @@ import {
   type GateDecideResponse,
   holdsOrder,
   inSeconds,
+  LOOK_PARTS,
+  type LookMix,
   lengthOf,
   type MomentOrder,
   momentChanges,
@@ -59,6 +61,9 @@ import { isWorkFile, triedClips } from "./work.ts";
 /** The fewest moments of a plan, but for what the user takes out. */
 const FEWEST = 3;
 
+/** The steps whose answers are versions to choose from, and not the answers to a question. */
+const VERSIONS = new Set<StepId>(["explore", "looks", "moment"]);
+
 /** One thing the user wrote, by its place in the journal. */
 export interface Said {
   seq: number;
@@ -79,7 +84,7 @@ export interface StepsFilm {
   decide(
     gate: string,
     answer: Pick<Decision, "verdict" | "note" | "pick"> &
-      Partial<Pick<RoomDecideRequest, "round" | "changes" | "moments">>,
+      Partial<Pick<RoomDecideRequest, "round" | "changes" | "moments" | "mix">>,
   ): GateDecideResponse;
   /** The user's note: on what was shown and waits, or to the team while it works. */
   note(request: Omit<RoomNoteRequest, "film">): Note;
@@ -98,8 +103,12 @@ export interface StepsFilm {
   table(): Promise<RoomTable | undefined>;
   /** The film plan as far as it is written, while it is not shown. */
   draft(): Promise<PlanDraft | undefined>;
+  /** What is wrong with the plan that is being written, in words, each time it is something else. */
+  wrongDraft(): string | undefined;
   /** The `seq` after which the current step began: the yes before it. */
   beganAt(): number;
+  /** When the open step was shown last, in milliseconds; undefined where nothing tells it. */
+  shownAt(): number | undefined;
 }
 
 export interface StepsFilmOptions {
@@ -261,8 +270,26 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
     }
+    if (step === "plan" && state !== "waiting") lines.push(...draftFaults());
     if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
     return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
+  };
+
+  const draftFaults = (): string[] => {
+    const wrong = drafts.faults();
+    if (wrong.length === 0) return [];
+    return [
+      "The user reads the plan while it is written, and in show/plan.json this is to be mended. What is too long is cut short there:",
+      ...wrong.map((w) => `- ${w}`),
+    ];
+  };
+  let toldFaults = "";
+  const wrongDraft = (): string | undefined => {
+    const cur = current();
+    const said = cur?.step === "plan" && cur.state !== "waiting" ? draftFaults().join("\n") : "";
+    const again = said === toldFaults;
+    toldFaults = said;
+    return again || said === "" ? undefined : said;
   };
 
   /** The notes on what `step` showed in `round`, which belong to its answer. */
@@ -280,7 +307,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const shown = lastShown(step)?.shown;
     if (gate?.status !== "decided" || !shown) return undefined;
     const { decision } = gate;
-    const { verdict, note, pick: id, changes = [], moments: order } = decision;
+    const { verdict, note, pick: id, changes = [], moments: order, mix } = decision;
     const answer = shown.sheet.answers?.find((a) => a.id === id);
     const notes = notesOn(step, shown.round);
     const where = decision.brought
@@ -296,6 +323,20 @@ export function openStepsFilm(options: StepsFilmOptions): {
             shown.sheet.ask && answer.suggested !== undefined
               ? `To "${shown.sheet.ask}" the user took what you suggested, ${answer.id}: ${answer.title}`
               : `The user picked ${answer.id}: ${answer.title}`,
+            ...(verdict === "approve" && answer.name
+              ? [`The film is called ${answer.name} from now on.`]
+              : []),
+          ]
+        : verdict === "changes" && VERSIONS.has(step) && (shown.sheet.answers?.length ?? 0) > 1
+          ? ["The user picked none of them. A note on one of them is no pick."]
+          : []),
+      ...(mix
+        ? [
+            "The user mixes them, and it counts from now on:",
+            ...LOOK_PARTS.flatMap((part) => {
+              const of = shown.sheet.answers?.find(({ id }) => id === mix[part]);
+              return of ? [`- ${part}: as in ${of.id}, ${of.title}`] : [];
+            }),
           ]
         : []),
       ...(changes.length > 0
@@ -362,7 +403,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const before = journal.decisions(slug).length;
     const copy = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
     if (journal.decisions(slug).length !== before) throw answeredMeanwhile(step);
-    return copy;
+    return { ...copy, shown: { ...copy.shown, at: new Date().toISOString() } };
   };
 
   const show: StepsFilm["show"] = (step) =>
@@ -570,6 +611,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
     renameSync(filmPath(dir, tmp), filmPath(dir, "film.json"));
   };
 
+  /** The film is called as the direction he took, where that one brings a name. */
+  const nameByPick = (step: StepId) => {
+    const pick = step === "explore" ? latest(step)?.pick?.id : undefined;
+    const title = lastShown(step)?.shown.sheet.answers?.find(({ id }) => id === pick)?.name;
+    if (title) nameFilm({ title });
+  };
+
   /** What the user wrote that holds `words`, after `since`; a refusal says why there is none. */
   const inTheirWords = (step: StepId, words: string, since: number): string => {
     const all = heard().filter((s) => holds(s.text, words));
@@ -646,7 +694,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Writes the decision down, and with it the big moment where the look's clips settle both. */
   const decided = (
     step: StepId,
-    choice: Pick<Decision, "verdict" | "note" | "pick" | "from" | "changes" | "moments"> & {
+    choice: Pick<Decision, "verdict" | "note" | "pick" | "from" | "changes" | "moments" | "mix"> & {
       brought?: boolean;
     },
   ): GateDecideResponse => {
@@ -710,6 +758,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Say which answer the user picked: --pick with ${ids}. If it is not clear, ask them.`,
     );
     decided(step, { verdict: "approve", note, pick, from: "chat" });
+    nameByPick(step);
     toMakers(step);
     return written(step);
   };
@@ -721,7 +770,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Writes a change down, on a finished film too: its last step asks once more, and is answered. */
   const changed = (
     step: StepId,
-    choice: Pick<Decision, "note" | "pick" | "from" | "changes" | "moments">,
+    choice: Pick<Decision, "note" | "pick" | "from" | "changes" | "moments" | "mix">,
   ) => {
     if (ended(step)) gates.append({ gate_id: gateOf(step), stage: step, status: "pending" });
     return decided(step, { ...choice, verdict: "changes" });
@@ -780,6 +829,21 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return momentChanges(moments, order).length > 0 ? order : undefined;
   };
 
+  /** His mix, once each part of it comes from a look that was shown; undefined where he mixes nothing. */
+  const mixed = (
+    step: StepId,
+    { answers = [] }: Sheet,
+    mix: LookMix | undefined,
+    pick: string | undefined,
+  ): LookMix | undefined => {
+    const parts = LOOK_PARTS.flatMap((part) => mix?.[part] ?? []);
+    if (parts.length === 0) return undefined;
+    if (step !== "looks") throw refuse(`Only the look is mixed, and this is ${STEP_NAMES[step]}.`);
+    const unknown = parts.find((of) => !answers.some(({ id }) => id === of));
+    if (unknown) throw refuse(`${STEP_NAMES[step]} shows no answer "${unknown}".`);
+    return parts.every((of) => of === pick) ? undefined : mix;
+  };
+
   /** The plan with its yes, on the page that the makers read. */
   const toMakers = (step: StepId) => {
     const shown = lastShown(step)?.shown;
@@ -810,7 +874,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const decide: StepsFilm["decide"] = (
     gate,
-    { verdict, note, pick, round, changes = [], moments },
+    { verdict, note, pick, round, changes = [], moments, mix: parts },
   ) => {
     const step = STEP_IDS.find((id) => gateOf(id) === gate);
     if (!step) throw new RefusalError({ error: "not_found", message: `no step ${gate}` });
@@ -825,24 +889,31 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     const rows = rowChanges(step, shown.sheet, changes);
     const order = ordered(shown.sheet, moments);
+    const mix = mixed(step, shown.sheet, parts, pick);
     if (verdict === "approve") {
       // The app takes his words for a pick, until one of the answers is what the film is made from.
       const own = notesOn(step, shown.round).find((n) => n.where.at?.ask)?.text;
       const words = step === "looks" || step === "moment" ? undefined : (note ?? own);
       checkPick(step, shown.sheet, pick, words, () => "Pick one first.");
-    } else if (!note && !order && rows.length === 0 && notesOn(step, shown.round).length === 0) {
+    } else if (
+      !(note || order || mix) &&
+      rows.length === 0 &&
+      notesOn(step, shown.round).length === 0
+    ) {
       throw refuse("Say what to change, in a few words or in a note.");
     }
     const choice = {
       ...{ note, pick, from: "app" as const },
       ...(rows.length > 0 ? { changes: rows } : {}),
       ...(order ? { moments: order } : {}),
+      ...(mix ? { mix } : {}),
     };
     if (step === "plan" && (order || rows.length > 0)) {
       applyOrder(dir, shown.sheet, order, changes);
     }
     if (verdict === "changes") return changed(step, choice);
     const answer = decided(step, { ...choice, verdict });
+    nameByPick(step);
     toMakers(step);
     // With his yes nothing is shown again: the film has its new shape at once.
     const format = changes.flatMap(({ row, value }) => {
@@ -1099,6 +1170,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return journal.host(slug).find((r) => r.row.what === "began")?.seq ?? 0;
   };
 
+  const shownAt = (): number | undefined => {
+    const step = current()?.step;
+    const at = step && lastShown(step)?.shown.at;
+    if (at) return Date.parse(at);
+    // An earlier framevise did not write it down; its sheet was written just before.
+    return lstatSync(join(dir, `show/${step}.json`), { throwIfNoEntry: false })?.mtimeMs;
+  };
+
   const { table } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
@@ -1110,7 +1189,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, draft, beganAt },
+      ...{ toMake, fill, table, draft, wrongDraft, beganAt, shownAt },
     },
     process,
   };

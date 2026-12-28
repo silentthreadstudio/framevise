@@ -27,7 +27,7 @@ Answer these four for yourself. If one is hard to answer, the moments will not s
 
 Five to nine, never more than twenty. One moment is one thing that happens.
 
-- **`see`** is what a camera would see. "The page feels alive" is a wish; "the price ticks up, the door swings" is a picture. Words on the screen stand in it exactly as they will be read.
+- **`see`** is what a camera would see. "The page feels alive" is a wish; "the price ticks up, the door swings" is a picture. Words on the screen stand in it exactly as they will be read. One or two sentences: `see`, `hear` and `becomes` have at most 300 letters each, a `title` 40. What is longer is cut short in the app.
 - **`becomes`** is how one moment turns into the next: what stays on screen, what carries the movement over. Read them with "so" between them: this, *so* this. Where only "and then" fits, the join is missing. Find a cause, or change the order. More in `fv-transitions`, if it is there.
 - **`hear`** is the sound that matters there, or the silence.
 - A film about bad and good, old and new, before and after: the two must be told apart **in one look, by somebody who read nothing.** And the bad one is a real one, found or made by whatever really makes it. An invented bad example looks invented.
@@ -44,7 +44,7 @@ One file, `show/plan.json`. Write it **whole, before the first sketch exists:** 
 ```json
 { "say": "You bring a mess, the logo turns it into a page, and the page is the logo.",
   "rows": [{ "name": "Length", "value": "42 seconds" },
-    { "name": "Song", "kind": "sound", "value": "No Frills Cumbia", "file": "research/cumbia.mp3", "others": [{ "value": "No song" }] },
+    { "name": "Song", "kind": "sound", "value": "No Frills Cumbia", "line": "Dry drums, a lazy accordion", "file": "tried/cumbia-cut.wav", "others": [{ "value": "Night Bus", "line": "Slow bass, no drums", "file": "tried/bus-cut.wav" }] },
     { "name": "Voice", "value": "None" }],
   "moments": [
     { "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.svg", "see": "Pieces of a page fall into a heap.", "hear": "A quiet start.", "becomes": "The heap falls away and leaves the logo." },
@@ -55,7 +55,7 @@ One file, `show/plan.json`. Write it **whole, before the first sketch exists:** 
 
 1. **`say`** is the film in one sentence, with a beginning and an end. The seconds of the moments together are the length.
 2. **A sketch for every moment, in minutes.** One brief to the Art Director: all moments with their `see` and the names of their files, in the film's shape, **grey, flat, thick lines, no look.** They write each one straight as an `.svg` with a `viewBox`, one after the other, and save it at once: nothing is rendered or converted. A sketch shows who is in the frame, how near, and what happens; its words are the film's own.
-3. **The song on the film's time,** if there is one: `fv-sound-maker` cuts it to the moments into one file that begins with the film, and says where a hit or a rest falls beside a moment's start. Then move the seconds to the song, not the song to the seconds. A voice goes the same way. Cannot be cut now? Then `"sound"` is the song as it is, and `weak` says that it is not cut yet. Agents cannot hear: the user judges.
+3. **The song on the film's time,** if there is one: `fv-sound-maker` cuts it to the moments into one file that begins with the film, and says where a hit or a rest falls beside a moment's start. Then move the seconds to the song, not the song to the seconds. A voice goes the same way. **Let the user choose between two or three songs,** each cut to the film: in the row of the song `value` is its name alone, `line` what kind of song it is, in a few words, and `file` its sound. Cannot be cut now? Then `"sound"` is the song as it is, and `weak` says that it is not cut yet. Agents cannot hear: the user judges.
 4. **`weak`** is the one thing you are least sure of, in one line. **`ask`** with two or three `answers`, one of them `"suggested": true`, only if the answer changes the film.
 5. When every sketch is there: `framevise show plan`. Look at each one first. A sketch that nobody understands without its title is drawn again.
 

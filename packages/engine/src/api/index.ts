@@ -17,11 +17,11 @@ import { CHUNKS_DIR } from "../jobs/index.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
-import { type Away, openAway } from "../steps/away.ts";
 import { openFinished } from "../steps/finished.ts";
 import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openMaking } from "../steps/making.ts";
 import type { PictureOf } from "../steps/preview.ts";
+import { openWho, type Who } from "../steps/who.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
@@ -66,8 +66,10 @@ export interface ServeOptions {
    * keep: only a test asks for it.
    */
   earlierFilms?: boolean;
-  /** How long nothing happens in a new film before nobody works on it. */
+  /** How long nothing happens in a new film before nobody listens, for sure. */
   graceMs?: number;
+  /** How long a sign of the team says that it works, where no host tells it. */
+  signMs?: number;
 }
 
 export interface Engine {
@@ -138,14 +140,20 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   /** Puts the files of a film there that got its last yes. */
   let finish = (_film: string) => {};
   const making = openMaking();
-  let away: Away | undefined;
+  let who: Who | undefined;
   // Every writer goes through this one, so the room hears of every change.
   const journal = publishing(await takeJournal(paths, options.openDb), (event) => {
     events.publish(event);
-    if (event.type === "job") making.saw(event.film, event.job);
+    if (event.type === "job") {
+      making.saw(event.film, event.job);
+      if (event.job.status === "running" || event.job.status === "queued") who?.came(event.film);
+    }
     if (event.type === "gate" && event.gate.stage === "cut") finish(event.film);
     if (event.type === "note" && event.note.to === "team" && !event.note.read) toTeam(event.film);
-    away?.look(event.film);
+    if (event.type === "gate" && event.gate.status === "decided") {
+      if (event.gate.decision.from === "app") who?.answered(event.film);
+    }
+    who?.look(event.film);
   });
   const listeners: Listener[] = [];
   /** The socket, the token and the lock, in the order they are removed. */
@@ -161,7 +169,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   let unwatch = () => {};
   const cleanup = async () => {
     unwatch();
-    away?.close();
+    who?.close();
     events.close();
     memory.team.close();
     await Promise.all(listeners.map((l) => l.stop()));
@@ -220,11 +228,11 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       const { steps } = films.byGate(`${slug}.intent`);
       if (steps) memory.team.wrote({ slug, steps });
     };
-    const nobody = openAway({
-      ...{ journal, memory, films, graceMs: options.graceMs },
+    const workers = openWho({
+      ...{ journal, memory, films, graceMs: options.graceMs, signMs: options.signMs },
       changed: (film) => events.publish({ type: "work", film, seq: journal.lastSeq(film) }),
     });
-    away = nobody;
+    who = workers;
     const finished = openFinished({
       ...{ journal, log, reveal: options.reveal },
       scheduler: () => work?.scheduler,
@@ -247,8 +255,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       port: () => pagePort,
       maxBody: PAGE_MAX_BODY,
       log,
-      work: (film) => workIn(journal, memory, film, making.of(film.slug), nobody.of(film)),
-      away: nobody.of,
+      work: (film, away) => workIn(journal, memory, film, making.of(film.slug), away),
+      who: workers.of,
       finished,
     });
     const page = await listen(
@@ -272,8 +280,9 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       voice: options.work?.voice,
       making,
       home: paths.home,
-      host: openHost({ journal, films, home: paths.home, memory, changed: nobody.look }),
+      host: openHost({ journal, films, home: paths.home, memory, changed: workers.look }),
       team: memory.team,
+      who: workers,
       earlierFilms: options.earlierFilms,
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,

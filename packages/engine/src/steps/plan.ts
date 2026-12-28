@@ -11,6 +11,7 @@ import {
   FilePath,
   inSeconds,
   lengthOf,
+  MOMENT_WORDS,
   MOMENTS_MAX,
   type MomentOrder,
   momentsNow,
@@ -27,6 +28,7 @@ import {
 import { filmPath } from "../film/confine.ts";
 import { readFilmFile } from "../film/read.ts";
 import { probe } from "../media/index.ts";
+import { cutShort, oneLine } from "./sheet.ts";
 import { KINDS, pictureThere, svgSize } from "./shown.ts";
 
 const SHEET = "show/plan.json";
@@ -63,11 +65,42 @@ export const madeBefore = (dir: string, file: string, at: string): boolean => {
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
+const FIELDS = Object.keys(SheetMoment.shape);
+
+/**
+ * The moment that `raw` holds, the `n`th of the plan, and what is wrong with it. One with too long a
+ * text or without its sketch is there all the same, so that the film never seems to lack a part.
+ */
+function readMoment(raw: unknown, n: number): { moment?: SheetMoment; faults: string[] } {
+  if (typeof raw !== "object" || raw === null) return { faults: [] };
+  const own: Json = Object.fromEntries(
+    Object.entries(raw).filter(([key, value]) => FIELDS.includes(key) && value !== false),
+  );
+  const faults: string[] = [];
+  const called = `Moment ${n}${typeof own.title === "string" ? `, "${cutShort(own.title, 40)}"` : ""}`;
+  for (const [field, most] of Object.entries(MOMENT_WORDS)) {
+    const text = own[field];
+    if (typeof text !== "string" || !/\S/.test(text)) continue;
+    const { length } = oneLine(text);
+    own[field] = cutShort(text, most);
+    if (length > most) {
+      faults.push(`${called}: "${field}" has ${length} letters and may have ${most}.`);
+    }
+  }
+  if (!FilePath.safeParse(own.file).success) own.file = `tried/plan-${n}.png`;
+  const { data, error } = SheetMoment.safeParse(own);
+  if (data) return { moment: data, faults };
+  const missing = [...new Set(error.issues.map(({ path }) => `"${String(path[0])}"`))].join(", ");
+  return { faults: [`${called} is not shown yet: its ${missing} is missing or wrong.`] };
+}
+
 export interface Drafts {
   /** What of the plan can be read already; undefined before its first moment. */
   read(): Promise<PlanDraft | undefined>;
   /** The moments of it, without a look at their files. */
   moments(): SheetMoment[];
+  /** What is wrong with its moments, each in a sentence. */
+  faults(): string[];
 }
 
 export function openDrafts(dir: string): Drafts {
@@ -104,14 +137,17 @@ export function openDrafts(dir: string): Drafts {
     known.set(key, of);
     return of;
   };
+  const readIn = (raw: Json | undefined) =>
+    list(raw?.moments)
+      .slice(0, MOMENTS_MAX)
+      .map((one, i) => readMoment(one, i + 1));
   const momentsIn = (raw: Json | undefined) =>
     sketched(
       dir,
-      list(raw?.moments)
-        .flatMap((one) => SheetMoment.safeParse(one).data ?? [])
-        .slice(0, MOMENTS_MAX),
+      readIn(raw).flatMap(({ moment }) => moment ?? []),
     );
   return {
+    faults: () => readIn(written(dir)).flatMap(({ faults }) => faults),
     moments: () => momentsIn(written(dir)),
     read: async () => {
       const raw = written(dir);
@@ -186,9 +222,12 @@ export function applyOrder(
     if (!own || own.value === value) continue;
     const others = list(own.others) as Json[];
     const taken = others.find((other) => other.value === value);
-    const was = { value: own.value, ...(own.file ? { file: own.file } : {}) };
+    const { value: before, line, file } = own;
+    const was = { value: before, ...(line ? { line } : {}), ...(file ? { file } : {}) };
     own.value = value;
+    delete own.line;
     delete own.file;
+    if (taken?.line) own.line = taken.line;
     if (taken?.file) own.file = taken.file;
     if (taken) own.others = others.map((other) => (other === taken ? was : other));
   }

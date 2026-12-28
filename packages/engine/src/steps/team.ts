@@ -26,8 +26,10 @@ interface Leader {
   session: string;
   pid?: number | undefined;
   turn: "on" | "over";
-  /** When its turn went over. */
-  over: number;
+  /** Since when it is so. */
+  since: number;
+  /** When its host was first missed. */
+  gone?: number;
   listener?: { asked: number; end?: (answer: HostListenResponse) => void };
 }
 
@@ -51,10 +53,10 @@ export interface Team {
   wrote(film: Led): void;
   director(slug: string): RoomWork["director"];
   /**
-   * When the Director's turn was over; undefined while it goes on, `gone` once its host has ended.
-   * Of a film whose conversation is not known, when it was closed or the engine started.
+   * How the Director's turn stands, and since when: `gone` once its host has ended, `over` too when the
+   * conversation was closed. Undefined where no host told anything since the engine started.
    */
-  overSince(slug: string): number | "gone" | undefined;
+  turnOf(slug: string): { turn: "on" | "over" | "gone"; since: number } | undefined;
   close(): void;
 }
 
@@ -69,7 +71,6 @@ function alive(pid: number | undefined): boolean {
 }
 
 export function openTeam(arrivesMs = ARRIVES_MS): Team {
-  const opened = Date.now();
   /** By film: when the conversation that led it was closed. */
   const closed = new Map<string, number>();
   /** By film: the conversation that led it last. */
@@ -83,8 +84,8 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
   const take = (slug: string, session: string, turn: Leader["turn"], pid?: number): Leader => {
     const before = leaders.get(slug);
     before?.listener?.end?.({ status: "over" });
-    const still = before?.session === session && before.turn === "over";
-    const leader: Leader = { session, turn, pid, over: still ? before.over : Date.now() };
+    const still = before?.session === session && before.turn === turn;
+    const leader: Leader = { session, turn, pid, since: still ? before.since : Date.now() };
     leaders.set(slug, leader);
     return leader;
   };
@@ -121,7 +122,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     if (!letters) return;
     end({ status: "notes", ...letters });
     // It wakes with them.
-    leader.turn = "on";
+    Object.assign(leader, { turn: "on", since: Date.now() });
   };
 
   return {
@@ -154,8 +155,8 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
       if (ends) {
         leader?.listener?.end?.({ status: "over" });
         leaders.delete(slug);
-        closed.set(slug, leader?.turn === "over" ? leader.over : Date.now());
-      } else if (leader) Object.assign(leader, { turn: "over", over: Date.now() });
+        closed.set(slug, leader?.turn === "over" ? leader.since : Date.now());
+      } else if (leader) Object.assign(leader, { turn: "over", since: Date.now() });
       else take(slug, session, "over", pid);
     },
     handed: (film, notes) => {
@@ -186,18 +187,24 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     },
     director: (slug) => {
       const leader = leaders.get(slug);
-      if (!leader || !alive(leader.pid)) return "away";
+      if (!leader || !alive(leader.pid)) {
+        return [...waiting].some((one) => one.slug === slug) ? "resting" : "away";
+      }
       if (leader.turn === "on") return "working";
       const { listener } = leader;
       const listens =
         listener && (listener.end !== undefined || Date.now() - listener.asked < ASKS_AGAIN_MS);
       return listens ? "resting" : "away";
     },
-    overSince: (slug) => {
+    turnOf: (slug) => {
       const leader = leaders.get(slug);
-      if (!leader) return closed.get(slug) ?? opened;
-      if (!alive(leader.pid)) return "gone";
-      return leader.turn === "on" ? undefined : leader.over;
+      if (!leader) {
+        const since = closed.get(slug);
+        return since === undefined ? undefined : { turn: "over", since };
+      }
+      if (alive(leader.pid)) return { turn: leader.turn, since: leader.since };
+      leader.gone ??= Date.now();
+      return { turn: "gone", since: leader.gone };
     },
     close: () => {
       for (const timer of underway.values()) clearTimeout(timer);

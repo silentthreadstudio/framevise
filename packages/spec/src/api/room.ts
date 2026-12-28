@@ -11,7 +11,7 @@ import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
 import { FindKind, RoomTable } from "../steps/finds.ts";
 import { MomentOrder } from "../steps/plan.ts";
-import { NoteAt, PlanDraft, Shown } from "../steps/sheet.ts";
+import { LookMix, NoteAt, PlanDraft, Shown } from "../steps/sheet.ts";
 import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
 
 /** The one cross-origin caller the room routes answer: the desktop app's own scheme (T25). */
@@ -34,6 +34,29 @@ export const RoomApprovals = z.strictObject({
 });
 export type RoomApprovals = z.infer<typeof RoomApprovals>;
 
+/**
+ * Who works on a new film that is not finished, or who waits for whom. It is told by the host's hooks
+ * where there are any; else by the framevise commands that arrive, the files that change in the film's
+ * folder and a `framevise wait` that runs.
+ */
+export const RoomWho = z.strictObject({
+  /**
+   * `working`: somebody works on it. `yours`: a step was shown and somebody waits for the answer.
+   * `unheard`: nobody listens, and that is sure: an answer is kept until the chat goes on. `unknown`:
+   * nothing says whether anybody works or listens.
+   */
+  state: z.enum(["working", "yours", "unheard", "unknown"]),
+  /** Since when; of `yours` when the step was shown, of `unknown` the last sign of anybody. */
+  since: z.iso.datetime({ offset: true }),
+  /** Working: who, by the name in the host: `fv-animator`, `fv-director`. Absent where no host tells it. */
+  agent: z.string().min(1).optional(),
+  /** Working: what this helper was asked for, in the few words the Director gave the call. */
+  task: z.string().min(1).optional(),
+  /** Working, where no host tells who: the file of the film that changed last. */
+  file: FilePath.optional(),
+});
+export type RoomWho = z.infer<typeof RoomWho>;
+
 /** A registered film as the room lists it. */
 export const RoomFilmSummary = z.strictObject({
   film: Slug,
@@ -49,7 +72,9 @@ export const RoomFilmSummary = z.strictObject({
   approvals: RoomApprovals,
   /** Present on a film that goes through the six steps: `stage` is then a `StepId` or null. */
   steps: z.literal(true).optional(),
-  /** The team has a step of it and nobody works on it, for sure: it goes on in the chat. */
+  /** On a new film that is not finished. */
+  who: RoomWho.optional(),
+  /** The team has a step of it and nobody works on it, for sure: `who` is `unheard`. */
   away: z.literal(true).optional(),
   /** The film this one is a new version of. */
   after: Slug.optional(),
@@ -375,6 +400,8 @@ export const RoomFilmResponse = z.strictObject({
   /** As in the list. */
   steps: z.literal(true).optional(),
   after: Slug.optional(),
+  /** On a new film that is not finished, as in the list. */
+  who: RoomWho.optional(),
   /** On a new film that is not finished. */
   work: RoomWork.optional(),
   /** On a new film that has its last yes, once its files are there. */
@@ -410,6 +437,8 @@ export const RoomDecideRequest = z.strictObject({
     .optional(),
   /** On the film plan: all its moments as he wants them, where he changed any. */
   moments: MomentOrder.optional(),
+  /** On the look: from which version, by its id, each part comes, where he said so. */
+  mix: LookMix.optional(),
 });
 export type RoomDecideRequest = z.infer<typeof RoomDecideRequest>;
 

@@ -75,6 +75,8 @@ export type HostRow =
   /** The page of a find was read for its own picture, and that is kept, or it has none. */
   | { session: ""; what: "page"; id: string; source: string; preview?: ShownMedia }
   | { session: ""; what: "lost"; id: string }
+  /** The user answered while nobody waited for it; and that the Director has the answer since. */
+  | { session: ""; what: "unheard" | "heard"; at: string }
   | { session: ""; what: "began" };
 
 export interface Journal {

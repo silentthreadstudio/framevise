@@ -3,7 +3,7 @@
 Somebody who gets a job knows only what you write. About ten lines are enough:
 
 1. **The video, in one sentence,** and whom it is for.
-2. **The question** this job answers. One.
+2. **The question** this job answers. One, in the words of `explore.md`: each find repeats it in `question`.
 3. **What it is for:** which moment or decision waits for it.
 4. **What we know already,** so nobody looks for it again.
 5. **Enough when.**

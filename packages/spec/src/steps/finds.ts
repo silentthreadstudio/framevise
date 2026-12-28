@@ -22,6 +22,10 @@ export type FindKind = z.infer<typeof FindKind>;
 /** What he reads in two seconds, in letters: a few words under it, and one line; of a fact the claim. */
 export const FIND_WORDS = { title: 40, fact: 70, line: 60 } as const;
 
+/** The longest question of the team, and the longest answer to it, in letters. */
+export const QUESTION_MAX = 60;
+export const ANSWER_MAX = 90;
+
 export const Find = z.strictObject({
   kind: FindKind,
   /** What the user reads under it; of a fact the fact itself, or its number. */
@@ -45,6 +49,8 @@ export const Find = z.strictObject({
   licence: TextLine.max(200).optional(),
   /** Who of the team found it. */
   who: Slug.optional(),
+  /** The question of the team that it helps to answer: "Which new name?" */
+  question: TextLine.max(QUESTION_MAX).optional(),
   /** The find that it was made or looked for because of. */
   from: Slug.optional(),
   /** Of a song: the seconds the film would use. */
@@ -78,9 +84,21 @@ export const RoomFind = z.strictObject({
 });
 export type RoomFind = z.infer<typeof RoomFind>;
 
+/** A question that the team works on, in the order of `explore.md`; those named by finds alone come last. */
+export const RoomQuestion = z.strictObject({
+  question: TextLine.max(QUESTION_MAX),
+  /** What the team knows so far, in one line. */
+  answer: TextLine.max(ANSWER_MAX).optional(),
+  /** The ids of its finds, in the order of the table. One that is gone is not among them. */
+  finds: z.array(Slug),
+});
+export type RoomQuestion = z.infer<typeof RoomQuestion>;
+
 export const RoomTable = z.strictObject({
   /** What the team looks for: the heading of `explore.md`. */
   look: TextLine.max(200).optional(),
+  /** Absent where nobody wrote one down. A find with none is in no question. */
+  questions: z.array(RoomQuestion).min(1).optional(),
   finds: z.array(RoomFind),
 });
 export type RoomTable = z.infer<typeof RoomTable>;
