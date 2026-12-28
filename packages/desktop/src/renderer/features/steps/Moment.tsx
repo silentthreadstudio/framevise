@@ -4,6 +4,7 @@
  */
 import type { CSSProperties } from "react";
 import { Icon } from "../../shared/ui/index.ts";
+import { BigPlay } from "./BigPlay.tsx";
 import { question } from "./model.ts";
 import { Doubt, type JudgeProps, Side, useShown, Versions } from "./Side.tsx";
 import { TALL } from "./Stage.tsx";
@@ -39,12 +40,13 @@ export function Moment(props: JudgeProps) {
         />
         <Doubt text={sheet.weak} />
       </Side>
-      <section className="watch judged" tabIndex={-1} aria-label="The big moment">
-        <ul
-          className="looks moments"
-          data-tall={ratioOf(items[0]) < TALL ? "" : undefined}
-          style={{ "--ratio": ratioOf(items[0]), "--n": items.length } as CSSProperties}
-        >
+      <section
+        className="watch judged"
+        tabIndex={-1}
+        aria-label="The big moment"
+        style={{ "--ratio": ratioOf(items[0]), "--n": items.length } as CSSProperties}
+      >
+        <ul className="looks moments" data-tall={ratioOf(items[0]) < TALL ? "" : undefined}>
           {items.map((item, i) => (
             <li
               key={item.key}
@@ -52,6 +54,7 @@ export function Moment(props: JudgeProps) {
               data-picked={several && pick === item.key ? "" : undefined}
             >
               {clips.picture(item)}
+              {!several && <BigPlay clips={clips} name="the big moment" />}
               {several && (
                 <>
                   <span className="look-number" aria-hidden="true">

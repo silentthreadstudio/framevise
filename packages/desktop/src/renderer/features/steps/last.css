@@ -3,13 +3,9 @@
  * all the rest, over its one line of time. Built on the two panes of Intent (intent.css).
  */
 .step[data-step] .step-page.two:has(.judge) {
-  --side: 384px;
+  --side: 432px;
   gap: 0;
   padding: 0;
-}
-
-.judge {
-  padding-right: 20px;
 }
 
 .judge .say {
@@ -150,14 +146,36 @@
 /* What is watched */
 
 .judged {
+  /* The bar never lies on it, however many lines he writes. */
+  --clear: max(96px, var(--foot, 0px));
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
+  gap: var(--space-4);
   min-width: 0;
   min-height: 0;
   padding: 20px 20px var(--clear);
   overflow: hidden;
   background: var(--well);
+}
+
+/* Its line of time lies right under it, and what is left of the window under both. */
+.judged:has(.moments) {
+  --width: calc(100vw - var(--side) - 40px);
+  --fits: calc((var(--width) / var(--ratio)) * var(--n) + 20px * (var(--n) - 1));
+  grid-template-rows: minmax(0, var(--fits)) auto;
+  align-content: start;
+}
+
+.judged:has([data-tall]) {
+  --fits: calc((var(--width) - 20px * (var(--n) - 1)) / var(--n) / var(--ratio));
+}
+
+.looks > li > .tag {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  pointer-events: none;
 }
 
 .judged .frame {
@@ -260,7 +278,7 @@
 }
 
 .looks > [data-picked] .frame {
-  outline: 4px solid var(--owner);
+  outline: 3px solid var(--owner);
   outline-offset: 3px;
 }
 
@@ -490,10 +508,10 @@
   grid-column: 2 / -1;
 }
 
-/* What he asked for, at its seconds. */
+/* What he asked for, at its seconds: on the edge of the small pictures, clear of his new notes. */
 .track-dots {
   position: absolute;
-  inset: 6px 0 auto;
+  inset: -7px 0 auto;
   height: 14px;
   pointer-events: none;
 }
@@ -647,49 +665,39 @@
 
 .track {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: end;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-4);
+  min-height: 68px;
+  padding: 0 20px 0 var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--panel);
 }
 
-.judged .track-play {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  margin-bottom: 2px;
-  padding: 0;
-  border-radius: 50%;
-}
-
-.track-play .icon {
-  width: 24px;
-  height: 24px;
-  fill: currentColor;
-}
-
-.track-now {
-  min-width: 4ch;
-  margin-bottom: 19px;
-  font: var(--type-body) / 24px var(--mono);
+.track-now,
+.track-end {
+  font: var(--type-label) / 1.4 var(--mono);
   font-variant-numeric: tabular-nums;
+}
+
+.track-end {
+  color: var(--text-2);
 }
 
 .track-line {
   position: relative;
   min-width: 0;
-  border-radius: var(--radius-small);
 }
 
 .track-line:has(.scrubber:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
+  border-radius: var(--radius-small);
 }
 
 .track .timeline {
   --names: 0px;
-  --lane: 34px;
-  padding-bottom: 14px;
+  --lane: 40px;
   display: flex;
   flex-direction: column;
   background: none;
@@ -717,18 +725,39 @@
   pointer-events: none;
 }
 
+/* His notes lie on the sound, each at its second; round them the line is still taken by the hand. */
 .track .tl-notes {
-  order: -1;
-  height: 30px;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: var(--lane);
+  pointer-events: none;
+}
+
+.track .tl-notes .tl-track {
+  cursor: default;
 }
 
 .track .pin {
-  top: 0;
+  top: calc(50% - 14px);
+  height: 28px;
+  min-height: 0;
+  pointer-events: auto;
+}
+
+.track .badge {
+  min-width: 28px;
+  height: 28px;
+  font: var(--weight-strong) var(--type-label) / 1 var(--font);
+}
+
+.track[data-strip] {
+  padding-block: 10px;
 }
 
 .track .tl-scenes {
   height: 46px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 .track:not([data-strip]) .tl-scenes {
@@ -740,8 +769,8 @@
 }
 
 .track .tl-over {
-  top: 26px;
-  bottom: 12px;
+  top: -2px;
+  bottom: -2px;
 }
 
 .track .playhead {
@@ -757,7 +786,7 @@
 /* Nothing to hear, or not drawn yet: the line is only time. */
 .track[data-silent] .tl-lane .tl-track::before {
   position: absolute;
-  inset: 15px 0;
+  inset: 17px 0;
   border-radius: var(--radius-small);
   background: var(--lit);
   content: "";
@@ -772,12 +801,8 @@
     --side: 320px;
   }
 
-  .judge {
-    padding-right: var(--space-3);
-  }
-
   .judged {
-    padding: 16px 16px var(--clear) var(--space-2);
+    padding: 16px 16px var(--clear);
   }
 
   .versions {
@@ -814,18 +839,12 @@
     white-space: nowrap;
   }
 
-  .judged .track-play {
-    width: 52px;
-    height: 52px;
+  .judged:has(.moments) {
+    --width: calc(100vw - var(--side) - 32px);
   }
 
   .track {
     gap: var(--space-3);
-  }
-
-  .track-now {
-    margin-bottom: 16px;
-    font-size: var(--type-label);
   }
 }
 

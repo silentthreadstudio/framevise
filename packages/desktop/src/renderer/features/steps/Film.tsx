@@ -7,6 +7,7 @@ import type { SheetAsked } from "@framevise/spec";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Icon, Segmented } from "../../shared/ui/index.ts";
 import { clock } from "../../shared/words.ts";
+import { BigPlay } from "./BigPlay.tsx";
 import { Done, PhoneCopy } from "./Done.tsx";
 import { Hear } from "./Moment.tsx";
 import { question } from "./model.ts";
@@ -98,16 +99,18 @@ export function Film(props: JudgeProps) {
         {asked && <Asked of={asked} chosen={chosen} onPlay={play} />}
         <Doubt text={sheet.weak} />
       </Side>
-      <section className="watch judged" tabIndex={-1} aria-label="The film">
+      <section
+        className="watch judged"
+        tabIndex={-1}
+        aria-label="The film"
+        style={{ "--ratio": shape, "--n": Math.max(1, seen.length) } as CSSProperties}
+      >
         <div className="film-room">
-          <ul
-            className="looks moments"
-            data-tall={tall ? "" : undefined}
-            style={{ "--ratio": shape, "--n": Math.max(1, seen.length) } as CSSProperties}
-          >
+          <ul className="looks moments" data-tall={tall ? "" : undefined}>
             {items.map((item) => (
               <li key={item.key} hidden={!inView(item)}>
                 {clips.picture(item)}
+                {view !== "both" && <BigPlay clips={clips} name="the film" />}
                 {view === "both" && (
                   <>
                     <span className="look-number">{item.title}</span>

@@ -8,7 +8,7 @@ import { Timeline } from "../../shared/player/Timeline.tsx";
 import { usePictures } from "../../shared/player/use-pictures.ts";
 import { usePaint, useStanding } from "../../shared/player/use-transport.ts";
 import type { Source } from "../../shared/review/Files.tsx";
-import { Button, Icon } from "../../shared/ui/index.ts";
+import { Play } from "../../shared/ui/index.ts";
 import { clock, words } from "../../shared/words.ts";
 import type { Clips, Item } from "./use-clips.tsx";
 
@@ -38,6 +38,7 @@ export function Track(props: {
     out.dataset.frame = shown === undefined ? "" : String(shown);
     out.textContent = clock(frames > 0 ? wanted / rate : 0);
   });
+  const all = useStanding(group, (p) => p.frames);
   const sound = soundOf(line);
   return (
     <section
@@ -46,16 +47,15 @@ export function Track(props: {
       data-strip={film ? "" : undefined}
       data-silent={sound.lanes?.length ? undefined : ""}
     >
-      <Button
-        variant="light"
+      <Play
         className="track-play"
+        name="the clip"
+        playing={playing}
         title={playing ? "Stop (Space)" : `${plays} (Space)`}
         aria-label={playing ? "Stop" : plays}
         disabled={!ready}
         onClick={() => group.toggle()}
-      >
-        <Icon name={playing ? "pause" : "play"} />
-      </Button>
+      />
       <span ref={now} className="track-now" />
       <div className="track-line">
         <Timeline
@@ -78,6 +78,9 @@ export function Track(props: {
         />
         {props.children}
       </div>
+      <span className="track-end" aria-hidden="true">
+        {all > 0 ? clock(all / rate) : ""}
+      </span>
     </section>
   );
 }
