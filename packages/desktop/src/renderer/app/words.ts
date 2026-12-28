@@ -1,5 +1,5 @@
 /** What the bar says about a film, its approvals and the agent. */
-import type { Job, RoomFilmSummary, StepId } from "@framevise/spec";
+import type { Job, RoomFilmSummary } from "@framevise/spec";
 import type { ConnectionState } from "../shared/engine/index.ts";
 import { stepTitle } from "../shared/words.ts";
 
@@ -12,29 +12,10 @@ export type Status = ConnectionState["status"] | "silent";
 /** The gate's own id in `<film>.<gate>`. */
 const gateOf = (gateId: string) => gateId.slice(gateId.indexOf(".") + 1);
 
-/** What the team does in a step of a new film. */
-const AT_WORK: Record<StepId, string> = {
-  intent: "The Director reads your idea",
-  explore: "The team is looking",
-  plan: "The plan is being drawn",
-  looks: "The looks are being made",
-  moment: "The big moment is being made",
-  cut: "The film is being made",
-};
-
-/** What happens in a new film while nothing waits for him; none while he is asked, or it is done. */
-export function workLine(film: RoomFilmSummary): { words: string; away: boolean } | undefined {
-  if (!film.steps || film.gate || film.stage === null) return undefined;
-  if (film.away) return { words: "Go on in the chat", away: true };
-  return { words: AT_WORK[film.stage as StepId], away: false };
-}
-
 /** The line under a film's title: what the film waits for. */
 export function filmLine(film: RoomFilmSummary): string {
   const { gate, approvals } = film;
   if (gate) return stepTitle(gateOf(gate.gate_id));
-  const work = workLine(film);
-  if (work) return work.words;
   const all = approvals.of > 0 && approvals.done === approvals.of;
   return all ? "All approved" : "Nothing waits for you";
 }

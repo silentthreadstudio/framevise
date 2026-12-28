@@ -65,13 +65,11 @@ describe("the bar's words", () => {
   test("say what the team does, once, and when nobody does it", () => {
     const at = (stage: string, over: Partial<RoomFilmSummary> = {}) =>
       film("kite", 1, { steps: true, stage, ...over }, false);
-    expect(filmLine(at("explore"))).toBe("The team is looking");
-    expect(filmLine(at("plan"))).toBe("The plan is being drawn");
-    expect(filmLine(at("plan", { away: true }))).toBe("Go on in the chat");
-    expect(filmLine(at("cut", rendering(0.4)))).toBe("The film is being made");
     const html = bar([at("cut", rendering(0.4))], "kite.cut");
-    expect(html.match(/<\/span>The film is being made</g)).toHaveLength(1);
+    expect(html).toContain("<strong>At work: the team</strong>");
+    expect(html.match(/>Makes the film</g)).toHaveLength(1);
     expect(html).not.toContain("Rendering");
+    expect(bar([at("plan", { away: true })], "kite.plan")).toContain("Nobody is listening");
   });
 
   test("say how many films wait", () => {
@@ -127,11 +125,13 @@ describe("the bar", () => {
     expect(html.match(/<button/g)).toHaveLength(1);
   });
 
-  test("leads to the steps of a new film that are there, not to the one on screen", () => {
+  test("leads to the steps of a new film that are there, and marks the one on screen", () => {
     const html = bar([film("kite", 3, { steps: true })], "kite.concept");
-    const pressed = [...html.matchAll(/<button type="button" title="([^"]+)"/g)].map(([, t]) => t);
-    expect(pressed).toEqual([GATES[0], GATES[2], GATES[3]].map((id) => approvalName(id as string)));
-    expect(html).toContain('class="given" data-here=""');
+    const pressed = [...html.matchAll(/<button [^>]*title="([^"]+)"/g)].map(([, t]) => t);
+    const there = GATES.slice(0, 4).map((id) => approvalName(id as string));
+    expect(pressed).toEqual(["The kite: all films", ...there]);
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toContain('data-state="given" data-here=""');
   });
 
   test("marks the current approval as the agent's when no gate waits", () => {

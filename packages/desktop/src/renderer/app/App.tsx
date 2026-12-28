@@ -51,7 +51,23 @@ export function App({
   const allFilms = !offline && gateId !== null;
   const next = !offline && nextWaiting(films ?? [], gateId) !== undefined;
   useEffect(() => bridge.setMenu({ allFilms, nextWaiting: next }), [bridge, allFilms, next]);
-  const name = films?.find((f) => f.film === gateId?.split(".")[0])?.title;
+  const slug = gateId?.split(".")[0];
+  /** The film on screen, for its line at the top; the older films have none. */
+  const stepped = gateId !== null && stepOf(gateId) !== undefined ? slug : undefined;
+  const { data: detail, reload: again } = useResource(
+    connection,
+    `bar:${stepped}`,
+    async (client) => (stepped === undefined ? undefined : client.film(stepped)),
+    (event) => event.film === stepped,
+  );
+  useEffect(() => {
+    if (!theirs) return;
+    const timer = setInterval(again, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [theirs, again]);
+  const client = state.status === "looking" ? undefined : state.client;
+  const epoch = state.status === "online" ? state.epoch : 0;
+  const name = films?.find((f) => f.film === slug)?.title;
   useEffect(() => {
     document.title = titleOf(gateId, name);
   }, [gateId, name]);
@@ -78,6 +94,8 @@ export function App({
         status={silent ? "silent" : state.status}
         films={films}
         gateId={gateId}
+        detail={detail}
+        url={(path, round) => stepped && client?.mediaUrl(stepped, path, `${epoch}.${round}`)}
         onFilms={() => route.open(null)}
         onOpen={route.open}
       />

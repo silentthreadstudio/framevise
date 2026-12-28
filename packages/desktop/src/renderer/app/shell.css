@@ -40,7 +40,7 @@
   border-radius: 4px;
   background: var(--owner);
   color: var(--deck);
-  font: 600 11px / 1 var(--mono);
+  font: var(--weight-strong) 11px / 1 var(--mono);
 }
 
 .count[data-none] {
@@ -70,10 +70,6 @@
 .bar-title p:last-child {
   color: var(--text-2);
   font-size: var(--type-label);
-}
-
-.bar-title p[data-work] {
-  color: var(--agent);
 }
 
 /* What is left of the bar is the approvals'; how they are shown goes by how much that is. */
@@ -150,51 +146,6 @@
   background: var(--agent);
 }
 
-/* The step on screen, when it is not the current one. */
-.approvals li.given[data-here] {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.approvals button {
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-/* All of its place in the bar takes the press, its mark too. */
-.approvals button::after {
-  content: "";
-  position: absolute;
-  inset: -9px -1px;
-  border-radius: 6px;
-}
-
-.approvals button:is(:hover, :active, :focus-visible):not(:disabled) {
-  outline: none;
-  background: none;
-  box-shadow: none;
-  color: var(--text);
-}
-
-.approvals button:hover::after {
-  background: var(--lip);
-}
-
-.approvals li:has(button:hover)::before {
-  background: var(--text);
-}
-
-.approvals button:focus-visible::after {
-  outline: 2px solid var(--focus);
-}
-
 .approvals-count {
   display: none;
   flex: none;
@@ -213,21 +164,6 @@
   .approvals li {
     flex: 0 1 18px;
     width: 18px;
-  }
-
-  /* A mark that is pressed is as wide as a finger of the mouse needs. */
-  .approvals:has(button) li {
-    flex-basis: 24px;
-    width: 24px;
-  }
-
-  .approvals button {
-    position: absolute;
-    inset: -9px 0;
-  }
-
-  .approvals button::after {
-    inset: 0;
   }
 
   .approval-name {
@@ -266,24 +202,6 @@
   border-radius: 50%;
 }
 
-.bar-title .dot {
-  display: inline-block;
-  margin: 0 7px 0 1px;
-  background: currentColor;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .bar-title .dot {
-    animation: at-work 1.6s ease-in-out infinite;
-  }
-}
-
-@keyframes at-work {
-  50% {
-    opacity: 0.25;
-  }
-}
-
 .agent[data-tone="agent"] .dot {
   background: currentColor;
   box-shadow: 0 0 8px currentColor;
@@ -314,10 +232,7 @@
   white-space: nowrap;
 }
 
-/*
- * Under 720 px the approvals are "5 of 7" and the agent is its mark, both still read out whole. The
- * steps that can be gone to keep their marks.
- */
+/* Under 720 px the approvals are "5 of 7" and the agent is its mark, both still read out whole. */
 @media (max-width: 719px) {
   .bar {
     gap: var(--space-2);
@@ -329,16 +244,12 @@
     max-width: none;
   }
 
-  .bar-middle:has(button) {
-    flex: 0 0 210px;
-  }
-
-  .bar-middle:not(:has(button)) {
+  .bar-middle {
     flex: none;
     container-type: normal;
   }
 
-  .approvals:not(:has(button)) {
+  .approvals {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -361,6 +272,268 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+
+/*
+ * The line of a film of the six steps: its name, the steps with a picture of what was chosen in each,
+ * and who works. What has less room loses the names first, then the pictures get smaller.
+ */
+.bar[data-steps] {
+  gap: 10px;
+  padding-left: max(20px, env(titlebar-area-x, 0px));
+}
+
+.bar .film-name {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 128px;
+  max-width: 232px;
+  color: var(--text);
+  text-align: left;
+}
+
+.film-name-icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  color: var(--text-2);
+}
+
+.film-name-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* Another film waits for him. */
+.film-name .count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+.film-name-words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.steps-line {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps-line li > * {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 48px;
+  padding: 0 9px 0 6px;
+  border-radius: var(--radius-card);
+  color: var(--text-3);
+  font-size: var(--type-label);
+  white-space: nowrap;
+}
+
+.steps-line button.bare:hover:not([aria-current]) {
+  background: var(--key);
+}
+
+.steps-line button.bare:active:not([aria-current]) {
+  background: var(--key-down);
+}
+
+.steps-line button[aria-current] {
+  cursor: default;
+}
+
+.step-thumb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 58px;
+  height: 33px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--deck);
+}
+
+.step-thumb :is(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.steps-line li[data-state="given"] > * {
+  color: var(--text);
+}
+
+.steps-line li[data-state="now"] {
+  --of: var(--owner);
+}
+
+.steps-line li[data-state="theirs"] {
+  --of: var(--agent);
+}
+
+.steps-line li:is([data-state="now"], [data-state="theirs"]) > * {
+  color: var(--of);
+  font-weight: var(--weight-strong);
+}
+
+.steps-line li:is([data-state="now"], [data-state="theirs"]) .step-thumb {
+  box-shadow: inset 0 0 0 2px var(--of);
+}
+
+/* The one he looks at, where it is not the one that is open. */
+.steps-line li[data-state="given"][data-here] > * {
+  background: var(--lit);
+  font-weight: var(--weight-strong);
+}
+
+/* One width, so that nothing moves when somebody else works. */
+.who {
+  display: grid;
+  flex: 0 1 236px;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  min-width: 170px;
+  margin-left: auto;
+  color: var(--of);
+  font-size: var(--type-label);
+  line-height: 1.4;
+  white-space: nowrap;
+  --of: var(--text);
+}
+
+.who[data-state="yours"] {
+  --of: var(--owner);
+}
+
+.who[data-state="working"] {
+  --of: var(--agent);
+}
+
+.who-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--of);
+}
+
+.who:is([data-state="unheard"], [data-state="unknown"], [data-state="done"]) .who-dot {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--of);
+}
+
+.who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who-line {
+  display: flex;
+  grid-column: 2;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+/* A long task is cut; how long it takes is always read whole. */
+.who-line > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.who-line > span:last-child:not(:first-child) {
+  flex: none;
+  white-space: pre;
+}
+
+@media (max-width: 1360px) {
+  .steps-line li:not([data-here], [data-state="now"], [data-state="theirs"]) .step-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .steps-line li > * {
+    padding-right: 6px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .bar .film-name {
+    min-width: 0;
+    max-width: 128px;
+  }
+
+  .step-thumb {
+    width: 48px;
+    height: 28px;
+  }
+
+  .steps-line {
+    gap: 0;
+  }
+}
+
+/* A phone's width: the pictures and the dot; the rest is still read out. */
+@media (max-width: 860px) {
+  .film-name-words,
+  .steps-line li:not([data-here]) .step-name,
+  .who > :not(.who-dot) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .who {
+    flex: none;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  .steps-line .step-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .steps-line {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .steps-line li {
+    flex: 0 1 60px;
+    min-width: 0;
+  }
+
+  .steps-line li > * {
+    padding: 0 2px;
+  }
+
+  .step-thumb {
+    width: 100%;
   }
 }
 
