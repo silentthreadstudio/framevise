@@ -17,6 +17,21 @@ What you write yourself is words: the intent, the ways to tell it, the plan, the
 
 One line first: `Video: <name>`. Then about ten lines: the video in one sentence, the one thing to make, what people should feel, what is approved, what the user refused and why, when it is enough. (More in `fv-explore`, the brief.)
 
+**Name the skills the job needs,** in a line of its own: `Open: fv-svg and its page on letters`. A maker knows its own craft and not that somebody has already solved this. The line belongs in every message to the art director and the animator, also when you send something back.
+
+| The job | Open |
+|---|---|
+| Letters or a logo turn into something, shapes that change, lines that draw themselves | `fv-svg`, its page on letters |
+| Words that are read or that act | `fv-type` |
+| Hundreds of small things, liquid, particles | `fv-canvas` |
+| Real depth, light, material | `fv-3d`, `fv-material` |
+| Drawn by hand | `fv-drawn` |
+| A screen, a cursor, an app | `fv-interface` |
+| Something with eyes or a will | `fv-character` |
+| Numbers, charts, maps | `fv-data` |
+| Photos | `fv-photo` |
+| Nobody knows if it can be done | `fv-trial` |
+
 Say what it is for, **never how it should look or move**, and never "like this video". Whoever makes it brings the how, and should surprise you.
 
 - For the look, the character and the big moment, ask two makers, or one maker twice, for **two different answers.** They do not see each other's work. Both go to the user.

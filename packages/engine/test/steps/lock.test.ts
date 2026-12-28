@@ -308,6 +308,20 @@ describe("the host's question", () => {
     assert.match(await r.host.go("fv-scout"), /fv-scout has no work in Film Plan/);
   });
 
+  test("sends who draws only with the skills the job needs, also in a later message", async () => {
+    await r.begin();
+    await r.host.opened("fv-intent");
+    const input = { subagent_type: "fv-art-director", description: "Three pictures" };
+    const say = (prompt: string) => r.host.may("Agent", { ...input, prompt }, { call: "t1" });
+    assert.match(await say("Video: lio\nDraw it."), /which skills this job needs/);
+    assert.equal(await say("Video: lio\nOpen: fv-svg and its page on letters\nDraw it."), "");
+    const event = { session: "s1", who: "main" as const, cwd: r.dir };
+    await r.client.host({ ...event, kind: "called", call: "t1", started: "h1", ended: false });
+    const again = (message: string) => r.host.may("SendMessage", { to: "h1", message });
+    assert.match(await again("Video: lio\nOnce more."), /which skills this job needs/);
+    assert.equal(await again("Video: lio\nOpen: nothing new\nOnce more."), "");
+  });
+
   test("lets the animator work once the look is open, and the film cannot be shown yet", async () => {
     await r.begin();
     for (const step of ["intent", "explore", "plan"] as const) await r.through(step);

@@ -170,7 +170,7 @@ test("while Intent waits, only what it names is made, and only for that a helper
       }),
     );
   const send = (prompt: string, agent = "fv-art-director") =>
-    r.host.may("Agent", { subagent_type: agent, prompt: `Video: lio\n${prompt}` });
+    r.host.may("Agent", { subagent_type: agent, prompt: `Video: lio\nOpen: fv-drawn\n${prompt}` });
   r.put("tried/Beginning.png", png());
   await r.show("intent", clear);
   // Past the lock, the next thing in its way is the page that nobody wrote.

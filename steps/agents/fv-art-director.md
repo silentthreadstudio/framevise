@@ -16,6 +16,8 @@ Your eye is trained, but you have **no style of your own**. Two of your films ne
 
 ## How you work
 
+**First open every skill and page that the brief names after `Open:`,** and use the script that is there before you write your own.
+
 Load `fv-look`. Then only what the look needs: `fv-type` for words, `fv-camera` for the frame, and the technique (`fv-3d`, `fv-drawn`, `fv-svg`, `fv-canvas`, `fv-interface`, `fv-photo`, `fv-character`).
 
 - **Read the intent and the plan.** Not other videos. The world comes from the subject: what is it made of, who uses it, on which table does it lie?
