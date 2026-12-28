@@ -5,7 +5,7 @@
  * the step was shown: the order of the journal says so, and no clock.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type Decision,
@@ -100,6 +100,8 @@ export interface StepsFilm {
   draft(): Promise<PlanDraft | undefined>;
   /** The `seq` after which the current step began: the yes before it. */
   beganAt(): number;
+  /** When the open step was shown last, in milliseconds; undefined where nothing tells it. */
+  shownAt(): number | undefined;
 }
 
 export interface StepsFilmOptions {
@@ -362,7 +364,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const before = journal.decisions(slug).length;
     const copy = await copyShown(dir, step, rounds(step).length + 1, sheet, { brought });
     if (journal.decisions(slug).length !== before) throw answeredMeanwhile(step);
-    return copy;
+    return { ...copy, shown: { ...copy.shown, at: new Date().toISOString() } };
   };
 
   const show: StepsFilm["show"] = (step) =>
@@ -1099,6 +1101,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return journal.host(slug).find((r) => r.row.what === "began")?.seq ?? 0;
   };
 
+  const shownAt = (): number | undefined => {
+    const step = current()?.step;
+    const at = step && lastShown(step)?.shown.at;
+    if (at) return Date.parse(at);
+    // An earlier framevise did not write it down; its sheet was written just before.
+    return lstatSync(join(dir, `show/${step}.json`), { throwIfNoEntry: false })?.mtimeMs;
+  };
+
   const { table } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
@@ -1110,7 +1120,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, draft, beganAt },
+      ...{ toMake, fill, table, draft, beganAt, shownAt },
     },
     process,
   };

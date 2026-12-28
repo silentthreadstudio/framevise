@@ -135,7 +135,11 @@ async function respond(
         else controller.enqueue(new Uint8Array(next.value));
       },
     });
-    const init = { method, headers, ...(unread ? { body, duplex: "half" } : {}) };
+    const left = new AbortController();
+    // Bun's own request says so too.
+    res.once("close", () => !res.writableEnded && left.abort());
+    const { signal } = left;
+    const init = { method, headers, signal, ...(unread ? { body, duplex: "half" } : {}) };
     let response: Response;
     try {
       response = await handler(new Request(url, init as RequestInit));

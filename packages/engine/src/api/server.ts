@@ -52,6 +52,7 @@ import { parseRecord, RefusalError } from "../process/index.ts";
 import type { Host } from "../steps/host.ts";
 import type { Making } from "../steps/making.ts";
 import type { Team } from "../steps/team.ts";
+import type { Who } from "../steps/who.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
 import { createMakers } from "./clip.ts";
@@ -88,16 +89,21 @@ export interface ApiOptions {
   host?: Host;
   /** Hands the user's notes to a Director whose host does not bring them. */
   team?: Team;
+  /** Hears of the commands, which show that somebody works where no host tells it. */
+  who?: Who;
   /** New films go through the order before the six steps (`NewFilmOptions`). */
   earlierFilms?: boolean | undefined;
 }
+
+/** Routes of the Director alone: whoever runs one knows the last answer. */
+const DIRECTORS = new Set(["next", "steps/show", "steps/yes", "steps/change"]);
 
 /** Told with a step at work, to a Director whose host brings no notes. */
 const NOTES_BY_HAND =
   "The user can write to you in the app while you work. Here it does not come by itself: keep framevise wait --notes running in the background, and start it again each time it ends.";
 
 export function createApi(options: ApiOptions): Handler {
-  const { info, journal, films, work, voice, making, home, page, log, host, team } = options;
+  const { info, journal, films, work, voice, making, home, page, log, host, team, who } = options;
   const { earlierFilms } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
@@ -119,7 +125,8 @@ export function createApi(options: ApiOptions): Handler {
     const { link, url } = places(gateId);
     return film.steps ? { link } : { link, url };
   };
-  const routes: Record<string, (body: unknown) => unknown> = {
+  /** `left` is aborted once the command that asks has ended without its answer. */
+  const routes: Record<string, (body: unknown, left: AbortSignal) => unknown> = {
     next: async (body) => {
       const { film } = parseRecord(NextRequest, body, "request");
       const { slug, steps, process } = films.byDir(film);
@@ -205,11 +212,25 @@ export function createApi(options: ApiOptions): Handler {
       const { film, step, words } = parseRecord(StepChangeRequest, body, "request");
       return stepsOf(film).change(step, words);
     },
-    "steps/wait": async (body) => {
+    "steps/wait": async (body, left) => {
       const { film, maxMs, notes } = parseRecord(StepWaitRequest, body, "request");
       const steps = stepsOf(film);
-      if (!notes) return steps.wait(maxMs);
       const { slug } = films.byDir(film);
+      if (!notes) {
+        const ends = who?.waits(slug) ?? (() => {});
+        left.addEventListener("abort", ends);
+        try {
+          const answer = await steps.wait(maxMs);
+          if (answer.status === "answered" && !left.aborted) {
+            who?.heard(slug);
+            who?.came(slug);
+          }
+          return answer;
+        } finally {
+          left.removeEventListener("abort", ends);
+          ends();
+        }
+      }
       if (!team || team.brought(slug)) {
         throw new RefusalError({
           error: "bad_request",
@@ -315,6 +336,23 @@ export function createApi(options: ApiOptions): Handler {
     };
   }
 
+  /**
+   * A command for a new film is a sign of its team, and those of the Director tell or follow the
+   * answer. A wait only listens, and asks again by itself.
+   */
+  const seen = (name: string, body: unknown) => {
+    const { film } = (body ?? {}) as { film?: unknown };
+    if (!who || name === "steps/wait" || typeof film !== "string") return;
+    try {
+      const { slug, steps } = films.byDir(film);
+      if (!steps) return;
+      if (DIRECTORS.has(name)) who.heard(slug);
+      who.came(slug);
+    } catch {
+      // The route says what is wrong with the film.
+    }
+  };
+
   return async (request) => {
     const path = new URL(request.url).pathname;
     try {
@@ -331,7 +369,8 @@ export function createApi(options: ApiOptions): Handler {
       } catch {
         return json(400, { error: "bad_request", message: "the body is not JSON" });
       }
-      return json(200, (await route(body)) ?? null);
+      seen(name, body);
+      return json(200, (await route(body, request.signal)) ?? null);
     } catch (e) {
       if (e instanceof RefusalError) return json(refusalStatus(e.body), e.body);
       log(`${request.method} ${path} failed: ${e instanceof Error ? (e.stack ?? e.message) : e}`);
