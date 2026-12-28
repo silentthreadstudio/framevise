@@ -22,6 +22,7 @@ import { fileTitle } from "../../shared/words.ts";
 import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { Ask } from "./Ask.tsx";
 import { type Files, fileOf } from "./files.ts";
+import { useLookedBack } from "./LookedBack.tsx";
 import { areWays, askedFor, pickOf, question, spotOf } from "./model.ts";
 import { changeKey, Rows } from "./Rows.tsx";
 import { Said } from "./Said.tsx";
@@ -55,6 +56,7 @@ export function Intent(
   const there = (path: string) => files.media.some((one) => one.path === path);
   const failed = [...loads.values()].some((load) => load !== "ready" && load !== "unchecked");
   const heading = useHeading(round);
+  const back = useLookedBack();
   const [open, setOpen] = useState<number>();
 
   const { answers = [], rows = [], pictures = [] } = sheet;
@@ -86,7 +88,7 @@ export function Intent(
       <div className="pane">
         <SkipToAnswer />
         <Told stale={props.stale} failed={failed} onRetry={props.onRetry} online={online} />
-        {decision && (
+        {decision && !back && (
           <Said
             decision={decision}
             picked={picked?.title}
@@ -98,14 +100,17 @@ export function Intent(
         )}
         {asked && <Asked asked={asked} notes={of((round ?? 1) - 1)} sheet={sheet} />}
         {ways && !asked && !decision && <Idea text={detail.work?.idea} />}
-        <h1 ref={heading} tabIndex={-1} dir="auto">
-          {ways ? question(step, sheet) : (sheet.title ?? question(step, { say: "" }))}
-        </h1>
+        {back ?? (
+          <h1 ref={heading} tabIndex={-1} dir="auto">
+            {ways ? question(step, sheet) : (sheet.title ?? question(step, { say: "" }))}
+          </h1>
+        )}
         {ways && large?.line && (
           <p className="way-line" role="status" dir="auto">
             {large.line}
           </p>
         )}
+        {back && <h2 className="pane-name">You said yes to this</h2>}
         <Say key={round} text={sheet.say} />
         {sheet.weak && (
           <p className="weak" dir="auto">

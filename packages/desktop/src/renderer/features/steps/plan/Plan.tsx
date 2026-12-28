@@ -26,6 +26,7 @@ import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Arou
 import { Ask } from "../Ask.tsx";
 import { useWave } from "../explore/media.ts";
 import { Asked, ratioOf, SkipToAnswer } from "../Intent.tsx";
+import { useLookedBack } from "../LookedBack.tsx";
 import { askedFor, spotOf } from "../model.ts";
 import { Rows } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
@@ -108,6 +109,7 @@ export function Plan(
   );
 
   const heading = useHeading(round);
+  const looked = useLookedBack();
   const about = (tile: Tile | undefined, time?: number): About | undefined =>
     !tile || tile.at === undefined
       ? undefined
@@ -253,7 +255,7 @@ export function Plan(
           />
         ) : (
           <>
-            {decision && (
+            {decision && !looked && (
               <Said
                 decision={decision}
                 picked={answers.find(({ id }) => id === decision.pick)?.title}
@@ -264,14 +266,16 @@ export function Plan(
               </Said>
             )}
             {asked && <Asked asked={asked} notes={of((round ?? 1) - 1)} sheet={sheet} />}
-            <h1
-              ref={heading}
-              tabIndex={-1}
-              dir="auto"
-              data-long={sheet.say.length > HEADLINE ? "" : undefined}
-            >
-              {sheet.say}
-            </h1>
+            {looked ?? (
+              <h1
+                ref={heading}
+                tabIndex={-1}
+                dir="auto"
+                data-long={sheet.say.length > HEADLINE ? "" : undefined}
+              >
+                {sheet.say}
+              </h1>
+            )}
             {!last || writing ? (
               <p className="at-work" role="status" data-away={away ? "" : undefined}>
                 {atWork(moments.length, drawn, away)}

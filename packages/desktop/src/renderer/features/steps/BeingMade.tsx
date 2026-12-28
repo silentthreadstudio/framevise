@@ -7,10 +7,9 @@ import type { RoomWork } from "@framevise/spec";
 import type { CSSProperties } from "react";
 import type { Source } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
-import { Button, Icon } from "../../shared/ui/index.ts";
+import { Button, Icon, Tag } from "../../shared/ui/index.ts";
 import { type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
-import { AtWork } from "./AtWork.tsx";
-import { atWork } from "./explore/things.ts";
+import { BigPlay } from "./BigPlay.tsx";
 import { filmItem } from "./Film.tsx";
 import { SkipToAnswer } from "./Intent.tsx";
 import { spotOf } from "./model.ts";
@@ -55,7 +54,6 @@ export function BeingMade(props: StepViewProps & { pen: Pen }) {
           {idle ? "Nobody works on your film now" : "Your film is being made"}
         </h1>
         <Progress of={work?.making} idle={idle} />
-        {!idle && atWork(work?.helpers).length > 0 && <AtWork work={work} />}
         {!idle && <h2>Until then</h2>}
         <Button className="judge-go" onClick={() => onOpen(null)}>
           <Icon name="films" />
@@ -73,15 +71,23 @@ export function BeingMade(props: StepViewProps & { pen: Pen }) {
         <YourNotes />
       </div>
       {seen && (
-        <section className="watch judged" tabIndex={-1} aria-label={seen.title}>
-          <ul
-            className="looks moments"
-            data-tall={shape < TALL ? "" : undefined}
-            style={{ "--ratio": shape, "--n": 1 } as CSSProperties}
-          >
+        <section
+          className="watch judged"
+          tabIndex={-1}
+          aria-label={seen.title}
+          style={{ "--ratio": shape, "--n": 1 } as CSSProperties}
+        >
+          <ul className="looks moments" data-tall={shape < TALL ? "" : undefined}>
             <li>
               {clips.picture(seen)}
-              <span className="look-number">{last ? seen.title : "The big moment"}</span>
+              {last ? (
+                <Tag>{seen.title}</Tag>
+              ) : (
+                <Tag tone="owner" icon="done">
+                  The big moment you chose
+                </Tag>
+              )}
+              <BigPlay clips={clips} name={last ? "the film" : "the big moment"} />
             </li>
           </ul>
           <Track clips={clips} source={source} item={seen} plays="Play" film={Boolean(last)} />

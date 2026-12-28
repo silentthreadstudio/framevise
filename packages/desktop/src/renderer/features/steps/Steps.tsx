@@ -21,7 +21,7 @@ import { formatName, words } from "../../shared/words.ts";
 import { Before, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
 import { BeingMade } from "./BeingMade.tsx";
 import { Choices } from "./Choices.tsx";
-import { Coming } from "./Coming.tsx";
+import { Coming, stays } from "./Coming.tsx";
 import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
@@ -29,11 +29,13 @@ import { Film } from "./Film.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
 import { Look } from "./Look.tsx";
+import { BackBar, LookedBack, LookedBackSlot, useLookedBack } from "./LookedBack.tsx";
 import { Moment } from "./Moment.tsx";
 import {
   answered,
   askedFor,
   asksNow,
+  backTo,
   isPaned,
   isWatched,
   misses,
@@ -143,10 +145,16 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
 
 export function StepView(props: StepViewProps) {
   const { gateId, step, title, client, online, version, onOpen, onRetry } = props;
-  const { detail, draft, update, pen, bar } = usePen({
-    ...{ gateId, client, onRetry },
-    detail: props.detail,
-  });
+  const held = usePen({ ...{ gateId, client, onRetry }, detail: props.detail });
+  const { detail, draft, update } = held;
+  const leads = backTo(props.detail, step);
+  // The step he has just said yes to is left by itself, and is not looked back at before that.
+  const [came] = useState(leads);
+  const back = came && leads;
+  const bar = back ? undefined : held.bar;
+  const pen: Pen = back
+    ? { ...held.pen, write: undefined, marks: [], numbers: new Map(), open: undefined }
+    : held.pen;
   useOnward({ gateId, step, detail: props.detail, writing: bar?.open === true, onOpen });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
@@ -156,12 +164,18 @@ export function StepView(props: StepViewProps) {
   const open = detail.stage === step;
   /** The film is not yet shown, or was sent back. */
   const making = step === "cut" && open && (!sheet || row?.gate.status === "decided");
-  /** The looks and the big moment, before there is one to see. */
-  const coming = (step === "looks" || step === "moment") && open && !here;
+  /** The next thing before there is one to see: what he chose last stays. */
+  const coming =
+    open &&
+    !here &&
+    (step === "looks" ||
+      step === "moment" ||
+      (step === "plan" && !detail.draft && stays(detail, step) !== undefined));
   const table = step === "explore" && (here ? open || Boolean(sheet?.answers) : open);
   /** The film in moments; a plan of an earlier framevise is a page, and is read as one. */
   const plan =
     step === "plan" &&
+    !coming &&
     (sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
   const two =
     table ||
@@ -227,7 +241,7 @@ export function StepView(props: StepViewProps) {
       ) : making ? (
         <BeingMade {...props} detail={detail} pen={pen} />
       ) : coming ? (
-        <Coming {...props} detail={detail} />
+        <Coming {...props} detail={detail} pen={pen} />
       ) : two ? (
         here && Judged ? (
           <Judged
@@ -254,6 +268,7 @@ export function StepView(props: StepViewProps) {
         </Waiting>
       )}
       <div className="step-foot" ref={foot}>
+        {back && <BackBar to={back} onBack={() => onOpen(`${detail.film}.${back}`)} />}
         {bar && (
           <NoteBar
             bar={bar}
@@ -272,9 +287,11 @@ export function StepView(props: StepViewProps) {
     </div>
   );
   return (
-    <NotesSlot value={bar && <NotesList {...{ bar, detail, client }} revision={version} />}>
-      {page}
-    </NotesSlot>
+    <LookedBackSlot value={back && <LookedBack step={step} detail={detail} />}>
+      <NotesSlot value={bar && <NotesList {...{ bar, detail, client }} revision={version} />}>
+        {page}
+      </NotesSlot>
+    </LookedBackSlot>
   );
 }
 
@@ -306,6 +323,7 @@ function Step(
   const round = shown?.round;
   // A new version of the step: its question is where reading starts again.
   const heading = useHeading(round);
+  const back = useLookedBack();
 
   const mine = detail.notes.filter(({ where, to }) => where.at?.step === step && to !== "team");
   /** Those of the round on screen; a note that names no round is of the last one. */
@@ -336,10 +354,12 @@ function Step(
       <Told stale={props.stale} failed={failed} onRetry={onRetry} online={online} />
       <header className="step-head">
         {round !== undefined && round > 1 && <p className="step-round">Round {round}</p>}
-        <h1 ref={heading} tabIndex={-1} dir="auto">
-          {shown ? question(step, sheet) : decision ? answered(decision) : STEP_NAMES[step]}
-        </h1>
-        {decision && (
+        {back ?? (
+          <h1 ref={heading} tabIndex={-1} dir="auto">
+            {shown ? question(step, sheet) : decision ? answered(decision) : STEP_NAMES[step]}
+          </h1>
+        )}
+        {decision && !back && (
           <Said decision={decision} picked={picked} notes={now} place={(note) => place(note.where)}>
             <Onward {...props} sheet={sheet} verdict={decision.verdict} />
           </Said>

@@ -11,6 +11,7 @@ import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "./Around.tsx";
 import type { Files } from "./files.ts";
 import { Asked, SkipToAnswer } from "./Intent.tsx";
+import { useLookedBack } from "./LookedBack.tsx";
 import { askedFor, pickOf, spotOf } from "./model.ts";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
@@ -73,13 +74,14 @@ export function Side(props: {
   const { sheet, round, decision, picked, notes, asked } = of;
   const { online } = page;
   const title = useHeading(round);
+  const back = useLookedBack();
   const inRound = (at: number): Note[] =>
     notes.filter(({ where }) => (where.at?.round ?? round) === at);
   return (
     <div className="pane judge">
       <SkipToAnswer />
       <Told stale={page.stale} failed={of.failed} onRetry={page.onRetry} online={online} />
-      {decision && props.said !== false && (
+      {decision && !back && props.said !== false && (
         <Said
           decision={decision}
           picked={picked}
@@ -89,7 +91,7 @@ export function Side(props: {
           <Onward {...page} sheet={sheet} verdict={decision.verdict} />
         </Said>
       )}
-      {instead ?? (
+      {instead ?? back ?? (
         <>
           {asked && props.asks !== false && (
             <Asked asked={asked} notes={inRound(round - 1)} sheet={sheet} />

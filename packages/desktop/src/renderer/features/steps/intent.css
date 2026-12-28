@@ -16,7 +16,7 @@
 }
 
 .step-page.two {
-  --side: 464px;
+  --side: 432px;
   --lead: var(--type-title);
   --row: 48px;
   --tag: color-mix(in srgb, var(--deck) 88%, transparent);
@@ -37,7 +37,7 @@
   flex-direction: column;
   min-width: 0;
   /* The scrollbar has its own room, so that nothing moves when a row opens. */
-  padding: 28px 16px calc(var(--clear) + var(--space-4)) 28px;
+  padding: 28px 10px calc(var(--clear) + var(--space-4)) 24px;
   overflow-y: auto;
   scrollbar-gutter: stable;
   font-size: var(--type-body);
@@ -48,8 +48,33 @@
   flex: none;
 }
 
+/* What a few lines under it are, said quietly. */
+.pane .pane-name {
+  margin: 28px 0 var(--space-2);
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+}
+
 .pane p {
   max-width: 44ch;
+}
+
+.pane h1 + p {
+  margin-top: 10px;
+}
+
+/* Its ring keeps inside the edges of the words. */
+.pane .line[data-chosen] {
+  margin: 6px 6px 0;
+}
+
+.pane .line[data-chosen] + :not(.you-wrote) {
+  margin-top: 28px;
+}
+
+.you-wrote p + p {
+  margin-top: var(--space-2);
 }
 
 .pane h1 {
@@ -514,7 +539,7 @@
   visibility: visible;
 }
 
-.sight-one > p {
+.sight .sight-one > p {
   display: grid;
   place-items: center;
   width: calc(100% - 24px);

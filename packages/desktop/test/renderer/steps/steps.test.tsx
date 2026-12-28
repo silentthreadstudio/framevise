@@ -189,13 +189,17 @@ describe("a step on screen", () => {
   });
 
   test("what was sent stays, with where it was said and who understood what", () => {
-    expect(read(page("plan.intent"))).toContain("You said yes in the app");
-    expect(read(page("plan.intent"))).toContain("You picked: The dough");
+    // A step the film has left is looked back at: what he chose, his words, and the way on.
+    const back = read(page("plan.intent"));
+    expect(back).toContain("You look back at Intent");
+    expect(back).toContain("You chose The dough Your pick");
+    expect(back).toContain("You wrote “The dough. But let the baker have the last word.”");
+    expect(back).toContain("Nothing changes here Back to Film Plan");
+    expect(page("plan.intent")).not.toContain("bar-write");
     const chat = read(page("plan.explore"));
-    expect(chat).toContain("You said yes in the chat");
-    expect(chat).toContain("The Director understood: The clock with no hands");
+    expect(chat).toContain("You chose The clock with no hands Your pick");
     expect(chat).toContain("yeah the clock one, that&#x27;s it");
-    expect(read(page("again.intent"))).toContain("You brought this along");
+    expect(read(page("again.intent"))).toContain("You brought it");
     const asked = read(page("asked.plan"));
     expect(asked).toContain("You asked for a change in the app");
     // The page of the plan, which names its rows, comes a moment later.
@@ -533,7 +537,7 @@ describe("what is watched", () => {
     expect(html).not.toContain("The Director is not sure");
   });
 
-  test("before there is a look he sees the big moment of his plan, and who makes which", () => {
+  test("before there is a look he sees the big moment of his plan", () => {
     const wait = (step: StepId, more: object = {}, moments = true) => {
       const detail = watched(step, { say: "" });
       detail.gates.pop();
@@ -544,6 +548,8 @@ describe("what is watched", () => {
         decision: { verdict: "approve", at: "2026-12-20T19:42:10.000Z", options: [] },
       };
       const one = { seconds: 3, see: "It lands.", file: "shown/plan/1/p.svg" };
+      plan.submission.shown.media = [{ path: one.file, w: 160, h: 90 }];
+      plan.submission.files = [{ path: one.file, kind: "image", bytes: 9 }];
       plan.submission.shown.sheet = moments
         ? {
             say: "x",
@@ -559,17 +565,16 @@ describe("what is watched", () => {
     const since = "2026-12-20T19:42:10.000Z";
     const maker = { agent: "fv-animator", task: "Look one: cut paper", since, state: "working" };
     const html = wait("looks", { helpers: [maker, { ...maker, task: "Old", state: "back" }] });
-    expect(read(html)).toContain("The looks come here");
-    expect(read(html)).toContain(
-      "At work now The animator Look one: cut paper The big moment: Dry",
-    );
+    // What he chose stays; who makes the next thing is said at the top.
+    expect(read(html)).toContain("Your plan stays. Now it gets its look.");
+    expect(read(html)).toContain("The big moment of your plan");
     expect(html).toContain("p.svg");
     expect(read(html)).not.toContain("Old");
     expect(read(html)).not.toMatch(/\b(beat|gate|stage|submission)\b/i);
-    expect(read(wait("moment"))).toContain("The big moment comes here");
+    expect(read(wait("moment"))).toContain("Now it gets its big moment.");
     // A plan he brought has no sketch: nothing is made up for it.
     const bare = wait("looks", { director: "away", away: true }, false);
-    expect(read(bare)).toContain("Nobody works on it now. Go on in the chat.");
+    expect(read(bare)).toContain("Nobody is listening now. Write “go on” in the chat");
     expect(bare).not.toContain("<img");
   });
 
@@ -608,7 +613,6 @@ describe("what is watched", () => {
     const helper = { agent: "fv-animator", task: "Second 7 again", since, state: "working" };
     const again = making({ director: "away", helpers: [helper] });
     expect(again).toContain("Your film is being made");
-    expect(again).toContain("At work now The animator Second 7 again");
     const nobody = making({ director: "resting", away: true });
     expect(nobody).toContain("Nobody works on your film now Go on in the chat.");
   });

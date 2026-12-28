@@ -11,6 +11,7 @@ import { Button, Icon } from "../../../shared/ui/index.ts";
 import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
 import type { Files } from "../files.ts";
 import { Quote, SkipToAnswer } from "../Intent.tsx";
+import { useLookedBack } from "../LookedBack.tsx";
 import { askedFor, placeOf, question } from "../model.ts";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
@@ -171,6 +172,7 @@ export function Explore(props: ExploreProps) {
         : undefined;
 
   const heading = useHeading(round);
+  const looked = useLookedBack();
   /** Grows out of its place on the table, or goes back into it. */
   const over = (id: string, change: () => void, done?: () => void) => {
     const face = () =>
@@ -262,7 +264,7 @@ export function Explore(props: ExploreProps) {
         <>
           <div className="pane">
             {above}
-            {decision && (
+            {decision && !looked && (
               <Said decision={decision} picked={picked?.title} notes={mine} place={place}>
                 <Onward {...props} sheet={sheet} verdict={decision.verdict} />
               </Said>
@@ -272,14 +274,18 @@ export function Explore(props: ExploreProps) {
                 <p dir="auto">{asked.note}</p>
               </Quote>
             )}
-            <h1 ref={heading} tabIndex={-1} dir="auto">
-              {question(step, sheet)}
-            </h1>
-            <Say key={round} text={sheet.say} />
-            {sheet.weak && (
-              <p className="weak" dir="auto">
-                <strong>The Director is not sure:</strong> {sheet.weak}
-              </p>
+            {looked ?? (
+              <>
+                <h1 ref={heading} tabIndex={-1} dir="auto">
+                  {question(step, sheet)}
+                </h1>
+                <Say key={round} text={sheet.say} />
+                {sheet.weak && (
+                  <p className="weak" dir="auto">
+                    <strong>The Director is not sure:</strong> {sheet.weak}
+                  </p>
+                )}
+              </>
             )}
             {lies && (
               <Button className="side-back" onClick={() => onAside(round)}>
