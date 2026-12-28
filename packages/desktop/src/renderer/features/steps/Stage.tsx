@@ -167,6 +167,7 @@ export function Stage(props: {
                 {i < known && (
                   <button
                     type="button"
+                    className="bare"
                     aria-current={i === now ? "true" : undefined}
                     onClick={() => setChosen(i)}
                   >

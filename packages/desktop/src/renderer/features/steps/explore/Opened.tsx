@@ -248,7 +248,7 @@ function Other(props: { thing: Thing; source: Source; sample: string; onOpen(): 
 }
 
 const OpenKey = ({ thing, onOpen }: { thing: Thing; onOpen(): void }) => (
-  <button type="button" className="thing-open" onClick={onOpen}>
+  <button type="button" className="bare thing-open" onClick={onOpen}>
     <span dir="auto">{thing.title}</span>
   </button>
 );

@@ -162,7 +162,7 @@ export function Rows(props: {
               {update && (
                 <button
                   type="button"
-                  className="trait-key"
+                  className="bare trait-key"
                   aria-expanded={isOpen}
                   aria-label={`${isOpen ? "Close" : "Change"} ${says}`}
                   onClick={() => (isOpen ? shut.current() : onOpen(at))}
@@ -173,7 +173,7 @@ export function Rows(props: {
               {update && mine !== undefined && !isOpen && (
                 <button
                   type="button"
-                  className="trait-undo"
+                  className="bare trait-undo"
                   aria-label={`Undo: ${name} is ${value} again`}
                   onClick={() => {
                     take(at, row, value);
@@ -250,7 +250,14 @@ function Value(props: {
     <div className="value" data-now={now ? "" : undefined} data-sound={url ? "" : undefined}>
       {url && <PlayKey url={url} name={`${name}: ${one.value}`} wave />}
       {one.format && <Icon name={SHAPES[one.format]} />}
-      <button ref={button} type="button" aria-pressed={now} dir="auto" onClick={onTake}>
+      <button
+        ref={button}
+        type="button"
+        className="bare"
+        aria-pressed={now}
+        dir="auto"
+        onClick={onTake}
+      >
         {one.value}
       </button>
       {now && <Icon name="done" />}

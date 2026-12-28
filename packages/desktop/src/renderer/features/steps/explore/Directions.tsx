@@ -109,7 +109,7 @@ export function Directions(props: {
               <button
                 type="button"
                 id={pickId(id)}
-                className="to-be"
+                className="bare to-be"
                 aria-pressed={mine}
                 aria-keyshortcuts={String(i + 1)}
                 disabled={!onPick}

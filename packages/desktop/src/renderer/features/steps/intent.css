@@ -17,7 +17,7 @@
 
 .step-page.two {
   --side: 464px;
-  --lead: 30px;
+  --lead: var(--type-title);
   --row: 48px;
   --tag: color-mix(in srgb, var(--deck) 88%, transparent);
   flex: none;
@@ -40,7 +40,7 @@
   padding: 28px 16px calc(var(--clear) + var(--space-4)) 28px;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  font-size: 17px;
+  font-size: var(--type-body);
   line-height: 1.45;
 }
 
@@ -60,7 +60,7 @@
 }
 
 .pane h1[data-long] {
-  font-size: 20px;
+  font-size: var(--type-heading);
   line-height: 1.35;
   letter-spacing: 0;
   text-wrap: pretty;
@@ -90,12 +90,12 @@
 
 .pane .said-block {
   margin-bottom: var(--space-5);
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
 .pane .to-team {
   margin-top: var(--space-5);
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
 .quote {
@@ -108,8 +108,8 @@
 
 .quote strong {
   color: var(--owner);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
 .way-line {
@@ -126,7 +126,7 @@
   align-items: baseline;
   gap: 10px;
   color: var(--agent);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .at-work::before {
@@ -149,12 +149,12 @@
   gap: 4px;
   margin: var(--space-5) 0 0;
   padding: 0;
-  font-size: 16px;
+  font-size: var(--type-body);
   list-style: none;
 }
 
 .trait {
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
   background: var(--panel);
 }
 
@@ -200,7 +200,7 @@
 
 .trait-value b {
   color: var(--now, var(--text));
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .trait s {
@@ -218,7 +218,7 @@
   background: none;
   box-shadow: none;
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--type-label);
   text-decoration: underline;
   text-decoration-color: var(--edge);
   text-underline-offset: 3px;
@@ -232,7 +232,7 @@
 .trait .trait-key::after {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
   content: "";
 }
 
@@ -273,7 +273,7 @@
 .trait .pencil-said {
   width: calc(100% - 16px);
   margin: 0 8px 8px;
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
 .trait[data-open] {
@@ -296,7 +296,7 @@
   min-width: 0;
   min-height: calc(var(--row) - 2px);
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   background: var(--key);
   box-shadow: inset 0 1px 0 var(--lip);
 }
@@ -325,7 +325,7 @@
   background: none;
   box-shadow: none;
   color: inherit;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   line-height: 1.3;
   text-align: left;
   transform: none;
@@ -334,7 +334,7 @@
 .value > button[aria-pressed]::after {
   position: absolute;
   inset: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   content: "";
 }
 
@@ -358,7 +358,7 @@
   background: none;
   box-shadow: inset 0 0 0 1px var(--lit);
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   text-align: left;
 }
 
@@ -385,25 +385,6 @@
   stroke: var(--text);
 }
 
-/* The light round key that plays */
-button.play-key {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  min-width: 0;
-  height: 30px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 50%;
-}
-
-.play-key > .icon {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-}
-
 /* The question */
 
 .ask {
@@ -412,7 +393,7 @@ button.play-key {
 
 .ask h2 {
   margin-bottom: 10px;
-  font-size: 20px;
+  font-size: var(--type-heading);
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
@@ -432,10 +413,10 @@ button.play-key {
   width: 100%;
   min-height: var(--row);
   padding: var(--space-2) 14px;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
   color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
   line-height: 1.35;
   text-align: left;
 }
@@ -448,14 +429,14 @@ button.play-key {
 .ask-one small {
   display: block;
   color: var(--text-2);
-  font-size: 14px;
-  font-weight: 400;
+  font-size: var(--type-label);
+  font-weight: var(--weight-plain);
 }
 
 .ask-one em {
   flex: none;
   color: var(--agent);
-  font-size: 14px;
+  font-size: var(--type-label);
   font-style: normal;
 }
 
@@ -485,7 +466,7 @@ button.play-key {
 
 .ask .pencil-said {
   margin-top: 6px;
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
 /* The pictures. Their size comes from the room there is, so that all of them are always in view. */
@@ -541,7 +522,7 @@ button.play-key {
   margin-top: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  font-size: 17px;
+  font-size: var(--type-body);
 }
 
 .sight-one .well {
@@ -570,12 +551,12 @@ button.play-key {
   inset: auto 0 0;
   padding: 12px 16px;
   background: var(--tag);
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
 .sight-cut strong {
   color: var(--agent);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .sight-name {
@@ -585,11 +566,11 @@ button.play-key {
   max-width: calc(100% - 16px);
   padding: 4px 10px;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--tag);
   color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -650,7 +631,7 @@ button.sight-key > .icon {
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--radius-small);
   aspect-ratio: var(--ratio);
   background: var(--panel);
   box-shadow: none;
@@ -658,7 +639,7 @@ button.sight-key > .icon {
 }
 
 .sight-small li:empty {
-  border-radius: 7px;
+  border-radius: var(--radius-small);
   aspect-ratio: var(--ratio);
   background: var(--panel);
 }
@@ -790,7 +771,7 @@ button.sight-key > .icon {
 
 .way-empty {
   color: var(--text-2);
-  font-size: 16px;
+  font-size: var(--type-body);
 }
 
 .way-name {
@@ -803,10 +784,10 @@ button.sight-key > .icon {
   gap: 8px;
   max-width: 100%;
   padding: 8px 16px 10px;
-  border-radius: 0 0 10px;
+  border-radius: 0 0 var(--radius-card);
   background: var(--deck);
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
   line-height: 1.3;
   letter-spacing: -0.01em;
   text-align: left;
@@ -815,14 +796,14 @@ button.sight-key > .icon {
 .way-name em {
   flex: none;
   color: var(--agent);
-  font-size: 14px;
+  font-size: var(--type-label);
   font-style: normal;
-  font-weight: 400;
+  font-weight: var(--weight-plain);
 }
 
 .way:not([data-large]) .way-name {
   padding: 6px 12px 8px;
-  font-size: 17px;
+  font-size: var(--type-body);
 }
 
 .way [aria-pressed="true"] .way-name,
@@ -885,13 +866,13 @@ button.sight-key > .icon {
 @media (max-width: 1200px) {
   .step-page.two {
     --side: 352px;
-    --lead: 24px;
+    --lead: var(--type-heading);
     --row: 42px;
   }
 
   .pane {
     padding: 20px 6px calc(var(--clear) + var(--space-3)) 18px;
-    font-size: 16px;
+    font-size: var(--type-body);
   }
 
   .pane .say {
@@ -901,7 +882,7 @@ button.sight-key > .icon {
   .traits {
     gap: 3px;
     margin-top: 16px;
-    font-size: 15px;
+    font-size: var(--type-body);
   }
 
   .trait-head {
@@ -918,7 +899,7 @@ button.sight-key > .icon {
 
   .ask h2 {
     margin-bottom: 6px;
-    font-size: 18px;
+    font-size: var(--type-heading);
   }
 
   .ask ul {
@@ -927,18 +908,13 @@ button.sight-key > .icon {
 
   .ask .ask-one {
     padding-inline: 11px;
-    font-size: 15px;
-  }
-
-  button.play-key {
-    width: 26px;
-    height: 26px;
+    font-size: var(--type-body);
   }
 
   .value {
     gap: 6px;
     padding: 0 8px;
-    font-size: 14px;
+    font-size: var(--type-label);
   }
 
   .wave {

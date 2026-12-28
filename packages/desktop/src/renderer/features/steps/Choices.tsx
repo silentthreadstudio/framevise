@@ -75,7 +75,7 @@ export function Choices(props: {
               {onPick ? (
                 <button
                   type="button"
-                  className="choice-name"
+                  className="bare choice-name"
                   id={pickId(id)}
                   aria-pressed={mine}
                   aria-keyshortcuts={String(i + 1)}
@@ -85,7 +85,7 @@ export function Choices(props: {
                   <span className="choice-state">{mine ? "Your pick" : "Pick"}</span>
                 </button>
               ) : (
-                <span className="choice-name">
+                <span className="bare choice-name">
                   <Name number={i + 1} title={title} />
                   {mine && <span className="choice-state">Your pick</span>}
                 </span>

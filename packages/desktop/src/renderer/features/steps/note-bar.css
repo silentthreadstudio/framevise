@@ -10,12 +10,12 @@
   max-width: calc(100vw - 48px);
   margin: var(--space-3) auto 20px;
   overflow: clip;
-  border-radius: 16px;
+  border-radius: var(--radius-float);
   background: var(--raise);
   box-shadow:
     0 0 0 1px var(--lit),
     0 18px 50px 6px var(--shade-held);
-  font-size: 16px;
+  font-size: var(--type-body);
 }
 
 .note-bar[data-open] {
@@ -49,8 +49,8 @@
   min-height: var(--hit);
   padding: 0 var(--space-4);
   border-radius: var(--radius-card);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 
@@ -70,7 +70,7 @@
 .note-bar .bar-write {
   min-width: 0;
   padding-right: 22px;
-  font-weight: 500;
+  font-weight: var(--weight-plain);
 }
 
 .bar-write .icon {
@@ -109,7 +109,7 @@
   min-height: var(--hit);
   padding-left: 3px;
   color: var(--owner);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 
@@ -133,7 +133,7 @@
   height: 38px;
   overflow: hidden;
   outline: 2px solid var(--owner);
-  border-radius: 7px;
+  border-radius: var(--radius-small);
   background: var(--well);
 }
 
@@ -155,10 +155,10 @@
   min-width: 24px;
   height: 24px;
   padding: 0 6px;
-  border-radius: 12px;
+  border-radius: var(--radius-small);
   background: var(--owner);
   color: var(--deck);
-  font-size: 14px;
+  font-size: var(--type-label);
 }
 
 /* Grows with his words up to six lines, and then scrolls. */
@@ -174,7 +174,7 @@
   caret-color: var(--owner);
   color: var(--text);
   field-sizing: content;
-  font-size: 17px;
+  font-size: var(--type-body);
   line-height: 24px;
   resize: none;
 }
@@ -192,7 +192,7 @@
   max-width: 210px;
   color: var(--text-2);
   font-style: italic;
-  font-weight: 400;
+  font-weight: var(--weight-plain);
   text-overflow: ellipsis;
 }
 
@@ -237,7 +237,7 @@
   gap: 10px;
   min-height: var(--hit);
   padding: 0 10px 0 var(--space-3);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .bar-ready {
@@ -316,7 +316,7 @@
   flex: 1;
   min-width: 0;
   padding-block: var(--space-1);
-  font-size: 17px;
+  font-size: var(--type-body);
   line-height: 1.35;
   white-space: pre-line;
 }

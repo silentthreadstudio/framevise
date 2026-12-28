@@ -53,7 +53,7 @@ export function Playing(props: {
       })}
       <button
         type="button"
-        className="playing-key"
+        className="bare playing-key"
         aria-label={playing ? "Stop" : "Go on playing"}
         onClick={onPress}
       />

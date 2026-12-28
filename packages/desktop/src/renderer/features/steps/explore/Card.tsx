@@ -64,7 +64,7 @@ export function Card(props: {
     mark === "no" && "you said no",
   ].filter(Boolean);
   const name = (
-    <button type="button" className="thing-open" id={cardId(thing.id)} onClick={onOpen}>
+    <button type="button" className="bare thing-open" id={cardId(thing.id)} onClick={onOpen}>
       <span dir="auto">{title}</span>
       <span className="sr-only">, {said.join(", ")}</span>
     </button>

@@ -41,6 +41,7 @@ export function Ways(props: {
             <li key={id} className="way" data-large={large === id ? "" : undefined}>
               <button
                 type="button"
+                className="bare"
                 id={pickId(id)}
                 aria-pressed={mine}
                 aria-keyshortcuts={String(i + 1)}

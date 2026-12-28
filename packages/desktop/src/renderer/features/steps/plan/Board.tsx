@@ -288,7 +288,7 @@ export function Board(props: {
             >
               <button
                 type="button"
-                className="moment-key"
+                className="bare moment-key"
                 aria-pressed={chosen === key}
                 aria-describedby="board-keys"
                 aria-label={[

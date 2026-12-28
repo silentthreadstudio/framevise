@@ -1,6 +1,6 @@
 /** Plays a short sound, one at a time, so that two are compared and never mixed. */
 import { useRef, useState } from "react";
-import { Button, Icon } from "../../shared/ui/index.ts";
+import { Play } from "../../shared/ui/index.ts";
 
 const BARS = [7, 13, 5, 17, 11, 19, 9, 15, 6];
 
@@ -33,16 +33,14 @@ export function PlayKey({ url, name, wave }: { url: string; name: string; wave?:
         onLoadedMetadata={() => setFailed(false)}
         onError={() => setFailed(true)}
       />
-      <Button
-        variant="light"
+      <Play
         className="play-key"
-        aria-label={`${playing ? "Stop" : "Play"} ${name}`}
+        name={name}
+        playing={playing}
         title={failed ? "Did not load" : undefined}
         disabled={failed}
         onClick={toggle}
-      >
-        <Icon name={playing ? "pause" : "play"} />
-      </Button>
+      />
       {wave && playing && (
         <svg className="wave" viewBox="0 0 46 20" aria-hidden="true">
           {BARS.map((h, i) => (

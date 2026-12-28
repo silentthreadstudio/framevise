@@ -4,13 +4,13 @@
  */
 .step-page.plan {
   --side: 384px;
-  --lead: 25px;
+  --lead: var(--type-title);
   --edge-in: 20px;
 }
 
 .plan .pane {
   padding: 24px 6px calc(var(--clear) + var(--space-4)) 20px;
-  font-size: 16px;
+  font-size: var(--type-body);
 }
 
 .plan .pane h1 {
@@ -35,7 +35,7 @@
 }
 
 .plan .ask h2 {
-  font-size: 19px;
+  font-size: var(--type-heading);
 }
 
 .plan .at-work {
@@ -63,8 +63,8 @@
 .unsure strong {
   display: block;
   color: var(--agent);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
 /* One moment */
@@ -77,8 +77,8 @@
   min-height: 40px;
   margin-bottom: 22px;
   padding: 0 14px 0 8px;
-  border-radius: var(--radius-choice);
-  font-size: 15px;
+  border-radius: var(--radius-card);
+  font-size: var(--type-body);
 }
 
 .plan-back > .icon {
@@ -94,20 +94,20 @@
 
 .plan-facts dt {
   color: var(--text-2);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
 .plan-facts dd {
   margin: 2px 0 0;
-  font-size: 17px;
+  font-size: var(--type-body);
   line-height: 1.4;
 }
 
 .plan .pane .pencil-said {
   align-self: flex-start;
   margin-top: 16px;
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
 .plan-keys {
@@ -123,8 +123,8 @@
   gap: 9px;
   min-height: 44px;
   padding: 0 16px 0 12px;
-  border-radius: var(--radius-choice);
-  font-size: 16px;
+  border-radius: var(--radius-card);
+  font-size: var(--type-body);
 }
 
 .plan-keys .icon {
@@ -160,7 +160,7 @@
 
 .moment {
   position: absolute;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
 }
 
 .moment .moment-key {
@@ -172,7 +172,7 @@
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   box-shadow: none;
   color: var(--text);
@@ -185,7 +185,7 @@
 .moment-key > img {
   outline: 1px solid var(--line);
   outline-offset: -1px;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
 }
 
 :is(.moment-key, .playing-one) > img {
@@ -203,10 +203,10 @@
   padding: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   color: var(--text-2);
-  font-size: 15px;
-  font-weight: 400;
+  font-size: var(--type-label);
+  font-weight: var(--weight-plain);
   line-height: 1.35;
   white-space: normal;
 }
@@ -233,10 +233,10 @@
   left: 6px;
   max-width: calc(100% - 12px);
   padding: 4px 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--tag);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
   line-height: 1.3;
 }
 
@@ -253,7 +253,7 @@
   white-space: nowrap;
   color: var(--text-2);
   font-style: normal;
-  font-weight: 500;
+  font-weight: var(--weight-plain);
 }
 
 .moment[data-narrow] .moment-name {
@@ -261,7 +261,7 @@
   left: 4px;
   max-width: calc(100% - 8px);
   padding: 3px 7px;
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 
 .moment[data-big]:not([data-narrow]) .moment-name {
@@ -269,7 +269,7 @@
   left: 10px;
   max-width: calc(100% - 20px);
   padding: 6px 13px;
-  font-size: 18px;
+  font-size: var(--type-heading);
 }
 
 .moment-signs {
@@ -289,11 +289,11 @@
   align-items: center;
   gap: 8px;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--owner);
   color: var(--deck);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
   line-height: 1.35;
   white-space: nowrap;
 }
@@ -305,7 +305,7 @@
 .moment[data-narrow] .moment-sign {
   gap: 6px;
   padding: 3px 7px;
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 
 :is(.moment-sign, .moment[data-gone]) button {
@@ -313,7 +313,7 @@
   min-height: 24px;
   margin: -3px -4px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: none;
   box-shadow: none;
   color: inherit;
@@ -338,20 +338,20 @@
   overflow: hidden;
   border: 2px dashed var(--owner);
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--type-label);
   line-height: 1.3;
   text-align: center;
 }
 
 .moment[data-gone] b {
   color: var(--owner);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .moment[data-gone] button {
   margin: 2px 0 0;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .moment[data-changed] {
@@ -426,7 +426,7 @@
   flex: 0 1 min(33%, 320px);
   aspect-ratio: var(--ratio);
   margin: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-card);
   background: var(--panel);
 }
 
@@ -436,8 +436,8 @@
   border: 2px dashed color-mix(in srgb, var(--agent) 45%, transparent);
   background: none;
   color: var(--agent);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
   text-align: center;
 }
 
@@ -454,7 +454,7 @@
   top: 0;
   left: 0;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   opacity: 0.3;
 }
@@ -464,7 +464,7 @@
 }
 
 .playing-one > .moment-words {
-  font-size: 22px;
+  font-size: var(--type-heading);
 }
 
 .playing-one > span {
@@ -473,10 +473,10 @@
   left: 14px;
   max-width: calc(100% - 28px);
   padding: 8px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--tag);
-  font-size: 22px;
-  font-weight: 600;
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
   line-height: 1.3;
 }
 
@@ -548,7 +548,7 @@
   top: 0;
   left: 0;
   color: var(--text-2);
-  font: 500 13px / 16px var(--mono);
+  font: var(--type-label) / 16px var(--mono);
   white-space: nowrap;
 }
 
@@ -571,7 +571,7 @@
   bottom: 17px;
   left: 2px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-small);
   background: var(--lit);
 }
 
@@ -590,7 +590,7 @@
 .strip-part[data-chosen],
 .strip-part[data-chosen] > span {
   color: var(--owner);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .strip-part[data-chosen] > .strip-plain {
@@ -610,7 +610,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  border-radius: 2px;
+  border-radius: var(--radius-small);
   background: var(--text);
 }
 
@@ -627,7 +627,7 @@
 .strip-line:has(input:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -655,19 +655,19 @@
 @media (max-width: 1200px) {
   .step-page.plan {
     --side: 320px;
-    --lead: 21px;
+    --lead: var(--type-heading);
     --row: 40px;
     --edge-in: 16px;
   }
 
   .plan .pane {
     padding: 18px 0 calc(var(--clear) + var(--space-3)) 14px;
-    font-size: 15px;
+    font-size: var(--type-body);
   }
 
   .plan .traits {
     margin-top: 14px;
-    font-size: 14px;
+    font-size: var(--type-body);
   }
 
   .plan .trait-head {
@@ -687,7 +687,7 @@
   }
 
   .plan .ask h2 {
-    font-size: 17px;
+    font-size: var(--type-heading);
   }
 
   .unsure {

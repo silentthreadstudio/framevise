@@ -20,7 +20,7 @@ export function Done(props: {
       <h1 tabIndex={-1}>Your film is done</h1>
       <p className="judge-line">You can still ask for one more change.</p>
       {finished && (
-        <section className="card">
+        <section className="done-card">
           <h2 dir="auto">{finished.film.path.split("/").at(-1)}</h2>
           <p>{whereIt(finished)}</p>
           <Reveal page={page} what="film" path={pathOf(finished, finished.film)} />
@@ -51,7 +51,7 @@ export function PhoneCopy({ page, of }: { page: StepViewProps; of: RoomFinished 
   const { phone } = of;
   const there = typeof phone === "object" ? phone : undefined;
   return (
-    <section className="card phone-copy">
+    <section className="done-card phone-copy">
       {there && (
         <video
           crossOrigin="anonymous"
@@ -85,7 +85,7 @@ function Reveal(props: { page: StepViewProps; what: "film" | "phone"; path: stri
   return (
     <>
       <Button
-        className="card-key"
+        className="done-key"
         title={path}
         disabled={!online}
         onClick={() => {
@@ -106,11 +106,11 @@ function Reveal(props: { page: StepViewProps; what: "film" | "phone"; path: stri
 function Credit({ line }: { line: string }) {
   const [copied, setCopied] = useState("");
   return (
-    <section className="card">
+    <section className="done-card">
       <h2>Name the song when you post it</h2>
       <p dir="auto">{line}</p>
       <Button
-        className="card-key"
+        className="done-key"
         onClick={() =>
           navigator.clipboard.writeText(line).then(
             () => setCopied("Copied"),

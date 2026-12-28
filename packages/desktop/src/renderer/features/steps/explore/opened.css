@@ -67,7 +67,7 @@
   gap: 14px;
   height: 52px;
   padding: 0 16px;
-  font: 14px / 1 var(--mono);
+  font: var(--type-label) / 1 var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -87,7 +87,7 @@
 
 .sight-keys input::-webkit-slider-runnable-track {
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   background: linear-gradient(to right, var(--text) var(--at), var(--lit) var(--at));
 }
 
@@ -158,8 +158,8 @@
   right: calc((1 - var(--to)) * 100%);
   left: calc(var(--from) * 100%);
   color: var(--agent);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
 }
 
 .open-wave svg {
@@ -206,18 +206,8 @@
   align-items: center;
   gap: 14px;
   margin-top: 18px;
-  font: 17px / 1 var(--mono);
+  font: var(--type-body) / 1 var(--mono);
   font-variant-numeric: tabular-nums;
-}
-
-.open-keys button.play-key {
-  width: 52px;
-  height: 52px;
-}
-
-.open-keys .icon {
-  width: 20px;
-  height: 20px;
 }
 
 .open-keys span:last-child {
@@ -249,30 +239,32 @@
 
 .open-letters .thing-letters {
   padding: 0;
+  /* In a film's picture: letters shown as large as the page lets them be. */
   font-size: clamp(16px, 2.6cqw, 30px);
 }
 
 .open-letters .thing-letters:first-child {
+  /* In a film's picture: the same letters, large. */
   font-size: clamp(40px, 11cqw, 120px);
   line-height: 1.15;
 }
 
 .open-words {
   max-width: 34ch;
-  font-size: 22px;
+  font-size: var(--type-heading);
   line-height: 1.4;
 }
 
 .open-words p:first-child {
   margin-bottom: 16px;
-  font-size: 34px;
-  font-weight: 600;
+  font-size: var(--type-title);
+  font-weight: var(--weight-strong);
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
 .open-words[data-number] p:first-child {
-  font-size: clamp(64px, 15cqw, 170px);
+  font-size: var(--type-display);
   line-height: 1;
   white-space: nowrap;
 }

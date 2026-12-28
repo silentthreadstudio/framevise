@@ -19,8 +19,8 @@
 .judge h2 {
   margin: var(--space-5) 0 var(--space-2);
   color: var(--text-2);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
 .judge-line {
@@ -35,8 +35,8 @@
   min-height: 40px;
   margin-bottom: 22px;
   padding: 0 14px 0 var(--space-2);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
 }
 
 .doubt {
@@ -49,21 +49,21 @@
 
 .doubt strong {
   color: var(--agent);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .answer-weak {
   display: block;
   margin-top: 4px;
   color: var(--text-2);
-  font-size: 15px;
-  font-weight: 400;
+  font-size: var(--type-body);
+  font-weight: var(--weight-plain);
   line-height: 1.4;
 }
 
 .answer-weak b {
   color: var(--agent);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* The versions by their names */
@@ -83,11 +83,11 @@
   column-gap: var(--space-3);
   width: 100%;
   padding: 11px var(--space-3);
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
   background: var(--panel);
   box-shadow: none;
   color: var(--text);
-  font-weight: 400;
+  font-weight: var(--weight-plain);
   text-align: left;
   white-space: normal;
 }
@@ -113,10 +113,10 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--key);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
 [aria-pressed="true"] > .version-number {
@@ -126,15 +126,15 @@
 
 .versions strong {
   display: block;
-  font-size: 17px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
   line-height: 1.3;
 }
 
 .version-line {
   display: block;
   color: var(--text-2);
-  font-size: 15px;
+  font-size: var(--type-label);
   line-height: 1.35;
 }
 
@@ -142,9 +142,9 @@
   align-self: start;
   margin-top: 3px;
   color: var(--agent);
-  font-size: 14px;
+  font-size: var(--type-label);
   font-style: normal;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* What is watched */
@@ -164,7 +164,7 @@
   width: 100%;
   margin: 0;
   overflow: hidden;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
 }
 
 .looks {
@@ -270,7 +270,7 @@
   grid-auto-rows: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
 }
 
 .look-told:has(.look-letters):has(.look-colours) {
@@ -305,10 +305,10 @@
   left: var(--space-3);
   max-width: calc(100% - 2 * var(--space-3));
   padding: 5px var(--space-3);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: var(--tag);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
   line-height: 1.35;
   pointer-events: none;
 }
@@ -332,8 +332,8 @@
   align-items: center;
   gap: 10px;
   overflow: hidden;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -354,12 +354,12 @@
 .pane .look-colours {
   height: 96px;
   overflow: hidden;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
 }
 
 .pane .look-letters {
   height: 150px;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
 }
 
 .judged .hear {
@@ -371,12 +371,12 @@
   gap: var(--space-2);
   min-height: 40px;
   padding: 0 14px 0 11px;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
   background: var(--tag);
   box-shadow: none;
   color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
 .judged .hear[aria-pressed="true"] {
@@ -386,7 +386,7 @@
 
 .judge-ask {
   margin-top: var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 /* Over the picture, which takes every press on it. */
@@ -462,11 +462,11 @@
 .asked-time {
   align-self: start;
   color: var(--owner);
-  font: 500 14px / 22px var(--mono);
+  font: var(--type-label) / 22px var(--mono);
 }
 
 .asked strong {
-  font-size: 16px;
+  font-size: var(--type-body);
 }
 
 .pane .asked em {
@@ -506,7 +506,7 @@
   min-height: 0;
   margin-left: -7px;
   padding: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: var(--owner);
   box-shadow: none;
   pointer-events: auto;
@@ -525,19 +525,19 @@
   width: 100%;
   aspect-ratio: var(--ratio);
   object-fit: cover;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
 }
 
 .seconds-ready {
   margin-top: var(--space-2);
   color: var(--text-2);
-  font-size: 18px;
+  font-size: var(--type-heading);
 }
 
 .seconds-ready strong {
   color: var(--text);
-  font-size: 40px;
-  font-weight: 600;
+  font-size: var(--type-display);
+  font-weight: var(--weight-strong);
   letter-spacing: -0.02em;
 }
 
@@ -547,17 +547,17 @@
   height: 7px;
   margin-top: var(--space-2);
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   appearance: none;
 }
 
 .judge progress::-webkit-progress-bar {
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: var(--key);
 }
 
 .judge progress::-webkit-progress-value {
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: var(--agent);
 }
 
@@ -572,48 +572,48 @@
 
 /* Its files, once it is done */
 
-.card {
+.done-card {
   display: grid;
   justify-items: start;
   gap: 3px;
   margin-top: 10px;
   padding: 14px;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
   background: var(--panel);
 }
 
-.judge-line + .card {
+.judge-line + .done-card {
   margin-top: 22px;
 }
 
-.card h2 {
+.done-card h2 {
   margin: 0;
   color: var(--text);
-  font-size: 17px;
-  font-weight: 600;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
 }
 
-.card p {
+.done-card p {
   max-width: 100%;
   color: var(--text-2);
-  font-size: 15px;
+  font-size: var(--type-label);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.card .card-key {
+.done-card .done-key {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-height: 40px;
   margin-top: var(--space-2);
-  font-size: 15px;
+  font-size: var(--type-body);
 }
 
-.card video {
+.done-card video {
   width: 96px;
   margin-bottom: var(--space-2);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
 }
 
 /* The film and its small copy stand together, in the middle. */
@@ -636,7 +636,7 @@
   width: auto;
   max-width: 180px;
   max-height: 34vh;
-  border-radius: var(--radius-choice);
+  border-radius: var(--radius-card);
 }
 
 .judge .said-block {
@@ -671,14 +671,14 @@
 .track-now {
   min-width: 4ch;
   margin-bottom: 19px;
-  font: 500 17px / 24px var(--mono);
+  font: var(--type-body) / 24px var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
 .track-line {
   position: relative;
   min-width: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-small);
 }
 
 .track-line:has(.scrubber:focus-visible) {
@@ -747,7 +747,7 @@
 .track .playhead {
   width: 3px;
   margin-left: -1px;
-  border-radius: 2px;
+  border-radius: var(--radius-small);
 }
 
 .track .playhead::before {
@@ -758,7 +758,7 @@
 .track[data-silent] .tl-lane .tl-track::before {
   position: absolute;
   inset: 15px 0;
-  border-radius: 3px;
+  border-radius: var(--radius-small);
   background: var(--lit);
   content: "";
 }
@@ -790,11 +790,11 @@
   }
 
   .versions strong {
-    font-size: 15px;
+    font-size: var(--type-body);
   }
 
   :is(.version-line, .answer-weak) {
-    font-size: 14px;
+    font-size: var(--type-label);
   }
 
   .looks {
@@ -806,10 +806,10 @@
   }
 
   .look-name {
-    font-size: 16px;
+    font-size: var(--type-body);
   }
 
-  .phone-copy .card-key {
+  .phone-copy .done-key {
     padding-inline: 10px;
     white-space: nowrap;
   }
@@ -825,7 +825,7 @@
 
   .track-now {
     margin-bottom: 16px;
-    font-size: 15px;
+    font-size: var(--type-label);
   }
 }
 
