@@ -259,3 +259,40 @@ test("a look has its colours and a picture of its letters, and one of them is su
   const said = await refusal(r.show("looks", { answers: wrong }));
   assert.match(said, /no "colors"\. Write: "colours": \["#1f35f2","#fbf0dc"\]/);
 });
+
+test("a look may be mixed, and a note on one of them is no pick", async () => {
+  for (const step of ["intent", "explore", "plan"] as const) await r.through(step);
+  await r.show("looks");
+  const lines = async () => {
+    const said = await r.client.stepWait({ film: r.dir });
+    assert.ok(said.status === "answered");
+    return said.answer;
+  };
+  await r.app("notes", { film: "lio", text: "Not this.", at: { step: "looks", answer: "b" } });
+  await r.decide("looks", { verdict: "changes" });
+  const none = await lines();
+  assert.equal(none.pick, undefined);
+  assert.equal(none.decision.pick, undefined);
+  assert.deepEqual(none.lines.slice(1), [
+    "The user picked none of them. A note on one of them is no pick.",
+    "Note on b: Way b: Not this.",
+  ]);
+
+  await r.show("looks");
+  const mix = { movement: "b", letters: "a", colours: "a" };
+  const status = async (body: object) => (await r.decide("looks", body as never)).status;
+  assert.equal(await status({ verdict: "approve", pick: "a", mix: { movement: "c" } }), 422);
+  assert.equal(await status({ verdict: "approve", mix }), 422, "a mix is no pick either");
+  await r.app("notes", { film: "lio", text: "Faster.", at: { step: "looks", answer: "a" } });
+  assert.equal(await status({ verdict: "approve", pick: "a", mix }), 200);
+  const { decision, lines: said } = await lines();
+  assert.deepEqual(decision.mix, mix);
+  assert.deepEqual(said.slice(1), [
+    "The user picked a: Way a",
+    "The user mixes them, and it counts from now on:",
+    "- movement: as in b, Way b",
+    "- letters: as in a, Way a",
+    "- colours: as in a, Way a",
+    "Note on a: Way a: Faster.",
+  ]);
+});

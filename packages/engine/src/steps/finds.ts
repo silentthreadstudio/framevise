@@ -14,11 +14,14 @@ import {
 } from "node:fs";
 import { extname, join } from "node:path";
 import {
+  ANSWER_MAX,
   FIND_WORDS,
   Find,
   FindKind,
   type Note,
+  QUESTION_MAX,
   type RoomFind,
+  type RoomQuestion,
   type RoomTable,
   type ShownMedia,
   Slug,
@@ -29,8 +32,9 @@ import { readFilmFile } from "../film/read.ts";
 import type { HostRow, Journal } from "../journal/index.ts";
 import { probe } from "../media/index.ts";
 import { type PictureOf, pictureOfPage } from "./preview.ts";
-import { near, oneLine } from "./sheet.ts";
+import { cutShort, near, oneLine } from "./sheet.ts";
 import { KINDS } from "./shown.ts";
+import { flat } from "./words.ts";
 
 const FOLDER = "finds";
 /** Pictures of other people's pages: the name of the folder is what may be done with them. */
@@ -139,6 +143,7 @@ export function readFind(text: string): { find?: Find; faults: string[]; long?: 
     find[field] = `${whole.replace(/[\s,;:.(–—-]+$/, "")}…`;
   }
   if (typeof find.text === "string") find.text = find.text.slice(0, 1500);
+  if (typeof find.question === "string") find.question = cutShort(find.question, QUESTION_MAX);
   for (const [field, most] of [
     ["by", 120],
     ["licence", 200],
@@ -207,6 +212,46 @@ export function marksIn(notes: readonly Note[]): Map<string, { mark: string; not
     if (find && mark) marks.set(find, { mark, note });
   }
   return marks;
+}
+
+const bare = (text: string) => oneLine(text.replace(/[*_`]/g, ""));
+
+/** The heading of `explore.md`, as the user reads it. */
+function lookIn(page: string): string | undefined {
+  const said = bare(/^#[ \t]+(.+)$/m.exec(page)?.[1] ?? "").replace(/^we look for:?\s*/i, "");
+  if (/^explore\b/i.test(said) || !TextLine.max(200).safeParse(said).success) return undefined;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
+type Asked = Omit<RoomQuestion, "finds">;
+
+/** The questions of `explore.md`: a small heading that asks, and the line under it, which answers. */
+function questionsIn(page: string): Asked[] {
+  const lines = page.split(/\r?\n/);
+  return lines.flatMap((line, i) => {
+    const said = bare(/^##+[ \t]+(.+[?？])[ \t*_`]*$/.exec(line)?.[1] ?? "");
+    if (!TextLine.safeParse(said).success) return [];
+    const under = lines.slice(i + 1).find((next) => /\S/.test(next)) ?? "";
+    const answer = /^\s*[#|>]/.test(under) ? "" : bare(under.replace(/^\s*[-*][ \t]+/, ""));
+    const question = cutShort(said, QUESTION_MAX);
+    return [{ question, ...(answer ? { answer: cutShort(answer, ANSWER_MAX) } : {}) }];
+  });
+}
+
+/** The questions of the page, then those that only finds name, each with its finds. */
+function byQuestion(asked: readonly Asked[], finds: Iterable<RoomFind>): RoomQuestion[] {
+  const questions = new Map<string, RoomQuestion>();
+  const at = (one: Asked) => {
+    const key = flat(one.question);
+    const known = questions.get(key) ?? { ...one, finds: [] };
+    questions.set(key, known);
+    return known;
+  };
+  for (const one of asked) at(one);
+  for (const { id, find, gone } of finds) {
+    if (find.question && !gone) at({ question: find.question }).finds.push(id);
+  }
+  return [...questions.values()];
 }
 
 export interface Finds {
@@ -347,16 +392,15 @@ export function openFinds({
     }
   };
 
-  const look = (): string | undefined => {
+  /** What `explore.md` says that the team looks for, and its questions with their answers so far. */
+  const look = (): { look?: string | undefined; questions: Asked[] } => {
+    let page: string;
     try {
-      const page = readFileSync(filmPath(dir, "explore.md"), "utf8");
-      const heading = /^#[ \t]+(.+)$/m.exec(page)?.[1]?.replace(/[*_`]/g, "").trim() ?? "";
-      const said = oneLine(heading).replace(/^we look for:?\s*/i, "");
-      if (/^explore\b/i.test(said) || !TextLine.max(200).safeParse(said).success) return undefined;
-      return said.charAt(0).toUpperCase() + said.slice(1);
+      page = readFileSync(filmPath(dir, "explore.md"), "utf8");
     } catch {
-      return undefined;
+      return { questions: [] };
     }
+    return { look: lookIn(page), questions: questionsIn(page) };
   };
 
   const looked = async (): Promise<RoomTable | undefined> => {
@@ -383,11 +427,13 @@ export function openFinds({
     for (const id of wrong.keys()) if (!ids.has(id)) wrong.delete(id);
     finds = findsIn(journal, slug);
     readPages(finds.values());
-    const heading = look();
-    if (finds.size === 0 && heading === undefined) return undefined;
+    const { look: heading, questions: asked } = look();
+    const questions = byQuestion(asked, finds.values());
+    if (finds.size === 0 && heading === undefined && questions.length === 0) return undefined;
     const marks = marksIn(journal.notes(slug));
     return {
       ...(heading === undefined ? {} : { look: heading }),
+      ...(questions.length > 0 ? { questions } : {}),
       finds: [...finds.values()].map((find) => {
         const { mark, note } = marks.get(find.id) ?? {};
         // The team tried it again since.

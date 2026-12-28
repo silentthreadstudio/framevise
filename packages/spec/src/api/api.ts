@@ -7,7 +7,7 @@ import { Box, FilePath, FormatId, Path, Slug, TextLine, VISIBLE } from "../film/
 import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
 import { MomentOrder } from "../steps/plan.ts";
-import { NoteAt, RowChange, Shown } from "../steps/sheet.ts";
+import { LookMix, NoteAt, RowChange, Shown } from "../steps/sheet.ts";
 
 export const PROTOCOL = 0;
 
@@ -182,6 +182,8 @@ export const Decision = z.strictObject({
   changes: z.array(RowChange).min(1).optional(),
   /** Of the film plan: its moments in the order he wants, where that is another one. */
   moments: MomentOrder.optional(),
+  /** Of the look: the parts that he takes from one version or another. */
+  mix: LookMix.optional(),
 });
 export type Decision = z.infer<typeof Decision>;
 

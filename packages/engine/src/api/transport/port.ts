@@ -1,6 +1,7 @@
 /**
  * The transport port: how the engine listens for HTTP, on `Bun.serve` or on `node:http` (plan § 8
- * rule 9, AC11). Handlers speak the web's `Request` and `Response`, which both runtimes have.
+ * rule 9, AC11). Handlers speak the web's `Request` and `Response`, which both runtimes have. The
+ * request's `signal` is aborted when the client leaves before its answer.
  */
 
 export type Handler = (request: Request) => Promise<Response>;

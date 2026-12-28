@@ -529,6 +529,10 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     memory.team.works(led, session, pid);
     changed?.(led.slug);
     if (said.deny !== undefined) return said;
+    if (event.kind === "used") {
+      const wrong = led.steps.wrongDraft();
+      if (wrong) return { ...said, say: said.say ? `${said.say}\n${wrong}` : wrong };
+    }
     const letters = memory.team.hand(led);
     if (!letters) return said;
     const { notes } = letters;

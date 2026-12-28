@@ -80,6 +80,64 @@ describe("the film plan", () => {
     assert.match(await r.host.bash("framevise next"), /^$/);
   });
 
+  test("keeps a moment whose text is too long, cut short, and tells the Director once", async () => {
+    const long = "The coins fall. ".repeat(30);
+    const [first, second, third] = MOMENTS;
+    const write = (see: string) =>
+      r.put(
+        "show/plan.json",
+        JSON.stringify({ moments: [{ ...first, see, file: undefined }, second, third] }),
+      );
+    write(long);
+    const { draft } = (await r.app("films/lio")).body as { draft: PlanDraft };
+    assert.deepEqual(
+      draft.moments.map(({ title }) => title),
+      ["The rain", "The run", "The gift"],
+    );
+    const [{ see, file } = { see: "", file: "" }] = draft.moments;
+    assert.ok(see.length <= 300 && see.startsWith("The coins fall.") && see.endsWith("…"), see);
+    assert.equal(file, "tried/plan-1.png");
+
+    const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
+    const used = async () => (await r.client.host({ ...main, kind: "used" })).say ?? "";
+    assert.match(await used(), /Moment 1, "The rain": "see" has 479 letters and may have 300\./);
+    assert.equal(await used(), "", "told once");
+    const { lines } = (await r.client.next({ film: r.dir })) as { lines: string[] };
+    assert.match(lines.join("\n"), /"see" has 479 letters/);
+    write("Rain.");
+    assert.equal(await used(), "");
+    assert.match(await refusal(r.show("plan", { moments: [{ ...first, see: long }] })), /"see"/);
+  });
+
+  test("offers each song with its kind and its sound, and one he takes keeps both", async () => {
+    for (const name of ["a", "b"]) {
+      const song = ["-f", "lavfi", "-i", "sine=d=9", join(r.dir, `tried/${name}.wav`)];
+      r.put(`tried/${name}.wav`, "");
+      execFileSync("ffmpeg", ["-v", "error", "-y", ...song]);
+    }
+    const length = { name: "Length", value: "9 seconds" };
+    const kemet = { name: "Song", kind: "sound", value: "Kemet", file: "tried/a.wav" };
+    const sky = { value: "Blue Sky", line: "Bright, ukulele", file: "tried/b.wav" };
+    const rows = (line?: string) => [
+      length,
+      { ...kemet, ...(line ? { line } : {}), others: [sky, { value: "No song" }] },
+    ];
+    assert.match(
+      await refusal(r.show("plan", { rows: rows() })),
+      /the user hears "Kemet" and reads what kind of song.*"file":"tried\/a\.wav"/,
+    );
+    const { shown } = await r.show("plan", { rows: rows("Afro groove, heavy drums") });
+    assert.equal(shown.sheet.rows?.[1]?.line, "Afro groove, heavy drums");
+    await r.decide("plan", { verdict: "approve", changes: [{ row: 2, value: "Blue Sky" }] });
+    const { value, line, file, others } = own().rows[1];
+    assert.deepEqual({ value, line, file }, sky);
+    assert.deepEqual(others[0], {
+      value: "Kemet",
+      line: "Afro groove, heavy drums",
+      file: "tried/a.wav",
+    });
+  });
+
   test("goes on in his order: his list tells old and new, and sheet and page have it", async () => {
     await r.show("plan", {
       ask: "The last words?",

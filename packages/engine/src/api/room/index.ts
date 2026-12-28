@@ -26,6 +26,7 @@ import {
   RoomRevealRequest,
   type RoomSubmission,
   type RoomUnopenedFilm,
+  type RoomWho,
   type RoomWork,
   type Shown,
   Slug,
@@ -62,16 +63,16 @@ export interface RoomOptions {
   /** The largest body a request may hold, in bytes. */
   maxBody: number;
   log: (message: string) => void;
-  /** What the team does in a new film. */
-  work?: (film: Film) => RoomWork | undefined;
-  /** Whether nobody works on a new film, for sure. */
-  away?: (film: Film) => boolean;
+  /** What the team does in a new film; `away`: nobody works on it, for sure. */
+  work?: (film: Film, away: boolean) => RoomWork | undefined;
+  /** Who works on a new film. */
+  who?: (film: Film) => RoomWho | undefined;
   /** The files of a new film that has its last yes. */
   finished?: Finished;
 }
 
 export function createRoom(options: RoomOptions): Handler {
-  const { journal, films, events, home, token, port, maxBody, log, work, away, finished } = options;
+  const { journal, films, events, home, token, port, maxBody, log, work, finished } = options;
   const allowed = tokenCheck(token);
   const timeline = createTimeline({ home, journal, log });
 
@@ -98,6 +99,7 @@ export function createRoom(options: RoomOptions): Handler {
           gates.find((g) => g.status === "pending" && !film.process.awaitsSubmission(g.gate_id)) ??
           null;
         const stage = currentStage(film);
+        const who = options.who?.(film);
         found.push({
           film: film.slug,
           title: titleOf(film),
@@ -107,7 +109,8 @@ export function createRoom(options: RoomOptions): Handler {
           job: job("running") ?? job("queued") ?? null,
           approvals: roomApprovals(film, gates, stage, gate),
           ...newFilm(film),
-          ...(film.steps && stage && !gate && away?.(film) ? { away: true } : {}),
+          ...(who ? { who } : {}),
+          ...(isAway(film, who) ? { away: true } : {}),
         });
         told.delete(dir);
       } catch (e) {
@@ -153,12 +156,14 @@ export function createRoom(options: RoomOptions): Handler {
       jobs: journal.jobs(film.slug),
     };
     if (film.steps) {
-      const atHand = work?.(film);
+      const who = options.who?.(film);
+      const atHand = work?.(film, isAway(film, who));
       // One that was finished before framevise made them gets its files now.
       finished?.make(film);
       const done = finished?.of(film);
       return {
         ...answer,
+        ...(who ? { who } : {}),
         ...(atHand ? { work: atHand } : {}),
         ...(done ? { finished: done } : {}),
         ...(table ? { table } : {}),
@@ -201,7 +206,7 @@ export function createRoom(options: RoomOptions): Handler {
   };
 
   const decide = async (gateId: string, body: unknown): Promise<GateDecideResponse> => {
-    const { verdict, note, pick, round, changes, moments } = parseRecord(
+    const { verdict, note, pick, round, changes, moments, mix } = parseRecord(
       RoomDecideRequest,
       body,
       "decision",
@@ -209,7 +214,7 @@ export function createRoom(options: RoomOptions): Handler {
     const { steps, process } = films.byGate(gateId);
     const words = note?.trim() || undefined;
     if (steps) {
-      return steps.decide(gateId, { verdict, note: words, pick, round, changes, moments });
+      return steps.decide(gateId, { verdict, note: words, pick, round, changes, moments, mix });
     }
     return process.decide(gateId, verdict, words, pick);
   };
@@ -325,6 +330,10 @@ export function createRoom(options: RoomOptions): Handler {
     return response;
   };
 }
+
+/** Whether the team has the step and nobody works on it, for sure: a step on screen waits for the user. */
+const isAway = ({ steps }: Film, who: RoomWho | undefined): boolean =>
+  who?.state === "unheard" && steps?.now().state !== "waiting";
 
 /** What says that a film goes through the six steps, and which film it is a new version of. */
 function newFilm(film: Film): Pick<RoomFilmSummary, "steps" | "after"> {

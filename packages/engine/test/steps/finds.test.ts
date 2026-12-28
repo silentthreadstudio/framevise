@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { RoomFind, RoomTable, RoomWork } from "@framevise/spec";
+import type { RoomFilmsResponse, RoomFind, RoomTable, RoomWork } from "@framevise/spec";
 import type { ServeOptions } from "../../src/api/index.ts";
 import { broughtBy, readFind } from "../../src/steps/finds.ts";
 import { askable, isAside, isPublic, isSign, pictureIn } from "../../src/steps/preview.ts";
@@ -128,6 +128,55 @@ test("a direction names the finds it came from, and only those there are", () =>
     assert.match(answer.lines.join("\n"), /The user likes kettle/);
     const kept = (await tableOf(r))?.finds as RoomFind[];
     assert.equal(kept[0]?.mark, "like");
+  }));
+
+test("the film is called as the direction he took, where that one brings a name", () =>
+  exploring(async (r) => {
+    const way = (id: string, more = {}) => ({ id, title: `Way ${id}`, line: "One.", ...more });
+    await r.show("explore", { answers: [way("a", { name: "Picozul" }), way("b")] });
+    const title = async () =>
+      ((await r.app("films")).body as unknown as RoomFilmsResponse).films[0];
+    assert.equal((await title())?.title, "Lío");
+    await r.decide("explore", { verdict: "changes", pick: "a", note: "Warmer." });
+    assert.equal((await title())?.title, "Lío", "only with his yes");
+    await r.show("explore", { answers: [way("a", { name: "Picozul" }), way("b")] });
+    await r.decide("explore", { verdict: "approve", pick: "a" });
+    assert.equal((await title())?.title, "Picozul");
+    const said = await r.client.stepWait({ film: r.dir });
+    assert.ok(said.status === "answered");
+    assert.ok(said.answer.lines.includes("The film is called Picozul from now on."));
+  }));
+
+test("a find carries the question it answers, and the page of Explore the answer so far", () =>
+  exploring(async (r) => {
+    save(r, "picozul", 1, { kind: "fact", title: "Picozul", question: "which new name" });
+    save(r, "beads", 2, { kind: "test", title: "Beads", question: "Does it move well?" });
+    save(r, "old", 3, { kind: "fact", title: "10%" });
+    assert.deepEqual((await tableOf(r))?.questions?.[1], {
+      question: "Does it move well?",
+      finds: ["beads"],
+    });
+    r.put(
+      "explore.md",
+      "# A new name\n\n## What do films like ours do?\n\n## **Which new name?**\n\nThree look free. Two are taken.\n\nMore.\n\n## The directions\n\nTwo.",
+    );
+    const table = await tableOf(r);
+    assert.deepEqual(table?.questions, [
+      { question: "What do films like ours do?", finds: [] },
+      {
+        question: "Which new name?",
+        answer: "Three look free. Two are taken.",
+        finds: ["picozul"],
+      },
+      { question: "Does it move well?", finds: ["beads"] },
+    ]);
+    assert.deepEqual(
+      ids(table),
+      ["picozul", "beads", "old"],
+      "one without a question is there too",
+    );
+    rmSync(join(r.dir, "finds/beads.json"));
+    assert.equal((await tableOf(r))?.questions?.length, 2);
   }));
 
 test("what a helper brings is read from its brief, else guessed from its task", () => {
