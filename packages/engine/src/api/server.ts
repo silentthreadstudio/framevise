@@ -237,7 +237,7 @@ export function createApi(options: ApiOptions): Handler {
           message: "The user's notes come to you by themselves here: there is nothing to wait for.",
         });
       }
-      const say = await team.tellNext({ slug, steps }, maxMs);
+      const say = steps.wrongDraft() ?? (await team.tellNext({ slug, steps }, maxMs));
       return say === undefined ? { status: "pending" } : { status: "notes", say };
     },
     "asset/add": (body) => {

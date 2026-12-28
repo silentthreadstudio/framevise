@@ -120,15 +120,18 @@ export type SheetAsked = z.infer<typeof SheetAsked>;
 export const MOMENTS_MAX = 20;
 export const MomentSeconds = z.number().positive().max(600);
 
+/** The longest texts of a moment, in letters. */
+export const MOMENT_WORDS = { title: 40, see: 300, hear: 300, becomes: 300 } as const;
+
 /** One moment of the film: what one sees and hears in its seconds, with a quick grey sketch of it. */
 export const SheetMoment = z.strictObject({
-  title: TextLine.max(40),
+  title: TextLine.max(MOMENT_WORDS.title),
   seconds: MomentSeconds,
   file: FilePath,
-  see: TextLine.max(300),
-  hear: TextLine.max(300).optional(),
+  see: TextLine.max(MOMENT_WORDS.see),
+  hear: TextLine.max(MOMENT_WORDS.hear).optional(),
   /** How it turns into the next one. */
-  becomes: TextLine.max(300).optional(),
+  becomes: TextLine.max(MOMENT_WORDS.becomes).optional(),
   /** The big moment. */
   big: z.literal(true).optional(),
 });

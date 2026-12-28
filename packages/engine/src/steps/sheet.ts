@@ -181,7 +181,13 @@ function notJson(text: string, step: StepId): Miss {
   return write("The sheet is not JSON.", STEPS[step].example);
 }
 
-type Issue = { code: string; path: PropertyKey[]; message: string; keys?: string[] };
+type Issue = {
+  code: string;
+  path: PropertyKey[];
+  message: string;
+  keys?: string[];
+  maximum?: number | bigint;
+};
 
 /** One schema issue as sentences that name the place and the line to write. */
 function faults(raw: Json, issue: Issue): Miss[] {
@@ -203,9 +209,10 @@ function faults(raw: Json, issue: Issue): Miss[] {
   const field = path.at(-1) ?? "";
   const value = holder?.[field];
   const said = value === undefined ? `"${field}" is missing.` : `"${field}" ${issue.message}.`;
-  return [
-    write(`${at.replace(/[Tt]here$/, "")}${said}`, line(field, better(field, value, inside))),
-  ];
+  const right = better(field, value, inside);
+  const most = issue.code === "too_big" ? Number(issue.maximum) : undefined;
+  const short = most && typeof right === "string" ? cutShort(right, most) : right;
+  return [write(`${at.replace(/[Tt]here$/, "")}${said}`, line(field, short))];
 }
 
 /** What one thing in a list may hold. */
@@ -213,8 +220,8 @@ const INSIDE: Record<string, readonly string[]> = {
   answers: ["id", "title", "line", "file", "suggested", "colours", "letters", "from", "weak"],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
-  rows: ["name", "value", "file", "others", "kind"],
-  others: ["value", "file"],
+  rows: ["name", "value", "line", "file", "others", "kind"],
+  others: ["value", "line", "file"],
   asked: ["time", "what", "done", "why"],
   moments: ["title", "seconds", "file", "see", "hear", "becomes", "big"],
 };
@@ -344,6 +351,14 @@ export const ASKED = [
 export const oneLine = (text: string) =>
   text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s\u200b]+/gu, " ").trim();
 
+/** `text` in one line of at most `most` letters, cut after a whole word. */
+export function cutShort(text: string, most: number): string {
+  const said = oneLine(text);
+  if (said.length <= most) return said;
+  const whole = said.slice(0, most - 1).replace(/\s+\S*$/, "");
+  return `${whole.replace(/[\s,;:.(–—-]+$/, "")}…`;
+}
+
 /** The fields that belong to another step. */
 function misplaced(raw: Json, step: StepId): Miss[] {
   return Object.entries(OWN).flatMap(([field, steps]) => {
@@ -470,6 +485,24 @@ function planFaults(sheet: Sheet): Miss[] {
         line("value", row.value.replace(/\d+(?:[.,]\d+)?/, String(all))),
       ),
     );
+  }
+  for (const [i, song] of rows.entries()) {
+    if (rowKind(song) !== "sound" || !song.others) continue;
+    for (const { value, line: kind, file } of [song, ...song.others]) {
+      // One with neither is no song: "No music".
+      if ((kind === undefined) === (file === undefined)) continue;
+      const own = {
+        value,
+        line: kind ?? "Slow piano, one deep drum",
+        file: file ?? "tried/song-1.wav",
+      };
+      misses.push(
+        write(
+          `In "rows", number ${i + 1}: the user hears "${value}" and reads what kind of song it is, so it has both "line" and "file".`,
+          JSON.stringify(own),
+        ),
+      );
+    }
   }
   if (answers.some((a) => a.file)) {
     misses.push({

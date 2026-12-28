@@ -98,6 +98,8 @@ export interface StepsFilm {
   table(): Promise<RoomTable | undefined>;
   /** The film plan as far as it is written, while it is not shown. */
   draft(): Promise<PlanDraft | undefined>;
+  /** What is wrong with the plan that is being written, in words, each time it is something else. */
+  wrongDraft(): string | undefined;
   /** The `seq` after which the current step began: the yes before it. */
   beganAt(): number;
   /** When the open step was shown last, in milliseconds; undefined where nothing tells it. */
@@ -263,8 +265,26 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
     }
+    if (step === "plan" && state !== "waiting") lines.push(...draftFaults());
     if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
     return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
+  };
+
+  const draftFaults = (): string[] => {
+    const wrong = drafts.faults();
+    if (wrong.length === 0) return [];
+    return [
+      "The user reads the plan while it is written, and in show/plan.json this is to be mended. What is too long is cut short there:",
+      ...wrong.map((w) => `- ${w}`),
+    ];
+  };
+  let toldFaults = "";
+  const wrongDraft = (): string | undefined => {
+    const cur = current();
+    const said = cur?.step === "plan" && cur.state !== "waiting" ? draftFaults().join("\n") : "";
+    const again = said === toldFaults;
+    toldFaults = said;
+    return again || said === "" ? undefined : said;
   };
 
   /** The notes on what `step` showed in `round`, which belong to its answer. */
@@ -1120,7 +1140,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, draft, beganAt, shownAt },
+      ...{ toMake, fill, table, draft, wrongDraft, beganAt, shownAt },
     },
     process,
   };
