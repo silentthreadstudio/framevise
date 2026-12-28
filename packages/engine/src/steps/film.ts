@@ -318,6 +318,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
             shown.sheet.ask && answer.suggested !== undefined
               ? `To "${shown.sheet.ask}" the user took what you suggested, ${answer.id}: ${answer.title}`
               : `The user picked ${answer.id}: ${answer.title}`,
+            ...(verdict === "approve" && answer.name
+              ? [`The film is called ${answer.name} from now on.`]
+              : []),
           ]
         : []),
       ...(changes.length > 0
@@ -592,6 +595,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
     renameSync(filmPath(dir, tmp), filmPath(dir, "film.json"));
   };
 
+  /** The film is called as the direction he took, where that one brings a name. */
+  const nameByPick = (step: StepId) => {
+    const pick = step === "explore" ? latest(step)?.pick?.id : undefined;
+    const title = lastShown(step)?.shown.sheet.answers?.find(({ id }) => id === pick)?.name;
+    if (title) nameFilm({ title });
+  };
+
   /** What the user wrote that holds `words`, after `since`; a refusal says why there is none. */
   const inTheirWords = (step: StepId, words: string, since: number): string => {
     const all = heard().filter((s) => holds(s.text, words));
@@ -732,6 +742,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Say which answer the user picked: --pick with ${ids}. If it is not clear, ask them.`,
     );
     decided(step, { verdict: "approve", note, pick, from: "chat" });
+    nameByPick(step);
     toMakers(step);
     return written(step);
   };
@@ -865,6 +876,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     if (verdict === "changes") return changed(step, choice);
     const answer = decided(step, { ...choice, verdict });
+    nameByPick(step);
     toMakers(step);
     // With his yes nothing is shown again: the film has its new shape at once.
     const format = changes.flatMap(({ row, value }) => {

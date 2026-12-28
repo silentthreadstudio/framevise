@@ -40,6 +40,8 @@ Send them at the same time when they do not need each other. Two or three at onc
 The app shows a table that fills while your team works. Everything found lies there as soon as it is saved: nobody waits for a report, and you run no `show` for it.
 
 - **First of all write one line into `explore.md`: what you look for.** `# <what has to be found for this very video, in a few words>`. The user reads it beside the table all the time.
+- **Under it, one small heading for each question** you send somebody out with, at most 60 letters, and below it what you know so far, in one line: `## Which new name?`, then `Three look free. Two are taken.` Keep that line true while finds come in.
+- **Every find says which question it answers:** `"question": "Which new name?"`, in the same words. Put the question into each brief. The app lays the finds out by it.
 - **One find is one small file,** `finds/<name>.json`, written by whoever found it, at once and one by one. What is in it: [a find](references/finds.md). Tell every helper to save this way.
 - **Bring what can be seen or heard.** The user judges by looking and reads little: a find is a picture, a clip or a sound with a few words. A link alone is enough for a film: the app shows the picture of its page.
 - **The second line of every brief says what it brings:** `Brings: song`, or `Brings: test from <find>` when it is because of something on the table. The app then shows who works on what, and where it will lie.
@@ -61,6 +63,8 @@ The app shows a table that fills while your team works. Everything found lies th
 A direction is not a style. It says what the video **is**, so that somebody who reads it sees their own film. How to write one, and how to see that two are the same: [directions](references/directions.md).
 
 On the sheet each one is an answer: the film in a `title` of one sentence, a short `line`, **one quick grey sketch** of what one mostly sees in `file`, and in `from` the finds it grew from. The Art Director draws the sketches in minutes, all in the same grey, so that none looks better than the others. No designed picture: the first one becomes the film, and the other directions are dead. The one you would take has `"suggested": true`. The user picks it themselves.
+
+**If a direction brings a name for the film,** it stands alone in `name`, such as `"name": "Night Oven"`, and not in the title. The film is called so once the user takes it.
 
 **A doubt belongs to its direction:** `weak` in that answer, one short line, at most 60 letters. The app shows it under its words. `say` is one or two sentences, and no list of what is wrong with each.
 

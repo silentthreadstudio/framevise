@@ -217,7 +217,18 @@ function faults(raw: Json, issue: Issue): Miss[] {
 
 /** What one thing in a list may hold. */
 const INSIDE: Record<string, readonly string[]> = {
-  answers: ["id", "title", "line", "file", "suggested", "colours", "letters", "from", "weak"],
+  answers: [
+    "id",
+    "title",
+    "line",
+    "file",
+    "suggested",
+    "colours",
+    "letters",
+    "from",
+    "weak",
+    "name",
+  ],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
   rows: ["name", "value", "line", "file", "others", "kind"],
@@ -578,9 +589,10 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
         message: `In "answers", number ${i + 1}: "weak" belongs to ${DOUBTED.map((s) => STEP_NAMES[s]).join(", ")}, not to ${STEP_NAMES[step]}: take it out.`,
       });
     }
-    if (step !== "explore" && a.from) {
+    for (const field of ["from", "name"] as const) {
+      if (step === "explore" || a[field] === undefined) continue;
       misses.push({
-        message: `In "answers", number ${i + 1}: "from" belongs to Explore. Take it out.`,
+        message: `In "answers", number ${i + 1}: "${field}" belongs to Explore. Take it out.`,
       });
     }
     if (a.line === undefined && step !== "plan" && (step !== "intent" || ways)) {

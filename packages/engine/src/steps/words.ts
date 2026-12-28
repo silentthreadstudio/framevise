@@ -28,7 +28,7 @@ const UNSPACED =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 /** Letters and digits of any alphabet, everything between them one space. */
-const flat = (text: string) =>
+export const flat = (text: string): string =>
   text
     .normalize("NFKC")
     .toLowerCase()
