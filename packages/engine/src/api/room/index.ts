@@ -206,7 +206,7 @@ export function createRoom(options: RoomOptions): Handler {
   };
 
   const decide = async (gateId: string, body: unknown): Promise<GateDecideResponse> => {
-    const { verdict, note, pick, round, changes, moments } = parseRecord(
+    const { verdict, note, pick, round, changes, moments, mix } = parseRecord(
       RoomDecideRequest,
       body,
       "decision",
@@ -214,7 +214,7 @@ export function createRoom(options: RoomOptions): Handler {
     const { steps, process } = films.byGate(gateId);
     const words = note?.trim() || undefined;
     if (steps) {
-      return steps.decide(gateId, { verdict, note: words, pick, round, changes, moments });
+      return steps.decide(gateId, { verdict, note: words, pick, round, changes, moments, mix });
     }
     return process.decide(gateId, verdict, words, pick);
   };

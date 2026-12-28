@@ -13,6 +13,8 @@ import {
   type GateDecideResponse,
   holdsOrder,
   inSeconds,
+  LOOK_PARTS,
+  type LookMix,
   lengthOf,
   type MomentOrder,
   momentChanges,
@@ -59,6 +61,9 @@ import { isWorkFile, triedClips } from "./work.ts";
 /** The fewest moments of a plan, but for what the user takes out. */
 const FEWEST = 3;
 
+/** The steps whose answers are versions to choose from, and not the answers to a question. */
+const VERSIONS = new Set<StepId>(["explore", "looks", "moment"]);
+
 /** One thing the user wrote, by its place in the journal. */
 export interface Said {
   seq: number;
@@ -79,7 +84,7 @@ export interface StepsFilm {
   decide(
     gate: string,
     answer: Pick<Decision, "verdict" | "note" | "pick"> &
-      Partial<Pick<RoomDecideRequest, "round" | "changes" | "moments">>,
+      Partial<Pick<RoomDecideRequest, "round" | "changes" | "moments" | "mix">>,
   ): GateDecideResponse;
   /** The user's note: on what was shown and waits, or to the team while it works. */
   note(request: Omit<RoomNoteRequest, "film">): Note;
@@ -302,7 +307,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const shown = lastShown(step)?.shown;
     if (gate?.status !== "decided" || !shown) return undefined;
     const { decision } = gate;
-    const { verdict, note, pick: id, changes = [], moments: order } = decision;
+    const { verdict, note, pick: id, changes = [], moments: order, mix } = decision;
     const answer = shown.sheet.answers?.find((a) => a.id === id);
     const notes = notesOn(step, shown.round);
     const where = decision.brought
@@ -321,6 +326,17 @@ export function openStepsFilm(options: StepsFilmOptions): {
             ...(verdict === "approve" && answer.name
               ? [`The film is called ${answer.name} from now on.`]
               : []),
+          ]
+        : verdict === "changes" && VERSIONS.has(step) && (shown.sheet.answers?.length ?? 0) > 1
+          ? ["The user picked none of them. A note on one of them is no pick."]
+          : []),
+      ...(mix
+        ? [
+            "The user mixes them, and it counts from now on:",
+            ...LOOK_PARTS.flatMap((part) => {
+              const of = shown.sheet.answers?.find(({ id }) => id === mix[part]);
+              return of ? [`- ${part}: as in ${of.id}, ${of.title}`] : [];
+            }),
           ]
         : []),
       ...(changes.length > 0
@@ -678,7 +694,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Writes the decision down, and with it the big moment where the look's clips settle both. */
   const decided = (
     step: StepId,
-    choice: Pick<Decision, "verdict" | "note" | "pick" | "from" | "changes" | "moments"> & {
+    choice: Pick<Decision, "verdict" | "note" | "pick" | "from" | "changes" | "moments" | "mix"> & {
       brought?: boolean;
     },
   ): GateDecideResponse => {
@@ -754,7 +770,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** Writes a change down, on a finished film too: its last step asks once more, and is answered. */
   const changed = (
     step: StepId,
-    choice: Pick<Decision, "note" | "pick" | "from" | "changes" | "moments">,
+    choice: Pick<Decision, "note" | "pick" | "from" | "changes" | "moments" | "mix">,
   ) => {
     if (ended(step)) gates.append({ gate_id: gateOf(step), stage: step, status: "pending" });
     return decided(step, { ...choice, verdict: "changes" });
@@ -813,6 +829,21 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return momentChanges(moments, order).length > 0 ? order : undefined;
   };
 
+  /** His mix, once each part of it comes from a look that was shown; undefined where he mixes nothing. */
+  const mixed = (
+    step: StepId,
+    { answers = [] }: Sheet,
+    mix: LookMix | undefined,
+    pick: string | undefined,
+  ): LookMix | undefined => {
+    const parts = LOOK_PARTS.flatMap((part) => mix?.[part] ?? []);
+    if (parts.length === 0) return undefined;
+    if (step !== "looks") throw refuse(`Only the look is mixed, and this is ${STEP_NAMES[step]}.`);
+    const unknown = parts.find((of) => !answers.some(({ id }) => id === of));
+    if (unknown) throw refuse(`${STEP_NAMES[step]} shows no answer "${unknown}".`);
+    return parts.every((of) => of === pick) ? undefined : mix;
+  };
+
   /** The plan with its yes, on the page that the makers read. */
   const toMakers = (step: StepId) => {
     const shown = lastShown(step)?.shown;
@@ -843,7 +874,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const decide: StepsFilm["decide"] = (
     gate,
-    { verdict, note, pick, round, changes = [], moments },
+    { verdict, note, pick, round, changes = [], moments, mix: parts },
   ) => {
     const step = STEP_IDS.find((id) => gateOf(id) === gate);
     if (!step) throw new RefusalError({ error: "not_found", message: `no step ${gate}` });
@@ -858,18 +889,24 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     const rows = rowChanges(step, shown.sheet, changes);
     const order = ordered(shown.sheet, moments);
+    const mix = mixed(step, shown.sheet, parts, pick);
     if (verdict === "approve") {
       // The app takes his words for a pick, until one of the answers is what the film is made from.
       const own = notesOn(step, shown.round).find((n) => n.where.at?.ask)?.text;
       const words = step === "looks" || step === "moment" ? undefined : (note ?? own);
       checkPick(step, shown.sheet, pick, words, () => "Pick one first.");
-    } else if (!note && !order && rows.length === 0 && notesOn(step, shown.round).length === 0) {
+    } else if (
+      !(note || order || mix) &&
+      rows.length === 0 &&
+      notesOn(step, shown.round).length === 0
+    ) {
       throw refuse("Say what to change, in a few words or in a note.");
     }
     const choice = {
       ...{ note, pick, from: "app" as const },
       ...(rows.length > 0 ? { changes: rows } : {}),
       ...(order ? { moments: order } : {}),
+      ...(mix ? { mix } : {}),
     };
     if (step === "plan" && (order || rows.length > 0)) {
       applyOrder(dir, shown.sheet, order, changes);
