@@ -24,7 +24,7 @@ import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
 import { type Files, fileOf } from "./files.ts";
-import { Intent, Making } from "./Intent.tsx";
+import { Intent, Making } from "./intent/Intent.tsx";
 import { BackBar, LookedBack, LookedBackSlot, useLookedBack } from "./LookedBack.tsx";
 import { Look } from "./look/Look.tsx";
 import {
@@ -178,9 +178,11 @@ export function StepView(props: StepViewProps) {
   const plan =
     step === "plan" &&
     (coming || sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
-  const two = table || (step === "intent" && (here ? sheet && isPaned(sheet) : open));
+  const two = table;
+  /** The words of an intent and its sketches; a page that was brought along is read as a page. */
+  const intent = step === "intent" && (here ? sheet !== undefined && isPaned(sheet) : open);
   /** The page, the strip and the one bar: what a step shows once it has its new form. */
-  const form = plan || making || coming || (watched && here && sheet);
+  const form = plan || making || coming || intent || (watched && here && sheet);
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
   const { things, mark } = useMarks(all, own);
@@ -232,6 +234,10 @@ export function StepView(props: StepViewProps) {
         />
       ) : making ? (
         <BeingMade {...paged} />
+      ) : intent && full ? (
+        <Intent key={here.submission?.shown?.round} {...full} />
+      ) : intent ? (
+        <Making {...paged} />
       ) : full && step === "looks" ? (
         <Look key={here.submission?.shown?.round} {...full} />
       ) : full ? (
@@ -258,12 +264,6 @@ export function StepView(props: StepViewProps) {
           aside={aside}
           onAside={setAside}
         />
-      ) : two ? (
-        here ? (
-          <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
-        ) : (
-          <Making {...props} detail={detail} />
-        )
       ) : here ? (
         <Step {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
       ) : (

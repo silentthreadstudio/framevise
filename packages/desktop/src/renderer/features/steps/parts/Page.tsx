@@ -4,7 +4,7 @@
  * the same ground.
  */
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useState } from "react";
-import { type Ground, groundOf, PLAIN_GROUND } from "./ground.ts";
+import { type Ground, groundOf, PLAIN_GROUND, paperGround } from "./ground.ts";
 
 export interface Picture {
   src: string;
@@ -17,6 +17,8 @@ export interface Picture {
 
 interface Read extends Picture {
   ground: Ground;
+  /** The paper it is drawn on. */
+  flat: Ground;
   ratio: number;
 }
 
@@ -30,12 +32,13 @@ function read(picture: Picture): Promise<Read> {
   const had = known.get(key);
   if (had) return Promise.resolve({ ...had, alt: picture.alt });
   return new Promise((resolve) => {
-    const done = (ground: Ground, ratio: number) => {
-      const made = { ...picture, ground, ratio };
+    const done = (ground: Ground, ratio: number, flat = ground) => {
+      const made = { ...picture, ground, ratio, flat };
       known.set(key, made);
       resolve(made);
     };
-    const none = () => resolve({ ...picture, ground: PLAIN_GROUND, ratio: W / H });
+    const none = () =>
+      resolve({ ...picture, ground: PLAIN_GROUND, flat: PLAIN_GROUND, ratio: W / H });
     const paint = (of: CanvasImageSource, ratio: number) => {
       const canvas = document.createElement("canvas");
       [canvas.width, canvas.height] = [W, H];
@@ -43,7 +46,8 @@ function read(picture: Picture): Promise<Read> {
       try {
         if (!on) return done(PLAIN_GROUND, ratio);
         on.drawImage(of, 0, 0, W, H);
-        done(groundOf(on.getImageData(0, 0, W, H).data, W, H, picture.card), ratio);
+        const { data } = on.getImageData(0, 0, W, H);
+        done(groundOf(data, W, H, picture.card), ratio, paperGround(data));
       } catch {
         done({ ...PLAIN_GROUND, even: false }, ratio);
       }
@@ -114,15 +118,22 @@ export function Page(props: {
   instead?: ReactNode;
   /** What is seen in the picture's place; the picture then only gives the ground. */
   see?: ReactNode;
+  /**
+   * A wide picture whose edge is of many colours takes the whole right side, under the line at the
+   * top, and is cut at its sides. One with an even edge already runs into the ground whole.
+   */
+  fill?: boolean;
   /** The words have no column: what is seen has all of the page. */
   wide?: boolean;
   children: ReactNode;
 }) {
   const { picture, instead, see, wide, children } = props;
   const { now, before } = useRead(picture);
-  useGround(now?.ground ?? PLAIN_GROUND);
+  const filled = props.fill && see === undefined && now && !now.ground.even && now.ratio > 1.3;
+  // Beside a picture that fills its side lies the colour of its paper.
+  useGround((filled ? now.flat : now?.ground) ?? PLAIN_GROUND);
   return (
-    <main className="page" data-wide={wide ? "" : undefined}>
+    <main className="page" data-wide={wide ? "" : undefined} data-fill={filled ? "" : undefined}>
       <div className="page-words">{children}</div>
       <div className="page-see">
         {see}

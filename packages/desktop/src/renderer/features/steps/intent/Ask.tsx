@@ -1,11 +1,11 @@
 /** The Director's one question. What he suggests is taken from the start, and a press takes another. */
 import type { Sheet, SheetAnswer, StepId } from "@framevise/spec";
 import { useRef } from "react";
-import type { Draft, Update } from "../../shared/review/draft.ts";
-import { pickId, useNumberKeys } from "../../shared/review/number-keys.ts";
-import { Icon } from "../../shared/ui/index.ts";
-import { pickOf, question, saysElse } from "./model.ts";
-import type { Pen } from "./use-pen.ts";
+import type { Draft, Update } from "../../../shared/review/draft.ts";
+import { pickId, useNumberKeys } from "../../../shared/review/number-keys.ts";
+import { Icon } from "../../../shared/ui/index.ts";
+import { pickOf, question, saysElse } from "../model.ts";
+import type { Pen } from "../use-pen.ts";
 
 export function Ask(props: {
   step: StepId;

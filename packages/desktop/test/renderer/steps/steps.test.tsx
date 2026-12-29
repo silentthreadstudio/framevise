@@ -137,43 +137,39 @@ describe("a step on screen", () => {
     const html = page("three.intent");
     expect(html).toContain("Which video is it?</h1>");
     for (const title of ["The baker", "The dough", "The street"]) expect(html).toContain(title);
-    expect(html).toMatch(/<button[^>]*class="primary bar-yes"[^>]*disabled=""/);
-    expect(read(html)).toContain("Write a note Pick one first");
+    expect(html).toMatch(/<button[^>]*class="bare bar-main bar-yes"[^>]*disabled=""/);
+    expect(read(html)).toContain("Pick one first");
   });
 
   test("Intent shows the film, what can be changed, and the answer it would take", () => {
     const html = page("clear.intent");
     expect(html).toContain("The loaf that takes thirty hours</h1>");
-    expect(html).toContain('aria-label="Change Length, 60 seconds"');
-    expect(html).toContain('aria-label="Play Voice: Calm"');
+    // The settings are one sentence; each word opens its choices, and there its sound plays.
+    expect(html).toContain('aria-label="Length: 60 seconds. Change it"');
     expect(html).toMatch(/id="pick-crumbs"[^>]*aria-pressed="true"/);
     expect(read(html)).toContain("Only crumbs are left Suggested");
     expect(read(html)).toContain("Yes, go on");
     // The one place to write is the bar.
-    expect(html).not.toMatch(/<textarea|<input/);
+    expect(html.match(/<textarea|<input/g)).toHaveLength(1);
   });
 
   test("what is not made yet has its place, and no key to play it", () => {
     const html = page("clear-gaps.intent");
-    expect(read(html)).toContain("The sketch comes here");
-    expect(html).not.toContain("Play Voice");
-    expect(html).toContain("Play Sound: Quiet");
+    expect(html).toContain("No sketch yet");
     expect(html).not.toContain("late.svg");
   });
 
   test("a new round says what he wrote and what is no longer as it was", () => {
     const html = read(page("clear-again.intent"));
     expect(html).toContain("Your note Make it tall, for phones. 30 seconds is enough.");
-    expect(html).toContain("Length not 60 30 seconds Change");
-    expect(html).toContain("Shape not Wide Tall Change");
-    expect(html).toContain("Voice Calm Change");
+    expect(html).toContain("not 60 seconds 30 seconds , not wide tall , with calm");
   });
 
   test("before there is anything to judge he sees his idea, and each sketch in its place", () => {
     const wait = page("begun.intent");
     expect(wait).toContain("A video about why good bread takes thirty hours.</h1>");
     expect(read(wait)).toContain("The Director is reading it. One to three minutes.");
-    expect(read(wait)).toContain("Add something");
+    expect(wait).toContain('placeholder="Write to the team about it"');
     const drawn = page("begun-drawn.intent");
     expect(drawn.match(/aria-current|media\/begun-drawn\/tried/g)?.length).toBeGreaterThan(2);
     // The one that came first stays first.
@@ -194,8 +190,9 @@ describe("a step on screen", () => {
     expect(back).toContain("You look back at Intent");
     expect(back).toContain("You chose The dough Your pick");
     expect(back).toContain("You wrote “The dough. But let the baker have the last word.”");
-    expect(back).toContain("Nothing changes here Back to Film Plan");
-    expect(page("plan.intent")).not.toContain("bar-write");
+    expect(back).toContain("Nothing changes here.");
+    expect(back).toContain("Back to Film Plan");
+    expect(page("plan.intent")).toMatch(/<textarea[^>]*disabled=""/);
     const chat = read(page("plan.explore"));
     expect(chat).toContain("You chose The clock with no hands Your pick");
     expect(chat).toContain("yeah the clock one, that&#x27;s it");

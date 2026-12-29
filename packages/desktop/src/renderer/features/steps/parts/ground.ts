@@ -105,4 +105,28 @@ export function groundOf(
   return { even, ground: hex(ground), ...wordsFor(ground) };
 }
 
+/**
+ * The ground beside a picture that fills its side: the paper it is drawn on, which is the light
+ * colour it has most of where a fifth of it or more is that, and else the colour it has most of. Its
+ * edge may be of many colours there, and their middle one is a grey that the picture does not have.
+ */
+export function paperGround(data: Uint8ClampedArray): Ground {
+  const found = new Map<number, [number, number, number, number]>();
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = [data[i] as number, data[i + 1] as number, data[i + 2] as number];
+    const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const sum = found.get(key) ?? [0, 0, 0, 0];
+    found.set(key, [sum[0] + r, sum[1] + g, sum[2] + b, sum[3] + 1]);
+  }
+  const all = [...found.values()]
+    .toSorted((a, b) => b[3] - a[3])
+    .map(([r, g, b, n]) => ({
+      n,
+      of: [r, g, b].map((v) => Math.round(v / n)) as unknown as Rgb,
+    }));
+  const light = all.find((one) => luminance(one.of) > 0.6 && one.n >= data.length / 4 / 5);
+  const of = (light ?? all[0])?.of ?? PLAIN;
+  return { even: true, ground: hex(of), ...wordsFor(of) };
+}
+
 export const PLAIN_GROUND: Ground = { even: true, ground: hex(PLAIN), ...wordsFor(PLAIN) };

@@ -1,0 +1,325 @@
+/**
+ * Intent: the film in a few words, what it is made with as one sentence, and the Director's one
+ * question; its sketches, or its ideas, play their part in the strip. Words come first: until there
+ * is a sketch the page is read, not looked at.
+ */
+import {
+  type Decision,
+  rowKind,
+  SHAPE_NAMES,
+  type Sheet,
+  type SheetRow,
+  shapeOf,
+} from "@framevise/spec";
+import { type CSSProperties, useRef, useState } from "react";
+import type { Draft } from "../../../shared/review/draft.ts";
+import { named } from "../../../shared/review/model.ts";
+import { useNumberKeys } from "../../../shared/review/number-keys.ts";
+import { clock, fileTitle } from "../../../shared/words.ts";
+import { type StepViewProps, ToTheTeam, useHeading } from "../Around.tsx";
+import { fileOf } from "../files.ts";
+import { areWays, question } from "../model.ts";
+import { Sentence } from "../page/Sentence.tsx";
+import { type PageProps, parted, ratioOfFormat, useShown } from "../page/shown.ts";
+import { Head } from "../page/Words.tsx";
+import { Page } from "../parts/Page.tsx";
+import { StepBar } from "../parts/StepBar.tsx";
+import { type Part, Strip } from "../parts/Strip.tsx";
+import { changeKey } from "../Rows.tsx";
+import { Say } from "../Say.tsx";
+import type { BarState, Pen } from "../use-pen.ts";
+import { Ask } from "./Ask.tsx";
+
+/** Longer than this, his idea is read and no longer a headline. */
+const HEADLINE = 90;
+
+export function Intent(props: PageProps) {
+  const { step, detail, pen, row, draft, bar, back } = props;
+  const of = useShown(props);
+  const { sheet, round, decision, files, answers, there, url } = of;
+  const update = decision ? undefined : props.update;
+  const { rows = [], pictures = [] } = sheet;
+  const ways = areWays(sheet);
+  const pick = of.pick;
+  const picked = answers.find(({ id }) => id === pick);
+  const [looked, setLooked] = useState<string>();
+  /** What is large: a way, or one of the sketches of the film. */
+  const items = ways
+    ? answers.map(({ id, title, file, suggested }) => ({
+        ...{ key: id, title: parted(title)[0], file },
+        sub:
+          decision?.pick === id || draft.pick === id ? "Your pick" : suggested ? "Suggested" : "",
+      }))
+    : (pictures.length > 0
+        ? pictures
+        : [{ title: "Beginning" }, { title: "Middle" }, { title: "End" }]
+      ).map((one, i) => ({
+        ...{ key: `sketch-${i}`, title: one.title, sub: "" },
+        file: "file" in one ? (one.file as string) : undefined,
+      }));
+  const large =
+    items.find(({ key }) => key === (looked ?? pick)) ??
+    (ways ? items.find(({ sub }) => sub === "Suggested") : undefined) ??
+    items[0];
+  // He just starts to write: on the way he picked, when there are ways.
+  pen.chosen.current = () =>
+    ways && picked ? { at: { step, answer: picked.id }, on: picked.title } : undefined;
+  const choose = (key: string) => {
+    setLooked(key);
+    if (ways) update?.((d) => ({ ...d, pick: key }));
+  };
+  const page = useRef<HTMLDivElement>(null);
+  useNumberKeys(page, ways ? answers.map(({ id }) => id) : [], ways && update ? choose : undefined);
+
+  const last = of.asked ? row.earlier?.at(-1)?.shown?.sheet.rows : undefined;
+  const before = (one: SheetRow) => {
+    const own = decision?.changes?.find(({ name }) => name === one.name);
+    if (own) return own;
+    const was = last?.find(({ name }) => name === one.name)?.value;
+    return was && was !== one.value ? { from: was, to: one.value } : undefined;
+  };
+  const shape = rows.findIndex((one) => rowKind(one) === "shape");
+  const cut = cutTo(sheet, shape, draft, decision);
+  const drawn = ratioOfFormat(sheet.format);
+  const ratio = cut ? ratioOfFormat(cut) : drawn;
+
+  const file = large?.file && there(large.file) ? large.file : undefined;
+  const moving = file !== undefined && fileOf(files, file).kind === "video";
+  const picture = file
+    ? { src: url(file), alt: `Sketch: ${large?.title}`, ...(moving ? { video: 0 } : {}) }
+    : undefined;
+  const heading = useHeading(round);
+  const title = ways ? question(step, sheet) : (sheet.title ?? question(step, { say: "" }));
+  const line = ways ? answers.find(({ id }) => id === large?.key)?.line : undefined;
+
+  // What his words are about: a sketch cannot be written on alone, so it is never named as one.
+  const writing = draft.writing?.text.trim() ? draft.writing : undefined;
+  const about = writing
+    ? writing.at.ask
+      ? "The question"
+      : writing.at.row
+        ? (rows[writing.at.row - 1]?.name ?? "The film")
+        : writing.at.answer
+          ? parted(answers.find(({ id }) => id === writing.at.answer)?.title ?? "The film")[0]
+          : writing.time === undefined
+            ? "The film"
+            : clock(writing.time)
+    : undefined;
+
+  return (
+    <>
+      <Page
+        fill
+        picture={picture}
+        see={
+          file && (moving || cut) ? (
+            <div className="see-card" style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}>
+              <div className="see-one" data-on="">
+                {moving ? (
+                  <video
+                    className="sketch"
+                    src={url(file)}
+                    crossOrigin="anonymous"
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    aria-label={`Sketch: ${large?.title}`}
+                  />
+                ) : (
+                  <img
+                    className="sketch"
+                    src={url(file)}
+                    crossOrigin="anonymous"
+                    alt={`Sketch: ${large?.title}`}
+                  />
+                )}
+              </div>
+              {cut && (
+                <p className="cut-why">
+                  <strong>Only cut for now.</strong> The Director draws it{" "}
+                  {SHAPE_NAMES[cut].toLowerCase()} next.
+                </p>
+              )}
+            </div>
+          ) : undefined
+        }
+        instead={
+          pictures.length > 0 || ways ? <p className="page-wait">The sketch comes here</p> : null
+        }
+      >
+        <Head page={props} of={of}>
+          <div ref={page} className="intent-words">
+            {ways && !of.asked && !decision && detail.work?.idea && (
+              <p className="see-n" dir="auto">
+                Your idea: {detail.work.idea}
+              </p>
+            )}
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="see-title"
+              data-long={title.length > HEADLINE ? "" : undefined}
+              dir="auto"
+            >
+              {title}
+            </h1>
+            {line && (
+              <p className="see-p" role="status" dir="auto">
+                {line}
+              </p>
+            )}
+            {sheet.say && <Say key={round} text={sheet.say} />}
+            <Sentence
+              {...{ step, sheet, before, pen, update }}
+              heard={(path) => (there(path) ? url(path) : undefined)}
+            />
+            {sheet.weak && (
+              <p className="see-quiet" dir="auto">
+                <strong>Not sure yet:</strong> {sheet.weak}
+              </p>
+            )}
+            {answers.length > 0 && !ways && (
+              <Ask
+                {...{ step, sheet, answers, draft, update, pen }}
+                picked={decision?.pick}
+                still={false}
+              />
+            )}
+          </div>
+        </Head>
+        {back && (
+          <Sentence
+            {...{ step, sheet, before, pen }}
+            heard={(path) => (there(path) ? url(path) : undefined)}
+          />
+        )}
+      </Page>
+      <div className="step-dock">
+        <Strip
+          label={ways ? "The ideas" : "The sketches"}
+          ratio={drawn}
+          // Among ideas the ring is his choice; what only is shown large has none.
+          chosen={ways ? pick : large?.key}
+          onChoose={choose}
+          parts={items.map((item) => part(item, files, there, url))}
+        />
+        <StepBar
+          bar={back ? undefined : bar}
+          {...{ detail, back }}
+          online={props.online}
+          selected={{
+            name: about ?? (ways && picked ? parted(picked.title)[0] : (large?.title ?? title)),
+            ...(file && !moving ? { src: url(file) } : { icon: "picture" as const }),
+          }}
+          actions={[]}
+          asks={`Write what you would change, or another ${ways ? "idea" : "ending"}`}
+          onOpen={props.onOpen}
+        />
+      </div>
+    </>
+  );
+}
+
+function part(
+  item: { key: string; title: string; sub: string; file: string | undefined },
+  files: ReturnType<typeof useShown>["files"],
+  there: (path: string) => boolean,
+  url: (path: string) => string,
+): Part {
+  const { key, title, sub, file } = item;
+  const src = file && there(file) ? url(file) : undefined;
+  const moving = src !== undefined && file !== undefined && fileOf(files, file).kind === "video";
+  return {
+    key,
+    name: title,
+    sub,
+    label: [title, sub, src ? "" : "No sketch yet"].filter(Boolean).join(". "),
+    src: moving ? undefined : src,
+    node: moving ? (
+      <video src={`${src}#t=0.1`} crossOrigin="anonymous" muted preload="metadata" />
+    ) : undefined,
+  };
+}
+
+/** The shape he took instead of the one that the pictures were drawn for. */
+function cutTo(sheet: Sheet, at: number, draft: Draft, decision: Decision | undefined) {
+  const row = sheet.rows?.[at];
+  if (!row) return undefined;
+  const to = decision
+    ? decision.changes?.find(({ name }) => name === row.name)?.to
+    : draft.marks?.find(({ key }) => key === changeKey(at + 1))?.text;
+  return to === undefined ? undefined : shapeOf(sheet, row, to);
+}
+
+/** While the Director works: his idea, what happens now, and each sketch as soon as it is saved. */
+export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefined }) {
+  const { step, detail, client, online, version, bar } = props;
+  const { work, notes, film } = detail;
+  const heading = useHeading(undefined);
+  const idea = work?.idea;
+  const [looked, setLooked] = useState<string>();
+  // The newest are listed first; here each keeps the place it came to.
+  const sketches = (work?.files ?? [])
+    .filter(({ kind }) => kind === "image")
+    .slice(0, 8)
+    .reverse()
+    .map((file) => ({
+      key: file.path,
+      title: fileTitle(named(file.path)),
+      src: client.mediaUrl(film, file.path, `${version}.${file.at}`),
+    }));
+  const large = sketches.find(({ key }) => key === looked) ?? sketches.at(-1);
+  const words = idea ?? "Your film begins";
+  const blank = Array.from({ length: Math.max(0, 3 - sketches.length) }, (_, i) => ({
+    key: `blank-${i}`,
+    label: "A sketch comes here",
+  }));
+  return (
+    <>
+      <Page picture={large && { src: large.src, alt: `Sketch: ${large.title}` }}>
+        <Head page={{ ...props, back: undefined }}>
+          {idea && <p className="see-n">Your idea</p>}
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="see-title"
+            data-long={words.length > HEADLINE ? "" : undefined}
+            dir="auto"
+          >
+            {words}
+          </h1>
+          <p className="see-p" role="status" data-away={work?.away ? "" : undefined}>
+            {work?.away
+              ? "Nobody works on it now. Go on in the chat."
+              : `The Director is ${sketches.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
+          </p>
+          <ToTheTeam notes={notes} step={step} />
+        </Head>
+      </Page>
+      <div className="step-dock">
+        <Strip
+          label="The sketches"
+          ratio={ratioOfFormat()}
+          chosen={large?.key}
+          onChoose={setLooked}
+          parts={[
+            ...sketches.map(({ key, title, src }) => ({ key, label: title, name: title, src })),
+            ...blank,
+          ]}
+        />
+        <StepBar
+          bar={bar}
+          {...{ detail, online }}
+          selected={{
+            name: large?.title ?? "Your film",
+            ...(large ? { src: large.src } : { icon: "picture" as const }),
+          }}
+          actions={[]}
+          asks="Write to the team about it"
+          onOpen={props.onOpen}
+        />
+      </div>
+    </>
+  );
+}

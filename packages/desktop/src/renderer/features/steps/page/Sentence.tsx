@@ -123,7 +123,6 @@ export function Sentence(props: {
       {rest.map((one) => (
         <p key={one.at} className="sentence-own">
           {one.row.name}: {word(one, false)}
-          {/[.!?…]$/.test(one.row.value) ? "" : "."}
         </p>
       ))}
     </div>

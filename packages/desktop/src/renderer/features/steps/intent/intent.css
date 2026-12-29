@@ -1,0 +1,81 @@
+/* Intent: the words first, the question's answers as soft blocks, the pick dark with a tick. */
+.intent-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+}
+
+/* His question stays in view: the Director's words start shorter here. */
+.page .intent-words .say-words[data-short] {
+  max-height: 3.1lh;
+}
+
+.page .intent-words .say .prose {
+  line-height: inherit;
+}
+
+.page .see-title[data-long] {
+  font-size: clamp(26px, 2.6vw, 38px);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.page .intent-words .ask {
+  width: 100%;
+  margin-top: 26px;
+}
+
+.page .intent-words .ask h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.page .ask ul {
+  display: grid;
+  gap: 8px;
+}
+
+.page .ask .ask-one {
+  min-height: 54px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--key);
+  box-shadow: none;
+}
+
+.page .ask .ask-one[aria-pressed="true"] {
+  background: var(--page-ink);
+  color: var(--play-top);
+}
+
+.ask .ask-one[aria-pressed="true"] :is(small, em) {
+  color: inherit;
+}
+
+.page .ask .ask-one[aria-pressed="true"] > .icon {
+  order: -1;
+  color: var(--owner);
+}
+
+.page .ask .ask-one[data-mine] {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.page .quote strong {
+  color: var(--text-2);
+}
+
+.see-card .sketch {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--ratio);
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.cut-why {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--type-body);
+}

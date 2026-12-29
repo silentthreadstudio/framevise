@@ -27,7 +27,7 @@ import { type About, type Draft, type Update, writeMark } from "../../../shared/
 import type { Source } from "../../../shared/review/Files.tsx";
 import { count } from "../../../shared/review/model.ts";
 import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
-import { Ask } from "../Ask.tsx";
+import { Ask } from "../intent/Ask.tsx";
 import { YouWrote } from "../LookedBack.tsx";
 import { askedFor, spotOf } from "../model.ts";
 import { Sentence } from "../page/Sentence.tsx";
