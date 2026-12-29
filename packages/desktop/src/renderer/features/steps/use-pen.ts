@@ -148,10 +148,14 @@ export function usePen(props: {
   const start = () => {
     if (!at) return;
     if (draft.writing?.text.trim()) return show();
-    // Only what is asked has something chosen: to the team he writes on all of it, on what he has
-    // open, or points.
+    // Only what is asked has something chosen: to the team he writes on all of it, on the find or the
+    // part of the plan he has open, or points.
     const own = chosen.current?.();
-    const asked = at.turn === "answer" || at.turn === "change" || own?.at.find !== undefined;
+    const asked =
+      at.turn === "answer" ||
+      at.turn === "change" ||
+      own?.at.find !== undefined ||
+      own?.at.moment !== undefined;
     const about = asked ? own : undefined;
     write(about ?? { at: { step: at.step } });
   };

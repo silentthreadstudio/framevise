@@ -216,27 +216,26 @@ module.exports = async ({ app, win }) => {
   );
   await shot("six-looked-back", ...size);
   await show("plan", plan);
-  // The sketches play with the song, and the sketch on screen is the one of that second.
-  const sound = "document.querySelector('.film-plan audio')";
-  await until(`${sound}?.readyState >= 2`, "the song");
-  await press(".strip-key");
-  await until(`!${sound}.paused && ${sound}.currentTime > 1.1`, "the song is heard");
+  // The sound plays in its line, and the drawing it has reached is lit.
+  const sound = "document.querySelector('.songs audio')";
+  await until(`${sound}?.readyState >= 1`, "the sound");
+  await press(".songs .play");
+  await until(`!${sound}.paused && ${sound}.currentTime > 1.1`, "the sound is heard");
   same(
-    await js("document.querySelector('.playing-one[data-now]').textContent"),
+    await js("document.querySelector('.moment[data-lit] strong').textContent"),
     "The fall",
-    "what plays",
+    "what is lit",
   );
-  await press(".strip-key");
-  await until(`${sound}.paused`, "the song stops");
-  await key("Escape");
-  await key("Escape");
-  await until("document.querySelectorAll('.moment-key').length === 3", "the whole film again");
-  // He writes on the big moment, and then takes the street before the drop.
+  await press(".songs .play");
+  await until(`${sound}.paused`, "the sound stops");
+  // He opens the big moment and writes on it, and then takes the street before the drop.
   await press(".moment-key", { nth: 1 });
-  await until("document.activeElement.matches('.bar-text')", "the bar on the moment");
+  await until("document.activeElement.matches('.plan-now')", "the moment large");
   await type("Slower here.");
   await key("Enter");
-  await until("document.activeElement.matches('[data-chosen] .moment-key')", "the moment again");
+  await until("document.activeElement.matches('.plan-now')", "the moment again");
+  await key("Escape");
+  await until("document.activeElement.matches('[data-key] > .moment-key')", "all parts again");
   await key("ArrowRight");
   await until("document.activeElement.textContent.includes('The street')", "the next moment");
   await key("ArrowLeft", undefined, true);

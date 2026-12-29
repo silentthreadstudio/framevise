@@ -136,6 +136,45 @@ export function Tag(props: {
   );
 }
 
+/**
+ * The one way to take one of several: a button, and in its place the yellow tag once it is taken. It
+ * stays the same button, so that the keyboard stays where it was. Without `onChoose` it only says so.
+ */
+export function Choose(props: {
+  /** What is taken: "Kemet". */
+  name: string;
+  chosen: boolean;
+  id?: string;
+  /** On the button, and on the tag. */
+  word?: string;
+  says?: string;
+  keys?: string;
+  onChoose?: (() => void) | undefined;
+}) {
+  const { name, chosen, id, word = "Choose", says = "Your pick", keys, onChoose } = props;
+  const tag = (
+    <Tag tone="owner" icon="done">
+      {says}
+    </Tag>
+  );
+  if (!onChoose) return chosen ? tag : null;
+  return (
+    <button
+      type="button"
+      id={id}
+      className={chosen ? "bare choose" : "choose"}
+      aria-pressed={chosen}
+      aria-label={chosen ? `${name}, ${says.toLowerCase()}` : `${word}: ${name}`}
+      aria-keyshortcuts={keys}
+      // The keyboard stays the player's, so that Space plays what he took.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onChoose}
+    >
+      {chosen ? tag : word}
+    </button>
+  );
+}
+
 /** Like or no, on the thing itself. Pressed again, it says neither. */
 export function LikeNo(props: {
   /** What it is said of. */

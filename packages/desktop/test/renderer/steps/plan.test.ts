@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { momentChanges, momentsNow, putMoment, type SheetMoment } from "@framevise/spec";
-import { linesIn } from "../../../src/renderer/features/steps/plan/Board.tsx";
-import { lay } from "../../../src/renderer/features/steps/plan/lay.ts";
+import { cardsAcross, long, wordsOf } from "../../../src/renderer/features/steps/plan/Board.tsx";
+import {
+  doubts,
+  headOf,
+  newIn,
+  readOf,
+  songsOf,
+} from "../../../src/renderer/features/steps/plan/facts.ts";
+import { GAP, gridOf } from "../../../src/renderer/features/steps/plan/grid.ts";
 import {
   orderOf,
   reorder,
@@ -24,42 +31,86 @@ const moments: SheetMoment[] = ["The rain", "The run", "It opens", "Dry"].map((t
 }));
 const draft: Draft = { on: "", notes: [], note: "", earlier: [] };
 
-describe("the moments on the board", () => {
+describe("the storyboard", () => {
   test.each([16 / 9, 9 / 16, 1, 4 / 5])(
-    "fit in view in their order, three to twenty of %f",
+    "has drawings of one size, large enough to read, for 4 to 14 parts of %f",
     (ratio) => {
       for (const [w, h] of [
-        [1016, 660],
-        [650, 480],
-        [440, 420],
+        [968, 660],
+        [888, 620],
+        [648, 560],
       ] as const) {
-        for (let n = 3; n <= 20; n++) {
-          const big = Math.floor(n * 0.6);
-          const places = lay(n, big, { w, h, ratio, gap: 12 });
-          expect(places).toHaveLength(n);
-          const small = places.filter((_, i) => i !== big).map((one) => one.h);
-          expect(places[big]?.h).toBeGreaterThan(Math.max(...small) * 1.3);
-          for (const [i, one] of places.entries()) {
-            expect(one.x).toBeGreaterThanOrEqual(-0.01);
-            expect(one.y).toBeGreaterThanOrEqual(-0.01);
-            expect(one.x + one.w).toBeLessThanOrEqual(w + 0.01);
-            expect(one.y + one.h).toBeLessThanOrEqual(h + 0.01);
-            const last = places[i - 1];
-            // Beside the one before it, or in a row under it.
-            if (last) expect(one.x >= last.x + last.w || one.y >= last.y + last.h).toBe(true);
-          }
+        for (let n = 4; n <= 14; n++) {
+          const titles = Array.from({ length: n }, (_, i) => `The part number ${i + 1}`);
+          const { columns, w: each } = gridOf(titles, { w, h, ratio });
+          expect(columns).toBeGreaterThanOrEqual(1);
+          expect(each).toBeGreaterThanOrEqual(ratio < 1 ? 124 : 168);
+          expect(columns * each + GAP.x * (columns - 1)).toBeLessThanOrEqual(w);
         }
       }
     },
   );
+
+  test("is cards of words in as many columns as can be read", () => {
+    expect([968, 648, 340].map(cardsAcross)).toEqual([3, 2, 1]);
+  });
+
+  test("says in words what he changed of a part", () => {
+    const put = putMoment(orderOf(draft, moments), 3, 0).map((one) =>
+      "of" in one && one.of === 1 ? { ...one, seconds: 5 } : one,
+    );
+    const changes = momentChanges(moments, put);
+    const words = tilesOf(moments, put).map((tile) => wordsOf(tile, changes));
+    expect(words).toEqual([["Moved"], ["Longer"], [], []]);
+    expect(long(1)).toBe("1 second");
+    expect(long(3.5)).toBe("3.5 seconds");
+  });
 });
 
-test("the words of a moment stand between its sign and its name, three lines at most", () => {
-  const at = (w: number, h: number) => ({ x: 0, y: 0, w, h });
-  expect(linesIn(at(214, 380), "So it floats", true, true)).toBe(3);
-  expect(linesIn(at(260, 146), "The fish", false, false)).toBe(3);
-  expect(linesIn(at(260, 146), "So it floats, and all of them with it", true, true)).toBe(1);
-  expect(linesIn(at(160, 90), "The fish", false, true)).toBe(0);
+describe("what the page says of a plan", () => {
+  test("takes the song from its row, with its name and kind apart", () => {
+    const found = songsOf({
+      say: "",
+      rows: [
+        { name: "Length", kind: "length", value: "30 seconds" },
+        {
+          ...{ name: "Song", value: "Kemet", line: "Afro groove", file: "a.wav" },
+          others: [{ value: "Blue Sky — bright, ukulele", file: "b.wav" }],
+        },
+      ],
+    });
+    expect(found?.at).toBe(1);
+    expect(found?.songs).toEqual([
+      { value: "Kemet", name: "Kemet", line: "Afro groove", file: "a.wav" },
+      {
+        value: "Blue Sky — bright, ukulele",
+        name: "Blue Sky",
+        line: "bright, ukulele",
+        file: "b.wav",
+      },
+    ]);
+    expect(songsOf({ say: "", rows: [{ name: "Song", value: "None yet" }] })).toBeUndefined();
+  });
+
+  test("marks what the round before did not have, and only from a second round", () => {
+    expect([...newIn(moments, undefined)]).toEqual([]);
+    expect([...newIn(moments, moments.slice(0, 3))]).toEqual([4]);
+  });
+
+  test("puts the doubt on the part that it names, by its title or its second", () => {
+    const [, second] = momentsNow(moments, orderOf(draft, moments));
+    expect(second && doubts("The run may be too fast.", second)).toBe(true);
+    expect(second && doubts("At 0:04 nothing happens.", second)).toBe(true);
+    expect(second && doubts("The end is weak.", second)).toBe(false);
+  });
+
+  test("says parts until each has its drawing", () => {
+    expect(headOf(9, 2)).toBe("Your film in nine parts");
+    expect(headOf(9, 9)).toBe("Your film in nine drawings");
+    const reads = { all: 9, drawn: 0, making: true, away: false, writes: true };
+    expect(readOf(reads)).toContain("A drawing comes to each card");
+    expect(readOf({ ...reads, away: true })).toBe("Nobody works on it now. Go on in the chat.");
+  });
 });
 
 describe("his own order", () => {

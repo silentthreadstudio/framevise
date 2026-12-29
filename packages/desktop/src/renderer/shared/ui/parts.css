@@ -217,6 +217,20 @@ button.line-open:focus-visible {
   color: var(--deck);
 }
 
+/* The one way to take one of several. */
+button.choose {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+button.choose:not(.bare) {
+  padding-inline: var(--space-4);
+}
+
 /* The one way to play: a light circle. */
 button.play.round {
   display: grid;

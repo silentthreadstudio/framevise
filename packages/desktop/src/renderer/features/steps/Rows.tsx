@@ -56,6 +56,8 @@ export function Rows(props: {
   step: StepId;
   sheet: Sheet;
   rows: readonly SheetRow[];
+  /** The number of one that the page shows in another way. */
+  hide?: number | undefined;
   /** What was made of a value's sound; none until it is there. */
   heard(path: string): string | undefined;
   /** What a row was before the answer or the round that changed it. */
@@ -108,10 +110,15 @@ export function Rows(props: {
     <ul
       ref={list}
       className="traits"
-      style={{ "--name": `${nameWidth(rows.map(({ name }) => name))}ch` } as CSSProperties}
+      style={
+        {
+          "--name": `${nameWidth(rows.flatMap(({ name }, i) => (i + 1 === props.hide ? [] : [name])))}ch`,
+        } as CSSProperties
+      }
     >
       {rows.map((row, i) => {
         const at = i + 1;
+        if (at === props.hide) return null;
         const { name, value, file } = row;
         const mark = own ? undefined : update && pen.marks.find(({ key }) => key === changeKey(at));
         const mine = own?.now ?? mark?.text;

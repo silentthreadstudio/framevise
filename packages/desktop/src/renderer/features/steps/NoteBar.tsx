@@ -71,9 +71,7 @@ export function NoteBar(props: {
   const back = () => {
     // Space and the arrows are the player's again at once; elsewhere the bar keeps the keyboard.
     requestAnimationFrame(() => {
-      const player = document.querySelector<HTMLElement>(
-        '.watch, .moment-key[aria-pressed="true"]',
-      );
+      const player = document.querySelector<HTMLElement>(".watch, .plan-now");
       (player ?? box.current?.querySelector<HTMLElement>(".bar-write"))?.focus({
         preventScroll: true,
       });
