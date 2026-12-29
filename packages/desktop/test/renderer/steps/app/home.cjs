@@ -170,7 +170,7 @@ module.exports = async ({ app, win }) => {
   const first = await ground();
   await press(".home .strip-part", { nth: 1 });
   await pause(900);
-  if ((await ground()) === first) throw new Error("the ground did not follow the chosen film");
+  if ((await ground()) !== first) throw new Error("the ground changed with the chosen film");
   await both("page-films-three-wide-chosen");
   await visit(fakes.MANY, fakes.GONE);
   await pause(600);
@@ -180,9 +180,6 @@ module.exports = async ({ app, win }) => {
     "[...document.querySelectorAll('.home .strip-part')].map((p) => Math.round(p.querySelector('img,video,.strip-blank').getBoundingClientRect().width))",
   );
   console.log(`MEASURE thumbnail widths ${shapes.join(" ")}`);
-  console.log(
-    `MEASURE probe ${await js("(()=>{const l=document.querySelector('.home .parts-strip'),p=l.children[0],m=p.querySelector('img,video,.strip-blank'),c=getComputedStyle;return [innerWidth,p.getAttribute('style'),c(m).width,c(m).height,c(p).padding,c(p).backgroundColor,c(l).padding,c(l).height,c(l).backgroundColor,l.parentElement.className,c(l.parentElement).backgroundColor,p.className,m.tagName].join(' ; ')})()")}`,
-  );
   await home();
   await press(".home .strip-part", { nth: 0 });
   for (let i = 1; i < 7; i++) await key("ArrowRight");

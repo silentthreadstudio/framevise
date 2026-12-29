@@ -85,7 +85,7 @@
   width: min(100cqw - var(--side) * 2, (100cqh - 36px) * var(--ratio));
   aspect-ratio: var(--ratio);
   border-radius: var(--radius-bar);
-  box-shadow: 0 24px 60px var(--shade);
+  box-shadow: 0 24px 60px var(--shade-page);
   object-fit: contain;
   animation: page-in var(--time-page) ease-out both;
 }
@@ -93,49 +93,6 @@
 /* The drawings of a film to come are mostly white paper: dimmed a little on the dark page. */
 .step:is([data-step="intent"], [data-step="plan"]) :is(.page-picture, .see-card .sketch) {
   filter: brightness(0.9);
-}
-
-/* A film that waits for him, drawn to fill its side: from the top of the window to the dock. */
-:root {
-  /* Where a picture that fills its side begins. */
-  --fill-from: calc(clamp(24px, 3.9vw, 56px) * 2.4 + clamp(260px, 26.7vw, 440px));
-}
-
-@media (min-width: 761px) {
-  .step[data-form="page"]:has(.page[data-fill]) {
-    overflow: visible;
-  }
-
-  .page[data-fill] .page-see {
-    top: calc(-1 * var(--bar-height));
-    left: var(--fill-from);
-    overflow: hidden;
-  }
-
-  .page[data-fill] .page-picture {
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    aspect-ratio: auto;
-    border-radius: 0;
-    box-shadow: none;
-    object-fit: cover;
-  }
-
-  /* The words of the top line keep a piece of the ground under them where the picture is. */
-  :root:has(.page[data-fill]) .bar[data-steps] {
-    background: linear-gradient(90deg, var(--panel) var(--fill-from), transparent var(--fill-from));
-  }
-
-  :root:has(.page[data-fill]) .bar[data-steps] > * {
-    border-radius: var(--radius-small);
-    background: var(--panel);
-    box-shadow: 0 0 0 8px var(--panel);
-  }
-
-  :root:has(.page[data-fill]) .bar[data-steps] > .film-name {
-    box-shadow: 0 0 0 2px var(--panel);
-  }
 }
 
 .page-picture[data-before] {
@@ -174,6 +131,11 @@
 
 .page button.choose.bare {
   background: none;
+}
+
+/* A heading of what stands under it keeps off what stands over it. */
+.page .page-words > .pane-name {
+  margin: 24px 0 var(--space-2);
 }
 
 .page .tag {

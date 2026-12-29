@@ -92,7 +92,6 @@ export function Films({
     <>
       <FullName />
       <Page
-        fill
         picture={
           face?.src && !none
             ? {

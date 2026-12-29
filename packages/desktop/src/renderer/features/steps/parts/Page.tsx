@@ -85,17 +85,14 @@ export function Page(props: {
   instead?: ReactNode;
   /** What is seen in the picture's place. */
   see?: ReactNode;
-  /** A wide picture takes the whole right side, under the line at the top, and is cut at its sides. */
-  fill?: boolean;
   /** The words have no column: what is seen has all of the page. */
   wide?: boolean;
   children: ReactNode;
 }) {
   const { picture, instead, see, wide, children } = props;
   const { now, before } = useRead(see === undefined ? picture : undefined);
-  const filled = props.fill && now && now.ratio > 1.3;
   return (
-    <main className="page" data-wide={wide ? "" : undefined} data-fill={filled ? "" : undefined}>
+    <main className="page" data-wide={wide ? "" : undefined}>
       <div className="page-words" onScroll={onScroll}>
         {children}
       </div>
