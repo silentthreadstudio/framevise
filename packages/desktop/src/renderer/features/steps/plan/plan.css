@@ -244,6 +244,49 @@
   outline-offset: 2px;
 }
 
+/* A low window: each song draws together, so that three are in view with no scrolling. */
+@media (max-height: 780px) {
+  .page .part-whole .songs h2 {
+    margin-bottom: 4px;
+    font-size: 30px;
+  }
+
+  .page .part-whole .songs > p {
+    font-size: var(--type-label);
+    line-height: 1.35;
+  }
+
+  .part-whole .songs ul {
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .page .part-whole .song-one button.play {
+    width: 40px;
+    height: 40px;
+  }
+
+  .song-one {
+    gap: 2px 10px;
+  }
+
+  .song-words :is(strong, small) {
+    -webkit-line-clamp: 1;
+  }
+
+  .song-words strong {
+    font-size: 17px;
+  }
+
+  .song-wave {
+    height: 14px;
+  }
+
+  .page .part-whole > * + * {
+    margin-top: 4px;
+  }
+}
+
 /* What was said before, and the Director's question, under the words. */
 .page .page-words > :is(.quote, .said-block, .ask, .to-team, .notices) {
   width: 100%;
