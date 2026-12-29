@@ -27,9 +27,6 @@ export const long = (seconds: number) => {
   return `${n} ${n === 1 ? "second" : "seconds"}`;
 };
 
-/** How many cards of words stand in a row. */
-export const cardsAcross = (width: number) => (width >= 760 ? 3 : width >= 380 ? 2 : 1);
-
 /** What he changed of a part himself, a word for each. */
 export function wordsOf(
   { of, at, now }: Tile,
@@ -100,9 +97,8 @@ export function Board(props: {
       ),
     [tiles, size, ratio],
   );
-  // Until each has its drawing they are cards of words, and a drawing comes into its own card.
-  const cards = tiles.some(({ now }) => !(now.moment && picture(now.moment.file)));
-  const columns = cards ? cardsAcross(size.w) : fit.columns;
+  // The same with and without drawings: each comes into the place its card has.
+  const { columns } = fit;
   const stop = tiles.find(({ key }) => key === focused)?.key ?? tiles[0]?.key;
 
   // The one in his hand lies where the hand is, whatever place it has among the others by now.
@@ -217,7 +213,6 @@ export function Board(props: {
         className="board"
         aria-label="The film, from its first part to its last"
         data-sounds={sounds ? "" : undefined}
-        data-cards={cards ? "" : undefined}
         style={
           {
             "--columns": columns,
@@ -271,7 +266,15 @@ export function Board(props: {
                   moved.current = false;
                 }}
               >
-                {url && <img src={url} crossOrigin="anonymous" alt="" draggable={false} />}
+                {url ? (
+                  <img src={url} crossOrigin="anonymous" alt="" draggable={false} />
+                ) : (
+                  // Until its drawing is there, what it will show stands in its place.
+                  <span className="moment-wait">
+                    {/* Of one he added, the name is these words already. */}
+                    {of !== undefined && <span dir="auto">{see}</span>}
+                  </span>
+                )}
                 <span className="moment-words">
                   <b>{i + 1}</b>
                   <strong dir="auto">{title}</strong>
@@ -286,12 +289,6 @@ export function Board(props: {
                     ))}
                     {said > 0 && <Tag tone="owner">{count(said, "note")}</Tag>}
                   </span>
-                  {/* Of one he added, the name is these words already. */}
-                  {!url && of !== undefined && (
-                    <span className="moment-see" dir="auto">
-                      {see}
-                    </span>
-                  )}
                 </span>
               </button>
             </li>

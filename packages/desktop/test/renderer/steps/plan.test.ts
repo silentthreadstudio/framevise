@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { momentChanges, momentsNow, putMoment, type SheetMoment } from "@framevise/spec";
-import { cardsAcross, long, wordsOf } from "../../../src/renderer/features/steps/plan/Board.tsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Board, long, wordsOf } from "../../../src/renderer/features/steps/plan/Board.tsx";
 import {
   doubts,
   headOf,
@@ -51,8 +53,19 @@ describe("the storyboard", () => {
     },
   );
 
-  test("is cards of words in as many columns as can be read", () => {
-    expect([968, 648, 340].map(cardsAcross)).toEqual([3, 2, 1]);
+  test("keeps every part in its place from card to drawing", () => {
+    const grid = (drawn: number) =>
+      renderToStaticMarkup(
+        createElement(Board, {
+          ...{ moments, order: orderOf(draft, moments), ratio: 16 / 9 },
+          ...{ size: { w: 968, h: 700 }, fresh: new Set<number>(), lit: undefined, sounds: false },
+          picture: (file: string) =>
+            moments.findIndex((m) => m.file === file) < drawn ? file : undefined,
+          ...{ notes: () => 0, onOpen: () => {}, onTry: () => {} },
+        }),
+      ).match(/<ul[^>]*>/)?.[0];
+    expect(grid(0)).toContain("--columns");
+    expect([grid(1), grid(3), grid(4)]).toEqual([grid(0), grid(0), grid(0)]);
   });
 
   test("says in words what he changed of a part", () => {

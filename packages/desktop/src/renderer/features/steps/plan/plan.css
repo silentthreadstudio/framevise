@@ -360,59 +360,43 @@
   padding: 0 var(--space-2);
 }
 
-.moment-see {
-  grid-column: 2;
+/* Before its drawing: a card of the drawing's own size, with what it will show. */
+.moment-wait {
+  display: grid;
+  place-content: center;
+  overflow: hidden;
+  aspect-ratio: var(--ratio);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  color: var(--text);
+  text-align: center;
+}
+
+.moment-wait > span {
   display: -webkit-box;
   overflow: hidden;
-  margin-top: var(--space-1);
+  font-size: var(--type-label);
+  line-height: 1.35;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
 
-/* Before the drawings: numbered cards with their words. */
-.board[data-cards] {
-  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  align-items: stretch;
-}
-
-.board[data-cards] .moment-key {
-  height: 100%;
-  min-height: 160px;
-  padding: var(--space-4);
-  justify-content: flex-start;
-  background: var(--panel);
-}
-
-.board[data-cards] .moment-key:hover {
+.moment-key:hover > .moment-wait {
   background: var(--raise);
 }
 
-.board[data-cards] .moment[data-big] .moment-key {
-  background: var(--key);
-}
-
-.board[data-cards] .moment-key > img {
-  max-height: 220px;
-  object-fit: contain;
-  outline-offset: -1px;
-}
-
-.board[data-cards] .moment-words {
-  column-gap: var(--space-4);
-}
-
-.board[data-cards] .moment-words > b {
-  grid-row: span 4;
-  font-size: var(--type-title);
+.moment[data-big] .moment-key > .moment-wait {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
 }
 
 /* While a song plays, the part it has reached is lit and the others stand back. */
-.board[data-sounds] .moment:not([data-lit]) img {
+.board[data-sounds] .moment:not([data-lit]) :is(img, .moment-wait) {
   opacity: 0.45;
 }
 
-.moment[data-lit] .moment-key > img,
-.board[data-cards] .moment[data-lit] .moment-key {
+.moment[data-lit] .moment-key > :is(img, .moment-wait) {
   outline: 4px solid var(--text);
   outline-offset: 3px;
 }
