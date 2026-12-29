@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { momentChanges, momentsNow, putMoment, type SheetMoment } from "@framevise/spec";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Board, long, wordsOf } from "../../../src/renderer/features/steps/plan/Board.tsx";
+import {
+  contrast,
+  groundOf,
+  type Rgb,
+  wordsFor,
+} from "../../../src/renderer/features/steps/parts/ground.ts";
+import { Strip } from "../../../src/renderer/features/steps/parts/Strip.tsx";
 import {
   doubts,
   headOf,
@@ -10,13 +16,13 @@ import {
   readOf,
   songsOf,
 } from "../../../src/renderer/features/steps/plan/facts.ts";
-import { GAP, gridOf } from "../../../src/renderer/features/steps/plan/grid.ts";
 import {
   orderOf,
   reorder,
   tilesOf,
   undo,
 } from "../../../src/renderer/features/steps/plan/order.ts";
+import { heard, lead, long, wordsOf } from "../../../src/renderer/features/steps/plan/words.ts";
 import {
   addNote,
   begin,
@@ -33,41 +39,98 @@ const moments: SheetMoment[] = ["The rain", "The run", "It opens", "Dry"].map((t
 }));
 const draft: Draft = { on: "", notes: [], note: "", earlier: [] };
 
-describe("the storyboard", () => {
-  test.each([16 / 9, 9 / 16, 1, 4 / 5])(
-    "has drawings of one size, large enough to read, for 4 to 14 parts of %f",
-    (ratio) => {
-      for (const [w, h] of [
-        [968, 660],
-        [888, 620],
-        [648, 560],
-      ] as const) {
-        for (let n = 4; n <= 14; n++) {
-          const titles = Array.from({ length: n }, (_, i) => `The part number ${i + 1}`);
-          const { columns, w: each } = gridOf(titles, { w, h, ratio });
-          expect(columns).toBeGreaterThanOrEqual(1);
-          expect(each).toBeGreaterThanOrEqual(ratio < 1 ? 124 : 168);
-          expect(columns * each + GAP.x * (columns - 1)).toBeLessThanOrEqual(w);
-        }
-      }
-    },
-  );
+const rgb = (hex: string): Rgb =>
+  [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
 
-  test("keeps every part in its place from card to drawing", () => {
-    const grid = (drawn: number) =>
-      renderToStaticMarkup(
-        createElement(Board, {
-          ...{ moments, order: orderOf(draft, moments), ratio: 16 / 9 },
-          ...{ size: { w: 968, h: 700 }, fresh: new Set<number>(), lit: undefined, sounds: false },
-          picture: (file: string) =>
-            moments.findIndex((m) => m.file === file) < drawn ? file : undefined,
-          ...{ notes: () => 0, onOpen: () => {}, onTry: () => {} },
-        }),
-      ).match(/<ul[^>]*>/)?.[0];
-    expect(grid(0)).toContain("--columns");
-    expect([grid(1), grid(3), grid(4)]).toEqual([grid(0), grid(0), grid(0)]);
+/** A picture of 96 by 54, each pixel as `paint` says. */
+function pixels(paint: (x: number, y: number) => Rgb) {
+  const data = new Uint8ClampedArray(96 * 54 * 4);
+  for (let y = 0; y < 54; y++) {
+    for (let x = 0; x < 96; x++) data.set([...paint(x, y), 255], (y * 96 + x) * 4);
+  }
+  return data;
+}
+
+describe("the ground of a page", () => {
+  test.each([
+    ["light", [232, 232, 232], "light"],
+    ["colourful", [47, 95, 208], "dark"],
+    ["nearly black", [7, 7, 10], "dark"],
+  ] as const)("is the edge of a %s picture, with words at 4.5 to 1", (_, edge, tone) => {
+    // Something in the middle, which the edge does not care about.
+    const made = groundOf(
+      pixels((x, y) => (x > 30 && x < 60 && y > 20 && y < 40 ? [255, 90, 40] : edge)),
+      96,
+      54,
+    );
+    expect(made.even).toBe(true);
+    expect(rgb(made.ground)).toEqual([...edge]);
+    expect(made.tone).toBe(tone);
+    for (const ink of [made.ink, made.mid, made.soft]) {
+      expect(contrast(rgb(ink), rgb(made.ground))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
+  test("is calm under a picture whose edge is uneven", () => {
+    const made = groundOf(
+      pixels((x, y) =>
+        x < 48 ? (y < 27 ? [228, 87, 46] : [255, 201, 20]) : y < 27 ? [23, 190, 187] : [46, 40, 42],
+      ),
+      96,
+      54,
+    );
+    expect(made.even).toBe(false);
+    const [r, g, b] = rgb(made.ground);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(45);
+    expect(contrast(rgb(made.soft), rgb(made.ground))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("has words that can be read on any colour at all", () => {
+    for (let r = 0; r < 256; r += 17) {
+      for (let g = 0; g < 256; g += 17) {
+        for (let b = 0; b < 256; b += 17) {
+          const { ink, mid, soft } = wordsFor([r, g, b]);
+          for (const one of [ink, mid, soft]) {
+            expect(contrast(rgb(one), [r, g, b])).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe("the strip", () => {
+  test.each([4, 14])("has all %i parts in view, numbered, one of them chosen", (n) => {
+    const html = renderToStaticMarkup(
+      createElement(Strip, {
+        label: "The parts of the film",
+        parts: Array.from({ length: n }, (_, i) => ({ key: `m-${i + 1}`, label: `${i + 1}` })),
+        chosen: "m-2",
+        ratio: 9 / 16,
+        onChoose: () => {},
+      }),
+    );
+    expect(html.match(/role="tab"/g)).toHaveLength(n);
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(html).toContain(`<b>${n}</b>`);
+  });
+});
+
+describe("the words of a part", () => {
+  test("are one or two sentences, and what one hears up to its first turn", () => {
+    expect(lead("At 10.2 it snaps. Then it rests. Then more.")).toBe(
+      "At 10.2 it snaps. Then it rests.",
+    );
+    expect(lead(`${"A long sentence ".repeat(12)}ends. And one more.`)).not.toContain("And one");
+    expect(heard("Two quick catches: a snap; the churn goes on.")).toBe(
+      "Two quick catches: a snap",
+    );
+    expect(heard("Ticks multiply into a roar.")).toBe("Ticks multiply into a roar");
+  });
+});
+
+describe("what he changed", () => {
   test("says in words what he changed of a part", () => {
     const put = putMoment(orderOf(draft, moments), 3, 0).map((one) =>
       "of" in one && one.of === 1 ? { ...one, seconds: 5 } : one,
@@ -121,7 +184,7 @@ describe("what the page says of a plan", () => {
     expect(headOf(9, 2)).toBe("Your film in nine parts");
     expect(headOf(9, 9)).toBe("Your film in nine drawings");
     const reads = { all: 9, drawn: 0, making: true, away: false, writes: true };
-    expect(readOf(reads)).toContain("A drawing comes to each card");
+    expect(readOf(reads)).toContain("A drawing comes to each part");
     expect(readOf({ ...reads, away: true })).toBe("Nobody works on it now. Go on in the chat.");
   });
 });

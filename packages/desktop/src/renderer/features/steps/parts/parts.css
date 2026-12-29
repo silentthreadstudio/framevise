@@ -56,9 +56,22 @@
   flex-direction: column;
   align-items: flex-start;
   width: calc(var(--words) + var(--side) * 2);
-  padding: clamp(12px, 14vh - 16px, 110px) var(--side) 16px;
+  padding: 8px var(--side) 28px;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  /* What runs on below goes out softly; the bar to move it shows once he is over the words. */
+  mask-image: linear-gradient(to bottom, var(--dock) calc(100% - 28px), transparent);
+}
+
+/* The words stand a seventh down the window, and higher where they need the room. */
+.page-words:is(:hover, :focus-within) {
+  scrollbar-color: var(--lit) transparent;
+}
+
+.page-words::before {
+  content: "";
+  flex: 0 1 clamp(4px, 14vh - 8px, 118px);
 }
 
 .page-words > * {
@@ -80,6 +93,8 @@
   position: absolute;
   top: 0;
   right: 0;
+  left: 0;
+  margin-inline: auto;
   width: min(100cqw, 100cqh * var(--ratio));
   aspect-ratio: var(--ratio);
   object-fit: contain;
@@ -98,13 +113,15 @@
 .page-picture:not([data-even]) {
   top: 20px;
   right: var(--side);
+  left: var(--side);
   width: min(100cqw - var(--side) * 2, (100cqh - 36px) * var(--ratio));
   border-radius: 14px;
   box-shadow: 0 24px 60px var(--shade-page);
 }
 
+/* The one before goes as the next one comes, and nothing of it shows through after. */
 .page-picture[data-before] {
-  animation: none;
+  animation: page-out var(--time-page) ease-out both;
 }
 
 @keyframes page-in {
@@ -113,31 +130,38 @@
   }
 }
 
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
 /* The dock */
 
-.dock {
+.step-dock {
   --time: 0.12s;
   display: flex;
   flex: none;
   flex-direction: column;
   justify-content: flex-end;
   gap: 14px;
-  height: 222px;
-  padding: 0 var(--side) 24px;
+  /* As the words of a note grow, the dock grows with them and the page gives way. */
+  min-height: 222px;
+  padding: 20px var(--side) 24px;
   background: var(--dock);
   box-shadow: 0 -1px 0 var(--lip);
   color: var(--text);
 }
 
-.strip {
+.parts-strip {
   display: flex;
   flex: none;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   height: 94px;
 }
 
-.strip[data-many] {
+.parts-strip[data-many] {
   gap: 6px;
 }
 
@@ -164,6 +188,7 @@
     box-shadow var(--time);
 }
 
+.strip-part > .strip-blank,
 .strip-blank {
   display: grid;
   place-content: center;
@@ -181,7 +206,6 @@
 }
 
 .strip-part[data-place] > .strip-blank {
-  height: 100%;
   min-height: 52px;
   opacity: 1;
 }
@@ -195,12 +219,12 @@
   box-shadow: var(--ring-part);
 }
 
-.strip[data-sounds] .strip-part > img {
+.parts-strip[data-sounds] .strip-part > img {
   opacity: 0.35;
 }
 
 .strip-part[data-lit] > img,
-.strip[data-sounds] .strip-part[data-lit] > img {
+.parts-strip[data-sounds] .strip-part[data-lit] > img {
   opacity: 1;
   box-shadow:
     0 0 0 3px var(--dock),
@@ -295,7 +319,7 @@
   height: 45px;
   margin-left: 3px;
   border-radius: 7px;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .bar-sign {
@@ -352,13 +376,13 @@
   outline: none;
 }
 
-.bar-said {
+.one-said {
   grid-area: 1 / 1;
   padding: 0 14px;
   pointer-events: none;
 }
 
-.bar-said p {
+.one-said p {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -573,5 +597,9 @@
 
   .page-picture {
     animation: none;
+  }
+
+  .page-picture[data-before] {
+    display: none;
   }
 }

@@ -1,7 +1,6 @@
 /** The user's own order of the film plan: what he changed, one thing at a time, and each taken back. */
 import {
   asPlanned,
-  inSeconds,
   type MomentChange,
   type MomentNow,
   type MomentPut,
@@ -108,12 +107,6 @@ export function tilesOf(moments: readonly SheetMoment[], order: readonly MomentP
     tiles.splice(before + 1, 0, { key: `m-${of}`, of, now });
   }
   return tiles;
-}
-
-/** What a length may be instead with a press: a little shorter, a little longer. */
-export function lengthsNear(seconds: number): string[] {
-  const by = seconds <= 3 ? 0.5 : 1;
-  return [-2, -1, 1, 2].map((n) => seconds + n * by).flatMap((n) => (n > 0 ? [inSeconds(n)] : []));
 }
 
 /** The moment that plays at `time`, and how far into it that is. */

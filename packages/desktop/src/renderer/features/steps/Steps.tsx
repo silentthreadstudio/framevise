@@ -172,14 +172,15 @@ export function StepView(props: StepViewProps) {
       step === "moment" ||
       (step === "plan" && !detail.draft && stays(detail, step) !== undefined));
   const table = step === "explore" && (here ? open || Boolean(sheet?.answers) : open);
-  /** The film in moments; a plan of an earlier framevise is a page, and is read as one. */
+  /**
+   * The film in moments, also while it is waited for; a plan of an earlier framevise is a page, and
+   * is read as one. It has the form of the page, the strip and the bar.
+   */
   const plan =
     step === "plan" &&
-    !coming &&
-    (sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
+    (coming || sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
   const two =
     table ||
-    plan ||
     (step === "intent" ? (here ? sheet && isPaned(sheet) : open) : Boolean(Judged && sheet));
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
@@ -218,7 +219,17 @@ export function StepView(props: StepViewProps) {
     return () => size.disconnect();
   }, []);
   pen.chosen.current = undefined;
-  const page = (
+  const goOn = back && { to: back, go: () => onOpen(`${detail.film}.${back}`) };
+  const page = plan ? (
+    <div className="step" data-step={step} data-film={detail.film} data-form="page">
+      <Plan
+        key={detail.film}
+        {...props}
+        {...{ detail, row: here, draft, update, pen, bar: held.bar }}
+        back={goOn}
+      />
+    </div>
+  ) : (
     <div
       ref={whole}
       className="step"
@@ -236,8 +247,6 @@ export function StepView(props: StepViewProps) {
           aside={aside}
           onAside={setAside}
         />
-      ) : plan ? (
-        <Plan key={detail.film} {...props} {...{ detail, row: here, draft, update, pen }} />
       ) : making ? (
         <BeingMade {...props} detail={detail} pen={pen} />
       ) : coming ? (

@@ -85,16 +85,19 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
   const understood = doing && asNote !== text ? doing : undefined;
 
   const leave = () => field.current?.blur();
-  const add = () => {
-    bar.add();
-    leave();
-  };
+  // The keyboard stays in the field after a note, as it always has.
+  const add = () => bar.add();
   const run = () => {
     if (!understood) return;
     update(({ writing: _, ...d }) => d);
     bar.close();
-    leave();
     understood.run();
+    // To the part it was done to, where the arrows and undo are.
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('.strip-part[aria-selected="true"]')
+        ?.focus({ preventScroll: true }),
+    );
   };
 
   // A note that is taken up again takes the keyboard, after the words that are there.

@@ -107,7 +107,7 @@ export function Bar(props: {
             onChange={(event) => field.onText(event.target.value)}
             onKeyDown={field.onKeyDown}
           />
-          <div className="bar-said" role="status">
+          <div className="one-said" role="status">
             {!field.value && said}
           </div>
           <p className="sr-only" role="status">

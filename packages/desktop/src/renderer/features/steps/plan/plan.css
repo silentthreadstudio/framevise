@@ -1,91 +1,159 @@
 /*
- * The film plan: a storyboard at the right, read as a page is, and beside it what the film is and its
- * songs. The drawings are light, so what is written under them stands on the dark ground.
+ * The words of the page for the film plan: one part large, or what is of the whole film. They lie on
+ * the page's ground with no box round them, in its own ink (parts/parts.css).
  */
-.step-page.plan {
-  --side: 432px;
-}
-
-.plan .pane {
-  padding: 28px 20px calc(var(--clear) + var(--space-4)) 24px;
-  font-size: var(--type-body);
-}
-
-.plan .pane h1 {
-  font-size: var(--type-title);
-  line-height: 1.22;
-  text-wrap: balance;
-}
-
-.plan-read {
-  margin-top: var(--space-3);
+.page .part-n {
+  margin: 0;
   color: var(--text-2);
+  font-size: clamp(16px, 1.4vw, 20px);
+  font-weight: var(--weight-strong);
 }
 
-.plan .traits {
-  margin-top: 20px;
+.page .part-title {
+  margin: 6px 0 20px;
+  font-size: clamp(40px, 5.3vw, 76px);
+  font-weight: var(--weight-strong);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  outline-offset: 6px;
 }
 
-.plan .trait-head {
-  padding: 0 12px;
+.page .part-title[data-long] {
+  font-size: clamp(34px, 4.45vw, 64px);
+  line-height: 1.02;
 }
 
-.plan .trait-name {
-  width: max(64px, var(--name, 0ch));
+.page .part-title[data-long="very"] {
+  font-size: clamp(30px, 3.9vw, 56px);
 }
 
-.plan .ask {
-  margin-top: 22px;
+.page .part-see {
+  margin: 0;
+  font-size: clamp(17px, 1.46vw, 21px);
+  line-height: 1.42;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
 }
 
-.plan .ask h2 {
-  font-size: var(--type-heading);
+.page .part-quiet {
+  margin: 18px 0 0;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  text-wrap: pretty;
 }
 
-.unsure {
-  position: relative;
-  margin-top: 20px;
-  padding-left: 19px;
-  line-height: 1.4;
+.page .part-quiet strong {
+  font-weight: var(--weight-strong);
 }
 
-.unsure::before {
-  position: absolute;
-  top: 6px;
-  left: 0;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--agent);
-  content: "";
+.page .part-quiet + .part-quiet {
+  margin-top: 8px;
 }
 
-.unsure strong {
-  display: block;
-  color: var(--agent);
+.page .part-more {
+  margin-left: 8px;
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+}
+
+.part-all {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.part-all dt {
+  color: var(--text-2);
   font-size: var(--type-label);
   font-weight: var(--weight-strong);
 }
 
-/* Its songs */
-
-.songs {
-  margin-top: 28px;
+.part-all dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  line-height: 1.45;
 }
 
-.songs h2 {
-  font-size: var(--type-heading);
+.part-notes {
+  display: grid;
+  gap: 4px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.songs > p {
-  margin-top: 2px;
+.part-notes button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--type-body);
+  text-align: left;
+}
+
+.part-notes b {
+  flex: none;
+  min-width: 22px;
+  border-radius: 5px;
+  background: var(--owner);
+  color: var(--page-ink);
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+}
+
+.part-notes span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* The whole film: its songs large, then its other facts. */
+.part-whole {
+  width: 100%;
+}
+
+.part-whole[hidden] {
+  display: none;
+}
+
+.part-whole > * + * {
+  margin-top: 20px;
+}
+
+.page .part-whole .songs h2 {
+  margin: 0 0 12px;
+  font-size: clamp(34px, 3.9vw, 56px);
+  font-weight: var(--weight-strong);
+  line-height: 1;
+  letter-spacing: -0.042em;
+}
+
+.page .part-looked {
+  margin: 0 0 16px;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.page .page-words > .you-wrote {
+  margin: 16px 0 0;
+}
+
+/* Its songs, each a line on the ground: play, name and kind, choose, and its wave under them. */
+.part-whole .songs > p {
+  margin: 0;
   color: var(--text-2);
 }
 
-.songs ul {
+.part-whole .songs ul {
   display: grid;
-  gap: var(--space-3);
-  margin: var(--space-3) 0 0;
+  gap: 22px;
+  margin: 22px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -95,13 +163,6 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px 14px;
-  padding: var(--space-3) 14px var(--space-2) var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-
-.song-one[data-chosen] {
-  box-shadow: var(--ring-chosen);
 }
 
 .song-words {
@@ -119,6 +180,7 @@
 }
 
 .song-words strong {
+  font-size: 17px;
   font-weight: var(--weight-strong);
 }
 
@@ -139,7 +201,7 @@
   width: 100%;
   height: 100%;
   fill: none;
-  stroke: var(--edge);
+  stroke: color-mix(in srgb, var(--text) 32%, transparent);
   stroke-width: 2.4;
   stroke-linecap: round;
 }
@@ -168,373 +230,63 @@
   outline-offset: 2px;
 }
 
-/* One part */
-
-.pane .plan-back {
-  display: flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 8px;
-  min-height: 44px;
-  margin-bottom: 22px;
-  padding: 0 14px 0 8px;
-  border-radius: var(--radius-card);
-  font-size: var(--type-body);
-}
-
-.plan-back > .icon {
-  width: 18px;
-  height: 18px;
-}
-
-.plan-number {
-  margin-right: 6px;
-  color: var(--text-2);
-}
-
-.plan .pane h1.plan-now:focus {
-  outline: none;
-}
-
-.plan .pane h1.plan-now[data-keys]:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 4px;
-  border-radius: var(--radius-small);
-}
-
-.plan-span {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-2);
-  color: var(--text-2);
-}
-
-.plan-facts {
-  display: grid;
-  gap: 16px;
-  margin: 20px 0 0;
-}
-
-.plan-facts dt {
-  color: var(--text-2);
-  font-size: var(--type-label);
-  font-weight: var(--weight-strong);
-}
-
-.plan-facts dd {
-  margin: 2px 0 0;
-  line-height: 1.4;
-}
-
-.plan .pane .pencil-said {
-  align-self: flex-start;
+/* What was said before, and the Director's question, under the words. */
+.page .page-words > :is(.quote, .said-block, .ask, .to-team, .notices) {
+  width: 100%;
   margin-top: 16px;
-  font-size: var(--type-body);
 }
 
-.plan-keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 26px;
+.page .page-words > :is(.quote, .said-block):first-of-type {
+  margin: 0 0 16px;
 }
 
-.plan-keys button {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 44px;
-  padding: 0 16px 0 12px;
-  border-radius: var(--radius-card);
-  font-size: var(--type-body);
+.page .page-words > .notices:empty {
+  display: none;
 }
 
-.plan-keys .icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* The storyboard */
-
-.film-plan {
-  --edge-in: 20px;
-  min-width: 0;
-  min-height: 0;
-  padding: var(--edge-in) var(--edge-in) var(--clear);
-  overflow-y: auto;
-  background: var(--well);
-}
-
-.board {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(var(--columns), var(--w));
-  justify-content: center;
-  align-items: start;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.moment {
-  min-width: 0;
-  scroll-margin: var(--space-4) 0 var(--clear);
-}
-
-.moment .moment-key {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-2);
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  border-radius: var(--radius-card);
-  color: var(--text);
-  font-weight: var(--weight-plain);
-  text-align: left;
-  white-space: normal;
-  touch-action: none;
-}
-
-.moment-key > img {
-  display: block;
-  width: 100%;
-  aspect-ratio: var(--ratio);
-  border-radius: var(--radius-card);
-  object-fit: cover;
-  pointer-events: none;
-}
-
-.moment-key:hover > img {
-  outline: 2px solid var(--edge);
-  outline-offset: -2px;
-}
-
-/* The big moment is a little stronger, and stays in its place. */
-.moment[data-big] .moment-key > img {
-  outline: 3px solid var(--text);
-  outline-offset: 2px;
-}
-
-.moment-words {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-content: start;
-  column-gap: var(--space-2);
-  line-height: 1.35;
-}
-
-.moment-words > b {
-  grid-row: span 3;
-  min-width: 14px;
-  color: var(--text-2);
-  font-size: var(--type-heading);
-  font-weight: var(--weight-strong);
-  line-height: 1.1;
-}
-
-.moment-words > strong {
-  grid-column: 2;
-  font-weight: var(--weight-strong);
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-.moment-line {
-  display: flex;
-  grid-column: 2;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  color: var(--text-2);
-  font-size: var(--type-label);
-}
-
-.moment-line .tag {
-  min-height: 22px;
-  padding: 0 var(--space-2);
-}
-
-/* Before its drawing: a card of the drawing's own size, with what it will show. */
-.moment-wait {
-  display: grid;
-  place-content: center;
-  overflow: hidden;
-  aspect-ratio: var(--ratio);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-card);
-  background: var(--panel);
-  color: var(--text);
-  text-align: center;
-}
-
-.moment-wait > span {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: var(--type-label);
-  line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-
-.moment-key:hover > .moment-wait {
-  background: var(--raise);
-}
-
-.moment[data-big] .moment-key > .moment-wait {
-  outline: 3px solid var(--text);
-  outline-offset: 2px;
-}
-
-/* While a song plays, the part it has reached is lit and the others stand back. */
-.board[data-sounds] .moment:not([data-lit]) :is(img, .moment-wait) {
-  opacity: 0.45;
-}
-
-.moment[data-lit] .moment-key > :is(img, .moment-wait) {
-  outline: 4px solid var(--text);
-  outline-offset: 3px;
-}
-
-.moment[data-lit] .moment-words > b {
-  color: var(--text);
-}
-
-.moment .moment-key:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 4px;
-}
-
-.moment[data-held] {
-  z-index: 5;
-  opacity: 0.9;
-  rotate: -1.5deg;
-}
-
-.moment[data-held] .moment-key {
-  cursor: grabbing;
-}
-
-.board-empty {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.board-empty > * {
-  flex: 0 1 min(33%, 320px);
-  aspect-ratio: var(--ratio);
-  margin: 0;
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-
-.board-empty > p {
-  display: grid;
-  place-content: center;
-  border: 2px dashed color-mix(in srgb, var(--agent) 45%, transparent);
-  background: none;
-  color: var(--agent);
-  font-weight: var(--weight-strong);
-  text-align: center;
-}
-
-/* One drawing, large */
-
-.drawing {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--space-4);
-  height: 100%;
-}
-
-.drawing:focus {
-  outline: none;
-}
-
-.drawing-see {
+/* Where no drawing is yet. */
+.page-wait {
+  position: absolute;
+  top: 12px;
+  right: var(--side);
+  bottom: 24px;
+  left: 16px;
   display: grid;
   place-items: center;
-  min-height: 0;
-  container-type: size;
-}
-
-.drawing-see :is(img, p) {
-  width: min(100cqw, calc(100cqh * var(--ratio)));
-  aspect-ratio: var(--ratio);
   margin: 0;
-  border-radius: var(--radius-card);
-}
-
-.drawing-see p {
-  display: grid;
-  place-content: center;
-  background: var(--panel);
   color: var(--text-2);
 }
 
-.drawing nav {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
+/* A question asks for room: the words above it draw together, so that its answers are in view. */
+.page .page-words:has(> .ask)::before {
+  flex-basis: 4px;
 }
 
-.drawing nav button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  max-width: 48%;
-  min-height: 44px;
+.page .page-words:has(> .ask) > .part-title {
+  margin-bottom: 12px;
+  font-size: clamp(28px, 3vw, 44px);
+  line-height: 1.04;
 }
 
-.drawing nav button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.page .page-words:has(> .ask) > .part-see {
+  font-size: var(--type-body);
 }
 
-.drawing nav [data-after] {
-  margin-left: auto;
+.page .page-words:has(> .ask) > .part-quiet {
+  margin-top: 10px;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .moment img {
-    transition: opacity var(--time);
-  }
+/* The songs ask for the same room. */
+.page .page-words:has(> .part-whole:not([hidden]))::before {
+  flex-basis: 4px;
 }
 
-@media (max-width: 1200px) {
-  .step-page.plan {
-    --side: 320px;
-  }
-
-  .plan .pane {
-    padding: 20px 6px calc(var(--clear) + var(--space-3)) 18px;
-  }
-
-  .film-plan {
-    --edge-in: 16px;
-  }
-
-  .pane .plan-back {
-    margin-bottom: 14px;
-  }
+/* The facts of the whole film lie on the ground too, one line each. */
+.page .part-whole .trait:not([data-changed]) {
+  background: none;
+  box-shadow: none;
 }
 
-@media (max-width: 760px) {
-  .film-plan {
-    order: -1;
-    height: min(118vw, 78vh);
-    padding-bottom: var(--space-4);
-  }
-
-  .plan .pane {
-    padding: 20px 18px var(--space-6);
-  }
+.page .part-whole .trait:not([data-changed]) > .trait-head {
+  padding-inline: 0;
 }

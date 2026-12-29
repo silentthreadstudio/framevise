@@ -20,6 +20,9 @@ import { YourNotes } from "./YourNotes.tsx";
 
 type Waits = "plan" | "looks" | "moment";
 
+/** What the plan says while it is waited for. */
+export const PLAN_WAITS = () => SAYS.plan;
+
 const SAYS: Record<Waits, { head: string; line: string; next: string; tag: string }> = {
   plan: {
     head: "Your film stays. Now it gets its plan.",

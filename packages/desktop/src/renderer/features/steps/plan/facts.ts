@@ -95,9 +95,8 @@ export function readOf(of: {
   const { all, drawn, making, away, writes } = of;
   if (making && away) return "Nobody works on it now. Go on in the chat.";
   if (all === 0) return "The first parts come here in about a minute.";
-  const from = all === 1 ? "" : `Read them from 1 to ${all}. `;
-  if (drawn === all) return `${from}They are drawings, not the video. The video comes later.`;
-  return `${from}A drawing comes to each card, one after the other.${writes ? " You can write on a card now." : ""}`;
+  if (drawn === all) return "They are drawings, not the video. The video comes later.";
+  return `A drawing comes to each part, one after the other.${writes ? " You can write on a part now." : ""}`;
 }
 
 /** From when to when a part is on screen. */

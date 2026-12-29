@@ -134,7 +134,7 @@ export function Strip(props: {
   return (
     <div
       ref={list}
-      className="strip"
+      className="parts-strip"
       role="tablist"
       aria-label={label}
       data-sounds={sounds ? "" : undefined}
