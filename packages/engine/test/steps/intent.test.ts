@@ -251,3 +251,19 @@ quick("a length offers the next ones, in the words of the sheet", () => {
     "Square",
   ]);
 });
+
+test("a note on one sketch of a single Intent stays with that sketch", async () => {
+  r.put("tried/Beginning.png", png());
+  r.put("tried/Middle.png", png(9));
+  await r.show("intent", clear);
+  const on = (picture: number) =>
+    r.app("notes", { film: "lio", text: "Closer", at: { step: "intent", picture } });
+  assert.match(String((await on(3)).body.message), /shows no picture 3/);
+  const { body } = await on(2);
+  assert.deepEqual((body as { where: object }).where, {
+    at: { step: "intent", picture: 2, round: 1 },
+  });
+  assert.equal((body as { to?: string }).to, undefined);
+  await r.decide("intent", { verdict: "changes" });
+  assert.ok((await answered()).lines.includes('Note on the sketch "Middle": Closer'));
+});

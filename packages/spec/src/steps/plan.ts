@@ -47,7 +47,7 @@ export interface MomentNow {
 
 /** What he called one that he added: the first words of what happens in it. */
 export function addedTitle(see: string | undefined): string {
-  if (!see) return "New moment";
+  if (!see) return "New part";
   if (see.length <= 40) return see;
   return `${see
     .slice(0, 39)

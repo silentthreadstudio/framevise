@@ -1,5 +1,5 @@
 # Three.js
-*Tried with 0.188. MIT licence. `npm install three`. Look up the current documentation before you use something that is not here.*
+*Tried with 0.188. MIT licence. It is in `node_modules/three` of the video already when the user installed the film tools; otherwise ask as before, then `npm install three`. Look up the current documentation before you use something that is not here.*
 
 **What it is best at:** solid things, real light, a camera that goes round them, a thousand equal pieces that each move. **Not for:** pages with text, 30,000 flat pieces (PixiJS is quicker).
 

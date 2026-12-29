@@ -68,6 +68,22 @@ menu choices **All Films** and **Next Waiting**, which of the two the menu offer
 nothing: the page cannot say what is run. The app answers the token and the start, and changes the menu, only
 for the window's own page.
 
+## Installing tools
+
+framevise ships no ffmpeg, voice, library, Blender, uv or Node. It lists them, says which are on your computer
+(`framevise tools`), and gives for each the command to copy and its makers' address. For some it can also run
+that command, only when you ask:
+
+- **in the app,** by pressing Install, which shows what will run. The engine takes this from the app's window
+  alone: the request names a tool and no command, and one that does not come from the app is refused;
+- **in a terminal,** with `framevise tools install <id>`, which refuses without an interactive terminal, shows
+  the exact command and asks once.
+
+The commands are a fixed list in the source (`packages/spec/src/tools/list.ts`), run without a shell, one at a
+time, and can be stopped. The film libraries go into `libraries` in the engine's folder, at the versions the
+list pins and without running their install scripts, and each new film gets its own copy of them. This stops an agent or a page from installing by haste, not by malice: a program that
+already runs as you can read the engine's token, make its own terminal, or run `brew` itself.
+
 ## Films and provider keys
 
 **A film's code runs as you.** When the engine renders or checks a film, the film's own code runs under your

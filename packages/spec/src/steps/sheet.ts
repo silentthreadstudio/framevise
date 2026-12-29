@@ -242,6 +242,8 @@ export const NoteAt = z.strictObject({
   answer: Slug.optional(),
   /** A row of the sheet, or of the film plan's table, from 1; its head is not counted. */
   row: z.int().positive().optional(),
+  /** A picture beside the words (`Sheet.pictures`), from 1: of Intent, one of its sketches. */
+  picture: z.int().positive().optional(),
   /** A moment of the film plan, from 1. */
   moment: z.int().positive().optional(),
   /** The sheet's one question. */

@@ -101,6 +101,8 @@ export interface StepsFilm {
   fill(): Promise<void>;
   /** What the team found, on the table of Explore. */
   table(): Promise<RoomTable | undefined>;
+  /** The question of Explore that a helper's brief is about; `from`: the find it was called for. */
+  questionOf(brief: string, from?: string): string | undefined;
   /** The film plan as far as it is written, while it is not shown. */
   draft(): Promise<PlanDraft | undefined>;
   /** What is wrong with the plan that is being written, in words, each time it is something else. */
@@ -986,7 +988,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (at.moment > written) throw refuse("That moment is not in the plan any more.");
       return kept({ text, where: { ...where, at: { step, moment: at.moment } }, to: "team" });
     }
-    const thing = at?.moment ?? at?.round ?? at?.answer ?? at?.row ?? at?.ask;
+    const thing = at?.moment ?? at?.round ?? at?.answer ?? at?.row ?? at?.picture ?? at?.ask;
     if (thing === undefined && !place) {
       return kept({ text, where: { ...where, at: { step } }, to: "team" });
     }
@@ -1031,18 +1033,22 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const what = page ? "The film plan" : STEP_NAMES[step];
       if (at.row > rows) throw refuse(`${what} has ${rows} rows, and no row ${at.row}.`);
     }
-    const { moments } = shown.sheet;
+    const { moments, pictures } = shown.sheet;
+    const sketch = at?.picture === undefined ? undefined : pictures?.[at.picture - 1];
+    if (at?.picture !== undefined && !sketch) {
+      throw refuse(`${STEP_NAMES[step]} shows no picture ${at.picture}.`);
+    }
     if (at?.moment !== undefined && at.moment > (moments?.length ?? 0)) {
       throw refuse(`${STEP_NAMES[step]} has no moment ${at.moment}.`);
     }
     if (at?.ask && !(shown.sheet.ask && shown.sheet.answers)) {
       throw refuse(`${STEP_NAMES[step]} asks no question.`);
     }
-    const media = shown.media.find((m) =>
+    const file =
       answer === undefined
-        ? m.path === shown.sheet.file
-        : m.path === shown.sheet.answers?.find((a) => a.id === answer)?.file,
-    );
+        ? (sketch?.file ?? shown.sheet.file)
+        : shown.sheet.answers?.find((a) => a.id === answer)?.file;
+    const media = shown.media.find((m) => m.path === file);
     const end = where.range?.[1] ?? where.time;
     // A plan has no clip, and its seconds may be those of an order that he made himself.
     if (end !== undefined && !moments && (!media?.seconds || end > media.seconds + 0.05)) {
@@ -1112,6 +1118,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
         // The row's number says enough where the copy is gone.
       }
       places.push(`on row ${at.row}${moment ? ` (${moment})` : ""}`);
+    }
+    if (at?.picture) {
+      const title = sheet?.pictures?.[at.picture - 1]?.title;
+      places.push(`on the sketch ${title ? `"${title}"` : at.picture}`);
     }
     if (at?.moment) {
       const own = (sheet?.moments ?? drafts.moments())[at.moment - 1];
@@ -1186,7 +1196,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return lstatSync(join(dir, `show/${step}.json`), { throwIfNoEntry: false })?.mtimeMs;
   };
 
-  const { table } = finds;
+  const { table, questionOf } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
     if (cur?.step !== "plan" || cur.state === "waiting") return undefined;
@@ -1197,7 +1207,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, draft, wrongDraft, beganAt, shownAt },
+      ...{ toMake, fill, table, questionOf, draft, wrongDraft, beganAt, shownAt },
     },
     process,
   };

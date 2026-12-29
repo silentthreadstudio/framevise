@@ -30,4 +30,6 @@ export * from "./steps/makers.ts";
 export * from "./steps/plan.ts";
 export * from "./steps/rows.ts";
 export * from "./steps/sheet.ts";
+export * from "./tools/list.ts";
+export * from "./tools/tools.ts";
 export * from "./workers/workers.ts";

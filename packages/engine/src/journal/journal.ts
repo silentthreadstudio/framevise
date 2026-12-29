@@ -62,6 +62,8 @@ export type HostRow =
       at: string;
       brings?: FindKind;
       from?: string;
+      /** The question of Explore that it works on. */
+      question?: string;
     }
   /** Which helper a call started. */
   | { session: string; what: "runs"; call: string; helper: string }

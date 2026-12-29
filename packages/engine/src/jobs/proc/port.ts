@@ -11,6 +11,8 @@ export interface SpawnOptions {
   env?: Record<string, string | undefined>;
   /** Called with each line the process writes to stdout. */
   onLine?: (line: string) => void;
+  /** The same for stderr, whose tail the `Exit` keeps whether or not this is set. */
+  onErrorLine?: (line: string) => void;
   /** Called whenever the process writes to stdout, whole lines or not; nothing is kept for it. */
   onOutput?: () => void;
   /**

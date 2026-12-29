@@ -32,6 +32,9 @@ approval along the way. You bring the host (Claude Code or OpenCode) and the mod
 - [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai) 2.6.4 or later, which does
   the work with the model you choose. Sign in to it before you start.
 
+`framevise tools`, once you have started below, says which of the tools films use are on your computer and how
+to get the others ([security.md](docs/security.md#installing-tools)).
+
 ## Start
 
 From the source to the first approval. The repository is private for now, so cloning it needs access.
@@ -120,7 +123,7 @@ lines stop it. They read its number from `engine.lock` and stop that process onl
 A lock can be left behind by a crash, so a lock does not mean that an engine is running; with none to stop, the
 lines stop nothing, and may print an error. What stays is your films, and the engine's folder,
 `~/Library/Application Support/framevise` (or `FRAMEVISE_HOME`): its journal of every film's steps and
-approvals, its list of films and its log. Delete the folder yourself if you want none of it.
+approvals, its list of films, its log and the film libraries you installed. Delete the folder yourself if you want none of it.
 
 ## What is in it
 

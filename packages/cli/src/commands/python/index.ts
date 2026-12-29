@@ -14,7 +14,7 @@ import { EXIT, UsageError } from "../../output/index.ts";
 
 const USAGE = "<script.py> [its own words ...]";
 /** The audio tools of this source tree, as the engine finds them (`AUDIO_WORKER`). */
-const TOOLS = resolve(import.meta.dirname, "../../../../../workers/audio");
+export const TOOLS = resolve(import.meta.dirname, "../../../../../workers/audio");
 
 /** Every script that `framevise install` wrote for the folder `cwd` lies in, or for the user. */
 export function installedScripts(cwd: string, home: string = homedir()): string[] {

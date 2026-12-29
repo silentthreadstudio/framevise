@@ -143,6 +143,10 @@ export const COMMANDS: Record<string, Listed> = {
     "hand in a step's work to be checked",
     () => import("./commands/submit/index.ts"),
   ),
+  tools: command(
+    "list the programs films need, or install one at a terminal",
+    () => import("./commands/tools/index.ts"),
+  ),
   uninstall: command("remove what install wrote", () => import("./commands/uninstall/index.ts")),
   update: command(
     "bring installed files up to this version",

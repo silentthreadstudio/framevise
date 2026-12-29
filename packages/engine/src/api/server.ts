@@ -43,6 +43,7 @@ import {
   type StepWhichResponse,
   StepYesRequest,
   SubmitRequest,
+  ToolsRequest,
   VoiceJobRequest,
 } from "@framevise/spec";
 import { measureTakes } from "../film/read.ts";
@@ -53,6 +54,7 @@ import type { Host } from "../steps/host.ts";
 import type { Making } from "../steps/making.ts";
 import type { Team } from "../steps/team.ts";
 import type { Who } from "../steps/who.ts";
+import type { Tools } from "../tools/index.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
 import { createChecks } from "./checks.ts";
 import { createMakers } from "./clip.ts";
@@ -85,6 +87,8 @@ export interface ApiOptions {
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
   page: { origin: string; token: string };
   log: (message: string) => void;
+  /** What of the programs films need is here. Installing has no route on this API. */
+  tools?: Tools;
   /** Answers the hooks of a host; without it there is no `host` route. */
   host?: Host;
   /** Hands the user's notes to a Director whose host does not bring them. */
@@ -104,7 +108,7 @@ const NOTES_BY_HAND =
 
 export function createApi(options: ApiOptions): Handler {
   const { info, journal, films, work, voice, making, home, page, log, host, team, who } = options;
-  const { earlierFilms } = options;
+  const { earlierFilms, tools } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
@@ -280,6 +284,10 @@ export function createApi(options: ApiOptions): Handler {
       };
     },
   };
+
+  if (tools) {
+    routes.tools = (body) => tools.list(parseRecord(ToolsRequest, body, "request").again);
+  }
 
   if (host) {
     routes.host = (body): HostAnswer => host.answer(parseRecord(HostEvent, body, "request"));

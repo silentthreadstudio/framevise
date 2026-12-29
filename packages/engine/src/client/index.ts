@@ -66,6 +66,8 @@ import {
   type StepYesRequest,
   type SubmitRequest,
   SubmitResponse,
+  type ToolsRequest,
+  ToolsResponse,
   type VoiceJobRequest,
   VoiceJobResponse,
 } from "@framevise/spec";
@@ -82,7 +84,13 @@ import { type EnginePaths, enginePaths } from "./paths.ts";
 import { registeredDirs } from "./registry.ts";
 
 export { EngineUnavailableError } from "./http.ts";
-export { DEFAULT_HOME, type EnginePaths, engineHome, enginePaths } from "./paths.ts";
+export {
+  DEFAULT_HOME,
+  type EnginePaths,
+  engineHome,
+  enginePaths,
+  librariesFolder,
+} from "./paths.ts";
 export {
   type Registry,
   type RegistryEntry,
@@ -202,6 +210,8 @@ export interface EngineClient {
   gateWait(request: GateWaitRequest): Promise<GateWaitResponse>;
   gateDecide(request: GateDecideRequest): Promise<GateDecideResponse>;
   status(request: StatusRequest): Promise<StatusResponse>;
+  /** The programs films need, and which are on this computer. */
+  tools(request: ToolsRequest): Promise<ToolsResponse>;
   /** Marks an open note ready for the owner, with its fix. */
   noteReady(request: NoteReadyRequest): Promise<Note>;
   /** Renders beats or styleframe stills; `pending` means make the same request again. */
@@ -424,6 +434,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     newFilm: async (request) => NewFilmResponse.parse(await post("films/new", request)),
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),
     status: async (request) => StatusResponse.parse(await post("status", request)),
+    tools: async (request) => ToolsResponse.parse(await added("tools", request)),
     render: async (request) => RenderResponse.parse(await post("render", request)),
     assemble: async (request) => AssembleResponse.parse(await post("assemble", request)),
     mix: async (request) => MixResponse.parse(await post("mix", request)),
