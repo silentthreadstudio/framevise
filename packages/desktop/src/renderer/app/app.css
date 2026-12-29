@@ -15,6 +15,7 @@
 @import "../features/screening/screening.css";
 @import "../features/steps/note-bar.css";
 @import "../features/steps/steps.css";
+@import "../features/steps/parts/parts.css";
 @import "../features/steps/intent.css";
 @import "../features/steps/plan/plan.css";
 @import "../features/steps/last.css";

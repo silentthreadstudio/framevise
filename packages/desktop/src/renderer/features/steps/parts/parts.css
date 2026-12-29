@@ -1,0 +1,577 @@
+/*
+ * The three places of a step: the page, whose ground is the colour of the picture on it, and under it
+ * the dark dock with the strip and the one bar. The ground and the words on it come from the page
+ * (Page.tsx); the dock is the same on every ground.
+ */
+.step[data-form="page"] {
+  --side: clamp(24px, 3.9vw, 56px);
+  --words: clamp(260px, 26.7vw, 440px);
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--bar-height));
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ground, var(--page-calm));
+  color: var(--ground-ink, var(--page-ink));
+  transition:
+    background-color var(--time-page),
+    color var(--time-page);
+}
+
+/* The page */
+
+.page {
+  /* What the parts of the app draw with is drawn in the ground's own words here. */
+  --text: var(--ground-ink, var(--page-ink));
+  --text-2: var(--ground-mid, var(--page-ink));
+  --text-3: var(--ground-soft, var(--page-ink));
+  --focus: var(--ground-ink, var(--page-ink));
+  --agent: var(--ground-ink, var(--page-ink));
+  --panel: color-mix(in srgb, var(--text) 7%, transparent);
+  --raise: color-mix(in srgb, var(--text) 10%, transparent);
+  --key: color-mix(in srgb, var(--text) 10%, transparent);
+  --key-top: color-mix(in srgb, var(--text) 9%, transparent);
+  --key-bottom: color-mix(in srgb, var(--text) 9%, transparent);
+  --lit: color-mix(in srgb, var(--text) 16%, transparent);
+  --line: color-mix(in srgb, var(--text) 14%, transparent);
+  --lip: transparent;
+  --shade: transparent;
+  color-scheme: light;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+:root[data-ground="dark"] .page {
+  color-scheme: dark;
+}
+
+.page-words {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: calc(var(--words) + var(--side) * 2);
+  padding: clamp(12px, 14vh - 16px, 110px) var(--side) 16px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.page-words > * {
+  flex: none;
+  max-width: 100%;
+}
+
+.page-see {
+  position: absolute;
+  top: -12px;
+  right: 0;
+  bottom: 0;
+  left: calc(var(--side) + var(--words) - 8px);
+  container-type: size;
+  pointer-events: none;
+}
+
+.page-picture {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: min(100cqw, 100cqh * var(--ratio));
+  aspect-ratio: var(--ratio);
+  object-fit: contain;
+  animation: page-in var(--time-page) ease-out both;
+}
+
+/* Its edge is the ground: it runs into the page on the sides where the words are and the dock is. */
+.page-picture[data-even] {
+  mask-image:
+    linear-gradient(90deg, transparent, var(--mark-edge) 12%),
+    linear-gradient(var(--mark-edge) 90%, transparent);
+  mask-composite: intersect;
+}
+
+/* An edge of many colours: it lies on a calm ground, whole, its corners soft. */
+.page-picture:not([data-even]) {
+  top: 20px;
+  right: var(--side);
+  width: min(100cqw - var(--side) * 2, (100cqh - 36px) * var(--ratio));
+  border-radius: 14px;
+  box-shadow: 0 24px 60px var(--shade-page);
+}
+
+.page-picture[data-before] {
+  animation: none;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The dock */
+
+.dock {
+  --time: 0.12s;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 14px;
+  height: 222px;
+  padding: 0 var(--side) 24px;
+  background: var(--dock);
+  box-shadow: 0 -1px 0 var(--lip);
+  color: var(--text);
+}
+
+.strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 94px;
+}
+
+.strip[data-many] {
+  gap: 6px;
+}
+
+.strip-part {
+  position: relative;
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: min(156px, 88px * var(--ratio));
+  border-radius: 7px;
+  container-type: inline-size;
+  touch-action: none;
+}
+
+.strip-part > :is(img, .strip-blank) {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--ratio);
+  border-radius: 7px;
+  object-fit: cover;
+  opacity: 0.62;
+  transition:
+    opacity var(--time),
+    box-shadow var(--time);
+}
+
+.strip-blank {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  background: var(--key);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: var(--weight-strong);
+}
+
+.strip-part[data-place] {
+  margin-left: 10px;
+  max-width: clamp(52px, 88px * var(--ratio), 112px);
+}
+
+.strip-part[data-place] > .strip-blank {
+  height: 100%;
+  min-height: 52px;
+  opacity: 1;
+}
+
+.strip-part:hover > img {
+  opacity: 0.85;
+}
+
+.strip-part[aria-selected="true"] > :is(img, .strip-blank) {
+  opacity: 1;
+  box-shadow: var(--ring-part);
+}
+
+.strip[data-sounds] .strip-part > img {
+  opacity: 0.35;
+}
+
+.strip-part[data-lit] > img,
+.strip[data-sounds] .strip-part[data-lit] > img {
+  opacity: 1;
+  box-shadow:
+    0 0 0 3px var(--dock),
+    0 0 0 6px var(--focus);
+}
+
+.strip-part:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 7px;
+}
+
+.strip-part[data-held] {
+  z-index: 1;
+}
+
+.strip-part > b {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--dock);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.strip-part[aria-selected="true"] > b {
+  background: var(--owner);
+  color: var(--page-ink);
+}
+
+@container (max-width: 80px) {
+  .strip-part > b {
+    top: 2px;
+    left: 2px;
+    min-width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    font-size: 11px;
+  }
+}
+
+.strip-mark {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--owner);
+  box-shadow: 0 0 0 2px var(--dock);
+}
+
+/* The one bar */
+
+.one-bar {
+  position: relative;
+}
+
+.bar-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-height: 68px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--raise);
+}
+
+.bar-line[data-writing] {
+  box-shadow: 0 0 0 2px var(--owner);
+}
+
+.bar-sel {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  max-width: 30%;
+  height: 52px;
+  padding-right: 18px;
+  box-shadow: 1px 0 0 var(--lit);
+  white-space: nowrap;
+}
+
+.bar-sel :is(img, .bar-sign) {
+  flex: none;
+  width: 80px;
+  height: 45px;
+  margin-left: 3px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.bar-sign {
+  display: grid;
+  place-items: center;
+  background: var(--key);
+}
+
+.bar-sel b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-field {
+  position: relative;
+  display: grid;
+  flex: 1;
+  align-self: stretch;
+  align-items: center;
+  min-width: 0;
+}
+
+.bar-field textarea {
+  grid-area: 1 / 1;
+  width: 100%;
+  max-height: 7.6em;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  line-height: 26px;
+  resize: none;
+  field-sizing: content;
+  caret-color: var(--owner);
+}
+
+.bar-field textarea::placeholder {
+  overflow: hidden;
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The ring of the whole bar says where he writes; empty, the field has one of its own. */
+.bar-field textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.bar-line[data-writing] textarea:focus-visible {
+  outline: none;
+}
+
+.bar-said {
+  grid-area: 1 / 1;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.bar-said p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-weight: var(--weight-strong);
+}
+
+.bar-note {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 4;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: var(--raise);
+  box-shadow: 0 0 0 1px var(--lit);
+}
+
+.one-bar :is(.bar-act, .bar-main) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 52px;
+  border-radius: 9px;
+  font-size: 16px;
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+}
+
+.one-bar .bar-act {
+  padding: 0 16px;
+  background: var(--key);
+}
+
+.one-bar .bar-act:is(:hover, [aria-expanded="true"]):not(:disabled) {
+  background: var(--lit);
+}
+
+.bar-waiting b {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--owner);
+  color: var(--page-ink);
+  font-size: 13px;
+}
+
+.one-bar .bar-main {
+  min-width: 150px;
+  padding: 0 24px;
+  font-size: 17px;
+}
+
+.one-bar .bar-main[data-tone="go"] {
+  background: linear-gradient(to bottom, var(--go-top), var(--go-bottom));
+  box-shadow: inset 0 1px 0 var(--go-light);
+  color: var(--on-stamp);
+}
+
+.one-bar .bar-main[data-tone="go"]:hover:not(:disabled) {
+  background: linear-gradient(to bottom, var(--go-lit-top), var(--go-lit-bottom));
+}
+
+.one-bar .bar-main[data-tone="write"] {
+  background: var(--owner);
+  color: var(--page-ink);
+}
+
+.one-bar .bar-main[data-tone="light"] {
+  background: var(--play-top);
+  color: var(--page-ink);
+}
+
+.one-bar .bar-main:disabled {
+  background: var(--key);
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+/* What floats over the page and the strip */
+
+.float {
+  position: absolute;
+  z-index: 5;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--raise);
+  box-shadow:
+    0 0 0 1px var(--lit),
+    0 24px 60px var(--shade-held);
+  color: var(--text);
+}
+
+.bar-menu {
+  position: relative;
+  flex: none;
+}
+
+.menu,
+.waits {
+  right: 0;
+  bottom: 68px;
+}
+
+.menu {
+  width: 292px;
+}
+
+.menu hr {
+  height: 1px;
+  margin: 7px 6px;
+  border: 0;
+  background: var(--lit);
+}
+
+.understood {
+  bottom: calc(100% + 16px);
+  left: 0;
+  width: min(470px, 100%);
+}
+
+.float :is(.menu-item, .menu-row) {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 17px;
+  text-align: left;
+}
+
+.float .menu-item:is(:hover, :focus-visible, [aria-selected="true"]):not(:disabled) {
+  background: var(--lit);
+}
+
+.float .menu-item:disabled {
+  color: var(--text-3);
+}
+
+.float :is(.menu-item, .menu-row) > .icon {
+  color: var(--text-2);
+}
+
+.menu-row > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+}
+
+.menu-row output {
+  min-width: 4ch;
+  text-align: center;
+}
+
+.float .menu-step {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--key);
+}
+
+.float .menu-step:hover:not(:disabled) {
+  background: var(--lit);
+}
+
+.float .menu-step:disabled {
+  color: var(--text-3);
+}
+
+.float .icon,
+.one-bar .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.waits {
+  width: min(520px, 80vw);
+  max-height: min(420px, 55vh);
+  overflow-y: auto;
+}
+
+@media (max-width: 1100px) {
+  .bar-sel :is(img, .bar-sign) {
+    width: 60px;
+    height: 34px;
+  }
+
+  .one-bar .bar-main {
+    min-width: 0;
+    padding: 0 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step[data-form="page"],
+  .strip-part > * {
+    transition: none;
+  }
+
+  .page-picture {
+    animation: none;
+  }
+}

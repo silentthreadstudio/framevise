@@ -30,6 +30,20 @@
   /* The owner: his notes, his pick, what waits for him. */
   --owner: #f0c33c;
 
+  /*
+   * The page of a step takes its ground from its picture, and the words on it from that ground
+   * (features/steps/parts/ground.ts). These are what stands there before: a calm ground and the dark
+   * ink. The dock under the page is the same on every ground.
+   */
+  --page-calm: #e9e7e3;
+  --page-ink: #1b1a18;
+  --dock: #141312;
+  --shade-page: rgba(0, 0, 0, 0.22);
+  /* Whose turn it is, on a light ground. */
+  --turn: #d6451f;
+  /* The ring of the chosen part of a strip. */
+  --ring-part: 0 0 0 3px var(--dock), 0 0 0 6px var(--owner);
+
   /* The agent's and the critic's words. */
   --agent: #8db4e2;
 
@@ -121,6 +135,8 @@
 
   --time: 0.12s;
   --time-press: 0.08s;
+  /* From one part or step to another: the ground changes colour and the picture comes. */
+  --time-page: 0.24s;
 }
 
 /*

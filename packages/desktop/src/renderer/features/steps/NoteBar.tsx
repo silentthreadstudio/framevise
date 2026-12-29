@@ -29,7 +29,7 @@ const SENT_MS = 2_600;
 const LONG_MS = 7_000;
 
 /** Any letter, an accent on its way to one, or a sign that a sentence starts with. */
-const WRITES = /^(?:\p{L}|[¿¡“"'(]|Dead)$/u;
+export const WRITES = /^(?:\p{L}|[¿¡“"'(]|Dead)$/u;
 
 export function NoteBar(props: {
   bar: BarState;
@@ -325,7 +325,7 @@ function Bar(props: {
 }
 
 /** What was just sent, and whether the team has it: only the engine knows, and only then is it said. */
-function useSaid(bar: BarState, { notes, work }: RoomFilmResponse) {
+export function useSaid(bar: BarState, { notes, work }: RoomFilmResponse) {
   const { sent } = bar;
   const mine = notes.filter(({ id }) => sent?.notes.includes(id));
   const heard = mine.length > 0 && mine.every(({ read }) => read);

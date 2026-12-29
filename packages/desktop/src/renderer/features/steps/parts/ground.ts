@@ -1,0 +1,95 @@
+/**
+ * The ground of a page, taken from the picture that lies on it: the colour of its edge, so that
+ * words and picture share one sheet. An uneven edge gets a calm ground of its own instead. The words
+ * on either are dark or light by their contrast, never under 4.5 to 1.
+ */
+export type Rgb = readonly [number, number, number];
+
+export interface Ground {
+  /** The edge is one colour: the picture may run into the ground with no line between them. */
+  even: boolean;
+  tone: "light" | "dark";
+  ground: string;
+  ink: string;
+  /** Words that are read second, and third. */
+  mid: string;
+  soft: string;
+}
+
+/** How far a pixel of the edge may lie from its colour, and how many of them must be that near. */
+const NEAR = 18;
+const EVEN = 0.88;
+/** The least that words stand out from their ground. */
+export const LEAST = 4.5;
+
+const INK: Rgb = [27, 26, 24];
+const PALE: Rgb = [244, 241, 234];
+const BLACK: Rgb = [0, 0, 0];
+const WHITE: Rgb = [255, 255, 255];
+/** The warm greys that an uneven picture lies on, light and dark. */
+const CALM_LIGHT: Rgb = [233, 231, 227];
+const CALM_DARK: Rgb = [30, 29, 27];
+/** The ground before there is a picture. */
+export const PLAIN: Rgb = [233, 231, 227];
+
+export function luminance([r, g, b]: Rgb): number {
+  const [x, y, z] = [r, g, b].map((v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+}
+
+export function contrast(a: Rgb, b: Rgb): number {
+  const [hi, lo] = [luminance(a), luminance(b)].toSorted((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const mix = (a: Rgb, b: Rgb, share: number): Rgb =>
+  a.map((v, i) => Math.round(v + ((b[i] as number) - v) * share)) as unknown as Rgb;
+
+export const hex = (of: Rgb) => `#${of.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+
+/** The words for a ground: the app's own ink where it can be read, else pure black or white. */
+export function wordsFor(ground: Rgb): Omit<Ground, "even" | "ground"> {
+  const own = contrast(INK, ground) >= contrast(PALE, ground) ? INK : PALE;
+  const hard = contrast(BLACK, ground) >= contrast(WHITE, ground) ? BLACK : WHITE;
+  const ink = contrast(own, ground) >= LEAST ? own : hard;
+  // As quiet as asked, and less where that could not be read.
+  const quiet = (share: number): Rgb => {
+    for (let s = share; s > 0; s -= 0.02) {
+      const made = mix(ink, ground, s);
+      if (contrast(made, ground) >= LEAST + 0.1) return made;
+    }
+    return ink;
+  };
+  return {
+    tone: luminance(ink) < luminance(ground) ? "light" : "dark",
+    ink: hex(ink),
+    mid: hex(quiet(0.14)),
+    soft: hex(quiet(0.3)),
+  };
+}
+
+const median = (all: number[]) => all.toSorted((a, b) => a - b)[all.length >> 1] ?? 0;
+
+/** The ground for a picture, from its pixels as a canvas gives them. */
+export function groundOf(data: Uint8ClampedArray, w: number, h: number): Ground {
+  const edge: Rgb[] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x > 1 && x < w - 2 && y > 1 && y < h - 2) continue;
+      const i = (y * w + x) * 4;
+      edge.push([data[i] as number, data[i + 1] as number, data[i + 2] as number]);
+    }
+  }
+  const middle = [0, 1, 2].map((c) => median(edge.map((p) => p[c] as number))) as unknown as Rgb;
+  const near = edge.filter((p) => p.every((v, c) => Math.abs(v - (middle[c] as number)) <= NEAR));
+  const even = near.length >= edge.length * EVEN;
+  const ground = even
+    ? middle
+    : mix(middle, luminance(middle) > 0.2 ? CALM_LIGHT : CALM_DARK, 0.84);
+  return { even, ground: hex(ground), ...wordsFor(ground) };
+}
+
+export const PLAIN_GROUND: Ground = { even: true, ground: hex(PLAIN), ...wordsFor(PLAIN) };
