@@ -45,6 +45,11 @@ const NEAR = 1;
 const ADDED = 3;
 const NONE: SheetMoment[] = [];
 
+/** Whether he used the keyboard last, and not the mouse. */
+let byKeys = false;
+addEventListener("keydown", () => (byKeys = true), true);
+addEventListener("pointerdown", () => (byKeys = false), true);
+
 export function Plan(
   props: StepViewProps & { row: RoomGate | undefined; draft: Draft; update: Update; pen: Pen },
 ) {
@@ -425,6 +430,8 @@ function One(props: {
   const about =
     of === undefined ? undefined : { at: { step: "plan" as const, moment: of }, on: stamp(now.at) };
   const heading = useRef<HTMLHeadingElement>(null);
+  // A script that moves the focus is shown a ring by the browser, also after a press of the mouse.
+  const [keyed] = useState(() => byKeys);
   // From here the arrow keys go to the parts beside it, and a letter begins a note on it.
   useEffect(() => {
     const on = document.activeElement;
@@ -436,7 +443,13 @@ function One(props: {
         <Icon name="left" />
         All parts
       </Button>
-      <h1 ref={heading} className="plan-now" tabIndex={-1} dir="auto">
+      <h1
+        ref={heading}
+        className="plan-now"
+        data-keys={keyed ? "" : undefined}
+        tabIndex={-1}
+        dir="auto"
+      >
         <span className="plan-number">{at + 1}</span> {title}
       </h1>
       <p className="plan-span">
