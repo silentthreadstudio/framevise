@@ -6,6 +6,7 @@ import {
   layOut,
   type Places,
 } from "../../../src/renderer/features/steps/explore/places.ts";
+import { gridOf, placesOf } from "../../../src/renderer/features/steps/explore/questions.ts";
 import { ranksOf, regionsOf } from "../../../src/renderer/features/steps/explore/regions.ts";
 import {
   countOf,
@@ -128,5 +129,52 @@ describe("the table of Explore", () => {
     const { x, y, z } = fit(box, 1100, 700);
     expect(box.x * z + x).toBeGreaterThanOrEqual(0);
     expect((box.y + box.h) * z + y).toBeLessThanOrEqual(700);
+  });
+});
+
+describe("one question to a page", () => {
+  const thing = (id: string, more: Partial<Thing> = {}): Thing => ({
+    ...{ id, kind: "picture", title: id, files: [], version: "0", found: true },
+    ...{ first: { kind: "picture", files: 0 }, ...more },
+  });
+  const questions = [
+    { question: "Which name?", answer: "The first.", finds: ["a", "b", "c", "d"] },
+    { question: "How does it move?", finds: [] },
+  ];
+
+  test("each question holds its finds in the engine's order, and says how many", () => {
+    const things = [
+      thing("a", { mark: "like" }),
+      thing("b", { mark: "no" }),
+      thing("c", { gone: true }),
+      thing("d", { mark: "leave" }),
+      thing("e"),
+      thing("mine", { kind: "yours", found: false }),
+    ];
+    const places = placesOf(things, questions);
+    expect(places.map(({ question, finds }) => [question, finds.map(({ id }) => id)])).toEqual([
+      ["Which name?", ["a", "b"]],
+      ["How does it move?", []],
+      ["Also found", ["e"]],
+    ]);
+    // A refused one stays where it was, and is not counted as found.
+    expect(places[0]).toMatchObject({ answer: "The first.", liked: 1, found: 1 });
+  });
+
+  test("with no question written there is only everything", () => {
+    expect(placesOf([thing("a")], undefined)).toEqual([]);
+  });
+
+  test("few finds stand large, and more than twelve run on below", () => {
+    expect([1, 2, 3, 4, 6, 9, 12, 20].map((n) => gridOf(n))).toEqual([
+      { cols: 1, rows: 1 },
+      { cols: 2, rows: 1 },
+      { cols: 3, rows: 1 },
+      { cols: 2, rows: 2 },
+      { cols: 3, rows: 2 },
+      { cols: 3, rows: 3 },
+      { cols: 4, rows: 3 },
+      { cols: 4, rows: 3 },
+    ]);
   });
 });

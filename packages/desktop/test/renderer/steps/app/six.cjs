@@ -158,13 +158,14 @@ module.exports = async ({ app, win }) => {
   await led("explore", "Looks for ideas and facts");
   await until("document.querySelector('[data-thing=\"lamp\"] button')", "the find on the table");
   await press('[data-thing="lamp"] button');
-  await until("document.querySelector('.bar-like')", "the find open");
+  await until("document.querySelector('.thing-page')", "the find open");
   // The helper's own notes are there for who asks.
   await expect("!document.querySelector('.thing-text').checkVisibility()", "notes put away");
   // Nothing takes the mouse while the table turns into the find.
   await pause(600);
   await press(".thing-more");
   await until("document.querySelector('.thing-text').checkVisibility()", "the notes");
+  await press(".bar-act");
   await press(".bar-like");
   await until("document.querySelector('[data-thing=\"lamp\"]')", "the table again");
   const grown = answers(["a", "b"]).map((one, i) => (i === 0 ? { ...one, from: ["lamp"] } : one));
@@ -211,7 +212,7 @@ module.exports = async ({ app, win }) => {
   await pause(1500);
   await expect(at("explore"), "he stays where he went by himself");
   await expect(
-    "document.querySelector('.note-bar').textContent === 'Nothing changes hereBack to Film Plan'",
+    "document.querySelector('.bar-main').textContent === 'Back to Film Plan' && document.querySelector('.bar-text').placeholder === 'Nothing changes here'",
     "a look back, and the way on",
   );
   await shot("six-looked-back", ...size);

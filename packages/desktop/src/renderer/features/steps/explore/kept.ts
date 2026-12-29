@@ -3,6 +3,8 @@ import type { Box, Places } from "./places.ts";
 import type { View } from "./view.ts";
 
 export interface Kept {
+  /** Where he was: "all", or one of the questions. */
+  place?: string | undefined;
   view?: View | undefined;
   /** The left side is closed. */
   shut?: boolean | undefined;
@@ -34,6 +36,7 @@ export function readKept(film: string): Kept | undefined {
     return {
       ...(isView(kept.view) ? { view: kept.view } : {}),
       ...(typeof kept.shut === "boolean" ? { shut: kept.shut } : {}),
+      ...(typeof kept.place === "string" ? { place: kept.place } : {}),
       places: placesOf(kept.places),
       seen: Array.isArray(kept.seen) ? kept.seen.filter((id) => typeof id === "string") : [],
     };

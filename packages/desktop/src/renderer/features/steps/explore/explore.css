@@ -1,0 +1,645 @@
+/*
+ * Explore in the form of the page, the strip and the bar: a question with all that was found for it,
+ * the table of everything, and the films to choose from.
+ */
+.step[data-form="page"][data-step="explore"] {
+  --words: clamp(260px, 27.8vw, 400px);
+}
+
+.explore-page,
+.explore-page .explore-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.explore-page .step-page.explore {
+  --clear: 0px;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  /* The table of everything is the dark one he knows, on any ground. */
+  background: var(--deck);
+  color: var(--text);
+}
+
+/* The pictures of a question, at the right of its words */
+
+.explore-page .page-see {
+  top: 10px;
+  right: var(--side);
+  bottom: 14px;
+  left: calc(var(--side) + var(--words) + 20px);
+  pointer-events: auto;
+}
+
+.explore-page .page-words::before {
+  flex-basis: clamp(2px, 14vh - 90px, 40px);
+}
+
+.tiles-room {
+  --cell: 1.26;
+  box-sizing: content-box;
+  width: 100%;
+  height: 100%;
+  margin: -10px;
+  padding: 10px;
+  overflow-y: auto;
+  container-type: size;
+  /* No line beside the pictures; what runs on goes out softly. */
+  scrollbar-width: none;
+}
+
+.tiles-room[data-more] {
+  mask-image: linear-gradient(to bottom, var(--dock) calc(100% - 36px), transparent);
+}
+
+.tiles-room[data-cols="1"] {
+  --cell: 1.6;
+}
+
+.tiles-room[data-cols="2"] {
+  --cell: 1.45;
+}
+
+.tiles-room[data-cols="4"] {
+  --cell: 1.35;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  align-items: start;
+  gap: 18px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tile {
+  --face: max(
+    112px,
+    min(
+      (100cqw - (var(--cols) - 1) * 16px) /
+      var(--cols) /
+      var(--cell),
+      (100cqh - (var(--rows) - 1) * 18px) /
+      var(--rows) -
+      52px
+    )
+  );
+  min-width: 0;
+}
+
+.tile-face {
+  position: relative;
+  height: var(--face);
+  border-radius: var(--radius-card);
+}
+
+.tile[data-selected] .tile-face {
+  box-shadow:
+    0 0 0 4px var(--ground, var(--page-calm)),
+    0 0 0 8px var(--ground-ink, var(--page-ink));
+}
+
+.tile .tile-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--key);
+  text-align: center;
+}
+
+.tile .tile-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 11px;
+}
+
+.tile-looks {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.tile-looks[data-n="2"],
+.tile-looks[data-n="3"],
+.tile-looks[data-n="4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tile-looks[data-n="3"],
+.tile-looks[data-n="4"] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.tile-looks > :is(canvas, img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* An upright one is seen whole. */
+.tile-looks[data-tall] > :is(canvas, img, video) {
+  object-fit: contain;
+}
+
+/* Words in the place of a picture */
+.tile-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding: 14px 18px 52px;
+  color: var(--text);
+  font-size: var(--type-body);
+  line-height: 1.35;
+}
+
+.tile-words > span:not(.thing-letters) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.tile-words > b {
+  display: -webkit-box;
+  flex: none;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font-weight: var(--weight-strong);
+}
+
+.tile-words[data-fact] > b {
+  font-size: var(--type-heading);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.tile-words[data-fact] > b[data-number] {
+  font-size: var(--type-hero-mid);
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.tile-words .icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+/* A sound is a dark block with how it runs. */
+.tile-sound {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: start;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 14px 16px 64px;
+  background: var(--dock);
+  color: var(--on-dock);
+}
+
+.tile-sound > .thing-wave {
+  align-self: center;
+  width: 100%;
+  height: 100%;
+  max-height: 64px;
+  color: var(--on-dock-2);
+  stroke: currentColor;
+}
+
+.tile-sound > span {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--on-dock-2);
+  font-size: var(--type-label);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tile-sound > .icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* On the picture: the heart and the cross, what plays, and what is to know of it. */
+
+.tile-keys {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  overflow: hidden;
+  border-radius: var(--radius-key);
+  background: var(--dock);
+  color: var(--on-dock);
+}
+
+.tile-keys > button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+}
+
+.tile-keys[data-words] > button {
+  padding: 0 14px;
+  font-weight: var(--weight-strong);
+}
+
+.tile-keys > button:hover {
+  background: var(--on-dock-lit);
+}
+
+.tile-keys > button:focus-visible {
+  outline: 2px solid var(--focus-on-dock);
+  outline-offset: -4px;
+}
+
+.tile-keys .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.tile-keys > button[data-says="like"][aria-pressed="true"] {
+  background: var(--owner);
+  color: var(--page-ink);
+}
+
+.tile-keys > button[data-says="like"][aria-pressed="true"] .icon {
+  fill: currentColor;
+}
+
+.tile-keys > button[data-says="no"][aria-pressed="true"] {
+  background: var(--on-dock);
+  color: var(--page-ink);
+}
+
+.tile-face > button.play.round {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  border-radius: var(--radius-key);
+}
+
+.tile-tags {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  pointer-events: none;
+}
+
+.tile-tags > span {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: var(--radius-mark);
+  background: var(--dock);
+  color: var(--on-dock);
+  font-size: var(--type-label);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tile-tags > span[data-new] {
+  background: var(--owner);
+  color: var(--page-ink);
+  font-weight: var(--weight-strong);
+}
+
+.tile-name {
+  display: -webkit-box;
+  margin: 9px 0 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+}
+
+/* What he said no to stays in its place, gone grey, and can be taken back. */
+.tile[data-said="no"] :is(.tile-looks, .tile-words, .tile-sound) {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+.tile[data-said="no"] .tile-name {
+  color: var(--text-3);
+}
+
+.tile[data-empty] .tile-face {
+  background: var(--panel);
+}
+
+/* Who is at work */
+.ask-work {
+  width: 100%;
+  margin-top: 22px;
+}
+
+.ask-work h2 {
+  margin: 0 0 6px;
+  font-size: var(--type-body);
+}
+
+.ask-work ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-work li {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--type-label);
+  line-height: 1.4;
+}
+
+/* The films to choose from: one large */
+
+.explore-page[data-place="ways"] .page-see {
+  left: calc(var(--side) + var(--words) + 28px);
+}
+
+.way-see {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  container-type: size;
+}
+
+.way-see > :is(img, video, p) {
+  width: min(100cqw, 100cqh * var(--ratio, 16 / 9));
+  aspect-ratio: var(--ratio, 16 / 9);
+  border-radius: var(--radius-picture);
+  object-fit: contain;
+  box-shadow: 0 24px 60px var(--shade-page);
+}
+
+.way-see > p {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 32px;
+  background: var(--key);
+  box-shadow: none;
+  text-align: center;
+}
+
+.way-see > p > b {
+  font-size: var(--type-title);
+}
+
+.way-grew {
+  width: 100%;
+  margin-top: 22px;
+}
+
+.way-grew h2 {
+  margin: 0 0 8px;
+  font-size: var(--type-body);
+}
+
+.way-grew ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.way-grew button {
+  display: grid;
+  gap: 4px;
+  width: 112px;
+  text-align: left;
+}
+
+.way-grew-face {
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 70px;
+  overflow: hidden;
+  border-radius: var(--radius-thumb);
+  background: var(--key);
+}
+
+.way-grew-face > :is(canvas, img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.way-grew button[data-like] .way-grew-face {
+  box-shadow: 0 0 0 3px var(--owner);
+}
+
+.way-grew b {
+  overflow: hidden;
+  font-size: var(--type-label);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The strip: what is looked for */
+
+.explore-dock .strip-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.explore-dock .parts-strip[data-named] {
+  gap: 24px;
+}
+
+.explore-dock .parts-strip[data-named] .strip-name {
+  max-width: 156px;
+}
+
+/* More than four: each name under its picture, with how many under that. */
+.explore-dock .parts-strip[data-named]:has(> :nth-child(5)) {
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Room for the ring of the chosen one. */
+  margin: -6px;
+  padding: 6px;
+  height: 106px;
+  scrollbar-width: none;
+}
+
+.explore-dock .parts-strip[data-named]:has(> :nth-child(5)) .strip-part {
+  flex: 1 1 0;
+  min-width: 104px;
+  max-width: 156px;
+  gap: 3px;
+}
+
+.explore-dock
+  .parts-strip[data-named]:has(> :nth-child(5))
+  .strip-part
+  > :is(img, video, .strip-blank) {
+  width: 100%;
+  max-width: none;
+  height: 54px;
+  aspect-ratio: auto;
+}
+
+.explore-dock .parts-strip[data-named]:has(> :nth-child(5)) .strip-name {
+  display: grid;
+  gap: 0;
+  max-width: 100%;
+  line-height: 1.25;
+}
+
+.explore-dock .parts-strip[data-named]:has(> :nth-child(5)) .strip-title {
+  -webkit-line-clamp: 1;
+  overflow-wrap: anywhere;
+}
+
+.explore-dock .parts-strip[data-named]:has(> :nth-child(5)) .strip-name small {
+  display: block;
+}
+
+/* Pictures of what is looked for are seen in full light; the ring says which is chosen. */
+.explore-dock .parts-strip[data-named] .strip-part > :is(img, video),
+.explore-dock .strip-part[aria-selected="false"] > .strip-mosaic {
+  opacity: 0.85;
+}
+
+.explore-dock .parts-strip[data-named] .strip-part[aria-selected="true"] > :is(img, video) {
+  opacity: 1;
+}
+
+/* Where there is width, five and six still have their names beside them, and whole. */
+@media (min-width: 1280px) {
+  .explore-dock
+    .parts-strip[data-named]:has(> :nth-child(5)):not(:has(> :nth-child(7)))
+    .strip-part {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    max-width: 262px;
+  }
+
+  .explore-dock
+    .parts-strip[data-named]:has(> :nth-child(5)):not(:has(> :nth-child(7)))
+    .strip-part
+    > :is(img, video, .strip-blank) {
+    width: 104px;
+    height: 70px;
+  }
+
+  .explore-dock
+    .parts-strip[data-named]:has(> :nth-child(5)):not(:has(> :nth-child(7)))
+    .strip-title {
+    -webkit-line-clamp: 3;
+  }
+
+  .explore-dock .parts-strip[data-named]:has(> :nth-child(7)) .strip-title {
+    -webkit-line-clamp: 1;
+  }
+}
+
+.strip-mosaic {
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  place-content: stretch;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.strip-mosaic[data-n="0"],
+.strip-mosaic[data-n="1"] {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.strip-mosaic[data-n="0"] {
+  grid-template-rows: auto;
+  place-content: center;
+  place-items: center;
+}
+
+.strip-mosaic[data-n="2"] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.strip-mosaic > :is(img, video, .strip-blank) {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+/* What is selected, in the bar */
+.bar-thing {
+  display: contents;
+}
+
+.bar-sel .bar-thing > :is(img, video, .strip-blank) {
+  flex: none;
+  width: 80px;
+  height: 45px;
+  margin-left: 3px;
+  border-radius: var(--radius-thumb);
+  object-fit: cover;
+}
+
+@media (max-width: 1100px) {
+  .bar-sel .bar-thing > :is(img, video, .strip-blank) {
+    width: 60px;
+    height: 34px;
+  }
+}
+
+@media (max-width: 760px) {
+  .explore-page .step-page.explore {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: var(--side) minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .explore-page .page-see {
+    top: 0;
+    bottom: 55%;
+    left: var(--side);
+  }
+
+  .explore-page .page-words {
+    top: 45%;
+  }
+}

@@ -21,8 +21,6 @@ import { around, type Box, type Laid, type Layout } from "./places.ts";
 import { teamName } from "./things.ts";
 import { type Eye, edgeOf, fit, held, into, useEye, WHOLE, zoomed } from "./view.ts";
 
-/** What the bar covers at the bottom. */
-export const BAR = 96;
 /** How long a thing lies in front of him before it is not new any more. */
 const SEEN_MS = 8_000;
 const ARROW = 90;
@@ -118,7 +116,7 @@ export function Canvas(props: CanvasProps) {
           x: v.x + (way[0] ?? 0) * ARROW,
           y: v.y + (way[1] ?? 0) * ARROW,
         }));
-      else if (by) move.current((v, w, h) => zoomed(v, by, w / 2, (h - BAR) / 2));
+      else if (by) move.current((v, w, h) => zoomed(v, by, w / 2, h / 2));
       else return;
       event.preventDefault();
     };
@@ -190,7 +188,7 @@ export function Canvas(props: CanvasProps) {
     const box = (id === undefined ? undefined : layout.at.get(id)) ?? own;
     if (!at || !box) return;
     at.scrollTo(0, 0);
-    const to = into(eye.now(), box, at.clientWidth, at.clientHeight - BAR);
+    const to = into(eye.now(), box, at.clientWidth, at.clientHeight);
     const { x, y } = eye.now();
     if (to.x !== x || to.y !== y) eye.go(to);
   };
@@ -322,7 +320,7 @@ function Edges(props: {
   const boxes = [...fresh].flatMap((id) => at.get(id) ?? []);
   const beyond = (view: ReturnType<Eye["now"]>) => {
     const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
-    return EDGES.map((edge) => boxes.filter((box) => edgeOf(box, view, w, h - BAR) === edge));
+    return EDGES.map((edge) => boxes.filter((box) => edgeOf(box, view, w, h) === edge));
   };
   // How many, and how far along the edge: beside the first of them.
   const signs = useEye(eye, (view) => {
@@ -332,7 +330,7 @@ function Edges(props: {
         const [one] = there;
         if (!one) return "0 0";
         const [from, size, all] =
-          i < 2 ? [view.y + one.y * view.z, one.h, h - BAR] : [view.x + one.x * view.z, one.w, w];
+          i < 2 ? [view.y + one.y * view.z, one.h, h] : [view.x + one.x * view.z, one.w, w];
         const middle = from + (size * view.z) / 2;
         return `${there.length} ${Math.round(Math.min(Math.max(middle, 48), all - 48) / 4) * 4}`;
       })
@@ -352,7 +350,7 @@ function Edges(props: {
         onClick={() => {
           const there = beyond(eye.now())[i];
           const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
-          if (there?.length) eye.go(fit(around(there), w, h - BAR, Math.max(eye.now().z, 1)));
+          if (there?.length) eye.go(fit(around(there), w, h, Math.max(eye.now().z, 1)));
         }}
       >
         {n} new
@@ -372,7 +370,7 @@ function Zoom(props: {
 }) {
   const { eye, move, all, room } = props;
   const now = useEye(eye, ({ z }) => Math.round((z / WHOLE) * 100));
-  const by = (n: number) => () => move.current((v, w, h) => zoomed(v, n, w / 2, (h - BAR) / 2));
+  const by = (n: number) => () => move.current((v, w, h) => zoomed(v, n, w / 2, h / 2));
   return (
     <nav className="zoom" aria-label="How near">
       <Button aria-label="Farther" onClick={by(0.8)}>
@@ -383,7 +381,7 @@ function Zoom(props: {
         title="Show all"
         onClick={() => {
           const at = room.current;
-          if (at) eye.go(fit(all, at.clientWidth, at.clientHeight - BAR));
+          if (at) eye.go(fit(all, at.clientWidth, at.clientHeight));
         }}
       >
         {now}%

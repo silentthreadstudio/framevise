@@ -2,7 +2,7 @@
  * The one bar of every step: his notes, and his answer. It is small until he writes: a press, a
  * letter or a thing he chooses opens it. Nothing he wrote leaves it but by his own hand.
  */
-import { type FindMark, ROOM_TEXT_MAX, type RoomFilmResponse, STEP_NAMES } from "@framevise/spec";
+import { ROOM_TEXT_MAX, type RoomFilmResponse, STEP_NAMES } from "@framevise/spec";
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -17,10 +17,9 @@ import type { RoomClient } from "../../shared/engine/index.ts";
 import { type About, isWhole, type Mark } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
-import { looksOf, oneOf, type Thing } from "./explore/things.ts";
 import { lacksPick, onYes, sendWords, waiting, wider, wrote, yesWords } from "./model.ts";
 import { onNow } from "./plan/order.ts";
-import { pictureOf, Still, shownFor, Thumb } from "./Thumb.tsx";
+import { pictureOf, shownFor, Thumb } from "./Thumb.tsx";
 import type { BarState } from "./use-pen.ts";
 
 /** How long "Sent" is there to be read. */
@@ -39,12 +38,7 @@ export function NoteBar(props: {
   revision: string;
   online: boolean;
   onOpen(gateId: string): void;
-  /** What he answers is not before his eyes: a yes waits until it is. */
-  aside?: boolean;
-  /** What of the table he has open, to be answered with one press. */
-  thing?: { thing: Thing; onMark(mark: FindMark): void } | undefined;
 }) {
-  const { thing, aside = false } = props;
   const { bar, detail, client, revision, online, onOpen } = props;
   const { at, draft, update, open, sending, error, held } = bar;
   const { turn, step } = at;
@@ -208,12 +202,12 @@ export function NoteBar(props: {
   const says =
     team && step === "intent" && !shown
       ? "Add something"
-      : turn === "change" && owed + draft.earlier.length === 0 && !thing
+      : turn === "change" && owed + draft.earlier.length === 0
         ? "Ask for one more change"
         : "Write a note";
   /** The film ends with a yes, so with notes that wait only the change is offered. */
   const film = step === "cut";
-  const asks = answers && !thing && !aside;
+  const asks = answers;
   const sends = owed > 0 && (asks || team);
   const yes = turn === "answer" && shown !== undefined && asks && !(film && owed > 0);
   /** Notes are sent first of all; rows he only changed go with a yes. */
@@ -252,7 +246,6 @@ export function NoteBar(props: {
               Go there
             </Button>
           )}
-          {thing && <Press {...thing} url={url} />}
           {half && !isWhole(half) && <span className="bar-on">{about(half)}</span>}
           <button
             type="button"
@@ -383,38 +376,6 @@ function Words(props: {
         props.onDone();
       }}
     />
-  );
-}
-
-/** What he says of the thing he has open: one press each, and another one takes it back. */
-function Press(props: { thing: Thing; onMark(mark: FindMark): void; url(path: string): string }) {
-  const { thing, onMark, url } = props;
-  const { mark, kind } = thing;
-  const [look] = looksOf(thing);
-  if (thing.failed) return null;
-  return (
-    <>
-      <span className="bar-on">
-        {look && <Still file={look} url={url} />}
-        <span>On {oneOf[kind]}</span>
-      </span>
-      <Button
-        className="bar-like"
-        aria-pressed={mark === "like"}
-        onClick={() => onMark(mark === "like" ? "none" : "like")}
-      >
-        <Icon name="heart" />
-        Like
-      </Button>
-      <Button
-        className="bar-no"
-        aria-pressed={mark === "no"}
-        onClick={() => onMark(mark === "no" ? "none" : "no")}
-      >
-        No
-      </Button>
-      <span className="bar-part" />
-    </>
   );
 }
 

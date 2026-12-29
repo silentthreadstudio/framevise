@@ -23,6 +23,8 @@ export interface OpenedProps {
   sample: string;
   onOpen(id: string): void;
   onBack(): void;
+  /** Where Back leads, in words. */
+  to: string;
   onAnswer?: ((mark: "again" | "leave") => void) | undefined;
 }
 
@@ -51,7 +53,7 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
         {props.above}
         <Button className="side-back" onClick={onBack}>
           <Icon name="left" />
-          Back to the table
+          {props.to}
         </Button>
         <h1 ref={heading} tabIndex={-1} dir="auto">
           {title}

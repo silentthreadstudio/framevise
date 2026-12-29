@@ -159,7 +159,8 @@ module.exports = async ({ app, win }) => {
     await make("moment");
     await opened("hours", "moment");
     await both("moment");
-    const sound = "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].map((v) => !v.muted)";
+    const sound =
+      "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].map((v) => !v.muted)";
     same(await js(sound), [true, false], "one is heard");
     await key(" ", " ");
     await until(
@@ -245,9 +246,15 @@ module.exports = async ({ app, win }) => {
     await opened("moment-one", "moment");
     await both("moment-one");
     await press(".see-one[data-on] .frame", { at: [0.5, 0.2] });
-    await until("!document.querySelector('.see-card video:not(.rest-frame)').paused", "a press plays it");
+    await until(
+      "!document.querySelector('.see-card video:not(.rest-frame)').paused",
+      "a press plays it",
+    );
     await press(".see-one[data-on] .frame", { at: [0.5, 0.2] });
-    await until("document.querySelector('.see-card video:not(.rest-frame)').paused", "a press stops it");
+    await until(
+      "document.querySelector('.see-card video:not(.rest-frame)').paused",
+      "a press stops it",
+    );
     await send("yes");
     same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
   };

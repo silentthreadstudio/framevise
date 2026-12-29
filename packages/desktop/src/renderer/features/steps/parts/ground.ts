@@ -25,6 +25,8 @@ export const LEAST = 4.5;
 const INK: Rgb = [27, 26, 24];
 const PALE: Rgb = [244, 241, 234];
 const BLACK: Rgb = [0, 0, 0];
+/** The paper that many pictures lie on together. */
+const PAPER: Rgb = [236, 231, 221];
 const WHITE: Rgb = [255, 255, 255];
 /** The warm greys that an uneven picture lies on, light and dark. */
 const CALM_LIGHT: Rgb = [233, 231, 227];
@@ -83,6 +85,8 @@ export function groundOf(
    * not, darkened by this share where it is light, so that the card stands off it.
    */
   card?: number,
+  /** Many pictures lie on it: the edge's colour only tints the paper, this much of it being paper. */
+  wash?: number,
 ): Ground {
   const edge: Rgb[] = [];
   for (let y = 0; y < h; y++) {
@@ -94,6 +98,10 @@ export function groundOf(
   }
   const middle = [0, 1, 2].map((c) => median(edge.map((p) => p[c] as number))) as unknown as Rgb;
   const near = edge.filter((p) => p.every((v, c) => Math.abs(v - (middle[c] as number)) <= NEAR));
+  if (wash !== undefined) {
+    const paper = mix(middle, PAPER, wash);
+    return { even: true, ground: hex(paper), ...wordsFor(paper) };
+  }
   if (card !== undefined) {
     const deep = luminance(middle) > 0.3 ? mix(middle, BLACK, card) : middle;
     return { even: true, ground: hex(deep), ...wordsFor(deep) };

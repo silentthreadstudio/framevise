@@ -20,6 +20,8 @@ export interface Picture {
   video?: number | undefined;
   /** It is seen as a card (`see`): how much deeper than its edge the ground is. */
   card?: number | undefined;
+  /** It only tints the paper that others lie on: the share of paper in the ground. */
+  wash?: number | undefined;
 }
 
 interface Read extends Picture {
@@ -35,7 +37,7 @@ const known = new Map<string, Read>();
 const [W, H] = [96, 54];
 
 function read(picture: Picture): Promise<Read> {
-  const key = `${picture.src} ${picture.video ?? ""} ${picture.card ?? ""}`;
+  const key = `${picture.src} ${picture.video ?? ""} ${picture.card ?? ""} ${picture.wash ?? ""}`;
   const had = known.get(key);
   if (had) return Promise.resolve({ ...had, alt: picture.alt });
   return new Promise((resolve) => {
@@ -54,7 +56,7 @@ function read(picture: Picture): Promise<Read> {
         if (!on) return done(PLAIN_GROUND, ratio);
         on.drawImage(of, 0, 0, W, H);
         const { data } = on.getImageData(0, 0, W, H);
-        done(groundOf(data, W, H, picture.card), ratio, paperGround(data));
+        done(groundOf(data, W, H, picture.card, picture.wash), ratio, paperGround(data));
       } catch {
         done({ ...PLAIN_GROUND, even: false }, ratio);
       }
@@ -81,11 +83,11 @@ function read(picture: Picture): Promise<Read> {
 /** The picture to show: the one before stays until the next is read, so that nothing flashes. */
 function useRead(picture: Picture | undefined): { now?: Read; before?: Read } {
   const [shown, setShown] = useState<{ now?: Read; before?: Read }>({});
-  const { src, alt, video, card } = picture ?? {};
+  const { src, alt, video, card, wash } = picture ?? {};
   useEffect(() => {
     if (src === undefined) return setShown({});
     let gone = false;
-    read({ src, alt: alt ?? "", video, card }).then((now) => {
+    read({ src, alt: alt ?? "", video, card, wash }).then((now) => {
       if (gone) return;
       setShown((was) =>
         was.now && was.now.src !== now.src ? { now, before: was.now } : { ...was, now },
@@ -94,7 +96,7 @@ function useRead(picture: Picture | undefined): { now?: Read; before?: Read } {
     return () => {
       gone = true;
     };
-  }, [src, alt, video, card]);
+  }, [src, alt, video, card, wash]);
   return shown;
 }
 

@@ -188,7 +188,7 @@ export function Strip(props: {
               part.place === undefined && <b>{shown.indexOf(part) + 1}</b>
             ) : (
               <span className="strip-name" dir="auto">
-                {part.name}
+                <span className="strip-title">{part.name}</span>
                 {part.sub && <small>{part.sub}</small>}
               </span>
             )}

@@ -178,11 +178,10 @@ export function StepView(props: StepViewProps) {
   const plan =
     step === "plan" &&
     (coming || sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
-  const two = table;
   /** The words of an intent and its sketches; a page that was brought along is read as a page. */
   const intent = step === "intent" && (here ? sheet !== undefined && isPaned(sheet) : open);
   /** The page, the strip and the one bar: what a step shows once it has its new form. */
-  const form = plan || making || coming || intent || (watched && here && sheet);
+  const form = plan || making || coming || intent || table || (watched && here && sheet);
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
   const { things, mark } = useMarks(all, own);
@@ -234,6 +233,17 @@ export function StepView(props: StepViewProps) {
         />
       ) : making ? (
         <BeingMade {...paged} />
+      ) : table ? (
+        <Explore
+          key={detail.film}
+          {...props}
+          {...{ detail, row: here, draft, update, pen, things, onMark: mark, bar: held.bar }}
+          back={goOn}
+          opened={thing?.id}
+          onOpened={setOpened}
+          aside={aside}
+          onAside={setAside}
+        />
       ) : intent && full ? (
         <Intent key={here.submission?.shown?.round} {...full} />
       ) : intent ? (
@@ -247,24 +257,8 @@ export function StepView(props: StepViewProps) {
       )}
     </div>
   ) : (
-    <div
-      ref={whole}
-      className="step"
-      data-step={step}
-      data-film={detail.film}
-      data-two={two ? "" : undefined}
-    >
-      {table ? (
-        <Explore
-          key={detail.film}
-          {...props}
-          {...{ detail, row: here, draft, update, pen, things, onMark: mark }}
-          opened={thing?.id}
-          onOpened={setOpened}
-          aside={aside}
-          onAside={setAside}
-        />
-      ) : here ? (
+    <div ref={whole} className="step" data-step={step} data-film={detail.film}>
+      {here ? (
         <Step {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
       ) : (
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
@@ -287,10 +281,6 @@ export function StepView(props: StepViewProps) {
             revision={version}
             online={online}
             onOpen={onOpen}
-            aside={table && aside !== undefined && aside === here?.submission?.shown?.round}
-            thing={
-              thing?.found && mark ? { thing, onMark: (one) => mark(thing.id, one) } : undefined
-            }
           />
         )}
       </div>

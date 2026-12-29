@@ -46,6 +46,8 @@ export function StepBar(props: {
   pick?: string | undefined;
   /** The words of the yes, where the step says them itself. */
   yes?: string | undefined;
+  /** The way to where the answer is given, where it is not given here. */
+  onward?: Main | undefined;
   /** He looks back: nothing to write or to answer, and the one way on. */
   back?: { to: StepId; go(): void } | undefined;
   onOpen(gateId: string): void;
@@ -193,18 +195,20 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
                   disabled: off,
                   className: "bar-change",
                 }
-              : yes
-                ? {
-                    label: sending
-                      ? "Sending"
-                      : (lacks ?? props.yes ?? yesWords(step, shown.sheet, taken)),
-                    onPress: () => bar.answer("approve", props.pick),
-                    tone: "go",
-                    disabled: off || lacks !== undefined,
-                    title: lacks ? undefined : onYes(step, shown.sheet),
-                    className: "bar-yes",
-                  }
-                : undefined;
+              : props.onward
+                ? props.onward
+                : yes
+                  ? {
+                      label: sending
+                        ? "Sending"
+                        : (lacks ?? props.yes ?? yesWords(step, shown.sheet, taken)),
+                      onPress: () => bar.answer("approve", props.pick),
+                      tone: "go",
+                      disabled: off || lacks !== undefined,
+                      title: lacks ? undefined : onYes(step, shown.sheet),
+                      className: "bar-yes",
+                    }
+                  : undefined;
 
   // The film ends with a yes and no notes: there it is not offered.
   const later =

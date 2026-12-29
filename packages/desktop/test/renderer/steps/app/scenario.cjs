@@ -331,6 +331,10 @@ module.exports = async ({ app, win }) => {
 
   // The table of Explore by keyboard: a thing opens and goes back to its place, and a like is sent.
   await opened("looking", "explore");
+  // It opens on a question; the table of everything is the first place of the strip.
+  await press('.strip-part[data-key="all"]');
+  await until("document.querySelector('.world .find')", "the table");
+  await pause(600);
   const place = "document.querySelector('.world').style.transform";
   const lay = await js(place);
   const card = '[data-thing="window"] .card-open';
@@ -352,7 +356,8 @@ module.exports = async ({ app, win }) => {
   await until(`document.activeElement.matches('${card}')`, "back, with the keyboard on it");
   same(await js(place), lay, "where the table lies");
   await key("Enter");
-  await until("document.querySelector('.bar-like')", "open again");
+  await until("document.querySelector('.thing-page')", "open again");
+  await press(".bar-act");
   await press(".bar-like");
   await until(
     "document.querySelector('#thing-window') && !document.querySelector('.thing-page')",
@@ -379,18 +384,18 @@ module.exports = async ({ app, win }) => {
   await press(".world .play-key", { nth: 1 });
   await until(`${songs}.every((song) => song.paused)`, "it stops");
 
-  // The films it could be: none is picked for him, and the table waits behind them.
-  // Words that need more than the window go up past the bar, with air between.
+  // The films it could be: one is large and the button names it; what was found waits behind them.
+  // Words that need more than the window scroll, and end above the dock.
   await opened("ways-tall", "explore");
-  await js("document.querySelector('.ways-room').scrollTo(0, 1e6)");
+  await js("document.querySelector('.page-words').scrollTo(0, 1e6)");
   const air = await js(
-    "document.querySelector('.note-bar').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.way-doubt')].map((one) => one.getBoundingClientRect().bottom))",
+    "document.querySelector('.step-dock').getBoundingClientRect().top - document.querySelector('.page-words > :last-child').getBoundingClientRect().bottom",
   );
-  if (air < 24) throw new Error(`${air} px between the last doubt and the bar`);
+  if (air < 20) throw new Error(`${air} px between the last words and the dock`);
   await opened("ways", "explore");
-  await expect(`${yes}.disabled`, "no film is picked for him");
-  await press(".side-back");
-  await until("document.querySelector('.world .find')", "the table again");
+  await expect(`${yes}.textContent.startsWith('Yes')`, "the yes names the film that is large");
+  await press('.strip-part[data-key="finds"]');
+  await until("document.querySelector('.tile, .world .find')", "what was found again");
   await expect(`!${yes}`, "no yes to what he does not see");
 
   // The settings are one sentence: a word is changed by keyboard, and goes with the yes.
