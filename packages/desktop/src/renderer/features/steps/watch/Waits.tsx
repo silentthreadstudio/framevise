@@ -167,7 +167,6 @@ function Seen(
   });
   const heading = useHeading(undefined);
   const ratio = ratioOf(item);
-  const url = item && client.mediaUrl(detail.film, item.path, revision);
   const moves = item !== undefined && isClip(item);
   return (
     <>

@@ -8,7 +8,7 @@ import type { Source } from "../../../shared/review/Files.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Asked, gridOf, LOOSE } from "./questions.ts";
 import { Tile } from "./Tile.tsx";
-import { looksOf, type Thing, teamName } from "./things.ts";
+import { type Thing, teamName } from "./things.ts";
 
 /**
  * Who is at work on `question`: those whose brief says it. Those whose brief says none stand on every

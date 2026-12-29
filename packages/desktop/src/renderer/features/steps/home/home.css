@@ -320,7 +320,7 @@
 
 /* All films */
 
-.home[data-home="films"] .page-words {
+.step.home[data-home="films"] .page .page-words {
   width: calc(var(--words) + var(--side) * 2 + 120px);
 }
 

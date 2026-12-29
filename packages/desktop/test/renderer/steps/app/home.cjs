@@ -22,7 +22,7 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, press, allInReach, home, tabTo } = await hand(win(), pause);
+  const { key, type, press, allInReach, home } = await hand(win(), pause);
   await home();
   const both = async (name, reach = true) => {
     for (const width of [1000, 1440]) {
