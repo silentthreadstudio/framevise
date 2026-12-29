@@ -305,3 +305,8 @@
   margin: 0;
   padding: 0 10px 0 0;
 }
+
+/* What he approved is shown whole: its words may not be cut off. */
+.world .quest[data-quest="kind yours"] .find-looks > * {
+  object-fit: contain;
+}
