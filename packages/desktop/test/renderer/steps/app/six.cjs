@@ -216,35 +216,40 @@ module.exports = async ({ app, win }) => {
   );
   await shot("six-looked-back", ...size);
   await show("plan", plan);
-  // The sound plays in its line, and the drawing it has reached is lit.
+  // The song has the last place of the strip; while it plays, the drawing it has reached is lit.
   const sound = "document.querySelector('.songs audio')";
   await until(`${sound}?.readyState >= 1`, "the sound");
+  await press(".strip-part[data-place]");
   await press(".songs .play");
   await until(`!${sound}.paused && ${sound}.currentTime > 1.1`, "the sound is heard");
   same(
-    await js("document.querySelector('.moment[data-lit] strong').textContent"),
+    await js("document.querySelector('.strip-part[data-lit]').ariaLabel.split(', ')[1]"),
     "The fall",
     "what is lit",
   );
   await press(".songs .play");
   await until(`${sound}.paused`, "the sound stops");
-  // He opens the big moment and writes on it, and then takes the street before the drop.
-  await press(".moment-key", { nth: 1 });
-  await until("document.activeElement.matches('.plan-now')", "the moment large");
+  // He chooses the big moment and writes on it, and then takes the street before the drop.
+  await press(".strip-part", { nth: 1 });
   await type("Slower here.");
   await key("Enter");
-  await until("document.activeElement.matches('.plan-now')", "the moment again");
   await key("Escape");
-  await until("document.activeElement.matches('[data-key] > .moment-key')", "all parts again");
+  await press(".strip-part", { nth: 1 });
   await key("ArrowRight");
-  await until("document.activeElement.textContent.includes('The street')", "the next moment");
+  await until("document.activeElement.ariaLabel?.includes('The street')", "the next part");
   await key("ArrowLeft", undefined, true);
   await key("ArrowLeft", undefined, true);
-  await until("document.querySelector('.moment-key').textContent.includes('The street')", "moved");
+  await until("document.querySelector('.strip-part').ariaLabel.includes('The street')", "moved");
   await pause(400);
   await shot("six-plan-moved", ...size);
-  same(await js("document.querySelector('.bar-yes').textContent"), "Yes, with my notes", "the yes");
-  await yes();
+  // With a note waiting the changes come first; a yes all the same is among the actions.
+  same(
+    await js("document.querySelector('.bar-main').textContent.startsWith('Make ')"),
+    true,
+    "the changes first",
+  );
+  await press(".bar-menu:last-of-type > button");
+  await press(".bar-yes");
   same(
     await heard(),
     [

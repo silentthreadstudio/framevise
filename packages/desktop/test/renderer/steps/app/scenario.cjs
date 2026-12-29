@@ -260,25 +260,30 @@ module.exports = async ({ app, win }) => {
   );
 
   // The team works: a note waits for his send as well, and is said to be read only when it is.
-  const news = () => js("document.querySelector('.bar-news').textContent");
+  const news = () => js("document.querySelector('.one-said').textContent");
+  const waits = "document.querySelector('.bar-waiting b')?.textContent";
   await opened("making", "plan");
-  await expect("document.querySelector('.bar-write').textContent === 'Write a note'", "team");
+  await expect(
+    "document.querySelector('.bar-write').placeholder === 'Write to the team about the plan'",
+    "team",
+  );
   await key("r", "r");
   await type("efuse this");
   await key("Enter");
   await press(".bar-change");
   await until(
-    `document.querySelector('.bar-strip')?.textContent === 'Not sent. Nobody took this.' && ${notes} === 1`,
+    `document.querySelector('.bar-note')?.textContent === 'Not sent. Nobody took this.' && ${waits} === '1'`,
     "his words stay with the reason",
   );
+  await press(".bar-waiting");
   await press(".your-notes [aria-label^=Change]");
   await selectAll();
   await type("Quiet at the end.");
   await key("Enter");
   await press(".bar-change");
-  await until("document.querySelector('.bar-said')", "taken");
+  await until("document.querySelector('.one-said p')", "taken");
   same(await news(), "Sent", "not read yet");
-  await until("document.querySelector('.bar-said')?.textContent === 'The team has it'", "read");
+  await until("document.querySelector('.one-said')?.textContent === 'The team has it'", "read");
   same(sent().at(-1).body, { film: "making", text: "Quiet at the end." }, "a note to the team");
   // With the conversation closed it says that nobody has it, and what makes them read it.
   await opened("asked", "plan");
@@ -300,7 +305,7 @@ module.exports = async ({ app, win }) => {
   );
   await fetch(`http://127.0.0.1:${page}/room/v0/show/making`, { method: "POST", body: "{}" });
   await until(
-    "document.querySelector('.bar-strip')?.textContent.startsWith('Film Plan is ready')",
+    "document.querySelector('.bar-note')?.textContent.startsWith('Film Plan is ready')",
     "said",
   );
   await expect(`!document.querySelector('.plan-row') && ${writing}`, "nothing moved");

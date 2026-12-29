@@ -90,7 +90,7 @@ module.exports = async ({ app, win }) => {
 
   // The plan: the moment he presses in the app is the moment that the Director is told.
   await opened("table", "plan");
-  await press(".moment-key", { nth: 1 });
+  await press(".strip-part", { nth: 1 });
   await press(".bar-write");
   await until(writing, "the bar on the second moment");
   await type("Leave the light on.");
