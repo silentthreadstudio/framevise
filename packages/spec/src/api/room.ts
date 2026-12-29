@@ -327,7 +327,7 @@ export const RoomHelper = z.strictObject({
   /** What it brings to the table, and the find it was called because of. */
   brings: FindKind.optional(),
   from: Slug.optional(),
-  /** The question it works on, as `RoomTable.questions` words it; absent where nothing says which. */
+  /** The question it works on: as `RoomTable.questions` words it, else as its brief does; absent where unknown. */
   question: TextLine.max(QUESTION_MAX).optional(),
 });
 export type RoomHelper = z.infer<typeof RoomHelper>;
