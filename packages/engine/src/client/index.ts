@@ -84,7 +84,13 @@ import { type EnginePaths, enginePaths } from "./paths.ts";
 import { registeredDirs } from "./registry.ts";
 
 export { EngineUnavailableError } from "./http.ts";
-export { DEFAULT_HOME, type EnginePaths, engineHome, enginePaths } from "./paths.ts";
+export {
+  DEFAULT_HOME,
+  type EnginePaths,
+  engineHome,
+  enginePaths,
+  librariesFolder,
+} from "./paths.ts";
 export {
   type Registry,
   type RegistryEntry,

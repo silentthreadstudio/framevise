@@ -5,12 +5,14 @@
  * command, and the engine has no route that would let an agent do the same.
  */
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { engineHome, librariesFolder } from "@framevise/engine/client";
 import {
   commandLine,
+  inFolders,
   TOOLS as LIST,
   noInstaller,
   systemOf,
@@ -38,6 +40,8 @@ export interface Terminal {
   print: (line: string) => void;
   /** The tools as the engine sees them now. */
   list: () => Promise<Tool[]>;
+  /** framevise's home, which keeps the film libraries. */
+  home: () => string;
 }
 
 /** The child's events; with two @types/node versions installed, ChildProcess loses them. */
@@ -82,6 +86,7 @@ const real: Terminal = {
   arch: process.arch,
   print: (line) => void process.stdout.write(`${line}\n`),
   list: async () => (await (await linkEngine()).tools({ again: true })).tools,
+  home: () => engineHome(),
 };
 
 const NEEDS: Record<ToolNeed, string> = {
@@ -130,7 +135,8 @@ async function install(id: string, terminal: Terminal): Promise<Answer> {
       EXIT.refused,
     );
   }
-  const steps = toolSteps(system, AUDIO);
+  const folders = { audio: AUDIO, libraries: librariesFolder(terminal.home()) };
+  const steps = toolSteps(system, folders);
   const [program = ""] = steps[0] ?? [];
   if (!terminal.locate(program)) return not(noInstaller(program), EXIT.misses);
   terminal.print(`${entry.name} is not part of framevise. This runs on this computer:`);
@@ -138,6 +144,11 @@ async function install(id: string, terminal: Terminal): Promise<Answer> {
   if (system.size) terminal.print(system.size);
   if (!/^y(es)?$/i.test((await terminal.ask("Run it? [y/N] ")).trim())) {
     return not("Nothing was run.", EXIT.ok);
+  }
+  if (entry.fresh) {
+    const folder = inFolders(entry.fresh, folders);
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { recursive: true });
   }
   for (const step of steps) {
     const code = await terminal.run(step);

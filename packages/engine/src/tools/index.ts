@@ -4,22 +4,34 @@
  * that hangs is killed. An install runs the list's own command, with no shell, and only the room
  * calls it: the request names an id and nothing else.
  */
-import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import {
   commandLine,
+  inFolders,
   noInstaller,
   systemOf,
   TOOL_OUTPUT_MAX,
   TOOLS,
   type Tool,
   type ToolEntry,
+  type ToolFolders,
   type ToolId,
   type ToolsResponse,
   toolSteps,
 } from "@framevise/spec";
+import { librariesFolder } from "../client/paths.ts";
 import type { Exit, Proc, Spawn } from "../jobs/proc/index.ts";
 import { RefusalError } from "../process/refusal.ts";
+import { librariesFault } from "./libraries.ts";
 
 /** How long a program may take to say its version. */
 export const DETECT_MS = 8_000;
@@ -116,13 +128,18 @@ export function createTools(options: ToolsOptions): Tools {
   let running: Running | undefined;
   let closed = false;
 
+  const folders: ToolFolders = { audio, libraries: librariesFolder(home) };
   const filled = (path: string) =>
-    path.replace("{audio}", audio).replace("{models}", join(home, "models"));
+    inFolders(path, folders).replace("{models}", join(home, "models"));
 
   const look = async (entry: ToolEntry): Promise<Found> => {
     const { detect } = entry;
     if ("files" in detect) {
       return { state: detect.files.every((f) => there(filled(f))) ? "ready" : "missing" };
+    }
+    if ("packages" in detect) {
+      const why = librariesFault(filled(detect.packages));
+      return why === undefined ? { state: "ready" } : { state: "missing", ...(why ? { why } : {}) };
     }
     const program = detect.programs.map(locate).find((path) => path !== undefined);
     if (!program) return { state: "missing" };
@@ -167,7 +184,7 @@ export function createTools(options: ToolsOptions): Tools {
     const ended = now.state === "ready" ? undefined : last.get(entry.id);
     const output = job?.output ?? last.get(entry.id)?.output;
     const system = systemOf(entry, platform, arch);
-    const steps = system && toolSteps(system, audio);
+    const steps = system && toolSteps(system, folders);
     const [program = ""] = steps?.[0] ?? [];
     const can = system?.button && !job && now.state !== "ready";
     const blocked = can && !locate(program) ? noInstaller(program) : undefined;
@@ -205,6 +222,10 @@ export function createTools(options: ToolsOptions): Tools {
     };
     let why: string | undefined;
     try {
+      if (entry.fresh) {
+        rmSync(filled(entry.fresh), { recursive: true, force: true });
+        mkdirSync(filled(entry.fresh), { recursive: true });
+      }
       for (const step of steps) {
         if (job.stopped) break;
         const [name = "", ...words] = step;
@@ -264,7 +285,7 @@ export function createTools(options: ToolsOptions): Tools {
           `framevise has no button for ${entry.name} here: copy its command, or get it from its makers.`,
         );
       }
-      const steps = toolSteps(system, audio);
+      const steps = toolSteps(system, folders);
       const [program = ""] = steps[0] ?? [];
       if (!locate(program)) throw refuse(noInstaller(program));
       // Nothing is awaited from here to `running`, so two presses never start two.

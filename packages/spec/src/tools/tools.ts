@@ -26,7 +26,7 @@ export type ToolPart = z.infer<typeof ToolPart>;
 export interface ToolSystem {
   /**
    * The command, as programs with their words, run in this order with no shell. `{audio}` stands for
-   * the folder of framevise's audio tools.
+   * the folder of framevise's audio tools, `{libraries}` for the one that keeps the film libraries.
    */
   steps: readonly (readonly string[])[];
   /** framevise may run it on a press. Absent: it is only copied. */
@@ -51,6 +51,10 @@ export type ToolDetect =
   | {
       /** All have to be there. `{audio}`, `{models}` and `*` for one folder of any name. */
       files: readonly string[];
+    }
+  | {
+      /** The folder whose `node_modules` holds each of the entry's `parts` at its version. */
+      packages: string;
     };
 
 export interface ToolEntry {
@@ -65,6 +69,8 @@ export interface ToolEntry {
   parts?: readonly ToolPart[];
   darwin?: ToolSystem;
   linux?: ToolSystem;
+  /** A folder of framevise's own that is emptied before an install, so none is left half done. */
+  fresh?: string;
   detect: ToolDetect;
 }
 
@@ -115,9 +121,18 @@ export type ToolPress = z.infer<typeof ToolPress>;
 const BARE = /^[\w@%+=:,./-]+$/;
 const shellWord = (word: string) => (BARE.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
 
+/** The folders that stand in the list as `{audio}` and `{libraries}`. */
+export interface ToolFolders {
+  audio: string;
+  libraries: string;
+}
+
+export const inFolders = (word: string, { audio, libraries }: ToolFolders): string =>
+  word.replaceAll("{audio}", audio).replaceAll("{libraries}", libraries);
+
 /** The steps of `system` with its folders filled in. */
-export const toolSteps = (system: ToolSystem, audio: string): string[][] =>
-  system.steps.map((step) => step.map((word) => word.replaceAll("{audio}", audio)));
+export const toolSteps = (system: ToolSystem, folders: ToolFolders): string[][] =>
+  system.steps.map((step) => step.map((word) => inFolders(word, folders)));
 
 /** Steps as one line that a person copies into a terminal. */
 export const commandLine = (steps: readonly (readonly string[])[]): string =>
@@ -134,6 +149,7 @@ export function systemOf(entry: ToolEntry, platform: string, arch: string): Tool
 const INSTALLERS: Record<string, string> = {
   brew: "Homebrew (brew.sh)",
   uv: "uv (docs.astral.sh/uv)",
+  npm: "Node (nodejs.org), which brings npm,",
 };
 
 /** Said where the program that would install is not there. */

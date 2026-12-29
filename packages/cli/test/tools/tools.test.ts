@@ -26,6 +26,7 @@ function terminal(over: Partial<Terminal> = {}) {
     arch: "arm64",
     print: (line) => shown.push(line),
     list: async () => [],
+    home: () => join(tmpdir(), "fv-tools-nowhere"),
     ...over,
   };
   const install = (id: string) => tools(base).run({ positionals: ["install", id], values: {} });
@@ -45,7 +46,7 @@ test("runs nothing without a person, a yes, an installer or a button", async () 
     [{ person: () => false }, "ffmpeg", /only for a person at a terminal/],
     [{ ask: async () => "" }, "ffmpeg", /Nothing was run/],
     [{ locate: () => undefined }, "ffmpeg", /Homebrew \(brew\.sh\) is not on this computer/],
-    [{}, "film-tools", /does not install/],
+    [{ platform: "linux" }, "ffmpeg", /does not install/],
   ] as const) {
     const t = terminal(over);
     const answer = await t.install(id);
@@ -53,6 +54,14 @@ test("runs nothing without a person, a yes, an installer or a button", async () 
     assert.deepEqual(t.ran, []);
   }
   await assert.rejects(terminal().install("brew install x"), /there is no tool/);
+});
+
+test("the film libraries go into one folder of framevise's home", async () => {
+  const home = mkdtempSync(join(tmpdir(), "fv-tools-"));
+  const t = terminal({ home: () => home });
+  await t.install("film-tools");
+  rmSync(home, { recursive: true, force: true });
+  assert.deepEqual(t.ran[0]?.slice(0, 4), ["npm", "install", "--prefix", join(home, "libraries")]);
 });
 
 test("stops at the first step that fails", async () => {

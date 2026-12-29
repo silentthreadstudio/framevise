@@ -18,9 +18,18 @@ const LIBRARIES: readonly ToolPart[] = [
   part("@lottiefiles/dotlottie-web", "0.85.0", "MIT", "https://docs.lottiefiles.com/"),
 ];
 
+/** They are kept once: no links and no scripts, so that the folder can be copied as it is. */
 const LIBRARY_COMMAND = {
-  steps: [["npm", "install", ...LIBRARIES.map((l) => `${l.name}@${l.version}`)]],
-  where: "Run it in the folder of a video: each video keeps its own copy.",
+  steps: [
+    [
+      ...["npm", "install", "--prefix", "{libraries}", "--save-exact", "--no-bin-links"],
+      ...["--ignore-scripts", "--no-audit", "--no-fund"],
+      ...LIBRARIES.map((l) => `${l.name}@${l.version}`),
+    ],
+  ],
+  button: true as const,
+  size: "About 130 MB, kept once in framevise's folder.",
+  where: "Each new video gets its own copy.",
 };
 
 const uv = (...words: string[]) => ["uv", ...words];
@@ -46,15 +55,15 @@ export const TOOLS: readonly ToolEntry[] = [
   {
     id: "film-tools",
     name: "Film tools",
-    does: "Small libraries that a video's pages draw with; your agent asks before it adds one to a video.",
+    does: "Small libraries that a video's pages draw with, such as three.js for 3D.",
     need: "used",
     licence: "MIT, and Apache-2.0 for rapier",
     site: "https://www.npmjs.com/",
     parts: LIBRARIES,
     darwin: LIBRARY_COMMAND,
     linux: LIBRARY_COMMAND,
-    // They go into each video: what this computer needs for that is npm.
-    detect: { programs: ["npm"], args: ["--version"] },
+    fresh: "{libraries}",
+    detect: { packages: "{libraries}" },
   },
   {
     id: "voices",

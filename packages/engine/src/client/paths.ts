@@ -42,3 +42,6 @@ export function enginePaths(home: string = engineHome()): EnginePaths {
     starting: join(home, "engine.starting"),
   };
 }
+
+/** Where the film libraries that the user installed are kept, once for every film. */
+export const librariesFolder = (home: string): string => join(home, "libraries");

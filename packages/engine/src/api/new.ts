@@ -1,13 +1,14 @@
 /**
  * `POST /v0/films/new`: the engine makes a film folder with a `film.json` skeleton, and `idea.md`
- * when an idea came along, and registers it in film mode, so the registry keeps its one writer.
+ * when an idea came along, and registers it in film mode, so the registry keeps its one writer. A
+ * film gets its own copy of the film libraries, when the user installed them.
  *
  * The film folder is `<root>/<slug>`: the root may lie anywhere, and nothing is written outside it,
  * so a symlink at the film's name is refused. The slug must be new to the registry, the journal and
  * the films this engine has loaded, even when such a film's folder is gone, since the engine serves
  * one film per id. The folder must be new or empty, outside every registered film. The work is
  * synchronous, so no other request runs between these checks and the writes. A failure removes
- * what was written.
+ * what was written. A film library copy that fails is only logged: the film is whole without it.
  */
 import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -30,6 +31,7 @@ import { gateId } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/index.ts";
 import { stepsGraph } from "../steps/order.ts";
+import { copyLibraries } from "../tools/libraries.ts";
 import type { Films } from "./films.ts";
 
 export interface NewFilmOptions {
@@ -91,6 +93,12 @@ export function newFilm(
       log(`making the film ${slug} failed and ${dir} could not be removed: ${cleanup}`);
     }
     throw e;
+  }
+  // A film without them is whole: its makers then ask for what they need.
+  try {
+    copyLibraries(home, dir);
+  } catch (e) {
+    log(`the film libraries could not be copied into ${dir}: ${e}`);
   }
   // The film worked on last is the one meant where a folder holds several.
   if (inSteps(definition.stages.map((s) => s.id))) {

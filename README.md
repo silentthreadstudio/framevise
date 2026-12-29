@@ -123,7 +123,7 @@ lines stop it. They read its number from `engine.lock` and stop that process onl
 A lock can be left behind by a crash, so a lock does not mean that an engine is running; with none to stop, the
 lines stop nothing, and may print an error. What stays is your films, and the engine's folder,
 `~/Library/Application Support/framevise` (or `FRAMEVISE_HOME`): its journal of every film's steps and
-approvals, its list of films and its log. Delete the folder yourself if you want none of it.
+approvals, its list of films, its log and the film libraries you installed. Delete the folder yourself if you want none of it.
 
 ## What is in it
 

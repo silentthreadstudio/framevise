@@ -95,15 +95,15 @@ const versions = (argv: string[], end: () => void, say: (line: string) => void) 
 };
 
 test("what is there is told with its version, and looked at once until asked again", () =>
-  on(["ffmpeg", "npm", "brew"], versions, async (tools, pc) => {
+  on(["ffmpeg", "brew"], versions, async (tools, pc) => {
     const ffmpeg = await of(tools, "ffmpeg");
     assert.deepEqual(
       [ffmpeg.state, ffmpeg.version, ffmpeg.command, ffmpeg.install],
       ["ready", "9.1", "brew install ffmpeg", undefined],
     );
     const films = await of(tools, "film-tools");
-    assert.deepEqual([films.state, films.version, films.parts?.length], ["ready", undefined, 6]);
-    assert.equal(films.install, undefined);
+    assert.deepEqual([films.state, films.why, films.parts?.length], ["missing", undefined, 6]);
+    assert.match(String(films.blocked), /^Node .* is not on this computer/);
     const blender = await of(tools, "blender");
     assert.deepEqual(
       [blender.state, blender.install?.runs],
@@ -198,7 +198,10 @@ test("an install can be stopped, and what is left is missing, not failed", () =>
 test("with no installer, no button or an unknown id, nothing is run", () =>
   on([], versions, async (tools, pc) => {
     await assert.rejects(tools.install("ffmpeg"), /Homebrew \(brew\.sh\) is not on this computer/);
-    await assert.rejects(tools.install("film-tools"), /no button/);
+    await assert.rejects(
+      tools.install("film-tools"),
+      /Node \(nodejs\.org\), which brings npm, is not/,
+    );
     await assert.rejects(tools.install("rm -rf /"), /no tool/);
     assert.equal(pc.ran.length, 0);
   }));
@@ -210,6 +213,8 @@ test("only copied commands where there is no button: Linux, and a voice on an In
     async (tools) => {
       const ffmpeg = await of(tools, "ffmpeg");
       assert.deepEqual([ffmpeg.command, ffmpeg.install], ["sudo apt install ffmpeg", undefined]);
+      const blender = await of(tools, "blender");
+      assert.equal(blender.where, "framevise does not run it yet.");
     },
     { platform: "linux" },
   );
@@ -271,7 +276,8 @@ test("the voice's models are the ones the audio worker pins", () => {
     assert.ok(voices.darwin.size?.includes(megabytes));
     assert.ok(python.includes(`    ${megabytes.replace(",", "")},\n`));
   }
-  assert.equal(commandLine(toolSteps(voices.darwin, "/a")).split(" && ").length, 3);
+  const folders = { audio: "/a", libraries: "/l" };
+  assert.equal(commandLine(toolSteps(voices.darwin, folders)).split(" && ").length, 3);
 });
 
 test("only the app's own window presses install; agents have no route, and pages are refused", async () => {
