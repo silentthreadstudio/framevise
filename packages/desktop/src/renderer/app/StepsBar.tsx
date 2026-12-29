@@ -26,6 +26,11 @@ export function StepsBar(props: {
 }) {
   const { film, detail, here, online, waiting, onFilms, onOpen } = props;
   const { now, steps, done, of } = film.approvals;
+  /** What the small number on the films icon counts, in words. */
+  const others =
+    waiting > 0
+      ? `${waiting} ${waiting === 1 ? "other film waits" : "other films wait"} for you`
+      : "";
   return (
     <header
       className="bar"
@@ -77,19 +82,21 @@ export function StepsBar(props: {
       <Button
         variant="quiet"
         className="film-name"
-        title={`${film.title}: all films`}
+        title={`${film.title}: all films${others ? `. ${others}` : ""}`}
         onClick={onFilms}
       >
         <span className="film-name-icon">
           <Icon name="films" />
-          {waiting > 0 && <span className="count" aria-hidden="true" />}
+          {waiting > 0 && (
+            <span className="count" aria-hidden="true">
+              {waiting}
+            </span>
+          )}
         </span>
         <span className="film-name-words" dir="auto">
           {film.title}
         </span>
-        <span className="sr-only">
-          , all films{waiting > 0 && `, ${waiting} ${waiting === 1 ? "waits" : "wait"} for you`}
-        </span>
+        <span className="sr-only">, all films{others && `, ${others}`}</span>
       </Button>
       <WhoWorks film={film} detail={detail} online={online} />
     </header>
