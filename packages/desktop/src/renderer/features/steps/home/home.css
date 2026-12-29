@@ -522,7 +522,7 @@
     gap: 12px;
   }
 
-  .home[data-home="films"] .page-words {
+  .step.home[data-home="films"] .page .page-words {
     width: 100%;
   }
 
