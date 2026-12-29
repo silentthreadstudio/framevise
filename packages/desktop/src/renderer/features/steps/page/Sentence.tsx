@@ -11,7 +11,7 @@ import {
   type StepId,
   withShape,
 } from "@framevise/spec";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type Mark, type Update, writeMark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { PlayKey } from "../PlayKey.tsx";
@@ -23,6 +23,28 @@ const SAID = ["length", "shape", "voice", "sound", "language"] as const;
 
 const lower = (text: string) =>
   /^\p{Lu}\p{Ll}|^\p{Lu}\s/u.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+
+/** A row of no kind the sentence knows: folded in as it reads, or under its name. */
+export function folded(name: string, value: string): { lead: string; word: string } {
+  const { word } = phrase(undefined, value);
+  return /^(as|with|without|in|on|like|from|for|no)\b/i.test(word)
+    ? { lead: "", word: lower(word) }
+    : { lead: `${name.toLowerCase()}: `, word: lower(word) };
+}
+
+/** Its last word and the comma after it are never parted by a line's end. */
+function Tailed({ text, tail }: { text: string; tail: string }) {
+  const at = text.lastIndexOf(" ") + 1;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="word-last">
+        {text.slice(at)}
+        {tail && <span className="word-tail">{tail}</span>}
+      </span>
+    </>
+  );
+}
 
 /** The words before a value, and the value as the sentence has it. */
 export function phrase(kind: string | undefined, value: string): { lead: string; word: string } {
@@ -45,6 +67,8 @@ export function phrase(kind: string | undefined, value: string): { lead: string;
 export function Sentence(props: {
   step: StepId;
   sheet: Sheet;
+  /** Every row is part of the one sentence: where height is what a page is short of. */
+  fold?: boolean | undefined;
   /** The number of one that the page shows in another way. */
   hide?: number | undefined;
   /** What was made of a value's sound; none until it is there. */
@@ -55,7 +79,7 @@ export function Sentence(props: {
   /** Absent once the step is answered. */
   update?: Update | undefined;
 }) {
-  const { step, heard, before, pen, update, hide } = props;
+  const { step, heard, before, pen, update, hide, fold } = props;
   // One that was shown before the engine named the shape has it as the Director wrote it.
   const sheet = withShape({ ...props.sheet, rows: [...(props.sheet.rows ?? [])] });
   const rows = (sheet.rows ?? [])
@@ -66,12 +90,15 @@ export function Sentence(props: {
   const said = rows.filter(({ kind }) => order(kind) >= 0);
   said.sort((a, b) => order(a.kind) - order(b.kind));
   const rest = rows.filter(({ kind }) => order(kind) < 0);
+  if (fold) said.push(...rest.splice(0));
+  const say = (kind: string | undefined, name: string, value: string) =>
+    fold && order(kind) < 0 ? folded(name, value) : phrase(kind, value);
 
-  const word = ({ row, at, kind }: (typeof rows)[number], first: boolean) => {
+  const word = ({ row, at, kind }: (typeof rows)[number], first: boolean, tail = "") => {
     const mark = update && pen.marks.find(({ key }) => key === changeKey(at));
     const was = mark ? { from: row.value, to: mark.text } : before(row);
     const now = was?.to ?? row.value;
-    const { lead, word } = phrase(kind, now);
+    const { lead, word } = say(kind, row.name, now);
     const up = (text: string) => (first ? text.charAt(0).toUpperCase() + text.slice(1) : text);
     return (
       <>
@@ -80,7 +107,7 @@ export function Sentence(props: {
           <>
             <s>
               <span className="sr-only">not </span>
-              {phrase(kind, was.from).word}
+              {say(kind, row.name, was.from).word}
             </s>{" "}
           </>
         )}
@@ -88,6 +115,7 @@ export function Sentence(props: {
           <Word
             name={row.name}
             said={lead ? word : up(word)}
+            tail={tail}
             now={now}
             values={rowValues(sheet, row)}
             heard={heard}
@@ -101,7 +129,10 @@ export function Sentence(props: {
             onOther={pen.write && (() => pen.write?.({ at: { step, row: at }, on: row.name }))}
           />
         ) : (
-          <b dir="auto">{lead ? word : up(word)}</b>
+          <b dir="auto">
+            {lead ? word : up(word)}
+            {tail}
+          </b>
         )}
       </>
     );
@@ -112,12 +143,11 @@ export function Sentence(props: {
       {said.length > 0 && (
         <p>
           {said.map((one, i) => (
-            <span key={one.at}>
-              {i > 0 && ", "}
-              {word(one, i === 0)}
-            </span>
+            <Fragment key={one.at}>
+              {i > 0 && " "}
+              {word(one, i === 0, i < said.length - 1 ? "," : ".")}
+            </Fragment>
           ))}
-          .
         </p>
       )}
       {rest.map((one) => (
@@ -132,13 +162,15 @@ export function Sentence(props: {
 function Word(props: {
   name: string;
   said: string;
+  /** The comma or the full stop after it. */
+  tail: string;
   now: string;
   values: readonly { value: string; file?: string | undefined }[];
   heard(path: string): string | undefined;
   onTake(value: string): void;
   onOther: (() => void) | undefined;
 }) {
-  const { name, said, now, values, heard, onTake, onOther } = props;
+  const { name, said, tail, now, values, heard, onTake, onOther } = props;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -187,7 +219,7 @@ function Word(props: {
         dir="auto"
         onClick={() => setOpen(!open)}
       >
-        {said}
+        <Tailed text={said} tail={tail} />
       </button>
       {open && (
         <span className="float word-menu" role="menu" aria-label={name}>

@@ -19,7 +19,7 @@ import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Say } from "../Say.tsx";
-import { held, type Item, itemsOf, ratioOf, useClips } from "../use-clips.tsx";
+import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { Now, Small } from "./Selected.tsx";
 import { TimeLine } from "./TimeLine.tsx";
 
@@ -144,7 +144,7 @@ export function Watch(props: PageProps) {
     .join(", ");
   const selected = {
     name: where || (film ? "The film" : title),
-    picture: <Small clips={clips} path={item?.path} />,
+    picture: <Small clips={clips} path={item?.path} rest={clips.rest(item)} />,
     live: where ? undefined : <Now clips={clips} />,
     onWider:
       words && (words.time !== undefined || words.region) ? () => widen(update, step) : undefined,
@@ -169,7 +169,11 @@ export function Watch(props: PageProps) {
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => (onPick ? take(answer.id) : see(answer.id))}
             >
-              <StripClip src={of.url(one.path)} group={clips.group} />
+              <StripClip
+                src={of.url(one.path)}
+                group={clips.group}
+                at={clips.rest(one) ? (one.media?.seconds ?? 0) * REST_AT : 0}
+              />
               <span>
                 <strong dir="auto">{answer.title}</strong>
                 <small dir="auto">{answer.line}</small>
@@ -208,7 +212,7 @@ export function Watch(props: PageProps) {
           item && {
             src: of.url(item.path),
             alt: "",
-            video: (item.media?.seconds ?? 0) * 0.8,
+            video: (item.media?.seconds ?? 0) * REST_AT,
             card: 0.08,
           }
         }
@@ -230,7 +234,7 @@ export function Watch(props: PageProps) {
         {beside ? (
           <Head page={props} of={of} asks={!asked} said={!finished}>
             {finished && decision ? (
-              <Done page={props} sheet={sheet} decision={decision} small />
+              <Done page={props} sheet={sheet} decision={decision} />
             ) : (
               <>
                 {several && (

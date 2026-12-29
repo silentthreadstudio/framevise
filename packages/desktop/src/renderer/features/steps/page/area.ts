@@ -19,6 +19,7 @@ export function toggleArea(of: {
   if (writing?.region) {
     return update((d) => (d.writing ? { ...d, writing: { ...d.writing, region: undefined } } : d));
   }
+  clips.wake();
   clips.group.pause();
   const { w = 1920, h = 1080 } = item.media ?? {};
   const region = {

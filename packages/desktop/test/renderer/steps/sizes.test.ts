@@ -1,4 +1,4 @@
-/** The six steps are written in five sizes, two weights and three corners, all of them tokens. */
+/** The six steps are written in the named sizes, two weights and named corners, all of them tokens. */
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -7,9 +7,9 @@ const RENDERER = resolve(import.meta.dirname, "../../../src/renderer");
 const STEPS = join(RENDERER, "features/steps");
 const PARTS = join(RENDERER, "shared/ui/parts.css");
 
-const SIZE = String.raw`var\(--type-(?:label|body|heading|title|display)\)`;
+const SIZE = String.raw`var\(--type-(?:label|body|heading|title|display|lead|count|say|page-long|page|hero-mid|hero|over-question-long|over-question)\)`;
 const WEIGHT = String.raw`var\(--weight-(?:plain|strong)\)`;
-const CORNER = String.raw`var\(--(?:radius-(?:small|card|float)|round)\)`;
+const CORNER = String.raw`var\(--(?:radius-(?:small|card|float|mark|thumb|key|picture|bar)|round)\)`;
 
 /** What each property may say. */
 const MAY: [RegExp, RegExp][] = [

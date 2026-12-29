@@ -16,7 +16,7 @@
 }
 
 .page .see-title[data-long] {
-  font-size: clamp(26px, 2.6vw, 38px);
+  font-size: var(--type-page-long);
   line-height: 1.12;
   letter-spacing: -0.025em;
 }
@@ -28,7 +28,7 @@
 
 .page .intent-words .ask h2 {
   margin: 0 0 12px;
-  font-size: 20px;
+  font-size: var(--type-heading);
 }
 
 .page .ask ul {
@@ -39,7 +39,7 @@
 .page .ask .ask-one {
   min-height: 54px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
   background: var(--key);
   box-shadow: none;
 }
@@ -47,6 +47,11 @@
 .page .ask .ask-one[aria-pressed="true"] {
   background: var(--page-ink);
   color: var(--play-top);
+}
+
+:root[data-ground="dark"] .page .ask .ask-one[aria-pressed="true"] {
+  background: var(--play-top);
+  color: var(--page-ink);
 }
 
 .ask .ask-one[aria-pressed="true"] :is(small, em) {
@@ -70,7 +75,7 @@
   display: block;
   width: 100%;
   aspect-ratio: var(--ratio);
-  border-radius: 12px;
+  border-radius: var(--radius-picture);
   object-fit: cover;
 }
 
@@ -78,4 +83,98 @@
   grid-column: 1 / -1;
   margin: 0;
   font-size: var(--type-body);
+}
+
+/* Where something is asked, the column is wider in a narrow window and the words above it short. */
+.step[data-form="page"][data-step="intent"]:has(.ask) {
+  --words: clamp(300px, 31vw, 440px);
+}
+
+:root:has(.step[data-step="intent"] .ask) {
+  --fill-from: calc(clamp(24px, 3.9vw, 56px) * 2.4 + clamp(300px, 31vw, 440px));
+}
+
+.page .intent-words[data-asks] .say-words[data-short] {
+  max-height: 2lh;
+}
+
+.page .intent-words .say > button {
+  min-height: 32px;
+}
+
+.page .intent-words[data-asks] .see-title {
+  margin-bottom: 14px;
+  font-size: var(--type-over-question);
+}
+
+.page .intent-words[data-asks] .see-title:is([data-three], [data-long]) {
+  font-size: var(--type-over-question-long);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.page .intent-words[data-asks] .sentence {
+  margin-top: 8px;
+}
+
+.page .intent-words[data-asks] .sentence p {
+  font-size: var(--type-body);
+}
+
+.page .intent-words[data-asks] .ask {
+  margin-top: 16px;
+}
+
+.page .intent-words[data-asks] .ask small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Tighter, one step after another: first of each answer one line and no gap above the words. */
+.page .page-words:has(.intent-words:not([data-tight="0"]))::before {
+  flex-basis: 4px;
+}
+
+.page .intent-words:not([data-tight="0"])[data-asks] .ask {
+  margin-top: 10px;
+}
+
+.page .intent-words:not([data-tight="0"])[data-asks] .ask ul {
+  gap: 4px;
+}
+
+.page .intent-words:not([data-tight="0"])[data-asks] .ask .ask-one {
+  min-height: 44px;
+  padding-block: 4px;
+}
+
+.page .intent-words:not([data-tight="0"])[data-asks] .ask small {
+  -webkit-line-clamp: 1;
+}
+
+/* Then a smaller title and a smaller question. */
+.page .intent-words:is([data-tight="2"], [data-tight="3"], [data-tight="4"])[data-asks] .see-title {
+  margin-bottom: 8px;
+  font-size: var(--type-title);
+  line-height: 1.12;
+}
+
+.page .intent-words:is([data-tight="2"], [data-tight="3"], [data-tight="4"])[data-asks] .ask h2 {
+  margin-bottom: 8px;
+  font-size: var(--type-body);
+}
+
+.page .intent-words:is([data-tight="3"], [data-tight="4"])[data-asks] .say-words[data-short] {
+  max-height: 1lh;
+}
+
+/* Nothing else to give: the answers are their names, and their lines are read with them. */
+.page .intent-words[data-tight="4"][data-asks] .ask small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

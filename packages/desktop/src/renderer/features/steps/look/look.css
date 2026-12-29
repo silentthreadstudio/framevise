@@ -20,7 +20,7 @@
   height: 34px;
   margin-top: 26px;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
 }
 
 .look-colours > span {
@@ -48,7 +48,7 @@
 .look-frames :is(img, video) {
   width: 100%;
   aspect-ratio: var(--ratio, 16 / 9);
-  border-radius: 7px;
+  border-radius: var(--radius-thumb);
   object-fit: cover;
   pointer-events: none;
 }
@@ -73,7 +73,7 @@
   width: 76px;
   height: 76px;
   translate: -50% -50%;
-  border-radius: 14px;
+  border-radius: var(--radius-bar);
   background: var(--play-top);
   color: var(--page-ink);
   box-shadow: 0 8px 24px var(--shade-held);
@@ -104,7 +104,7 @@
   right: 12px;
   min-height: 44px;
   padding: 0 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
   background: var(--dock);
   color: var(--play-top);
   font-weight: var(--weight-strong);
@@ -121,7 +121,7 @@
   bottom: 12px;
   left: 12px;
   padding: 8px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
   background: var(--owner);
   color: var(--page-ink);
   font-weight: var(--weight-strong);
@@ -145,7 +145,7 @@
 .parts-strip[data-named] .strip-part > :is(img, video, .strip-blank) {
   flex: none;
   width: min(156px, 88px * var(--ratio));
-  border-radius: 7px;
+  border-radius: var(--radius-thumb);
   object-fit: cover;
 }
 
@@ -167,13 +167,13 @@
   gap: 2px;
   min-width: 0;
   color: var(--text-2);
-  font-size: 17px;
+  font-size: var(--type-lead);
   font-weight: var(--weight-strong);
 }
 
 .strip-name small {
   font-size: var(--type-label);
-  font-weight: 400;
+  font-weight: var(--weight-plain);
 }
 
 .strip-part[aria-selected="true"] .strip-name {
@@ -267,7 +267,7 @@
   height: 60px;
   padding: 0;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
   background: var(--key);
 }
 

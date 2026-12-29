@@ -11,7 +11,7 @@ import {
   type SheetRow,
   shapeOf,
 } from "@framevise/spec";
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { Draft } from "../../../shared/review/draft.ts";
 import { named } from "../../../shared/review/model.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
@@ -44,6 +44,7 @@ export function Intent(props: PageProps) {
   const pick = of.pick;
   const picked = answers.find(({ id }) => id === pick);
   const [looked, setLooked] = useState<string>();
+  const page = useRef<HTMLDivElement>(null);
   /** What is large: a way, or one of the sketches of the film. */
   const items = ways
     ? answers.map(({ id, title, file, suggested }) => ({
@@ -69,7 +70,6 @@ export function Intent(props: PageProps) {
     setLooked(key);
     if (ways) update?.((d) => ({ ...d, pick: key }));
   };
-  const page = useRef<HTMLDivElement>(null);
   useNumberKeys(page, ways ? answers.map(({ id }) => id) : [], ways && update ? choose : undefined);
 
   const last = of.asked ? row.earlier?.at(-1)?.shown?.sheet.rows : undefined;
@@ -90,8 +90,14 @@ export function Intent(props: PageProps) {
     ? { src: url(file), alt: `Sketch: ${large?.title}`, ...(moving ? { video: 0 } : {}) }
     : undefined;
   const heading = useHeading(round);
+  const asks = answers.length > 0 && !ways;
+  const tight = useFit(page, heading, asks, `${round} ${props.draft.pick ?? ""}`);
   const title = ways ? question(step, sheet) : (sheet.title ?? question(step, { say: "" }));
   const line = ways ? answers.find(({ id }) => id === large?.key)?.line : undefined;
+
+  const asked = asks && (
+    <Ask {...{ step, sheet, answers, draft, update, pen }} picked={decision?.pick} still={false} />
+  );
 
   // What his words are about: a sketch cannot be written on alone, so it is never named as one.
   const writing =
@@ -151,7 +157,12 @@ export function Intent(props: PageProps) {
         }
       >
         <Head page={props} of={of}>
-          <div ref={page} className="intent-words">
+          <div
+            ref={page}
+            className="intent-words"
+            data-asks={asks ? "" : undefined}
+            data-tight={tight}
+          >
             {ways && !of.asked && !decision && detail.work?.idea && (
               <p className="see-n" dir="auto">
                 Your idea: {detail.work.idea}
@@ -172,8 +183,11 @@ export function Intent(props: PageProps) {
               </p>
             )}
             {sheet.say && <Say key={round} text={sheet.say} />}
+            {/* Short of height, the question comes before the settings: it is never out of sight. */}
+            {tight >= 3 && asked}
             <Sentence
               {...{ step, sheet, before, pen, update }}
+              fold={asks}
               heard={(path) => (there(path) ? url(path) : undefined)}
             />
             {sheet.weak && (
@@ -181,13 +195,7 @@ export function Intent(props: PageProps) {
                 <strong>Not sure yet:</strong> {sheet.weak}
               </p>
             )}
-            {answers.length > 0 && !ways && (
-              <Ask
-                {...{ step, sheet, answers, draft, update, pen }}
-                picked={decision?.pick}
-                still={false}
-              />
-            )}
+            {tight < 3 && asked}
           </div>
         </Head>
         {back && (
@@ -246,6 +254,46 @@ function part(
       <video src={`${src}#t=0.1`} crossOrigin="anonymous" muted preload="metadata" />
     ) : undefined,
   };
+}
+
+/** The most the words of a page give up so that the question and its answers stay in view. */
+const TIGHTEST = 4;
+
+/**
+ * How much the words must give up: none where all of them fit, and one more until they do. A title of
+ * three lines or more is made smaller by itself.
+ */
+function useFit(
+  words: RefObject<HTMLDivElement | null>,
+  title: RefObject<HTMLHeadingElement | null>,
+  asks: boolean,
+  key: string,
+) {
+  const [tight, setTight] = useState(0);
+  const [size, setSize] = useState("");
+  useLayoutEffect(() => {
+    const box = words.current?.closest<HTMLElement>(".page-words");
+    if (!box) return;
+    const watch = new ResizeObserver(() => setSize(`${box.clientWidth} ${box.clientHeight}`));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [words]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new size or round is fitted anew
+  useLayoutEffect(() => setTight(0), [size, key]);
+  useLayoutEffect(() => {
+    const at = words.current;
+    const box = at?.closest<HTMLElement>(".page-words");
+    const head = title.current;
+    if (!asks || !at || !box) return;
+    if (head && !head.dataset.three) {
+      const line = Number.parseFloat(getComputedStyle(head).lineHeight);
+      if (head.offsetHeight > line * 2.5) head.dataset.three = "true";
+    }
+    // All of it, opened by him, may run on.
+    if (at.querySelector(".say-words:not([data-short])")) return;
+    if (box.scrollHeight > box.clientHeight + 1 && tight < TIGHTEST) setTight(tight + 1);
+  });
+  return tight;
 }
 
 /** The shape he took instead of the one that the pictures were drawn for. */

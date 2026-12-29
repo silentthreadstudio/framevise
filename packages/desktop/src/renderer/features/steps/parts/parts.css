@@ -60,12 +60,12 @@
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
-  /* What runs on below goes out softly; the bar to move it shows once he is over the words. */
+  /* What runs on below goes out softly; the bar shows only while he moves them. */
   mask-image: linear-gradient(to bottom, var(--dock) calc(100% - 28px), transparent);
 }
 
 /* The words stand a seventh down the window, and higher where they need the room. */
-.page-words:is(:hover, :focus-within) {
+.page-words[data-scrolling] {
   scrollbar-color: var(--lit) transparent;
 }
 
@@ -115,7 +115,7 @@
   right: var(--side);
   left: var(--side);
   width: min(100cqw - var(--side) * 2, (100cqh - 36px) * var(--ratio));
-  border-radius: 14px;
+  border-radius: var(--radius-bar);
   box-shadow: 0 24px 60px var(--shade-page);
 }
 
@@ -185,7 +185,7 @@
 
 /* All that is pressed here has the same soft corner; a sound is played by a square key. */
 .page :is(.tag, button.choose, button.play.round, .step-skip) {
-  border-radius: 9px;
+  border-radius: var(--radius-key);
 }
 
 .page button.choose {
@@ -251,7 +251,7 @@
   flex: 1 1 0;
   min-width: 0;
   max-width: min(156px, 88px * var(--ratio));
-  border-radius: 7px;
+  border-radius: var(--radius-thumb);
   container-type: inline-size;
   touch-action: none;
 }
@@ -260,7 +260,7 @@
   display: block;
   width: 100%;
   aspect-ratio: var(--ratio);
-  border-radius: 7px;
+  border-radius: var(--radius-thumb);
   object-fit: cover;
   opacity: 0.62;
   transition:
@@ -276,7 +276,7 @@
   gap: 4px;
   background: var(--key);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-label);
   font-weight: var(--weight-strong);
 }
 
@@ -327,10 +327,10 @@
   place-items: center;
   min-width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: var(--radius-mark);
   background: var(--dock);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 
 .strip-part[aria-selected="true"] > b {
@@ -342,10 +342,10 @@
   .strip-part > b {
     top: 2px;
     left: 2px;
-    min-width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    font-size: 11px;
+    min-width: 18px;
+    height: 18px;
+    border-radius: var(--radius-mark);
+    font-size: var(--type-label);
   }
 }
 
@@ -355,7 +355,7 @@
   bottom: 5px;
   width: 9px;
   height: 9px;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: var(--owner);
   box-shadow: 0 0 0 2px var(--dock);
 }
@@ -372,7 +372,7 @@
   gap: 8px;
   min-height: 68px;
   padding: 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-bar);
   background: var(--raise);
 }
 
@@ -397,7 +397,7 @@
   width: 80px;
   height: 45px;
   margin-left: 3px;
-  border-radius: 7px;
+  border-radius: var(--radius-thumb);
   object-fit: contain;
 }
 
@@ -427,11 +427,11 @@
   max-height: 7.6em;
   padding: 13px 14px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 18px;
+  font-size: var(--type-lead);
   line-height: 26px;
   resize: none;
   field-sizing: content;
@@ -477,7 +477,7 @@
   max-width: 100%;
   margin: 0;
   padding: 8px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-key);
   background: var(--raise);
   box-shadow: 0 0 0 1px var(--lit);
 }
@@ -489,8 +489,8 @@
   justify-content: center;
   gap: 8px;
   height: 52px;
-  border-radius: 9px;
-  font-size: 16px;
+  border-radius: var(--radius-key);
+  font-size: var(--type-body);
   font-weight: var(--weight-strong);
   white-space: nowrap;
 }
@@ -509,16 +509,16 @@
   place-items: center;
   min-width: 22px;
   height: 22px;
-  border-radius: 5px;
+  border-radius: var(--radius-mark);
   background: var(--owner);
   color: var(--page-ink);
-  font-size: 13px;
+  font-size: var(--type-label);
 }
 
 .one-bar .bar-main {
   min-width: 150px;
   padding: 0 24px;
-  font-size: 17px;
+  font-size: var(--type-lead);
 }
 
 .one-bar .bar-main[data-tone="go"] {
@@ -553,7 +553,7 @@
   position: absolute;
   z-index: 5;
   padding: 8px;
-  border-radius: 14px;
+  border-radius: var(--radius-bar);
   background: var(--raise);
   box-shadow:
     0 0 0 1px var(--lit),
@@ -596,8 +596,8 @@
   width: 100%;
   min-height: 50px;
   padding: 0 14px;
-  border-radius: 9px;
-  font-size: 17px;
+  border-radius: var(--radius-key);
+  font-size: var(--type-lead);
   text-align: left;
 }
 
@@ -632,7 +632,7 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 8px;
+  border-radius: var(--radius-key);
   background: var(--key);
 }
 
@@ -699,8 +699,8 @@
     margin-left: 2px;
   }
 
-  .strip-part[data-place] > .strip-blank {
-    font-size: 0;
+  .strip-part[data-place] > .strip-blank > span {
+    display: none;
   }
 
   .bar-line {

@@ -19,7 +19,7 @@ import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
-import { type Item, isClip, itemsOf, ratioOf, useClips } from "../use-clips.tsx";
+import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { Small } from "../watch/Selected.tsx";
 import { Still, secondsOf } from "./frames.tsx";
 import { Mix } from "./Mix.tsx";
@@ -128,7 +128,7 @@ export function Look(props: PageProps) {
             src: of.url(shown.path),
             alt: "",
             card: 0,
-            ...(isClip(shown) ? { video: (shown.media?.seconds ?? 0) * 0.8 } : {}),
+            ...(isClip(shown) ? { video: (shown.media?.seconds ?? 0) * REST_AT } : {}),
           }
         }
         see={
@@ -301,7 +301,11 @@ export function Look(props: PageProps) {
               name: title,
               sub,
               node: isClip(item) ? (
-                <StripClip src={of.url(item.path)} group={clips.group} />
+                <StripClip
+                  src={of.url(item.path)}
+                  group={clips.group}
+                  at={clips.rest(item) ? (item.media?.seconds ?? 0) * REST_AT : 0}
+                />
               ) : undefined,
               src: isClip(item) ? undefined : of.url(item.path),
             };
@@ -316,7 +320,7 @@ export function Look(props: PageProps) {
               several && about && !about.at.answer
                 ? "All of them"
                 : `${letter}, ${name}${second === undefined ? "" : `, ${second.toFixed(1)} s`}`,
-            picture: <Small clips={clips} path={shown?.path} />,
+            picture: <Small clips={clips} path={shown?.path} rest={clips.rest(shown)} />,
             onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
           }}
           actions={

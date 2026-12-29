@@ -3,7 +3,14 @@
  * ground under both, which is the colour of that picture. The line at the top of the window lies on
  * the same ground.
  */
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type UIEvent,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { type Ground, groundOf, PLAIN_GROUND, paperGround } from "./ground.ts";
 
 export interface Picture {
@@ -112,6 +119,20 @@ function useGround(ground: Ground) {
   );
 }
 
+/** So long after the last movement the bar that shows where one is goes away again. */
+const SCROLLED_MS = 800;
+const still = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+
+/** A scrollbar is there only while he moves the words. */
+function onScroll({ currentTarget: at }: UIEvent<HTMLElement>) {
+  at.dataset.scrolling = "";
+  clearTimeout(still.get(at));
+  still.set(
+    at,
+    setTimeout(() => delete at.dataset.scrolling, SCROLLED_MS),
+  );
+}
+
 export function Page(props: {
   picture?: Picture | undefined;
   /** What stands in the picture's place while there is none. */
@@ -134,7 +155,9 @@ export function Page(props: {
   useGround((filled ? now.flat : now?.ground) ?? PLAIN_GROUND);
   return (
     <main className="page" data-wide={wide ? "" : undefined} data-fill={filled ? "" : undefined}>
-      <div className="page-words">{children}</div>
+      <div className="page-words" onScroll={onScroll}>
+        {children}
+      </div>
       <div className="page-see">
         {see}
         {(see === undefined ? [before, now] : []).map(

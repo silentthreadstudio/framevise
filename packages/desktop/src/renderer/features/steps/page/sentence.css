@@ -6,9 +6,19 @@
 
 .sentence p {
   margin: 0;
-  font-size: clamp(17px, 1.39vw, 20px);
+  font-size: var(--type-say);
   line-height: 1.55;
   letter-spacing: -0.01em;
+}
+
+.word-last {
+  white-space: nowrap;
+}
+
+/* The comma is no part of what may be changed: nothing lies under it. */
+.word-tail {
+  display: inline-block;
+  font-weight: var(--weight-plain);
 }
 
 .sentence .sentence-own {
@@ -27,7 +37,7 @@
 }
 
 .page button.word-key {
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   font: inherit;
   font-weight: var(--weight-strong);
   text-align: left;
@@ -43,10 +53,10 @@
 
 /* It floats in the dock's colours, whatever the ground is. */
 .page .word-menu {
-  --text: #ece8e1;
-  --text-2: #b4aea4;
-  --lit: #45413b;
-  --focus: #ffffff;
+  --text: var(--on-dock);
+  --text-2: var(--on-dock-2);
+  --lit: var(--on-dock-lit);
+  --focus: var(--focus-on-dock);
   top: calc(100% + 10px);
   left: -12px;
   display: grid;
@@ -55,9 +65,9 @@
   max-width: min(360px, 80vw);
   max-height: 46vh;
   overflow-y: auto;
-  background: #2a2825;
+  background: var(--on-dock-raise);
   color: var(--text);
-  font-size: 17px;
+  font-size: var(--type-lead);
   font-weight: var(--weight-plain);
   line-height: 1.35;
   letter-spacing: 0;

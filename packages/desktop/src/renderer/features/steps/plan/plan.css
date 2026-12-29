@@ -5,13 +5,13 @@
 .page .part-n {
   margin: 0;
   color: var(--text-2);
-  font-size: clamp(16px, 1.4vw, 20px);
+  font-size: var(--type-say);
   font-weight: var(--weight-strong);
 }
 
 .page .part-title {
   margin: 6px 0 20px;
-  font-size: clamp(40px, 5.3vw, 76px);
+  font-size: var(--type-hero);
   font-weight: var(--weight-strong);
   line-height: 0.98;
   letter-spacing: -0.045em;
@@ -20,17 +20,17 @@
 }
 
 .page .part-title[data-long] {
-  font-size: clamp(34px, 4.45vw, 64px);
+  font-size: var(--type-hero-mid);
   line-height: 1.02;
 }
 
 .page .part-title[data-long="very"] {
-  font-size: clamp(30px, 3.9vw, 56px);
+  font-size: var(--type-page);
 }
 
 .page .part-see {
   margin: 0;
-  font-size: clamp(17px, 1.46vw, 21px);
+  font-size: var(--type-say);
   line-height: 1.42;
   letter-spacing: -0.01em;
   text-wrap: pretty;
@@ -75,7 +75,7 @@
 
 .part-all dd {
   margin: 2px 0 0;
-  font-size: 17px;
+  font-size: var(--type-lead);
   line-height: 1.45;
 }
 
@@ -98,10 +98,10 @@
 .part-notes b {
   flex: none;
   min-width: 22px;
-  border-radius: 5px;
+  border-radius: var(--radius-mark);
   background: var(--owner);
   color: var(--page-ink);
-  font-size: 13px;
+  font-size: var(--type-label);
   line-height: 22px;
   text-align: center;
 }
@@ -132,7 +132,7 @@
 
 .page .part-whole .songs h2 {
   margin: 0 0 12px;
-  font-size: clamp(34px, 3.9vw, 56px);
+  font-size: var(--type-page);
   font-weight: var(--weight-strong);
   line-height: 1;
   letter-spacing: -0.042em;
@@ -193,7 +193,7 @@
 }
 
 .song-words strong {
-  font-size: 22px;
+  font-size: var(--type-heading);
   letter-spacing: -0.015em;
   font-weight: var(--weight-strong);
 }
@@ -248,7 +248,7 @@
 @media (max-height: 780px) {
   .page .part-whole .songs h2 {
     margin-bottom: 4px;
-    font-size: 30px;
+    font-size: var(--type-title);
   }
 
   .page .part-whole .songs > p {
@@ -275,7 +275,7 @@
   }
 
   .song-words strong {
-    font-size: 17px;
+    font-size: var(--type-lead);
   }
 
   .song-wave {
@@ -321,7 +321,7 @@
 
 .page .page-words:has(> .ask) > .part-title {
   margin-bottom: 12px;
-  font-size: clamp(28px, 3vw, 44px);
+  font-size: var(--type-page-long);
   line-height: 1.04;
 }
 

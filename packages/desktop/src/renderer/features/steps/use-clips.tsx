@@ -39,6 +39,9 @@ export const itemsOf = (answers: readonly SheetAnswer[], files: Files, round: nu
     file ? [{ key: id, answer: id, title, ...held(files, file), round }] : [],
   );
 
+/** Where a clip rests before it is played: a moment that tells something, never an empty first frame. */
+export const REST_AT = 0.6;
+
 export const isClip = ({ path, files }: Item) => fileOf(files, path).kind === "video";
 const sizeOf = ({ media }: Item) => ({ w: media?.w ?? 1920, h: media?.h ?? 1080 });
 export const ratioOf = (item: Item | undefined) => {
@@ -69,6 +72,13 @@ export interface Clips {
   onPin(pin: Pin): void;
   /** The note that is open in the bar. */
   selected: string | undefined;
+  /**
+   * The address of the picture that stands for a clip until he plays or goes through it; none once
+   * he has, and none for what is no clip.
+   */
+  rest(item: Item | undefined): string | undefined;
+  /** He is about to mark the picture: the clip shows the second that is written. */
+  wake(): void;
 }
 
 export function useClips(props: {
@@ -230,6 +240,21 @@ export function useClips(props: {
     return () => removeEventListener("keydown", listen);
   }, []);
 
+  // Until he plays or goes through it, a clip rests on a telling picture; the time says the start.
+  const moves = useStanding(group, ({ wanted, playing }) => (playing || wanted > 0 ? "yes" : ""));
+  const [woken, setWoken] = useState(false);
+  useEffect(() => {
+    if (moves) setWoken(true);
+  }, [moves]);
+  const wake = () => setWoken(true);
+  /** A mark at the very start is read on the very start. */
+  const marked = all.some(({ mark }) => mark.region && (mark.time ?? 1) < 0.6);
+  const rest = (item: Item | undefined) => {
+    const seconds = item?.media?.seconds;
+    if (!item || woken || moves || marked || !isClip(item) || !seconds) return undefined;
+    return `${client.mediaUrl(slug, item.path, revision)}#t=${(seconds * REST_AT).toFixed(2)}`;
+  };
+
   /** The picture he pressed on: a drag from there marks that one, however the clip went on. */
   const pressed = useRef(0);
   const picture = (item: Item, over?: ReactNode) => {
@@ -255,6 +280,7 @@ export function useClips(props: {
         size={sizeOf(item)}
         marks={marks}
         onHold={() => {
+          wake();
           const { playing, wanted } = group.current();
           pressed.current = wanted;
           // Where a press takes one of several, the others go on.
@@ -297,6 +323,18 @@ export function useClips(props: {
               onElement={onElement}
             />
             <FileNotice load={loads.get(path)} />
+            {rest(item) && (
+              <video
+                className="rest-frame"
+                src={rest(item)}
+                crossOrigin="anonymous"
+                muted
+                playsInline
+                preload="auto"
+                tabIndex={-1}
+                aria-hidden="true"
+              />
+            )}
           </>
         ) : (
           <FileMedia file={file} source={source} alt={`Picture: ${title}`} />
@@ -315,7 +353,7 @@ export function useClips(props: {
   });
 
   return {
-    ...{ group, checking, numbered, rate, heard, picture, pins, selected: openKey },
+    ...{ group, checking, numbered, rate, heard, picture, pins, selected: openKey, rest, wake },
     moving: clips.length > 0,
     ready: ready.size > 0,
     onHear: ({ key }) => {

@@ -88,7 +88,7 @@ module.exports = async ({ app, win }) => {
     for (let i = 0; i < times; i++) {
       seen.push(
         await js(
-          "(() => { const all = [...document.querySelectorAll('.see-card video')].map((v) => v.currentTime); return Math.max(...all) - Math.min(...all); })()",
+          "(() => { const all = [...document.querySelectorAll('.see-card video:not(.rest-frame)')].map((v) => v.currentTime); return Math.max(...all) - Math.min(...all); })()",
         ),
       );
       await pause(25);
@@ -100,7 +100,7 @@ module.exports = async ({ app, win }) => {
   };
   const stopped = () =>
     until(
-      "document.querySelector('.track-now')?.dataset.frame && [...document.querySelectorAll('.see-card video')].every((v) => v.paused && !v.seeking)",
+      "document.querySelector('.track-now')?.dataset.frame && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => v.paused && !v.seeking)",
       "all stopped",
     );
   const frame = (n) =>
@@ -159,11 +159,11 @@ module.exports = async ({ app, win }) => {
     await make("moment");
     await opened("hours", "moment");
     await both("moment");
-    const sound = "[...document.querySelectorAll('.see-card video')].map((v) => !v.muted)";
+    const sound = "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].map((v) => !v.muted)";
     same(await js(sound), [true, false], "one is heard");
     await key(" ", " ");
     await until(
-      "[...document.querySelectorAll('.see-card video')].every((v) => v.currentTime > 0.3)",
+      "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => v.currentTime > 0.3)",
       "both play",
     );
     await apart("two clips from the start");
@@ -191,7 +191,7 @@ module.exports = async ({ app, win }) => {
     await frame(60);
     await key(" ", " ");
     await until(
-      "[...document.querySelectorAll('.see-card video')].every((v) => !v.paused && !v.seeking && v.currentTime > 1.1)",
+      "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime > 1.1)",
       "both play again",
     );
     await apart("two clips after a jump");
@@ -245,9 +245,9 @@ module.exports = async ({ app, win }) => {
     await opened("moment-one", "moment");
     await both("moment-one");
     await press(".see-one[data-on] .frame", { at: [0.5, 0.2] });
-    await until("!document.querySelector('.see-card video').paused", "a press plays it");
+    await until("!document.querySelector('.see-card video:not(.rest-frame)').paused", "a press plays it");
     await press(".see-one[data-on] .frame", { at: [0.5, 0.2] });
-    await until("document.querySelector('.see-card video').paused", "a press stops it");
+    await until("document.querySelector('.see-card video:not(.rest-frame)').paused", "a press stops it");
     await send("yes");
     same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
   };
@@ -300,7 +300,7 @@ module.exports = async ({ app, win }) => {
     await both("film-second");
     await press(".asked-one", { nth: 1 });
     await until(
-      "document.querySelectorAll('.see-card video').length === 2 && [...document.querySelectorAll('.see-card video')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
+      "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
       "both rounds play from there",
     );
     await apart("two rounds, asked for", 50);

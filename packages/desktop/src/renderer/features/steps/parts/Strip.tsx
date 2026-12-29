@@ -181,7 +181,7 @@ export function Strip(props: {
             ) : (
               <span className="strip-blank">
                 {part.place !== undefined && <Icon name="song" />}
-                {part.place}
+                <span>{part.place}</span>
               </span>
             )}
             {part.name === undefined ? (

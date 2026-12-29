@@ -38,6 +38,12 @@
   --page-calm: #e9e7e3;
   --page-ink: #1b1a18;
   --dock: #141312;
+  /* The dock's own words and grounds, for what floats in its colours over a page. */
+  --on-dock: #ece8e1;
+  --on-dock-2: #b4aea4;
+  --on-dock-lit: #45413b;
+  --on-dock-raise: #2a2825;
+  --focus-on-dock: #ffffff;
   --shade-page: rgba(0, 0, 0, 0.22);
   /* Whose turn it is, on a light ground. */
   --turn: #d6451f;
@@ -98,6 +104,20 @@
   --type-display: 44px;
   /* Of figures and code, as large as the small one. */
   --type-mono: var(--type-label);
+  /*
+   * The sizes of the page, the strip and the bar, as they are drawn. Those that follow the window
+   * grow with its width up to the drawn size.
+   */
+  --type-lead: 18px;
+  --type-count: 34px;
+  --type-say: clamp(16px, 1.39vw, 20px);
+  --type-page-long: clamp(28px, 2.8vw, 40px);
+  --type-page: clamp(34px, 3.9vw, 56px);
+  /* A title over a question also gives way to a low window. */
+  --type-over-question: min(var(--type-page), 6.3vh);
+  --type-over-question-long: min(var(--type-page-long), 5vh);
+  --type-hero-mid: clamp(34px, 4.45vw, 64px);
+  --type-hero: clamp(40px, 5.3vw, 76px);
   /* The two weights. */
   --weight-plain: 400;
   --weight-strong: 600;
@@ -114,6 +134,12 @@
   --radius-small: 6px;
   --radius-card: 10px;
   --radius-float: 16px;
+  /* The corners as the page, the strip and the bar are drawn. */
+  --radius-mark: 4px;
+  --radius-thumb: 7px;
+  --radius-key: 9px;
+  --radius-picture: 12px;
+  --radius-bar: 14px;
   /* Their earlier names. */
   --radius-paper: var(--radius-small);
   --radius-control: var(--radius-card);
