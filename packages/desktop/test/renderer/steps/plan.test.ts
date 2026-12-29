@@ -22,6 +22,7 @@ import {
   tilesOf,
   undo,
 } from "../../../src/renderer/features/steps/plan/order.ts";
+import { typed } from "../../../src/renderer/features/steps/plan/typed.ts";
 import { heard, lead, long, wordsOf } from "../../../src/renderer/features/steps/plan/words.ts";
 import {
   addNote,
@@ -240,5 +241,56 @@ describe("his own order", () => {
     expect(back.order).toBeUndefined();
     expect(back.writing).toMatchObject({ text: "The sun", at: { step: "plan" } });
     expect(back.writing?.fresh).toBeUndefined();
+  });
+});
+
+describe("words that are an action", () => {
+  const parts = ["A bird", "The question", "The swarm", "The peck", "The end", "The end"].map(
+    (title) => ({ title, seconds: 3 }),
+  );
+  const read = (text: string) => typed(text, { parts, at: 3, step: 0.5, most: 20 });
+
+  test.each([
+    ["move this after 5", { what: "move", from: 3, to: 4, says: "Move The peck after 5" }],
+    ["Move it before 2.", { what: "move", from: 3, to: 1, says: "Move The peck before 2" }],
+    ["move part 1 after the peck", { what: "move", from: 0, to: 3, says: "Move A bird after 4" }],
+    ["move the swarm to the start", { what: "move", from: 2, to: 0 }],
+    ["put this last", { what: "move", from: 3, to: 5 }],
+    ["move question later", { what: "move", from: 1, to: 2 }],
+    ["please move 2 to 5", { what: "move", from: 1, to: 4 }],
+    ["make it 5 seconds", { what: "length", from: 3, seconds: 5, says: "Make The peck 5 seconds" }],
+    ["set the swarm to 2.5s", { what: "length", from: 2, seconds: 2.5 }],
+    ["make this shorter", { what: "length", from: 3, seconds: 2.5 }],
+    ["remove this", { what: "remove", from: 3, says: "Remove The peck" }],
+    ["take the bird out", undefined],
+    ["take a bird out", { what: "remove", from: 0 }],
+    ["delete part 2", { what: "remove", from: 1 }],
+    ["add a part after this", { what: "add", before: 4, says: "Add a part after 4" }],
+    ["add a part before 1", { what: "add", before: 0 }],
+  ] as const)("reads %p", (text, asked) => {
+    if (asked) expect(read(text)).toMatchObject(asked);
+    else expect(read(text)).toBeUndefined();
+  });
+
+  test.each([
+    "the move after 8 is too fast",
+    "move the camera after 5",
+    "move this after 5 when the drums come in",
+    "move it a bit later",
+    "remove the numbers",
+    "take out the shadow",
+    "make it 5 times bigger",
+    "make the pause longer",
+    "add a part where the bird lands",
+    "should we move this after 5?",
+    "move this after 9",
+    "move this to the end of the sky",
+    "remove the end",
+    "move 4 to 4",
+    "make this 3 seconds",
+    "this after 5",
+    "",
+  ])("leaves %p a note", (text) => {
+    expect(read(text)).toBeUndefined();
   });
 });

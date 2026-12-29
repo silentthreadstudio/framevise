@@ -28,6 +28,8 @@ export interface Doing {
   /** On the main button: "Move it". */
   verb: string;
   run(): void;
+  /** It goes on in the field, so the keyboard stays there. */
+  writes?: boolean | undefined;
 }
 
 export function StepBar(props: {
@@ -93,6 +95,7 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
     bar.close();
     understood.run();
     // To the part it was done to, where the arrows and undo are.
+    if (understood.writes) return;
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>('.strip-part[aria-selected="true"]')

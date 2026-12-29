@@ -34,7 +34,7 @@ import { YouWrote } from "../LookedBack.tsx";
 import { askedFor, spotOf } from "../model.ts";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
-import { StepBar } from "../parts/StepBar.tsx";
+import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { type Part as Place, Strip } from "../parts/Strip.tsx";
 import { changeKey, Rows } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
@@ -44,6 +44,7 @@ import { doubts, headOf, newIn, readOf, type Song, songsOf } from "./facts.ts";
 import { inPlan, momentAt, orderOf, reorder, type Tile, tilesOf } from "./order.ts";
 import { Part } from "./Part.tsx";
 import { Songs } from "./Songs.tsx";
+import { typed } from "./typed.ts";
 import { long, wordsOf } from "./words.ts";
 
 /** A song of another length than the film, by more seconds than this, does not say where the film is. */
@@ -461,6 +462,38 @@ export function Plan(
         ? `Write to the team about ${about_ ? "this part" : "the plan"}`
         : `Write a note about ${about_ ? "this part" : songs.length > 0 ? "the song" : "the film"}`;
 
+  /** Words that are one of these actions; the same ones as the menu's, on the same parts. */
+  const read = (text: string): Doing | undefined => {
+    const asked = typed(text, {
+      parts: tiles.map(({ now }) => now),
+      at: about_?.at,
+      step: STEP,
+      most: MOMENTS_MAX,
+    });
+    if (!asked) return undefined;
+    const { says } = asked;
+    switch (asked.what) {
+      case "move":
+        return {
+          says,
+          icon: asked.to < asked.from ? "earlier" : "later",
+          verb: "Move it",
+          run: () => move(asked.from, asked.to),
+        };
+      case "add":
+        return { says, icon: "plus", verb: "Add it", run: () => add(asked.before), writes: true };
+      case "remove":
+        return { says, icon: "bin", verb: "Remove it", run: () => remove(asked.from) };
+      case "length":
+        return {
+          says,
+          icon: "length",
+          verb: "Set it",
+          run: () => lasts(asked.from, asked.seconds),
+        };
+    }
+  };
+
   return (
     <>
       <Page
@@ -613,6 +646,7 @@ export function Plan(
           {...{ detail, online, selected, actions, back }}
           asks={asksFor}
           onOpen={props.onOpen}
+          read={setOrder ? read : undefined}
         />
       </div>
     </>
