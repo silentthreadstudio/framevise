@@ -353,14 +353,6 @@ button.side-key {
 }
 
 @media (max-width: 760px) {
-  .step[data-two]:has(.explore) {
-    height: calc(100vh - var(--bar-height));
-  }
-
-  .step[data-two]:has(.explore) > .step-foot {
-    position: absolute;
-  }
-
   .step-page.explore {
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: var(--side) minmax(0, 1fr);

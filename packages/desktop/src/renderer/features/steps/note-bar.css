@@ -184,31 +184,6 @@
   text-overflow: ellipsis;
 }
 
-/* In the bar: what he says of the thing he has open */
-
-.note-bar .bar-like[aria-pressed="true"]:not(:disabled) {
-  background: var(--owner);
-  box-shadow: none;
-  color: var(--deck);
-}
-
-.bar-like[aria-pressed="true"] .icon {
-  fill: currentColor;
-}
-
-.note-bar .bar-no[aria-pressed="true"]:not(:disabled) {
-  background: var(--text);
-  box-shadow: none;
-  color: var(--deck);
-}
-
-.bar-part {
-  width: 1px;
-  margin: 8px 4px;
-  align-self: stretch;
-  background: var(--lit);
-}
-
 /* What the bar tells: a step that is ready, and what became of his note. */
 .bar-news {
   display: contents;
@@ -420,11 +395,6 @@
   .bar-row:has(.bar-text) > .bar-send {
     order: 2;
     margin-left: auto;
-  }
-
-  .bar-on:has(+ .bar-like) > span:last-child,
-  .bar-part {
-    display: none;
   }
 }
 

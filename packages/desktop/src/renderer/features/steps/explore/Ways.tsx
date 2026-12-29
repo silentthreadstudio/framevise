@@ -95,16 +95,6 @@ export function Ways(props: {
               {line}
             </p>
           )}
-          {weak && (
-            <p className="see-quiet" dir="auto">
-              Not sure yet: {weak}
-            </p>
-          )}
-          {props.weak && (
-            <p className="see-quiet" dir="auto">
-              The Director is not sure: {props.weak}
-            </p>
-          )}
           {from.length > 0 && (
             <section className="way-grew" aria-label="It grew from">
               <h2>It grew from</h2>
@@ -137,6 +127,16 @@ export function Ways(props: {
                 })}
               </ul>
             </section>
+          )}
+          {weak && (
+            <p className="see-quiet" dir="auto">
+              Not sure yet: {weak}
+            </p>
+          )}
+          {props.weak && (
+            <p className="see-quiet" dir="auto">
+              The Director is not sure: {props.weak}
+            </p>
           )}
           {props.say && (
             <button

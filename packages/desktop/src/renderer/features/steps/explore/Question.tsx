@@ -72,7 +72,7 @@ export function Question(props: {
           className="tiles-room"
           style={{ "--cols": grid.cols, "--rows": grid.rows } as CSSProperties}
           data-cols={grid.cols}
-          data-more={n > grid.cols * grid.rows ? "" : undefined}
+          data-more={n > grid.cols * grid.rows || n > 9 ? "" : undefined}
         >
           {n === 0 ? (
             // The places where the finds will stand.
