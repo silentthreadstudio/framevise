@@ -589,6 +589,65 @@
   }
 }
 
+/* Narrow: the picture over the words, and the field on a row of its own. */
+@media (max-width: 620px) {
+  .page-see {
+    top: 0;
+    right: var(--side);
+    bottom: 62%;
+    left: var(--side);
+  }
+
+  .page-words {
+    top: 40%;
+    width: 100%;
+  }
+
+  .page-words::before {
+    display: none;
+  }
+
+  .step-dock {
+    min-height: 0;
+  }
+
+  .parts-strip {
+    height: 64px;
+  }
+
+  .strip-part[data-place] {
+    min-width: 40px;
+    margin-left: 2px;
+  }
+
+  .strip-part[data-place] > .strip-blank {
+    font-size: 0;
+  }
+
+  .bar-line {
+    flex-wrap: wrap;
+  }
+
+  .bar-field {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .bar-sel {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+}
+
+.waits .your-notes {
+  margin: 0;
+}
+
+.waits .your-notes > header {
+  padding: 6px 8px 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .step[data-form="page"],
   .strip-part > * {
