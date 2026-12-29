@@ -101,11 +101,24 @@ function HomeBar(props: {
   const line = lacks ? `${missing} ${missing === 1 ? "tool is" : "tools are"} missing` : "";
   return (
     <header className="bar" data-part="bar" data-steps="" data-home="" data-engine={status}>
-      <button type="button" className="bare home-films" onClick={onFilms}>
-        <Icon name="films" />
-        Films
-      </button>
-      {inTools && <span className="home-here">/ Tools</span>}
+      <nav className="home-nav" aria-label="Pages">
+        <button
+          type="button"
+          className="bare home-films"
+          aria-current={inTools ? undefined : "page"}
+          onClick={onFilms}
+        >
+          Films
+        </button>
+        <button
+          type="button"
+          className="bare"
+          aria-current={inTools ? "page" : undefined}
+          onClick={() => onOpen("tools")}
+        >
+          Tools
+        </button>
+      </nav>
       <div className="home-turn" role="status">
         {!online ? (
           <span>{agentLine(status, [])?.words}</span>
@@ -114,23 +127,21 @@ function HomeBar(props: {
             {missing === undefined ? "" : line || "Everything a film needs is here"}
           </span>
         ) : (
-          <>
-            {waiting > 0 && (
-              <span data-dot="yours">
-                {waiting === 1 ? "1 film waits for you" : `${waiting} films wait for you`}
-              </span>
-            )}
-          </>
+          waiting > 0 && (
+            <span data-dot="yours">
+              {waiting === 1 ? "1 film waits for you" : `${waiting} films wait for you`}
+            </span>
+          )
         )}
       </div>
-      {!inTools && online && (
+      {!inTools && lacks && (
         <button
           type="button"
           className="bare home-tools"
-          data-dot={lacks ? "missing" : undefined}
+          data-dot="missing"
           onClick={() => onOpen("tools")}
         >
-          {line || "Tools"}
+          {line}
         </button>
       )}
     </header>

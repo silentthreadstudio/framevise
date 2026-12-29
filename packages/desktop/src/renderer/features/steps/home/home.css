@@ -25,17 +25,6 @@
   font-weight: var(--weight-strong);
 }
 
-.bar[data-home] .home-films .icon {
-  width: 16px;
-  height: 16px;
-}
-
-.home-here {
-  flex: none;
-  margin-left: -10px;
-  font-weight: var(--weight-strong);
-}
-
 .home-turn {
   display: flex;
   flex: 1;
@@ -43,6 +32,27 @@
   min-width: 0;
   font-weight: var(--weight-strong);
   white-space: nowrap;
+}
+
+/* The two pages with no film, as words: the one he is on is light. */
+.home-nav {
+  display: flex;
+  flex: none;
+  gap: 22px;
+}
+
+.bar[data-home] .home-nav button.bare {
+  color: var(--text-3);
+  font-weight: var(--weight-plain);
+}
+
+.bar[data-home] .home-nav button.bare:hover {
+  color: var(--text);
+}
+
+.bar[data-home] .home-nav button.bare[aria-current] {
+  color: var(--text);
+  font-weight: var(--weight-strong);
 }
 
 .bar[data-home] [data-dot] {
