@@ -2,10 +2,9 @@
  * screening room or is read on the board, and over both the screen for when no engine answers. */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { FrameviseBridge } from "../../preload/bridge.ts";
-import { Films } from "../features/films/index.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
-import { Steps, stepOf } from "../features/steps/index.ts";
+import { Home, missingNeeded, Steps, stepOf, Tools } from "../features/steps/index.ts";
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
 import { stepTitle, words } from "../shared/words.ts";
 import { Bar } from "./Bar.tsx";
@@ -13,6 +12,9 @@ import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
 import { useSilent, useStart } from "./use-start.ts";
 import { nextWaiting } from "./words.ts";
+
+/** The address of the tools, which no gate has: a gate's has a dot. */
+const TOOLS = "tools";
 
 /** How often it is asked whether somebody works on the film on screen. */
 const LOOK_MS = 5_000;
@@ -52,6 +54,21 @@ export function App({
   const next = !offline && nextWaiting(films ?? [], gateId) !== undefined;
   useEffect(() => bridge.setMenu({ allFilms, nextWaiting: next }), [bridge, allFilms, next]);
   const slug = gateId?.split(".")[0];
+  /** No film is open: the films, the first screen or the tools. */
+  const home = gateId === null || gateId === TOOLS;
+  // What is missing is said at the top of those, and read again when he comes back to them.
+  const { data: tools, reload: look } = useResource(
+    connection,
+    "bar:tools",
+    (client) => client.tools(),
+    () => false,
+  );
+  useEffect(() => {
+    if (!home) return;
+    look();
+    const timer = setInterval(look, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [home, look]);
   /** The film on screen, for its line at the top; the older films have none. */
   const stepped = gateId !== null && stepOf(gateId) !== undefined ? slug : undefined;
   const { data: detail, reload: again } = useResource(
@@ -95,14 +112,17 @@ export function App({
         detail={detail}
         onFilms={() => route.open(null)}
         onOpen={route.open}
+        missing={tools === undefined ? undefined : missingNeeded(tools)}
       />
       <div
         className="screens"
         inert={offline}
-        data-older={gateId !== null && !stepOf(gateId) ? "" : undefined}
+        data-older={!home && !stepOf(gateId) ? "" : undefined}
       >
         {gateId === null ? (
-          <Films connection={connection} onOpen={route.open} />
+          <Home connection={connection} onOpen={route.open} />
+        ) : gateId === TOOLS ? (
+          <Tools connection={connection} onOpen={route.open} />
         ) : stepOf(gateId) ? (
           <Steps key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
         ) : screened ? (
@@ -132,6 +152,7 @@ export function App({
 /** Which screen is up, for the window and for who switches between windows. */
 export function titleOf(gateId: string | null, filmTitle?: string): string {
   if (gateId === null) return "Films · framevise";
+  if (gateId === TOOLS) return "Tools · framevise";
   const [film = "", ...stage] = gateId.split(".");
   return `${stepTitle(stage.join("."))} · ${filmTitle ?? words(film)} · framevise`;
 }

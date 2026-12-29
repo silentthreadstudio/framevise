@@ -64,8 +64,7 @@ export function Intent(props: PageProps) {
     (ways ? items.find(({ sub }) => sub === "Suggested") : undefined) ??
     items[0];
   /** Which of the film's sketches is large, from 1: a note is on it, and the bar names it. */
-  const sketch =
-    !ways && pictures.length > 0 && large ? items.indexOf(large) + 1 : 0;
+  const sketch = !ways && pictures.length > 0 && large ? items.indexOf(large) + 1 : 0;
   // He just starts to write: on the way he picked, or on the sketch that is chosen.
   pen.chosen.current = () =>
     ways && picked

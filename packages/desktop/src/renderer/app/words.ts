@@ -20,14 +20,6 @@ export function filmLine(film: RoomFilmSummary): string {
   return all ? "All approved" : "Nothing waits for you";
 }
 
-/** The line under "Films". */
-export function filmsLine(films: readonly RoomFilmSummary[] | undefined): string {
-  if (!films) return "";
-  const waiting = films.filter((film) => film.gate).length;
-  if (waiting === 0) return "Nothing waits for you";
-  return waiting === 1 ? "1 waits for you" : `${waiting} wait for you`;
-}
-
 export interface AgentLine {
   words: string;
   /** A render's progress, shown in a fixed space after `words` so that nothing moves. */

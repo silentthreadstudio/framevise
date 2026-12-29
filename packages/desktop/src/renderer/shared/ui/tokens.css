@@ -50,6 +50,19 @@
   /* The ring of the chosen part of a strip. */
   --ring-part: 0 0 0 3px var(--dock), 0 0 0 6px var(--owner);
 
+  /* The six small drawings of the first screen: grey paper while it is planned, then its colours. */
+  --art-paper: #cfccc6;
+  --art-line: #2a2825;
+  --art-card: #f4f1ea;
+  --art-shade: #d9d4ca;
+  --art-sky: #f2cd7a;
+  --art-sun: #f07a4a;
+  --art-red: #e2603c;
+  --art-sea-far: #4a86a8;
+  --art-sea: #24567a;
+  --art-night: #17263f;
+  --art-dusk: #e9a25c;
+
   /* The agent's and the critic's words. */
   --agent: #8db4e2;
 

@@ -6,14 +6,7 @@
 import type { RoomApprovals, RoomFilmResponse, RoomFilmSummary } from "@framevise/spec";
 import { Button, Icon } from "../shared/ui/index.ts";
 import { StepsBar } from "./StepsBar.tsx";
-import {
-  type AgentLine,
-  agentLine,
-  approvalName,
-  filmLine,
-  filmsLine,
-  type Status,
-} from "./words.ts";
+import { type AgentLine, agentLine, approvalName, filmLine, type Status } from "./words.ts";
 
 export function Bar({
   status,
@@ -22,6 +15,7 @@ export function Bar({
   detail,
   onFilms,
   onOpen,
+  missing,
 }: {
   status: Status;
   films: readonly RoomFilmSummary[] | undefined;
@@ -31,12 +25,17 @@ export function Bar({
   detail?: RoomFilmResponse | undefined;
   onFilms: () => void;
   onOpen: (gateId: string) => void;
+  /** How many tools that every film needs are missing, once that is known. */
+  missing?: number | undefined;
 }) {
+  if (gateId === null || gateId === "tools") {
+    return <HomeBar {...{ status, films, gateId, missing, onFilms, onOpen }} />;
+  }
   // With no engine there is no film to speak of: the screen under the bar says why.
   const gone = status === "offline" || status === "silent";
   const slug = gone || gateId === null ? undefined : gateId.split(".")[0];
   const film = films?.find((f) => f.film === slug);
-  const onScreen = slug === undefined ? (films ?? []) : film ? [film] : [];
+  const onScreen = film ? [film] : [];
   const waiting = films?.filter((f) => f.gate).length ?? 0;
   if (film?.steps && gateId) {
     return (
@@ -51,14 +50,8 @@ export function Bar({
       />
     );
   }
-  const title = slug === undefined ? "Films" : (film?.title ?? slug);
-  const line = gone
-    ? "Not connected"
-    : slug === undefined
-      ? filmsLine(films)
-      : film
-        ? filmLine(film)
-        : "";
+  const title = film?.title ?? slug;
+  const line = gone ? "Not connected" : film ? filmLine(film) : "";
 
   return (
     <header className="bar" data-part="bar" data-engine={status}>
@@ -84,6 +77,62 @@ export function Bar({
         {film && <Approvals approvals={film.approvals} waits={film.gate !== null} />}
       </div>
       <Agent line={agentLine(status, onScreen)} />
+    </header>
+  );
+}
+
+/**
+ * The line of the screens with no film: where he is, and at its end what waits for him, or what is
+ * missing on his computer.
+ */
+function HomeBar(props: {
+  status: Status;
+  films: readonly RoomFilmSummary[] | undefined;
+  gateId: string | null;
+  missing: number | undefined;
+  onFilms(): void;
+  onOpen(gateId: string): void;
+}) {
+  const { status, films, gateId, missing, onFilms, onOpen } = props;
+  const inTools = gateId === "tools";
+  const online = status === "online";
+  const waiting = films?.filter((film) => film.gate).length ?? 0;
+  const lacks = online && missing !== undefined && missing > 0;
+  const line = lacks ? `${missing} ${missing === 1 ? "tool is" : "tools are"} missing` : "";
+  return (
+    <header className="bar" data-part="bar" data-steps="" data-home="" data-engine={status}>
+      <button type="button" className="bare home-films" onClick={onFilms}>
+        <Icon name="films" />
+        Films
+      </button>
+      {inTools && <span className="home-here">/ Tools</span>}
+      <div className="home-turn" role="status">
+        {!online ? (
+          <span>{agentLine(status, [])?.words}</span>
+        ) : inTools ? (
+          <span data-dot={lacks ? "missing" : undefined}>
+            {missing === undefined ? "" : line || "Everything a film needs is here"}
+          </span>
+        ) : (
+          <>
+            {waiting > 0 && (
+              <span data-dot="yours">
+                {waiting === 1 ? "1 film waits for you" : `${waiting} films wait for you`}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+      {!inTools && online && (
+        <button
+          type="button"
+          className="bare home-tools"
+          data-dot={lacks ? "missing" : undefined}
+          onClick={() => onOpen("tools")}
+        >
+          {line || "Tools"}
+        </button>
+      )}
     </header>
   );
 }

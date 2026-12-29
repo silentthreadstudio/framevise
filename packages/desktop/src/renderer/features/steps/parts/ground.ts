@@ -137,4 +137,16 @@ export function paperGround(data: Uint8ClampedArray): Ground {
   return { even: true, ground: hex(of), ...wordsFor(of) };
 }
 
+/** The grounds of the screens with no film on them: warm paper, and a blue-grey for the tools. */
+export const FIRST_GROUND: Ground = {
+  even: true,
+  ground: hex([239, 231, 213]),
+  ...wordsFor([239, 231, 213]),
+};
+export const TOOLS_GROUND: Ground = {
+  even: true,
+  ground: hex([223, 230, 238]),
+  ...wordsFor([223, 230, 238]),
+};
+
 export const PLAIN_GROUND: Ground = { even: true, ground: hex(PLAIN), ...wordsFor(PLAIN) };

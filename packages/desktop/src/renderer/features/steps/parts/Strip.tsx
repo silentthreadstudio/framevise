@@ -22,6 +22,8 @@ export interface Part {
   /** Its name, and a few words under it, beside its picture: parts of this kind are not numbered. */
   name?: string | undefined;
   sub?: string | undefined;
+  /** Width by height of this one's picture, where they differ. */
+  ratio?: number | undefined;
   /** The team is at it: its few words are in the agent's blue. */
   tone?: "agent" | undefined;
   /** What stands for its picture: a clip that plays small. */
@@ -163,6 +165,7 @@ export function Strip(props: {
             data-place={part.place === undefined ? undefined : ""}
             data-tone={part.tone}
             data-full={part.name}
+            style={part.ratio ? ({ "--own": part.ratio } as CSSProperties) : undefined}
             data-lit={lit === part.key ? "" : undefined}
             data-held={held?.key === part.key ? "" : undefined}
             aria-selected={own}

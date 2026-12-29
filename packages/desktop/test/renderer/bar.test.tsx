@@ -4,13 +4,7 @@ import type { RoomFilmSummary } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bar } from "../../src/renderer/app/Bar.tsx";
 import { NotRunning } from "../../src/renderer/app/NotRunning.tsx";
-import {
-  agentLine,
-  approvalName,
-  filmLine,
-  filmsLine,
-  nextWaiting,
-} from "../../src/renderer/app/words.ts";
+import { agentLine, approvalName, filmLine, nextWaiting } from "../../src/renderer/app/words.ts";
 
 const GATES = ["research", "concept", "look", "styleframes", "beat", "film"];
 
@@ -72,11 +66,23 @@ describe("the bar's words", () => {
     expect(bar([at("plan", { away: true })], "kite.plan")).toContain("Nobody is listening");
   });
 
-  test("say how many films wait", () => {
-    expect(filmsLine(undefined)).toBe("");
-    expect(filmsLine([film("a", 6)])).toBe("Nothing waits for you");
-    expect(filmsLine([film("a", 0)])).toBe("1 waits for you");
-    expect(filmsLine([film("a", 0), film("b", 1)])).toBe("2 wait for you");
+  test("say at the top of the films how many wait, and what is missing", () => {
+    const top = (films: RoomFilmSummary[], missing?: number) =>
+      renderToStaticMarkup(
+        <Bar
+          status="online"
+          films={films}
+          gateId={null}
+          missing={missing}
+          onFilms={() => {}}
+          onOpen={() => {}}
+        />,
+      );
+    expect(top([film("a", 6)])).not.toContain("wait");
+    expect(top([film("a", 0)])).toContain("1 film waits for you");
+    expect(top([film("a", 0), film("b", 1)])).toContain("2 films wait for you");
+    expect(top([], 0)).toContain(">Tools</button>");
+    expect(top([], 2)).toContain("2 tools are missing</button>");
   });
 
   test("say one thing about the agent, a render before a wait", () => {
@@ -156,10 +162,9 @@ describe("the bar", () => {
     expect(none).toContain('class="count" aria-hidden="true" data-none="true"></span>');
   });
 
-  test("on the films has no button and no approvals", () => {
+  test("on the films has no approvals", () => {
     const html = bar(films, null);
-    expect(html).toContain("2 wait for you");
-    expect(html).not.toContain("<button");
+    expect(html).toContain("2 films wait for you");
     expect(html).not.toContain("<ol");
   });
 

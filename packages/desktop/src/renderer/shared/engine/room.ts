@@ -10,6 +10,10 @@ import {
   type RoomNoteRequest,
   type RoomRevealRequest,
   RoomTimelineResponse,
+  type RoomUnopenedFilm,
+  Tool,
+  type ToolId,
+  ToolsResponse,
 } from "@framevise/spec";
 import type { RoomHandover } from "../../../preload/bridge.ts";
 
@@ -29,6 +33,13 @@ export interface FilmText {
 
 export interface RoomClient {
   films(): Promise<RoomFilmSummary[]>;
+  /** The films, and those that could not be opened, with why. */
+  list(): Promise<{ films: RoomFilmSummary[]; unopened?: RoomUnopenedFilm[] | undefined }>;
+  /** What films need that framevise does not ship; `again` looks anew. */
+  tools(again?: boolean): Promise<Tool[]>;
+  /** Runs what installs one. Only his press calls it. */
+  install(id: ToolId): Promise<Tool>;
+  stop(id: ToolId): Promise<Tool>;
   film(slug: string): Promise<RoomFilmResponse>;
   /** Where a film file is served. `revision` makes the page load it again. */
   mediaUrl(film: string, path: string, revision?: string): string;
@@ -112,6 +123,13 @@ export function createRoomClient(
 
   return {
     films: async () => RoomFilmsResponse.parse(await get("films")).films,
+    list: async () => RoomFilmsResponse.parse(await get("films")),
+    tools: async (again) => {
+      const url = again ? `${at("tools")}&again=1` : at("tools");
+      return ToolsResponse.parse(await read(url, (response) => response.json())).tools;
+    },
+    install: async (id) => Tool.parse(await post(`tools/${id}/install`, {})),
+    stop: async (id) => Tool.parse(await post(`tools/${id}/stop`, {})),
     film: async (slug) => RoomFilmResponse.parse(await get(`films/${encodeURIComponent(slug)}`)),
     mediaUrl,
     bytes: async (film, path, revision, range) => {

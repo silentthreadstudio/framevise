@@ -148,13 +148,15 @@ export function Page(props: {
   fill?: boolean;
   /** The words have no column: what is seen has all of the page. */
   wide?: boolean;
+  /** A ground of its own, where no picture gives one. */
+  ground?: Ground | undefined;
   children: ReactNode;
 }) {
   const { picture, instead, see, wide, children } = props;
   const { now, before } = useRead(picture);
   const filled = props.fill && see === undefined && now && !now.ground.even && now.ratio > 1.3;
   // Beside a picture that fills its side lies the colour of its paper.
-  useGround((filled ? now.flat : now?.ground) ?? PLAIN_GROUND);
+  useGround(props.ground ?? (filled ? now.flat : now?.ground) ?? PLAIN_GROUND);
   return (
     <main className="page" data-wide={wide ? "" : undefined} data-fill={filled ? "" : undefined}>
       <div className="page-words" onScroll={onScroll}>

@@ -10,7 +10,7 @@ type IconName = Parameters<typeof Icon>[0]["name"];
 export type Action =
   | {
       id: string;
-      icon: IconName;
+      icon?: IconName | undefined;
       label: string;
       onPress(): void;
       disabled?: boolean | undefined;
@@ -70,7 +70,7 @@ export function Actions({ actions }: { actions: readonly Action[] }) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={only.onPress}
       >
-        <Icon name={only.icon} />
+        {only.icon && <Icon name={only.icon} />}
         {only.label}
       </button>
     );
@@ -140,7 +140,7 @@ export function Actions({ actions }: { actions: readonly Action[] }) {
                   one.onPress();
                 }}
               >
-                <Icon name={one.icon} />
+                {one.icon && <Icon name={one.icon} />}
                 {one.label}
               </button>
             ),

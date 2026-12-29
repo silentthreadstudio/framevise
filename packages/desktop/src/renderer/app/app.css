@@ -10,7 +10,6 @@
 @import "./shell.css";
 @import "../shared/review/review.css";
 @import "../shared/player/player.css";
-@import "../features/films/films.css";
 @import "../features/gate-board/gate-board.css";
 @import "../features/screening/screening.css";
 @import "../features/steps/note-bar.css";
@@ -30,3 +29,5 @@
 @import "../features/steps/explore/opened.css";
 @import "../features/steps/explore/films.css";
 @import "../features/steps/explore/explore.css";
+@import "../features/steps/home/home.css";
+@import "../features/steps/tools/tools.css";

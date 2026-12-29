@@ -39,8 +39,8 @@ const shell = ({ bridge, page }: ReturnType<typeof harness>) => {
 describe("the app shell", () => {
   test("opens on the films when no link named a gate", () => {
     const html = shell(harness());
-    expect(html).toContain(">Films</p>");
-    expect(html).toContain('<h1 tabindex="-1">Films</h1>');
+    expect(html).toContain("Films</button>");
+    expect(html).toContain('<h1 tabindex="-1" class="sr-only">Films</h1>');
     expect(html).toContain('data-engine="looking"');
     expect(html).toContain("Connecting");
   });

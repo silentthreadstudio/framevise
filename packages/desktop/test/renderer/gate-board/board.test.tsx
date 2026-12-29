@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, RoomMoment } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FilmList } from "../../../src/renderer/features/films/index.ts";
 import { BoardView } from "../../../src/renderer/features/gate-board/index.ts";
 import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { Decision, type DecisionProps } from "../../../src/renderer/shared/review/Decision.tsx";
@@ -330,48 +329,6 @@ describe("what the critic said of a concept", () => {
     expect(html).toContain("Idea 2, Weak");
     expect(html).not.toContain("Pick this one");
     expect(html).not.toContain("<form");
-  });
-});
-
-describe("the films list", () => {
-  const films: RoomFilmSummary[] = [
-    {
-      film: "quiet",
-      title: "quiet",
-      mode: "film",
-      stage: "look",
-      gate: null,
-      job: null,
-      approvals: { done: 0, of: 0, now: null, steps: [] },
-    },
-    {
-      film: "boats",
-      title: "boats",
-      approvals: { done: 0, of: 0, now: null, steps: [] },
-      mode: "film",
-      stage: "concept",
-      gate: { gate_id: "boats.concept", stage: "concept", status: "pending" },
-      job: { id: "j", kind: "hyperframes", status: "running", progress: 0.4 },
-    },
-  ];
-
-  test("shows each film's stage and running job, the one waiting on the owner first", () => {
-    const html = renderToStaticMarkup(<FilmList films={films} onOpen={() => {}} />);
-    expect(html).toContain("Stage: concept");
-    expect(html).toContain("Job running: hyperframes · 40%");
-    expect(html).toContain("Review concept");
-    expect(html.indexOf("boats")).toBeLessThan(html.indexOf("quiet"));
-  });
-
-  test("says how much waits, and names a job only where there is one", () => {
-    const html = renderToStaticMarkup(<FilmList films={films} onOpen={() => {}} />);
-    expect(html).toContain("1 waiting on you");
-    expect(html).not.toContain("No job running");
-  });
-
-  test("says when there are none", () => {
-    const html = renderToStaticMarkup(<FilmList films={[]} onOpen={() => {}} />);
-    expect(html).toContain("No films yet");
   });
 });
 
