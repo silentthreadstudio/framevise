@@ -340,7 +340,8 @@ const make: Record<string, () => Promise<unknown>> = {
     const main = { session: "walk", who: "main" as const, cwd: dir, reads: true as const };
     const may = (tool: string, input: Record<string, string>, call: string) =>
       engine.host({ ...main, kind: "may", tool, input, call });
-    const words = "Video: post\nMake it lighter.";
+    // A drawing job names the skills it needs, or the engine refuses it.
+    const words = "Video: post\nOpen: nothing new\nMake it lighter.";
     await may("Bash", { command: "framevise next" }, "t0");
     await engine.host({ ...main, kind: "opened", skill: "fv-film" });
     await may(
