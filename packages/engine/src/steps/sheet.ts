@@ -114,8 +114,11 @@ const write = (why: string, corrected: string): Miss => ({
   message: `${why} Write: ${corrected}`,
 });
 
-/** The sheet of `step`, or the refusal that says how to write it. */
-export function readSheet(dir: string, step: StepId): Sheet {
+/**
+ * The sheet of `step`, or the refusal that says how to write it. `again`: the user asked for a change
+ * of this step, so what they had chosen may stand alone.
+ */
+export function readSheet(dir: string, step: StepId, again = false): Sheet {
   const path = `show/${step}.json`;
   const refuse = (misses: Miss[]) =>
     new RefusalError({
@@ -148,7 +151,7 @@ export function readSheet(dir: string, step: StepId): Sheet {
   const parsed = Sheet.safeParse(raw);
   const misses = parsed.success ? [] : parsed.error.issues.flatMap((i) => faults(raw as Json, i));
   misses.push(...misplaced(raw as Json, step));
-  if (misses.length === 0 && parsed.success) misses.push(...counts(parsed.data, step));
+  if (misses.length === 0 && parsed.success) misses.push(...counts(parsed.data, step, again));
   if (misses.length > 0 || !parsed.success) throw refuse(misses);
   return parsed.data;
 }
@@ -535,7 +538,7 @@ function planFaults(sheet: Sheet): Miss[] {
 }
 
 /** How many answers a step takes, and what else it cannot be shown without. */
-function counts(sheet: Sheet, step: StepId): Miss[] {
+function counts(sheet: Sheet, step: StepId, again: boolean): Miss[] {
   const { answers = [] } = sheet;
   const misses: Miss[] = [];
   const said = answers.length === 1 ? "one answer" : `${answers.length || "no"} answers`;
@@ -549,7 +552,7 @@ function counts(sheet: Sheet, step: StepId): Miss[] {
     );
   }
   const several = step === "explore" || step === "looks";
-  if (several && answers.length < 2) {
+  if (several && answers.length < (again ? 1 : 2)) {
     const file = (id: string) => (step === "explore" ? "" : `tests/${id}.png`);
     misses.push(
       write(

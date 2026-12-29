@@ -120,6 +120,8 @@ export function heardIn(journal: Journal, memory: HostMemory, film: string): Sai
 
 const SHELLS = new Set(["bash", "shell", "monitor"]);
 const HELPERS = new Set(["agent", "task", "sendmessage"]);
+/** Who draws and moves things: their craft has pages that the Director has to name. */
+const DRAWS = new Set(["fv-art-director", "fv-animator"]);
 const WRITERS = new Set(["write", "edit", "multiedit", "notebookedit", "patch", "apply_patch"]);
 
 /** What a host lets an agent send itself later: it comes as a message of the user, with no mark. */
@@ -206,6 +208,14 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       if (dirname(dir) === dir) return undefined;
     }
   };
+
+  /** Why a maker of pictures may not start on `text`: it names no page that says how it is done. */
+  const unnamed = (text: string, maker: string | undefined): string | undefined =>
+    !DRAWS.has(maker ?? "") || /^[ \t]*Open:[ \t]*\S/im.test(text)
+      ? undefined
+      : "The message does not say which skills this job needs. Add a line, for example: " +
+        "Open: fv-svg and its page on letters. Which skill is for what stands in fv-directing, " +
+        "references/team.md. When it needs nothing new: Open: nothing new";
 
   /** Why a helper may not work on what `text` asks, or undefined. `led`: the caller's own film. */
   const brief = (
@@ -338,10 +348,16 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     if (HELPERS.has(tool)) {
       const said = text(input.prompt) || text(input.message);
       const agent = text(input.subagent_type).split(":").at(-1) || undefined;
+      const to = text(input.to);
+      const maker =
+        agent ??
+        (led && to
+          ? helpersIn(journal.host(led.slug)).findLast((h) => h.id === to || h.name === to)?.agent
+          : undefined);
       if (led || agent?.startsWith("fv-") || /^\s*Video:/.test(said)) {
         const plain = !agent?.startsWith("fv-") && !/^\s*Video:/.test(said);
         if (plain && !led?.steps.now().step) return undefined;
-        return brief(said, agent, led, session, cwd);
+        return brief(said, agent, led, session, cwd) ?? (led ? unnamed(said, maker) : undefined);
       }
       return undefined;
     }

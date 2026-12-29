@@ -84,7 +84,7 @@ test("a like reaches the Director once, and what grew from it says so", () =>
     assert.deepEqual(await r.client.host({ ...used, reads: true }), {});
 
     // The animator tries it because of the like; what it brings names the like.
-    const prompt = "Video: lio\nBrings: test from kettle\nTry it.";
+    const prompt = "Video: lio\nBrings: test from kettle\nOpen: fv-trial\nTry it.";
     await r.host.may("Agent", { subagent_type: "fv-animator", description: "Tries it", prompt });
     const work = (await r.app("films/lio")).body.work as RoomWork;
     assert.deepEqual([work.helpers[0]?.brings, work.helpers[0]?.from], ["test", "kettle"]);

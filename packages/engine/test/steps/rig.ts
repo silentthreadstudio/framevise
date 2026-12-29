@@ -97,7 +97,11 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     bash: (command: string, more: Json = {}) => host.may("Bash", { command }, more),
     /** A call of a helper, with a brief as the Director writes it. */
     go: (agent: string, more: Json = {}) =>
-      host.may("Agent", { subagent_type: agent, prompt: `Video: ${name}\nDraw it.` }, more),
+      host.may(
+        "Agent",
+        { subagent_type: agent, prompt: `Video: ${name}\nOpen: fv-drawn\nDraw it.` },
+        more,
+      ),
     write: (path: string, more: Json = {}) =>
       host.may("Write", { file_path: join(dir, path) }, more),
   };

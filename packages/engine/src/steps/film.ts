@@ -409,7 +409,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const read = readSheet(dir, step);
+      const read = readSheet(dir, step, current()?.state === "changes");
       const sheet = withShape(
         read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
         shape(),
@@ -660,9 +660,17 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const waiting = (step: StepId) => {
     const { state } = only(step);
     const last = lastShown(step);
+    if (state === "changes" && last) {
+      // Asked to show it first, a Director showed the old thing again and asked the user twice.
+      throw early(
+        `${STEP_NAMES[step]} is open since the user's change, so what they write now needs no command: ` +
+          `work on with it, and tell the helper it touches. Then write show/${step}.json, run ` +
+          `framevise show ${step} and wait for the answer.`,
+      );
+    }
     if (state !== "waiting" || !last) {
       throw early(
-        `${STEP_NAMES[step]} was not shown to the user yet${state === "changes" ? " since the change" : ""}. ` +
+        `${STEP_NAMES[step]} was not shown to the user yet. ` +
           `Write show/${step}.json, run framevise show ${step} and wait for the answer.`,
       );
     }

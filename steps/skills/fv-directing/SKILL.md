@@ -41,7 +41,7 @@ While your team works, the user does not know whether you need them. End every s
 
 **The user can write to the team in the app while it works.** Such a note reaches you by itself, from `framevise` and never from a helper. A like or a no on something in Explore comes the same way. Where `framevise next` says that notes do not come by themselves, keep `framevise wait --notes` running in the background while your team works, and start it again each time it ends. If it concerns the work that is running, use it now and tell the helper it touches; else keep it for the next thing you show. Say in one line in the chat which of the two. It is no yes and no pick.
 
-Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore the second line of a brief says what it brings: `Brings: song`. An agent whose step is not open does not start.
+Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore the second line of a brief says what it brings: `Brings: song`. To the art director and the animator, a line also names the skills the job needs: `Open: fv-svg and its page on letters` ([which for what](references/team.md)). An agent whose step is not open does not start.
 
 ## The sheet
 
