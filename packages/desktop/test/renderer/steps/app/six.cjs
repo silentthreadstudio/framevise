@@ -248,8 +248,8 @@ module.exports = async ({ app, win }) => {
     true,
     "the changes first",
   );
-  await press(".bar-menu:last-of-type > button");
-  await press(".bar-yes");
+  await press(".bar-waiting");
+  await press(".waits-later");
   same(
     await heard(),
     [
@@ -266,7 +266,7 @@ module.exports = async ({ app, win }) => {
     throw new Error(`the plan for the makers: ${written}`);
   }
 
-  await until("document.querySelector('.judged img')?.naturalWidth > 0", "his plan stays, at Look");
+  await until("document.querySelector('.see-card img')?.naturalWidth > 0", "his plan stays, at Look");
   await shot("six-plan-stays", ...size);
   await step();
   // Look and big moment: clips of pages, with a sound.
@@ -281,7 +281,7 @@ module.exports = async ({ app, win }) => {
   await pick(2);
   await yes();
   same((await heard())[1], "The user picked b: The blue hour", "the look");
-  await until("document.querySelector('.judged video')?.readyState >= 2", "his look stays");
+  await until("document.querySelector('.see-card video')?.readyState >= 2", "his look stays");
   await pause(300);
   await shot("six-look-stays", ...size);
   await step();
@@ -317,8 +317,8 @@ module.exports = async ({ app, win }) => {
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];
   await show("cut", { say: "The sky is lighter.", ...cut, asked });
-  await press(".asked button");
-  await until("document.querySelectorAll('.watch video').length === 2", "both rounds");
+  await press(".asked-one");
+  await until("document.querySelectorAll('.see-card video').length === 2", "both rounds");
   await yes();
   same(await heard(), ["Film: yes, in the app."], "the last yes");
   await until("document.querySelector('.phone-copy video')?.readyState >= 2", "the phone copy");
