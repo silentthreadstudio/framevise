@@ -21,7 +21,7 @@ export interface Told {
   file?: string | undefined;
 }
 
-type Film = Pick<RoomFilmSummary, "stage" | "gate" | "away" | "job"> & { who?: Told };
+type Film = Pick<RoomFilmSummary, "stage" | "gate" | "away" | "job"> & { who?: Told | undefined };
 
 /** None on a finished film. */
 export function whoOf(film: Film, work?: RoomWork): (Told & { others: number }) | undefined {
