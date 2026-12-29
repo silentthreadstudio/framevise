@@ -595,15 +595,15 @@ describe("what is watched", () => {
   });
 
   test("while the film is made he reads its seconds, and the time only when it is known", () => {
-    const making = (more: object) => {
+    const making = (more: object, html = read) => {
       const detail = watched("cut", { say: "", file: "film.mp4" });
       detail.gates.pop();
       detail.work = { director: "working", helpers: [], files: [], ...more };
-      return read(page("plan.cut", detail));
+      return html(page("plan.cut", detail));
     };
     const html = making({ making: { seconds: 26, of: 42 } });
-    expect(html).toContain("Your film is being made 26 of 42 seconds ready Until then");
-    expect(html).toContain("Write a note");
+    expect(html).toContain("Your film is being made 26 of 42 seconds ready Go to another film");
+    expect(making({}, String)).toContain('placeholder="Write to the team about it"');
     expect(making({ making: { seconds: 26, of: 42, left: 890 } })).toContain(
       "ready About 15 minutes left",
     );
@@ -637,7 +637,7 @@ describe("what is watched", () => {
     expect(html).toContain('title="~/Movies/bread/finished/Bread.mp4"');
     expect(read(html)).toContain("Small copy for the phone 8 MB, easy to send Show in Finder");
     expect(read(html)).toContain("You said yes in the app");
-    expect(read(html)).toContain("Ask for one more change");
+    expect(html).toContain('placeholder="Ask for one more change"');
     expect(html).not.toContain("bar-yes");
   });
 });

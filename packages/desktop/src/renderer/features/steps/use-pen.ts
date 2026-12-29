@@ -58,7 +58,8 @@ export interface BarState {
   close(): void;
   add(): void;
   edit(mark: Mark): void;
-  answer(verdict: Verdict): void;
+  /** `shown`: what the button names, taken where he pressed none. */
+  answer(verdict: Verdict, shown?: string): void;
   /** Sends all that waits to the team, which works. */
   tell(): void;
   /** Tells the team what he pressed on a find; false where it did not reach them. */
@@ -241,11 +242,12 @@ export function usePen(props: {
     setOpen(false);
   };
 
-  const answer = (verdict: Verdict) =>
+  const answer = (verdict: Verdict, named?: string) =>
     void once(async () => {
       if (!at) return;
       const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
-      const pick = shown && pickOf(at.step, shown.sheet, draft);
+      // A note alone picks nothing: what the button named goes only with the button's own answer.
+      const pick = (shown && pickOf(at.step, shown.sheet, draft)) ?? named;
       const full = { ...addNote(draft), ...(pick ? { pick } : {}) };
       update(addNote);
       const keys = new Set(full.marks?.map(({ key }) => key));

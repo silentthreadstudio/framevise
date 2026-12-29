@@ -10,6 +10,11 @@ export interface Selected {
   name: string;
   src?: string | undefined;
   icon?: Parameters<typeof Icon>[0]["name"] | undefined;
+  /** A picture that the step draws itself, and a name that changes as it plays. */
+  picture?: ReactNode;
+  live?: ReactNode;
+  /** While he writes: makes the note about more than this. */
+  onWider?: (() => void) | undefined;
 }
 
 export interface Main {
@@ -66,8 +71,10 @@ export function Bar(props: {
     <section id="note-bar" className="one-bar" aria-label="Your notes and your answer">
       {strip}
       <div className="bar-line" data-writing={writing ? "" : undefined}>
-        <div className="bar-sel" title={selected.name}>
-          {selected.src ? (
+        <Named of={selected}>
+          {selected.picture ? (
+            selected.picture
+          ) : selected.src ? (
             <img src={selected.src} crossOrigin="anonymous" alt="" />
           ) : (
             selected.icon && (
@@ -76,8 +83,8 @@ export function Bar(props: {
               </span>
             )
           )}
-          <b dir="auto">{selected.name}</b>
-        </div>
+          <b dir="auto">{selected.live ?? selected.name}</b>
+        </Named>
         <div className="bar-field">
           {suggestions && (
             <div className="float understood" role="listbox" aria-label="What to do with it">
@@ -142,6 +149,25 @@ export function Bar(props: {
         )}
       </div>
     </section>
+  );
+}
+
+/** What is selected: where it can be widened, a press on it does so. */
+function Named({ of, children }: { of: Selected; children: ReactNode }) {
+  return of.onWider ? (
+    <button
+      type="button"
+      className="bare bar-sel"
+      title="Write on more than this"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={of.onWider}
+    >
+      {children}
+    </button>
+  ) : (
+    <div className="bar-sel" title={of.name}>
+      {children}
+    </div>
   );
 }
 

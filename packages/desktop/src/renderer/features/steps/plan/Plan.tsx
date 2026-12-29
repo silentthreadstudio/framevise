@@ -28,11 +28,11 @@ import type { Source } from "../../../shared/review/Files.tsx";
 import { count } from "../../../shared/review/model.ts";
 import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
 import { Ask } from "../Ask.tsx";
-import { PLAN_WAITS, stays } from "../Coming.tsx";
-import { Asked, ratioOf } from "../Intent.tsx";
 import { YouWrote } from "../LookedBack.tsx";
 import { askedFor, spotOf } from "../model.ts";
 import { Sentence } from "../page/Sentence.tsx";
+import { ratioOfFormat } from "../page/shown.ts";
+import { Asked } from "../page/Words.tsx";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
@@ -41,6 +41,7 @@ import { changeKey } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
+import { PLAN_WAITS, stays } from "../watch/Waits.tsx";
 import { doubts, headOf, newIn, readOf, type Song, songsOf } from "./facts.ts";
 import { inPlan, momentAt, orderOf, reorder, type Tile, tilesOf } from "./order.ts";
 import { Part } from "./Part.tsx";
@@ -115,7 +116,7 @@ export function Plan(
   const intent = detail.gates.find(({ gate }) => gate.stage === "intent")?.submission?.shown;
   const ratio = Math.min(
     2.4,
-    Math.max(0.5, size?.w && size.h ? size.w / size.h : ratioOf(intent?.sheet.format)),
+    Math.max(0.5, size?.w && size.h ? size.w / size.h : ratioOfFormat(intent?.sheet.format)),
   );
 
   const [chosen, setChosen] = useState<string>();

@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
   useLayoutEffect,
   useRef,
   useState,
@@ -18,6 +19,11 @@ export interface Part {
   /** All that is said of it, for who does not see it. */
   label: string;
   src?: string | undefined;
+  /** Its name, and a few words under it, beside its picture: parts of this kind are not numbered. */
+  name?: string | undefined;
+  sub?: string | undefined;
+  /** What stands for its picture: a clip that plays small. */
+  node?: ReactNode;
   /** It is no part of the row that is counted and moved: it stands at the end, with its name. */
   place?: string | undefined;
   /** Notes wait on it, or he changed it. */
@@ -139,6 +145,7 @@ export function Strip(props: {
       aria-label={label}
       data-sounds={sounds ? "" : undefined}
       data-many={parts.length > 11 ? "" : undefined}
+      data-named={parts.some(({ name }) => name !== undefined) ? "" : undefined}
       style={{ "--ratio": ratio } as CSSProperties}
     >
       {shown.map((part) => {
@@ -167,7 +174,9 @@ export function Strip(props: {
             onPointerUp={drop(true)}
             onPointerCancel={drop(false)}
           >
-            {part.src ? (
+            {part.node ? (
+              part.node
+            ) : part.src ? (
               <img src={part.src} crossOrigin="anonymous" alt="" draggable={false} />
             ) : (
               <span className="strip-blank">
@@ -175,7 +184,14 @@ export function Strip(props: {
                 {part.place}
               </span>
             )}
-            {part.place === undefined && <b>{shown.indexOf(part) + 1}</b>}
+            {part.name === undefined ? (
+              part.place === undefined && <b>{shown.indexOf(part) + 1}</b>
+            ) : (
+              <span className="strip-name" dir="auto">
+                {part.name}
+                {part.sub && <small>{part.sub}</small>}
+              </span>
+            )}
             {part.marked && <i className="strip-mark" />}
           </button>
         );

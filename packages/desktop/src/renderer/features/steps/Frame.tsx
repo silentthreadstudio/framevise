@@ -32,9 +32,11 @@ export function Frame(props: {
   /** Absent once the step is answered. */
   onPlace?: ((box: Box) => void) | undefined;
   onMark(key: string): void;
+  /** Moves or sizes the open place by a step. */
+  onNudge?: ((region: Box) => void) | undefined;
   children: ReactNode;
 }) {
-  const { size, marks, onHold, onPress, onPlace, onMark } = props;
+  const { size, marks, onHold, onPress, onPlace, onMark, onNudge } = props;
   const [drag, setDrag] = useState<Box>();
   const from = useRef<{ x: number; y: number; playing: boolean }>(undefined);
   const read = (event: PointerEvent<HTMLElement>) => {
@@ -90,6 +92,20 @@ export function Frame(props: {
           data-open={open ? "" : undefined}
           style={percent(region, size)}
         >
+          {open && onNudge && (
+            <button
+              type="button"
+              className="bare mark-move"
+              aria-label="The area. Arrow keys move it, with Shift they size it."
+              onKeyDown={(event) => {
+                const next = nudged(region, size, event.key, event.shiftKey);
+                if (!next) return;
+                event.preventDefault();
+                event.stopPropagation();
+                onNudge(next);
+              }}
+            />
+          )}
           <button
             type="button"
             className="badge"
@@ -102,4 +118,25 @@ export function Frame(props: {
       ))}
     </div>
   );
+}
+
+/** `region` a step further that way, or that much larger or smaller, inside the picture. */
+export function nudged(region: Box, size: Size, key: string, sizes: boolean): Box | undefined {
+  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
+    key
+  ] as [number, number] | undefined;
+  if (!way) return undefined;
+  const [dx, dy] = [way[0] * Math.round(size.w / 40), way[1] * Math.round(size.h / 40)];
+  const within = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
+  return sizes
+    ? {
+        ...region,
+        w: within(region.w + dx, 1, size.w - region.x),
+        h: within(region.h + dy, 1, size.h - region.y),
+      }
+    : {
+        ...region,
+        x: within(region.x + dx, 0, size.w - region.w),
+        y: within(region.y + dy, 0, size.h - region.h),
+      };
 }

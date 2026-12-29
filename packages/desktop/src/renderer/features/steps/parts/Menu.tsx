@@ -14,6 +14,8 @@ export type Action =
       label: string;
       onPress(): void;
       disabled?: boolean | undefined;
+      /** Of one alone that is on or off. */
+      pressed?: boolean | undefined;
       className?: string;
     }
   | {
@@ -62,6 +64,8 @@ export function Actions({ actions }: { actions: readonly Action[] }) {
         type="button"
         className={`bare bar-act ${only.className ?? ""}`}
         disabled={only.disabled}
+        aria-pressed={only.pressed}
+        onMouseDown={(event) => event.preventDefault()}
         onClick={only.onPress}
       >
         <Icon name={only.icon} />

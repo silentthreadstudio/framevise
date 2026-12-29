@@ -19,18 +19,14 @@ import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Paper } from "../../shared/ui/index.ts";
 import { formatName, words } from "../../shared/words.ts";
 import { Before, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
-import { BeingMade } from "./BeingMade.tsx";
 import { Choices } from "./Choices.tsx";
-import { Coming, stays } from "./Coming.tsx";
 import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
-import { Film } from "./Film.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
 import { Look } from "./Look.tsx";
 import { BackBar, LookedBack, LookedBackSlot, useLookedBack } from "./LookedBack.tsx";
-import { Moment } from "./Moment.tsx";
 import {
   answered,
   askedFor,
@@ -50,6 +46,8 @@ import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
 import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
+import { BeingMade, Coming, stays } from "./watch/Waits.tsx";
+import { Watch } from "./watch/Watch.tsx";
 import { NotesList, NotesSlot, YourNotes } from "./YourNotes.tsx";
 
 /** How often what the team saves is looked for. */
@@ -160,7 +158,8 @@ export function StepView(props: StepViewProps) {
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
-  const Judged = { looks: Look, moment: Moment, cut: Film }[step as string];
+  const Judged = { looks: Look }[step as string];
+  const watched = step === "moment" || step === "cut";
   const open = detail.stage === step;
   /** The film is not yet shown, or was sent back. */
   const making = step === "cut" && open && (!sheet || row?.gate.status === "decided");
@@ -182,6 +181,8 @@ export function StepView(props: StepViewProps) {
   const two =
     table ||
     (step === "intent" ? (here ? sheet && isPaned(sheet) : open) : Boolean(Judged && sheet));
+  /** The page, the strip and the one bar: what a step shows once it has its new form. */
+  const form = plan || making || coming || (watched && here && sheet);
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
   const { things, mark } = useMarks(all, own);
@@ -220,14 +221,24 @@ export function StepView(props: StepViewProps) {
   }, []);
   pen.chosen.current = undefined;
   const goOn = back && { to: back, go: () => onOpen(`${detail.film}.${back}`) };
-  const page = plan ? (
+  const paged = { ...props, detail, pen, bar: held.bar };
+  const full = here && { ...paged, row: here, draft, update, back: goOn };
+  const page = form ? (
     <div className="step" data-step={step} data-film={detail.film} data-form="page">
-      <Plan
-        key={detail.film}
-        {...props}
-        {...{ detail, row: here, draft, update, pen, bar: held.bar }}
-        back={goOn}
-      />
+      {plan ? (
+        <Plan
+          key={detail.film}
+          {...props}
+          {...{ detail, row: here, draft, update, pen, bar: held.bar }}
+          back={goOn}
+        />
+      ) : making ? (
+        <BeingMade {...paged} />
+      ) : full ? (
+        <Watch key={here.submission?.shown?.round} {...full} />
+      ) : (
+        <Coming {...paged} />
+      )}
     </div>
   ) : (
     <div
@@ -235,7 +246,7 @@ export function StepView(props: StepViewProps) {
       className="step"
       data-step={step}
       data-film={detail.film}
-      data-two={two || making || coming ? "" : undefined}
+      data-two={two ? "" : undefined}
     >
       {table ? (
         <Explore
@@ -247,10 +258,6 @@ export function StepView(props: StepViewProps) {
           aside={aside}
           onAside={setAside}
         />
-      ) : making ? (
-        <BeingMade {...props} detail={detail} pen={pen} />
-      ) : coming ? (
-        <Coming {...props} detail={detail} pen={pen} />
       ) : two ? (
         here && Judged ? (
           <Judged

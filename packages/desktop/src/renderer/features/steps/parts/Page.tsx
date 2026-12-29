@@ -9,6 +9,10 @@ import { type Ground, groundOf, PLAIN_GROUND } from "./ground.ts";
 export interface Picture {
   src: string;
   alt: string;
+  /** It is a clip: the second whose picture gives the ground. */
+  video?: number | undefined;
+  /** It is seen as a card (`see`): how much deeper than its edge the ground is. */
+  card?: number | undefined;
 }
 
 interface Read extends Picture {
@@ -22,30 +26,43 @@ const known = new Map<string, Read>();
 const [W, H] = [96, 54];
 
 function read(picture: Picture): Promise<Read> {
-  const had = known.get(picture.src);
+  const key = `${picture.src} ${picture.video ?? ""} ${picture.card ?? ""}`;
+  const had = known.get(key);
   if (had) return Promise.resolve({ ...had, alt: picture.alt });
   return new Promise((resolve) => {
-    const image = new Image();
-    image.crossOrigin = "anonymous";
     const done = (ground: Ground, ratio: number) => {
       const made = { ...picture, ground, ratio };
-      known.set(picture.src, made);
+      known.set(key, made);
       resolve(made);
     };
-    image.onload = () => {
-      const ratio = image.naturalWidth / image.naturalHeight || W / H;
+    const none = () => resolve({ ...picture, ground: PLAIN_GROUND, ratio: W / H });
+    const paint = (of: CanvasImageSource, ratio: number) => {
       const canvas = document.createElement("canvas");
       [canvas.width, canvas.height] = [W, H];
       const on = canvas.getContext("2d", { willReadFrequently: true });
       try {
         if (!on) return done(PLAIN_GROUND, ratio);
-        on.drawImage(image, 0, 0, W, H);
-        done(groundOf(on.getImageData(0, 0, W, H).data, W, H), ratio);
+        on.drawImage(of, 0, 0, W, H);
+        done(groundOf(on.getImageData(0, 0, W, H).data, W, H, picture.card), ratio);
       } catch {
         done({ ...PLAIN_GROUND, even: false }, ratio);
       }
     };
-    image.onerror = () => resolve({ ...picture, ground: PLAIN_GROUND, ratio: W / H });
+    if (picture.video !== undefined) {
+      const clip = document.createElement("video");
+      [clip.crossOrigin, clip.muted, clip.preload] = ["anonymous", true, "auto"];
+      clip.onloadeddata = () => {
+        clip.onseeked = () => paint(clip, clip.videoWidth / clip.videoHeight || W / H);
+        clip.currentTime = Math.min(picture.video ?? 0, Math.max(0, clip.duration - 0.1));
+      };
+      clip.onerror = none;
+      clip.src = picture.src;
+      return;
+    }
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => paint(image, image.naturalWidth / image.naturalHeight || W / H);
+    image.onerror = none;
     image.src = picture.src;
   });
 }
@@ -53,11 +70,11 @@ function read(picture: Picture): Promise<Read> {
 /** The picture to show: the one before stays until the next is read, so that nothing flashes. */
 function useRead(picture: Picture | undefined): { now?: Read; before?: Read } {
   const [shown, setShown] = useState<{ now?: Read; before?: Read }>({});
-  const { src, alt } = picture ?? {};
+  const { src, alt, video, card } = picture ?? {};
   useEffect(() => {
     if (src === undefined) return setShown({});
     let gone = false;
-    read({ src, alt: alt ?? "" }).then((now) => {
+    read({ src, alt: alt ?? "", video, card }).then((now) => {
       if (gone) return;
       setShown((was) =>
         was.now && was.now.src !== now.src ? { now, before: was.now } : { ...was, now },
@@ -66,7 +83,7 @@ function useRead(picture: Picture | undefined): { now?: Read; before?: Read } {
     return () => {
       gone = true;
     };
-  }, [src, alt]);
+  }, [src, alt, video, card]);
   return shown;
 }
 
@@ -95,16 +112,21 @@ export function Page(props: {
   picture?: Picture | undefined;
   /** What stands in the picture's place while there is none. */
   instead?: ReactNode;
+  /** What is seen in the picture's place; the picture then only gives the ground. */
+  see?: ReactNode;
+  /** The words have no column: what is seen has all of the page. */
+  wide?: boolean;
   children: ReactNode;
 }) {
-  const { picture, instead, children } = props;
+  const { picture, instead, see, wide, children } = props;
   const { now, before } = useRead(picture);
   useGround(now?.ground ?? PLAIN_GROUND);
   return (
-    <main className="page">
+    <main className="page" data-wide={wide ? "" : undefined}>
       <div className="page-words">{children}</div>
       <div className="page-see">
-        {[before, now].map(
+        {see}
+        {(see === undefined ? [before, now] : []).map(
           (one, i) =>
             one && (
               <img
@@ -121,7 +143,7 @@ export function Page(props: {
               />
             ),
         )}
-        {!picture && instead}
+        {!picture && see === undefined && instead}
       </div>
     </main>
   );

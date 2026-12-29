@@ -74,7 +74,16 @@ export function wordsFor(ground: Rgb): Omit<Ground, "even" | "ground"> {
 const median = (all: number[]) => all.toSorted((a, b) => a - b)[all.length >> 1] ?? 0;
 
 /** The ground for a picture, from its pixels as a canvas gives them. */
-export function groundOf(data: Uint8ClampedArray, w: number, h: number): Ground {
+export function groundOf(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  /**
+   * The picture lies on the ground as a card, with a shadow: the ground is its edge's colour, even or
+   * not, darkened by this share where it is light, so that the card stands off it.
+   */
+  card?: number,
+): Ground {
   const edge: Rgb[] = [];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -85,6 +94,10 @@ export function groundOf(data: Uint8ClampedArray, w: number, h: number): Ground 
   }
   const middle = [0, 1, 2].map((c) => median(edge.map((p) => p[c] as number))) as unknown as Rgb;
   const near = edge.filter((p) => p.every((v, c) => Math.abs(v - (middle[c] as number)) <= NEAR));
+  if (card !== undefined) {
+    const deep = luminance(middle) > 0.3 ? mix(middle, BLACK, card) : middle;
+    return { even: true, ground: hex(deep), ...wordsFor(deep) };
+  }
   const even = near.length >= edge.length * EVEN;
   const ground = even
     ? middle

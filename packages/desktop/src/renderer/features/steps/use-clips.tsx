@@ -61,6 +61,8 @@ export interface Clips {
   onHear(item: Item): void;
   /** Hears the one with this key. */
   hear(key: string): void;
+  /** What a note is on: that one at its second, or a place in its picture there. */
+  about(item: Item, region?: Box): About;
   /** Its picture or clip, with his marks. */
   picture(item: Item, over?: ReactNode): ReactNode;
   pins: readonly Pin[];
@@ -75,6 +77,8 @@ export function useClips(props: {
   items: readonly Item[];
   source: Source;
   pen: Pen;
+  /** Moves or sizes the place of the open note, with the arrow keys. */
+  onNudge?: ((region: Box) => void) | undefined;
   /** His notes on this step that the engine has, of every round. */
   notes: readonly Note[];
   inView(item: Item): boolean;
@@ -257,6 +261,7 @@ export function useClips(props: {
           if (playing && !onPress) group.pause();
           return playing;
         }}
+        onNudge={props.onNudge}
         onPress={(wasPlaying) => {
           if (onPress) onPress(item);
           else if (!wasPlaying && clip) group.toggle();
@@ -321,6 +326,7 @@ export function useClips(props: {
       setQuiet(false);
       setAsked(key);
     },
+    about: aboutIt,
     onPin: ({ note }) => {
       const at = order.find(({ mark }) => mark.key === note.id);
       if (!at) return;

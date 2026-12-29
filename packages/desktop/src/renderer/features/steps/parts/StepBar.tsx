@@ -42,6 +42,10 @@ export function StepBar(props: {
   asks: string;
   actions: readonly Action[];
   read?: ((text: string) => Doing | undefined) | undefined;
+  /** What a yes takes that the screen shows large and the button names, where he pressed none. */
+  pick?: string | undefined;
+  /** The words of the yes, where the step says them itself. */
+  yes?: string | undefined;
   /** He looks back: nothing to write or to answer, and the one way on. */
   back?: { to: StepId; go(): void } | undefined;
   onOpen(gateId: string): void;
@@ -164,7 +168,8 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
 
   const row = detail.gates.find(({ gate }) => gate.gate_id === at.gateId);
   const shown = row?.submission?.shown;
-  const lacks = shown && lacksPick(step, shown.sheet, draft);
+  const taken = props.pick ? { ...draft, pick: draft.pick ?? props.pick } : draft;
+  const lacks = shown && lacksPick(step, shown.sheet, taken);
   const owed = waiting(draft) - (writing ? 1 : 0);
   const count = owed + draft.earlier.length;
   const yes = turn === "answer" && shown !== undefined;
@@ -180,18 +185,20 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
           ? undefined
           : turn === "elsewhere"
             ? { label: "Go there", onPress: () => onOpen(at.gateId), tone: "go" }
-            : owed > 0 && (yes || turn === "team")
+            : owed > 0 && (yes || turn === "team" || turn === "change")
               ? {
                   label: sending ? "Sending" : turn === "team" ? sendWords(draft) : changes,
-                  onPress: turn === "team" ? bar.tell : () => bar.answer("changes"),
+                  onPress: turn === "team" ? bar.tell : () => bar.answer("changes", props.pick),
                   tone: "go",
                   disabled: off,
                   className: "bar-change",
                 }
               : yes
                 ? {
-                    label: sending ? "Sending" : (lacks ?? yesWords(step, shown.sheet, draft)),
-                    onPress: () => bar.answer("approve"),
+                    label: sending
+                      ? "Sending"
+                      : (lacks ?? props.yes ?? yesWords(step, shown.sheet, taken)),
+                    onPress: () => bar.answer("approve", props.pick),
                     tone: "go",
                     disabled: off || lacks !== undefined,
                     title: lacks ? undefined : onYes(step, shown.sheet),
@@ -205,7 +212,7 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
       ? {
           label: "Go on, change it later",
           disabled: off || lacks !== undefined,
-          onPress: () => bar.answer("approve"),
+          onPress: () => bar.answer("approve", props.pick),
         }
       : undefined;
 
