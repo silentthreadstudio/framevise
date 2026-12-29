@@ -117,7 +117,7 @@ export function Plan(
   // He just starts to write: on the part that his song has reached, else on the one he looks at.
   pen.chosen.current = () => {
     const key = document.activeElement?.closest<HTMLElement>("[data-key]")?.dataset.key;
-    if (lit !== undefined && (sounds || !key)) {
+    if (lit !== undefined && (sounds || (!key && !one))) {
       const at = second.current;
       for (const tag of main.current?.querySelectorAll("audio") ?? []) tag.pause();
       return about(
