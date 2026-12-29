@@ -9,7 +9,7 @@ import { Box, FilePath, FormatId, Slug, TextLine } from "../film/common.ts";
 import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
-import { FindKind, RoomTable } from "../steps/finds.ts";
+import { FindKind, QUESTION_MAX, RoomTable } from "../steps/finds.ts";
 import { MomentOrder } from "../steps/plan.ts";
 import { LookMix, NoteAt, PlanDraft, Shown } from "../steps/sheet.ts";
 import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
@@ -327,6 +327,8 @@ export const RoomHelper = z.strictObject({
   /** What it brings to the table, and the find it was called because of. */
   brings: FindKind.optional(),
   from: Slug.optional(),
+  /** The question of `RoomTable.questions` that it works on; absent where nothing says which. */
+  question: TextLine.max(QUESTION_MAX).optional(),
 });
 export type RoomHelper = z.infer<typeof RoomHelper>;
 

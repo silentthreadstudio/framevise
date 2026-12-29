@@ -101,6 +101,8 @@ export interface StepsFilm {
   fill(): Promise<void>;
   /** What the team found, on the table of Explore. */
   table(): Promise<RoomTable | undefined>;
+  /** The question of Explore that a helper's brief is about; `from`: the find it was called for. */
+  questionOf(brief: string, from?: string): string | undefined;
   /** The film plan as far as it is written, while it is not shown. */
   draft(): Promise<PlanDraft | undefined>;
   /** What is wrong with the plan that is being written, in words, each time it is something else. */
@@ -1194,7 +1196,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return lstatSync(join(dir, `show/${step}.json`), { throwIfNoEntry: false })?.mtimeMs;
   };
 
-  const { table } = finds;
+  const { table, questionOf } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
     if (cur?.step !== "plan" || cur.state === "waiting") return undefined;
@@ -1205,7 +1207,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, draft, wrongDraft, beganAt, shownAt },
+      ...{ toMake, fill, table, questionOf, draft, wrongDraft, beganAt, shownAt },
     },
     process,
   };

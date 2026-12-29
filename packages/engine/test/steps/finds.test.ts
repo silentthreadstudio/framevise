@@ -295,3 +295,26 @@ test("what he would have to read is refused as it is written, and else goes into
     assert.match(said, /not saved: "title" is read in a second.*For example/);
   });
 });
+
+test("a helper says which question it works on, from its brief or the find it goes on from", () =>
+  exploring(async (r) => {
+    r.put("explore.md", "# A new name\n\n## Which new name?\n\n## Does it move well?\n");
+    save(r, "beads", 2, { kind: "test", title: "Beads", question: "does it move well?" });
+    await tableOf(r);
+    const call = async (description: string, lines: string) => {
+      const prompt = `Video: lio\n${lines}\nOpen: fv-trial\nGo.`;
+      await r.host.may("Agent", { subagent_type: "fv-animator", description, prompt });
+    };
+    await call("Names", "Brings: fact\nQuestion: which new name");
+    await call("Tries more", "Brings: test from beads");
+    await call("Something", "Brings: test");
+    const work = (await r.app("films/lio")).body.work as RoomWork;
+    assert.deepEqual(
+      work.helpers.map((h) => [h.task, h.question]),
+      [
+        ["Something", undefined],
+        ["Tries more", "Does it move well?"],
+        ["Names", "Which new name?"],
+      ],
+    );
+  }));

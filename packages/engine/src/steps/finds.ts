@@ -259,6 +259,11 @@ export interface Finds {
   table(): Promise<RoomTable | undefined>;
   /** The find of this id as it was last seen, one that is there. */
   known(id: string): RoomFind | undefined;
+  /**
+   * The question of the team that a helper works on: the one whose words its brief holds, else the
+   * one that the find it was called because of answers. Undefined where neither says it.
+   */
+  questionOf(brief: string, from?: string): string | undefined;
   /** What is wrong with the files, each with its name. */
   faults(): string[];
 }
@@ -455,6 +460,17 @@ export function openFinds({
     known: (id) => {
       const find = findsIn(journal, slug).get(id);
       return find?.gone ? undefined : find;
+    },
+    questionOf: (brief, from) => {
+      const finds = findsIn(journal, slug);
+      const questions = byQuestion(look().questions, finds.values()).map((q) => q.question);
+      const bare = (words: string) => flat(words).replace(/[\s?¿.!]+$/, "").replace(/^¿/, "");
+      const said = flat(brief);
+      const named = questions
+        .filter((q) => bare(q) !== "" && said.includes(bare(q)))
+        .sort((a, b) => b.length - a.length)[0];
+      const own = from === undefined ? undefined : finds.get(from)?.find.question;
+      return named ?? (own && questions.find((q) => flat(q) === flat(own)));
     },
     faults: () => {
       const ids = findsIn(journal, slug);

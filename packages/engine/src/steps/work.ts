@@ -45,6 +45,7 @@ export interface Helper {
   /** What it brings to the table of Explore, and because of which find. */
   brings?: FindKind | undefined;
   from?: string | undefined;
+  question?: string | undefined;
 }
 
 /** The helpers of a film, in the order they were first called. */
@@ -102,6 +103,7 @@ export function workOf(
       ...stateOf(h, h.id === undefined ? undefined : seen.get(h.id)),
       ...(h.brings ? { brings: h.brings } : {}),
       ...(h.from ? { from: h.from } : {}),
+      ...(h.question ? { question: h.question } : {}),
     }))
     // Reversed first, so that of two calls in one moment the later one leads.
     .reverse()

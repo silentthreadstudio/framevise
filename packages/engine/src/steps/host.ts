@@ -404,20 +404,21 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
         : helpersIn(journal.host(led.slug)).findLast((h) => h.id === to || h.name === to);
     if (to !== "" && !known?.id) return;
     const name = text(input.name) || known?.name;
+    const agent = known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper");
+    const task = text(input.description) || text(input.summary) || known?.task || "";
+    const brief = text(input.prompt) || text(input.message);
+    const brought = step === "explore" ? broughtBy(agent, task, brief) : {};
+    const question =
+      step === "explore" ? led.steps.questionOf(`${task}\n${brief}`, brought.from) : undefined;
     journal.appendHost(led.slug, {
       ...{ session, what: "called", step, at: new Date().toISOString() },
       call: call ?? randomUUID(),
-      agent: known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper"),
-      task: (text(input.description) || text(input.summary) || known?.task || "").slice(0, 200),
+      agent,
+      task: task.slice(0, 200),
       ...(name ? { name } : {}),
       ...(known?.id ? { helper: known.id } : {}),
-      ...(step === "explore"
-        ? broughtBy(
-            known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper"),
-            text(input.description) || text(input.summary) || known?.task || "",
-            text(input.prompt) || text(input.message),
-          )
-        : {}),
+      ...brought,
+      ...(question ? { question } : {}),
     });
   };
 
