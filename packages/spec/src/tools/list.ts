@@ -90,7 +90,7 @@ export const TOOLS: readonly ToolEntry[] = [
   {
     id: "blender",
     name: "Blender",
-    does: "A 3D program for scenes you make in it yourself; framevise does not run it yet.",
+    does: "A free 3D program that is good for making and animating your own 3D objects and scenes.",
     need: "used",
     licence: "GPL",
     site: "https://www.blender.org/",
@@ -98,10 +98,12 @@ export const TOOLS: readonly ToolEntry[] = [
       steps: [["brew", "install", "--cask", "blender"]],
       button: true,
       size: "About 360 MB to download (Apple silicon).",
+      where: "framevise does not run it yet.",
       arch: "arm64",
     },
     linux: {
       steps: [["sudo", "snap", "install", "blender", "--classic"]],
+      where: "framevise does not run it yet.",
     },
     detect: {
       programs: ["blender", "/Applications/Blender.app/Contents/MacOS/Blender"],
