@@ -59,7 +59,10 @@ wait $P
     process.kill(pid, "SIGCONT");
     delete process.env.FRAMEVISE_ENGINE;
   }
-  await until(`!${s.stopped} && document.querySelector('.home[data-home=films] .strip-part')`, "the films, once it answers");
+  await until(
+    `!${s.stopped} && document.querySelector('.home[data-home=films] .strip-part')`,
+    "the films, once it answers",
+  );
 
   // Frozen already as the window loads.
   const bar = "document.querySelector('[data-part=bar]')";

@@ -279,7 +279,10 @@ module.exports = async ({ electron, app, win }) => {
   await press();
   await until(said("Tried again 1 time."), "the films list answered the second try");
   await answers();
-  await until("document.querySelector('.home[data-home=films] .strip-part')", "listed on the next try");
+  await until(
+    "document.querySelector('.home[data-home=films] .strip-part')",
+    "listed on the next try",
+  );
   await expect("document.activeElement.textContent === 'Films'", "focus on the films heading");
 
   // film.json that did not come is said so, and Load again reads it.

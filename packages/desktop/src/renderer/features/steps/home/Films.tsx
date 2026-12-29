@@ -117,12 +117,7 @@ export function Films({
         )}
       </Page>
       <div className="step-dock">
-        <FilmStrip
-          films={shown}
-          faces={faces}
-          chosen={one?.key}
-          onChoose={setChosen}
-        />
+        <FilmStrip films={shown} faces={faces} chosen={one?.key} onChoose={setChosen} />
         <Bar
           selected={
             none
@@ -303,7 +298,7 @@ function FilmStrip(props: {
       watch.disconnect();
       list.removeEventListener("scroll", count);
     };
-  }, [count]);
+  }, [count, inSight]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what stands there changes what is past
   useEffect(() => {
     inSight();

@@ -129,7 +129,7 @@
   display: flex;
   align-items: center;
   height: 30px;
-  color: var(--turn);
+  color: var(--stamp);
   font-weight: var(--weight-strong);
 }
 
@@ -140,11 +140,11 @@
 }
 
 .first-steps li[data-done] {
-  color: var(--ground-soft);
+  color: var(--text-3);
 }
 
 .first-steps li[data-done] b {
-  color: var(--ground-soft);
+  color: var(--text-3);
 }
 
 .first-steps li[data-now] {
@@ -158,7 +158,7 @@
 
 .first-once {
   margin-top: min(36px, 4vh);
-  color: var(--ground-soft);
+  color: var(--text-3);
   font-size: var(--type-body);
 }
 
@@ -361,7 +361,7 @@
   display: grid;
   place-items: center;
   margin: 0;
-  color: var(--ground-soft);
+  color: var(--text-3);
   font-size: min(50cqw, 70cqh);
   font-weight: var(--weight-strong);
   line-height: 1;

@@ -151,7 +151,7 @@
   overflow-y: auto;
   padding: 20px 22px;
   border-radius: var(--radius-bar);
-  background: var(--ground, var(--page-calm));
+  background: var(--raise);
   box-shadow: 0 24px 60px var(--shade-held);
 }
 
@@ -183,8 +183,8 @@
 }
 
 .page .rounds button[aria-pressed="true"] {
-  background: var(--page-ink);
-  color: var(--play-top);
+  background: var(--play-top);
+  color: var(--deck);
 }
 
 /* The versions of the big moment, and what he asked for: each a soft line to press. */
@@ -253,12 +253,12 @@
 }
 
 .page .version-one[aria-current="true"] {
-  box-shadow: inset 0 0 0 2px var(--text);
+  box-shadow: inset 0 0 0 2px var(--owner);
 }
 
 .page .version-one[aria-pressed="true"] {
-  background: var(--page-ink);
-  color: var(--play-top);
+  background: var(--play-top);
+  color: var(--deck);
 }
 
 .version-one[aria-pressed="true"] small {
@@ -266,7 +266,7 @@
 }
 
 .version-one[aria-pressed="true"] em {
-  color: var(--owner);
+  color: var(--deck);
 }
 
 .page .asked-one {
@@ -441,7 +441,7 @@
   height: 52px;
   border-radius: var(--radius-key);
   background: var(--play-top);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 .time-play .icon {
@@ -531,7 +531,7 @@
   margin-left: -14px;
   border-radius: var(--radius-thumb);
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
   font-size: var(--type-label);
   font-weight: var(--weight-strong);
 }

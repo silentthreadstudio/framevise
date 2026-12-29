@@ -19,8 +19,8 @@
   flex: 1;
   min-height: 0;
   height: auto;
-  /* The table of everything is the dark one he knows, on any ground. */
-  background: var(--deck);
+  /* The table of everything and an opened find lie on the ground of every page. */
+  background: var(--panel);
   color: var(--text);
 }
 
@@ -100,8 +100,8 @@
 
 .tile[data-selected] .tile-face {
   box-shadow:
-    0 0 0 4px var(--ground, var(--page-calm)),
-    0 0 0 8px var(--ground-ink, var(--page-ink));
+    0 0 0 4px var(--panel),
+    0 0 0 8px var(--owner);
 }
 
 .tile .tile-open {
@@ -277,7 +277,7 @@
 
 .tile-keys > button[data-says="like"][aria-pressed="true"] {
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 .tile-keys > button[data-says="like"][aria-pressed="true"] .icon {
@@ -286,7 +286,7 @@
 
 .tile-keys > button[data-says="no"][aria-pressed="true"] {
   background: var(--on-dock);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 .tile-face > button.play.round {
@@ -321,7 +321,7 @@
 
 .tile-tags > span[data-new] {
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
   font-weight: var(--weight-strong);
 }
 
@@ -347,7 +347,7 @@
 }
 
 .tile[data-empty] .tile-face {
-  background: var(--panel);
+  background: var(--raise);
 }
 
 /* Narrower, four beside each other would be all keys: three stand there. */

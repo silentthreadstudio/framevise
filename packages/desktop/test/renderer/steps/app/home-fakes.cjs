@@ -10,7 +10,10 @@ const art = (w, h, ground, one, two, kind) => {
     boat: `<path d="M${cx - s * 0.3} ${cy}h${s * 0.6}l-${s * 0.12} ${s * 0.14}h-${s * 0.36}Z" fill="${one}"/><path d="M${cx - s * 0.14} ${cy}l${s * 0.14}-${s * 0.28} ${s * 0.14} ${s * 0.28}Z" fill="${two}"/>`,
     pool: `<circle cx="${cx}" cy="${cy}" r="${s * 0.26}" fill="${one}"/><circle cx="${cx}" cy="${cy}" r="${s * 0.15}" fill="${two}"/>`,
     bars: [0.16, 0.3, 0.44]
-      .map((v, i) => `<rect x="${cx - s * 0.3 + i * s * 0.22}" y="${cy + s * 0.22 - s * v}" width="${s * 0.14}" height="${s * v}" rx="${s * 0.02}" fill="${i === 2 ? two : one}"/>`)
+      .map(
+        (v, i) =>
+          `<rect x="${cx - s * 0.3 + i * s * 0.22}" y="${cy + s * 0.22 - s * v}" width="${s * 0.14}" height="${s * v}" rx="${s * 0.02}" fill="${i === 2 ? two : one}"/>`,
+      )
       .join(""),
   };
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${ground}"/>${shapes[kind]}</svg>`;
@@ -28,10 +31,7 @@ const PICTURES = {
 
 const film = (slug, title, stage, state, more = {}) => ({
   ...{ film: slug, title, mode: "film", stage, job: null },
-  gate:
-    state === "waiting"
-      ? { gate_id: `${slug}.${stage}`, stage, status: "pending" }
-      : null,
+  gate: state === "waiting" ? { gate_id: `${slug}.${stage}`, stage, status: "pending" } : null,
   approvals: { done: 0, of: 6, now: stage, steps: [] },
   steps: true,
   ...(state === "making"
@@ -43,7 +43,11 @@ const film = (slug, title, stage, state, more = {}) => ({
 
 const LONG = "A very long name about how the post office finds a house with no number on it";
 const ONE = film("kite", "Kite", "cut", "waiting");
-const THREE = [ONE, film("paper-boat", "Paper boat", "moment", "waiting"), film("deep-end", "The Deep End", "looks", "making")];
+const THREE = [
+  ONE,
+  film("paper-boat", "Paper boat", "moment", "waiting"),
+  film("deep-end", "The Deep End", "looks", "making"),
+];
 const MANY = [
   ...THREE,
   film("medio", "Medio", null, "done"),
@@ -52,11 +56,14 @@ const MANY = [
 ];
 const THIRTY = [
   ...MANY,
-  ...Array.from({ length: 24 }, (_, i) =>
-    film(`loaf-${i + 1}`, `Loaf ${i + 1}`, null, "done"),
-  ),
+  ...Array.from({ length: 24 }, (_, i) => film(`loaf-${i + 1}`, `Loaf ${i + 1}`, null, "done")),
 ];
-const GONE = [{ name: "old-bread", why: "Its folder is gone. Move it back, or take it off the list with framevise forget." }];
+const GONE = [
+  {
+    name: "old-bread",
+    why: "Its folder is gone. Move it back, or take it off the list with framevise forget.",
+  },
+];
 
 const SAYS = {
   kite: ["A website builder that starts from your mess.", "42 seconds", "9x16"],
@@ -69,7 +76,11 @@ const SAYS = {
 
 const detail = (slug, sketches) => {
   const base = slug.startsWith("loaf") ? "loaf" : slug;
-  const [say, length, format] = SAYS[slug] ?? ["A loaf that takes thirty hours.", "60 seconds", "16x9"];
+  const [say, length, format] = SAYS[slug] ?? [
+    "A loaf that takes thirty hours.",
+    "60 seconds",
+    "16x9",
+  ];
   const [w, h] = PICTURES[base] ?? PICTURES.loaf;
   const pictures = sketches
     ? ["Beginning", "The middle", "End"].map((title, i) => ({ title, file: `pic-${i}.svg` }))
@@ -85,7 +96,13 @@ const detail = (slug, sketches) => {
           shown: {
             round: 1,
             media: pictures.map(({ file }) => ({ path: file, w, h })),
-            sheet: { say, title: slug, format, rows: [{ name: "Length", value: length }], pictures },
+            sheet: {
+              say,
+              title: slug,
+              format,
+              rows: [{ name: "Length", value: length }],
+              pictures,
+            },
           },
         },
       },
@@ -106,10 +123,16 @@ const FFMPEG = {
   command: "brew install ffmpeg",
   install: { runs: "brew install ffmpeg" },
 };
-const NPM = "npm install --prefix '/Users/you/Library/Application Support/framevise/libraries' --save-exact --no-bin-links --ignore-scripts --no-audit --no-fund three@0.188.0 pixi.js@8.24.0 animejs@5.1.0";
-const PARTS = [["three", "0.188.0"], ["pixi.js", "8.24.0"], ["animejs", "5.1.0"], ["opentype.js", "2.0.2"], ["rapier2d", "0.21.0"], ["dotlottie-web", "0.85.0"]].map(
-  ([name, version]) => ({ name, version, licence: "MIT", site: "https://example.org/" }),
-);
+const NPM =
+  "npm install --prefix '/Users/you/Library/Application Support/framevise/libraries' --save-exact --no-bin-links --ignore-scripts --no-audit --no-fund three@0.188.0 pixi.js@8.24.0 animejs@5.1.0";
+const PARTS = [
+  ["three", "0.188.0"],
+  ["pixi.js", "8.24.0"],
+  ["animejs", "5.1.0"],
+  ["opentype.js", "2.0.2"],
+  ["rapier2d", "0.21.0"],
+  ["dotlottie-web", "0.85.0"],
+].map(([name, version]) => ({ name, version, licence: "MIT", site: "https://example.org/" }));
 const OUTPUT = [
   "$ brew install ffmpeg",
   "==> Fetching downloads for: ffmpeg",
@@ -126,20 +149,57 @@ const OUTPUT = [
 const tools = (what) => {
   const ready = (version) => ({ state: "ready", version, install: undefined });
   const all = [
-    tool("ffmpeg", "ffmpeg", "It joins the pictures and the sound into one video file.", "needed", "missing", FFMPEG),
-    tool("film-tools", "Film tools", "Small libraries that a video's pages draw with, such as three.js for 3D.", "used", "ready", {
-      ...{ site: "https://www.npmjs.com/", parts: PARTS, command: NPM, size: "About 130 MB, kept once in framevise's folder." },
-    }),
-    tool("voices", "Voices", "A free voice, Kokoro, that speaks your lines in English on this computer.", "voice", "missing", {
-      licence: "Apache-2.0 models; the Python packages have their own",
-      site: "https://huggingface.co/hexgrad/Kokoro-82M",
-      command: "uv sync --project /x/workers/audio --inexact --group speaking && uv run --project /x/workers/audio fetch-models speaking && uv run --project /x/workers/audio fetch-models aligning",
-      size: "About 1.8 GB: two models (342 MB and 1,277 MB) and about 140 MB of Python packages.",
-      where: "Apple silicon with macOS 15 or later.",
-    }),
-    tool("blender", "Blender", "A free 3D program that is good for making and animating your own 3D objects and scenes.", "used", "ready", {
-      licence: "GPL", site: "https://www.blender.org/", version: "5.3.1", where: "framevise does not run it yet.",
-    }),
+    tool(
+      "ffmpeg",
+      "ffmpeg",
+      "It joins the pictures and the sound into one video file.",
+      "needed",
+      "missing",
+      FFMPEG,
+    ),
+    tool(
+      "film-tools",
+      "Film tools",
+      "Small libraries that a video's pages draw with, such as three.js for 3D.",
+      "used",
+      "ready",
+      {
+        ...{
+          site: "https://www.npmjs.com/",
+          parts: PARTS,
+          command: NPM,
+          size: "About 130 MB, kept once in framevise's folder.",
+        },
+      },
+    ),
+    tool(
+      "voices",
+      "Voices",
+      "A free voice, Kokoro, that speaks your lines in English on this computer.",
+      "voice",
+      "missing",
+      {
+        licence: "Apache-2.0 models; the Python packages have their own",
+        site: "https://huggingface.co/hexgrad/Kokoro-82M",
+        command:
+          "uv sync --project /x/workers/audio --inexact --group speaking && uv run --project /x/workers/audio fetch-models speaking && uv run --project /x/workers/audio fetch-models aligning",
+        size: "About 1.8 GB: two models (342 MB and 1,277 MB) and about 140 MB of Python packages.",
+        where: "Apple silicon with macOS 15 or later.",
+      },
+    ),
+    tool(
+      "blender",
+      "Blender",
+      "A free 3D program that is good for making and animating your own 3D objects and scenes.",
+      "used",
+      "ready",
+      {
+        licence: "GPL",
+        site: "https://www.blender.org/",
+        version: "5.3.1",
+        where: "framevise does not run it yet.",
+      },
+    ),
   ];
   all[2].install = { runs: all[2].command };
   const [ffmpeg, libs] = all;
@@ -151,26 +211,60 @@ const tools = (what) => {
   }
   if (what === "several") {
     set(libs, { state: "missing", install: { runs: NPM } });
-    set(all[3], { state: "missing", version: undefined, command: "brew install --cask blender", install: { runs: "brew install --cask blender" } });
+    set(all[3], {
+      state: "missing",
+      version: undefined,
+      command: "brew install --cask blender",
+      install: { runs: "brew install --cask blender" },
+    });
     all.push(
-      tool("uv", "uv", "It runs framevise's audio tools, which mix the sound of every film.", "needed", "missing", {
-        licence: "Apache-2.0 or MIT", site: "https://docs.astral.sh/uv/", command: "brew install uv", install: { runs: "brew install uv" }, onlyWhenMissing: true,
-      }),
+      tool(
+        "uv",
+        "uv",
+        "It runs framevise's audio tools, which mix the sound of every film.",
+        "needed",
+        "missing",
+        {
+          licence: "Apache-2.0 or MIT",
+          site: "https://docs.astral.sh/uv/",
+          command: "brew install uv",
+          install: { runs: "brew install uv" },
+          onlyWhenMissing: true,
+        },
+      ),
     );
   }
   if (what === "film-tools") set(libs, { state: "missing", install: { runs: NPM } });
-  if (what === "installing") set(ffmpeg, { state: "installing", install: undefined, output: OUTPUT });
-  if (what === "done") set(ffmpeg, { ...ready("9.1"), output: [...OUTPUT, "==> Pouring ffmpeg--9.1.arm64_sequoia.bottle.tar.gz", "/opt/homebrew/Cellar/ffmpeg/9.1: 286 files, 55MB"] });
+  if (what === "installing")
+    set(ffmpeg, { state: "installing", install: undefined, output: OUTPUT });
+  if (what === "done")
+    set(ffmpeg, {
+      ...ready("9.1"),
+      output: [
+        ...OUTPUT,
+        "==> Pouring ffmpeg--9.1.arm64_sequoia.bottle.tar.gz",
+        "/opt/homebrew/Cellar/ffmpeg/9.1: 286 files, 55MB",
+      ],
+    });
   if (what === "failed") {
     set(ffmpeg, {
       state: "failed",
       why: "“brew install ffmpeg” ended with code 1.",
-      output: [...OUTPUT, "curl: (6) Could not resolve host: ghcr.io", "Error: ffmpeg: Failed to download resource"],
+      output: [
+        ...OUTPUT,
+        "curl: (6) Could not resolve host: ghcr.io",
+        "Error: ffmpeg: Failed to download resource",
+      ],
     });
   }
-  if (what === "stopped") set(ffmpeg, { why: "You stopped it before it finished.", output: OUTPUT });
+  if (what === "stopped")
+    set(ffmpeg, { why: "You stopped it before it finished.", output: OUTPUT });
   if (what === "no-brew") {
-    set(ffmpeg, { install: undefined, blocked: "Homebrew (brew.sh) is not on this computer, so framevise cannot install this. Install that first, or get the tool from its makers." });
+    set(ffmpeg, {
+      install: undefined,
+      blocked:
+        "Homebrew (brew.sh) is not on this computer, so framevise cannot install this. Install that first, or get the tool from its makers.",
+    });
   }
   return all.map((one) => JSON.parse(JSON.stringify(one)));
 };

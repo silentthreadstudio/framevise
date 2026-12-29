@@ -38,7 +38,9 @@ module.exports = async ({ app, win }) => {
   };
   /** The clipboard of the computer is left alone. */
   const clipboard = () =>
-    js("window.__clip = ''; navigator.clipboard.writeText = async (t) => { window.__clip = t; }; 0");
+    js(
+      "window.__clip = ''; navigator.clipboard.writeText = async (t) => { window.__clip = t; }; 0",
+    );
   const text = (selector) => js(`document.querySelector('${selector}')?.textContent ?? ''`);
   const ground = () => js("getComputedStyle(document.querySelector('.step')).backgroundColor");
 
@@ -56,7 +58,11 @@ module.exports = async ({ app, win }) => {
   await expect("document.querySelector('.bar-act').textContent === 'Use Claude Code'", "OpenCode");
   await press(".bar-main");
   await until("window.__clip", "copied");
-  same(await js("window.__clip"), "Make a video with framevise: A film about why ice floats", "line");
+  same(
+    await js("window.__clip"),
+    "Make a video with framevise: A film about why ice floats",
+    "line",
+  );
   await both("page-first-copied-opencode");
   await press(".bar-act");
   // New words that are not copied: the first film does not take the window from him.
@@ -106,12 +112,16 @@ module.exports = async ({ app, win }) => {
         if (path.startsWith("tools/")) {
           const [, id, what] = path.split("/");
           state.tools = what === "stop" ? "stopped" : "installing";
-          return answer(requestId, JSON.stringify(fakes.tools(state.tools).find((t) => t.id === id)));
+          return answer(
+            requestId,
+            JSON.stringify(fakes.tools(state.tools).find((t) => t.id === id)),
+          );
         }
         return answer(requestId, JSON.stringify({ message: "not in this walk" }), undefined, 409);
       }
       if (path === "tools") {
-        if (state.silent) return debug.sendCommand("Fetch.failRequest", { requestId, errorReason: "Failed" });
+        if (state.silent)
+          return debug.sendCommand("Fetch.failRequest", { requestId, errorReason: "Failed" });
         return answer(requestId, JSON.stringify({ tools: fakes.tools(state.tools) }));
       }
       if (path === "films") {
@@ -127,7 +137,11 @@ module.exports = async ({ app, win }) => {
         const [w, h, ground, one, two, kind] = fakes.PICTURES[slug] ?? fakes.PICTURES.loaf;
         const turned = file.match(/pic-(\d)/)?.[1];
         const shapes = ["boat", "pool", "kite"];
-        return answer(requestId, fakes.art(w, h, ground, one, two, turned ? shapes[turned] : kind), "image/svg+xml");
+        return answer(
+          requestId,
+          fakes.art(w, h, ground, one, two, turned ? shapes[turned] : kind),
+          "image/svg+xml",
+        );
       }
       return debug.sendCommand("Fetch.continueRequest", { requestId });
     };
@@ -166,7 +180,9 @@ module.exports = async ({ app, win }) => {
     "[...document.querySelectorAll('.home .strip-part')].map((p) => Math.round(p.querySelector('img,video,.strip-blank').getBoundingClientRect().width))",
   );
   console.log(`MEASURE thumbnail widths ${shapes.join(" ")}`);
-  console.log(`MEASURE probe ${await js("(()=>{const l=document.querySelector('.home .parts-strip'),p=l.children[0],m=p.querySelector('img,video,.strip-blank'),c=getComputedStyle;return [innerWidth,p.getAttribute('style'),c(m).width,c(m).height,c(p).padding,c(p).backgroundColor,c(l).padding,c(l).height,c(l).backgroundColor,l.parentElement.className,c(l.parentElement).backgroundColor,p.className,m.tagName].join(' ; ')})()")}`);
+  console.log(
+    `MEASURE probe ${await js("(()=>{const l=document.querySelector('.home .parts-strip'),p=l.children[0],m=p.querySelector('img,video,.strip-blank'),c=getComputedStyle;return [innerWidth,p.getAttribute('style'),c(m).width,c(m).height,c(p).padding,c(p).backgroundColor,c(l).padding,c(l).height,c(l).backgroundColor,l.parentElement.className,c(l.parentElement).backgroundColor,p.className,m.tagName].join(' ; ')})()")}`,
+  );
   await home();
   await press(".home .strip-part", { nth: 0 });
   for (let i = 1; i < 7; i++) await key("ArrowRight");
@@ -206,7 +222,11 @@ module.exports = async ({ app, win }) => {
   await clipboard();
   await key("Enter");
   await until("window.__clip", "copied");
-  same(await js("window.__clip"), "Make a video with framevise: a film about why ice floats", "line");
+  same(
+    await js("window.__clip"),
+    "Make a video with framevise: a film about why ice floats",
+    "line",
+  );
   await both("page-films-no-hit-copied");
   await key("Escape");
   await press(".bar-act");
@@ -219,7 +239,10 @@ module.exports = async ({ app, win }) => {
     app.emit("open-url", { preventDefault() {} }, "framevise://gate/look-tall.looks");
     await pause(300);
     app.emit("open-url", { preventDefault() {} }, "framevise://gate/tools");
-    await until(`document.querySelector('.home[data-home=tools] .tool-name') ${sel}`, `tools ${what}`);
+    await until(
+      `document.querySelector('.home[data-home=tools] .tool-name') ${sel}`,
+      `tools ${what}`,
+    );
     await pause(500);
   };
   await toolsAs("ffmpeg");
@@ -254,7 +277,10 @@ module.exports = async ({ app, win }) => {
   await both("page-install-film-tools");
   await clipboard();
   await press(".tool-command button");
-  await expect("window.__clip.endsWith('animejs@5.1.0') && window.__clip.startsWith('npm install')", "copied whole");
+  await expect(
+    "window.__clip.endsWith('animejs@5.1.0') && window.__clip.startsWith('npm install')",
+    "copied whole",
+  );
   await press(".home .strip-part", { nth: 2 });
   await both("page-install-voices");
   await press(".home .strip-part", { nth: 3 });
@@ -268,7 +294,10 @@ module.exports = async ({ app, win }) => {
   await key("Enter");
   await until("document.querySelector('.tool-name').textContent === 'Blender'", "found by name");
   state.silent = true;
-  await toolsAs("ffmpeg", "&& document.querySelector('.tool-name').textContent.includes('did not')");
+  await toolsAs(
+    "ffmpeg",
+    "&& document.querySelector('.tool-name').textContent.includes('did not')",
+  );
   await both("page-install-no-answer");
   state.silent = false;
   await press(".bar-main");
@@ -279,15 +308,26 @@ module.exports = async ({ app, win }) => {
   await go("kite.intent", "document.querySelector('.step[data-step=intent] .strip-part img')");
   await press(".parts-strip .strip-part", { nth: 1 });
   await type("More light here");
-  await expect("document.querySelector('.bar-sel b').textContent === 'The middle'", "names the sketch");
+  await expect(
+    "document.querySelector('.bar-sel b').textContent === 'The middle'",
+    "names the sketch",
+  );
   await both("page-note-on-sketch", false);
   await home();
   await key("Enter");
   await until("document.querySelector('.bar-waiting')", "the note waits");
   await press(".bar-waiting");
-  await until("document.querySelector('.waits').textContent.includes('On The middle')", "on the sketch");
+  await until(
+    "document.querySelector('.waits').textContent.includes('On The middle')",
+    "on the sketch",
+  );
   await key("Escape");
   await press(".bar-main");
   await pause(600);
-  console.log(`MEASURE sent ${posts.filter((p) => !p.path.startsWith("tools/")).map((p) => `${p.path} ${p.body}`).join(" | ")}`);
+  console.log(
+    `MEASURE sent ${posts
+      .filter((p) => !p.path.startsWith("tools/"))
+      .map((p) => `${p.path} ${p.body}`)
+      .join(" | ")}`,
+  );
 };

@@ -75,7 +75,7 @@
   translate: -50% -50%;
   border-radius: var(--radius-bar);
   background: var(--play-top);
-  color: var(--page-ink);
+  color: var(--deck);
   box-shadow: 0 8px 24px var(--shade-held);
 }
 
@@ -123,7 +123,7 @@
   padding: 8px 14px;
   border-radius: var(--radius-key);
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
   font-weight: var(--weight-strong);
 }
 

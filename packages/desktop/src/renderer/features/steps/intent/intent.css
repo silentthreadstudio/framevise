@@ -45,13 +45,8 @@
 }
 
 .page .ask .ask-one[aria-pressed="true"] {
-  background: var(--page-ink);
-  color: var(--play-top);
-}
-
-:root[data-ground="dark"] .page .ask .ask-one[aria-pressed="true"] {
   background: var(--play-top);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 .ask .ask-one[aria-pressed="true"] :is(small, em) {
@@ -88,10 +83,6 @@
 /* Where something is asked, the column is wider in a narrow window and the words above it short. */
 .step[data-form="page"][data-step="intent"]:has(.ask) {
   --words: clamp(300px, 31vw, 440px);
-}
-
-:root:has(.step[data-step="intent"] .ask) {
-  --fill-from: calc(clamp(24px, 3.9vw, 56px) * 2.4 + clamp(300px, 31vw, 440px));
 }
 
 .page .intent-words[data-asks] .say-words[data-short] {

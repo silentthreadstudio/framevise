@@ -16,7 +16,7 @@
 }
 
 .thing[data-shape="look"] .thing-face {
-  background: var(--panel);
+  background: var(--raise);
 }
 
 /* Its name is the button; all of the thing is where it is pressed. */
@@ -84,7 +84,7 @@
   align-items: center;
   gap: 12px;
   padding: 0 14px 0 12px;
-  background: var(--panel);
+  background: var(--raise);
 }
 
 .thing-sound {
@@ -152,7 +152,7 @@
 }
 
 .find .card:not(:has(.card-open:hover)) {
-  background: var(--panel);
+  background: var(--raise);
 }
 
 .find .card-picture {

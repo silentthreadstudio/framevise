@@ -5,21 +5,10 @@
 import type { FindMark, RoomHelper } from "@framevise/spec";
 import type { CSSProperties, ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
-import { Page, type Picture } from "../parts/Page.tsx";
+import { Page } from "../parts/Page.tsx";
 import { type Asked, gridOf, LOOSE } from "./questions.ts";
 import { Tile } from "./Tile.tsx";
 import { looksOf, type Thing, teamName } from "./things.ts";
-
-/** What colours the page: the first picture that was found for it, so that it stays. */
-function groundFor(finds: readonly Thing[], source: Source): Picture | undefined {
-  for (const thing of finds) {
-    const [file] = looksOf(thing);
-    if (!file) continue;
-    const src = source.client.mediaUrl(source.film, file.path, thing.version);
-    return { src, alt: "", wash: 0.85, ...(file.kind === "video" ? { video: 1 } : {}) };
-  }
-  return undefined;
-}
 
 /**
  * Who is at work on `question`: those whose brief says it. Those whose brief says none stand on every
@@ -78,7 +67,6 @@ export function Question(props: {
   const count = n === 1 ? "One find" : `${n} finds`;
   return (
     <Page
-      picture={groundFor(finds, source)}
       see={
         <div
           className="tiles-room"

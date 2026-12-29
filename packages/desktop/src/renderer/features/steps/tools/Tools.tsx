@@ -12,7 +12,6 @@ import {
 } from "../../../shared/engine/index.ts";
 import { FullName, Icon } from "../../../shared/ui/index.ts";
 import { Bar, type Main } from "../parts/Bar.tsx";
-import { TOOLS_GROUND } from "../parts/ground.ts";
 import { Page } from "../parts/Page.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";
 import { cutInTwo, firstOf, hostOf, ICONS, NEED, says, shownTools } from "./model.ts";
@@ -113,7 +112,7 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
         Tools
       </h1>
       <FullName />
-      <Page wide ground={TOOLS_GROUND}>
+      <Page wide>
         {tool ? (
           <div className="tool-page" key={tool.id}>
             <div className="tool-words">
@@ -260,11 +259,7 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
             },
           }}
           actions={[]}
-          main={
-            error && !data
-              ? { label: "Try again", tone: "go", onPress: look }
-              : main
-          }
+          main={error && !data ? { label: "Try again", tone: "go", onPress: look } : main}
         />
       </div>
     </div>

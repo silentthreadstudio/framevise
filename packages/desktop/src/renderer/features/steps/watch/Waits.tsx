@@ -172,16 +172,6 @@ function Seen(
   return (
     <>
       <Page
-        picture={
-          url
-            ? {
-                src: url,
-                alt: "",
-                card: 0,
-                ...(moves ? { video: (item?.media?.seconds ?? 0) * 0.8 } : {}),
-              }
-            : undefined
-        }
         see={
           item ? (
             <div className="see-card" style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}>

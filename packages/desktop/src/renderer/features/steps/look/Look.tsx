@@ -123,14 +123,6 @@ export function Look(props: PageProps) {
   return (
     <>
       <Page
-        picture={
-          shown && {
-            src: of.url(shown.path),
-            alt: "",
-            card: 0,
-            ...(isClip(shown) ? { video: (shown.media?.seconds ?? 0) * REST_AT } : {}),
-          }
-        }
         see={
           <div
             ref={stage}

@@ -193,8 +193,8 @@ button.side-key {
   position: relative;
   min-width: 0;
   overflow: hidden;
-  background-color: var(--well);
-  background-image: radial-gradient(var(--panel) 1.2px, transparent 1.6px);
+  background-color: var(--panel);
+  background-image: radial-gradient(var(--raise) 1.2px, transparent 1.6px);
   background-position: var(--shift, 0 0);
   background-size: var(--grid, 26px) var(--grid, 26px);
   cursor: var(--hand, grab);
@@ -219,7 +219,7 @@ button.side-key {
 .quest {
   position: absolute;
   border-radius: var(--radius-float);
-  background: color-mix(in srgb, var(--panel) 55%, var(--deck));
+  background: color-mix(in srgb, var(--raise) 60%, var(--panel));
 }
 
 .quest > header {

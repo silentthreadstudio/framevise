@@ -71,7 +71,10 @@ module.exports = async ({ app, win }) => {
     );
 
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "online");
-  await until("document.querySelectorAll('.home[data-home=films] .strip-part').length > 5", "the films listed");
+  await until(
+    "document.querySelectorAll('.home[data-home=films] .strip-part').length > 5",
+    "the films listed",
+  );
 
   const pages = [
     ["three", "intent"],

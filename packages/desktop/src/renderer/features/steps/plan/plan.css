@@ -100,7 +100,7 @@
   min-width: 22px;
   border-radius: var(--radius-mark);
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
   font-size: var(--type-label);
   line-height: 22px;
   text-align: center;

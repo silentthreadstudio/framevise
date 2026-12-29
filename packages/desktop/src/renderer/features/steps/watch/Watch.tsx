@@ -208,14 +208,6 @@ export function Watch(props: PageProps) {
     <>
       <Page
         wide={!beside}
-        picture={
-          item && {
-            src: of.url(item.path),
-            alt: "",
-            video: (item.media?.seconds ?? 0) * REST_AT,
-            card: 0.08,
-          }
-        }
         see={
           <div
             className="see-card"

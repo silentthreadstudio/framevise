@@ -23,7 +23,7 @@
 
 .tool-words .see-n {
   font-size: 19px;
-  color: var(--ground-soft);
+  color: var(--text-3);
 }
 
 .tool-words .see-p {
@@ -209,9 +209,8 @@
 
 .step.home[data-home] .parts-strip .strip-part[aria-selected="true"] > .tool-sign {
   background: var(--art-shade);
-  color: var(--page-ink);
+  color: var(--deck);
 }
-
 
 @media (max-width: 900px) {
   .tool-page {

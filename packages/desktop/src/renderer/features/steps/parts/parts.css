@@ -1,7 +1,6 @@
 /*
- * The three places of a step: the page, whose ground is the colour of the picture on it, and under it
- * the dark dock with the strip and the one bar. The ground and the words on it come from the page
- * (Page.tsx); the dock is the same on every ground.
+ * The three places of a step: the page, on the one dark ground of the app, and under it the darker
+ * dock with the strip and the one bar.
  */
 .step[data-form="page"] {
   --side: clamp(24px, 3.9vw, 56px);
@@ -11,22 +10,14 @@
   height: calc(100vh - var(--bar-height));
   min-height: 0;
   overflow: hidden;
-  background: var(--ground, var(--page-calm));
-  color: var(--ground-ink, var(--page-ink));
-  transition:
-    background-color var(--time-page),
-    color var(--time-page);
+  background: var(--panel);
+  color: var(--text);
 }
 
 /* The page */
 
 .page {
-  /* What the parts of the app draw with is drawn in the ground's own words here. */
-  --text: var(--ground-ink, var(--page-ink));
-  --text-2: var(--ground-mid, var(--page-ink));
-  --text-3: var(--ground-soft, var(--page-ink));
-  --focus: var(--ground-ink, var(--page-ink));
-  --agent: var(--ground-ink, var(--page-ink));
+  /* What the parts of the app draw with is tinted from the words, so that it lies on the ground. */
   --panel: color-mix(in srgb, var(--text) 7%, transparent);
   --raise: color-mix(in srgb, var(--text) 10%, transparent);
   --key: color-mix(in srgb, var(--text) 10%, transparent);
@@ -36,14 +27,9 @@
   --line: color-mix(in srgb, var(--text) 14%, transparent);
   --lip: transparent;
   --shade: transparent;
-  color-scheme: light;
   position: relative;
   flex: 1;
   min-height: 0;
-}
-
-:root[data-ground="dark"] .page {
-  color-scheme: dark;
 }
 
 .page-words {
@@ -89,38 +75,27 @@
   pointer-events: none;
 }
 
+/* A picture lies on the page whole, with its own edge. */
 .page-picture {
   position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
+  top: 20px;
+  right: var(--side);
+  left: var(--side);
   margin-inline: auto;
-  width: min(100cqw, 100cqh * var(--ratio));
+  width: min(100cqw - var(--side) * 2, (100cqh - 36px) * var(--ratio));
   aspect-ratio: var(--ratio);
+  border-radius: var(--radius-bar);
+  box-shadow: 0 24px 60px var(--shade);
   object-fit: contain;
   animation: page-in var(--time-page) ease-out both;
 }
 
-/* Its edge is the ground: it runs into the page on the sides where the words are and the dock is. */
-.page-picture[data-even] {
-  mask-image:
-    linear-gradient(90deg, transparent, var(--mark-edge) 4%),
-    linear-gradient(var(--mark-edge) 90%, transparent);
-  mask-composite: intersect;
+/* The drawings of a film to come are mostly white paper: dimmed a little on the dark page. */
+.step:is([data-step="intent"], [data-step="plan"]) :is(.page-picture, .see-card .sketch) {
+  filter: brightness(0.9);
 }
 
-/* An edge of many colours: it lies on a calm ground, whole, its corners soft. */
-.page-picture:not([data-even]) {
-  top: 20px;
-  right: var(--side);
-  left: var(--side);
-  width: min(100cqw - var(--side) * 2, (100cqh - 36px) * var(--ratio));
-  border-radius: var(--radius-bar);
-  box-shadow: 0 24px 60px var(--shade-page);
-}
-
-/* The one before goes as the next one comes, and nothing of it shows through after. */
-/* A wide picture of many colours, drawn to fill its side: from the top of the window to the dock. */
+/* A film that waits for him, drawn to fill its side: from the top of the window to the dock. */
 :root {
   /* Where a picture that fills its side begins. */
   --fill-from: calc(clamp(24px, 3.9vw, 56px) * 2.4 + clamp(260px, 26.7vw, 440px));
@@ -137,7 +112,7 @@
     overflow: hidden;
   }
 
-  .page[data-fill] .page-picture:not([data-even]) {
+  .page[data-fill] .page-picture {
     inset: 0;
     width: 100%;
     height: 100%;
@@ -149,21 +124,17 @@
 
   /* The words of the top line keep a piece of the ground under them where the picture is. */
   :root:has(.page[data-fill]) .bar[data-steps] {
-    background: linear-gradient(
-      90deg,
-      var(--ground) var(--fill-from),
-      transparent var(--fill-from)
-    );
+    background: linear-gradient(90deg, var(--panel) var(--fill-from), transparent var(--fill-from));
   }
 
   :root:has(.page[data-fill]) .bar[data-steps] > * {
     border-radius: var(--radius-small);
-    background: var(--ground);
-    box-shadow: 0 0 0 8px var(--ground);
+    background: var(--panel);
+    box-shadow: 0 0 0 8px var(--panel);
   }
 
   :root:has(.page[data-fill]) .bar[data-steps] > .film-name {
-    box-shadow: 0 0 0 2px var(--ground);
+    box-shadow: 0 0 0 2px var(--panel);
   }
 }
 
@@ -211,9 +182,9 @@
 }
 
 .page button.play.round:not(:active, :disabled) {
-  background: var(--ground-ink, var(--page-ink));
+  background: var(--text);
   box-shadow: none;
-  color: var(--ground, var(--page-calm));
+  color: var(--deck);
 }
 
 /* The dock */
@@ -335,7 +306,7 @@
 
 .strip-part[aria-selected="true"] > b {
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 @container (max-width: 80px) {
@@ -511,7 +482,7 @@
   height: 22px;
   border-radius: var(--radius-mark);
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
   font-size: var(--type-label);
 }
 
@@ -533,12 +504,12 @@
 
 .one-bar .bar-main[data-tone="write"] {
   background: var(--owner);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 .one-bar .bar-main[data-tone="light"] {
   background: var(--play-top);
-  color: var(--page-ink);
+  color: var(--deck);
 }
 
 .one-bar .bar-main:disabled {

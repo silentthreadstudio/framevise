@@ -125,7 +125,6 @@ export function Intent(props: PageProps) {
   return (
     <>
       <Page
-        fill
         picture={picture}
         see={
           file && (moving || cut) ? (

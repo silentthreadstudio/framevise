@@ -58,7 +58,6 @@ export function Ways(props: {
   );
   return (
     <Page
-      picture={url && found?.kind === "image" ? { src: url, alt: "", wash: 0.85 } : undefined}
       see={
         <div
           className="way-see"

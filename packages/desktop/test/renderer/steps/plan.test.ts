@@ -2,12 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { momentChanges, momentsNow, putMoment, type SheetMoment } from "@framevise/spec";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import {
-  contrast,
-  groundOf,
-  type Rgb,
-  wordsFor,
-} from "../../../src/renderer/features/steps/parts/ground.ts";
 import { Strip } from "../../../src/renderer/features/steps/parts/Strip.tsx";
 import {
   doubts,
@@ -39,66 +33,6 @@ const moments: SheetMoment[] = ["The rain", "The run", "It opens", "Dry"].map((t
   ...(i === 2 ? { big: true as const } : {}),
 }));
 const draft: Draft = { on: "", notes: [], note: "", earlier: [] };
-
-const rgb = (hex: string): Rgb =>
-  [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
-
-/** A picture of 96 by 54, each pixel as `paint` says. */
-function pixels(paint: (x: number, y: number) => Rgb) {
-  const data = new Uint8ClampedArray(96 * 54 * 4);
-  for (let y = 0; y < 54; y++) {
-    for (let x = 0; x < 96; x++) data.set([...paint(x, y), 255], (y * 96 + x) * 4);
-  }
-  return data;
-}
-
-describe("the ground of a page", () => {
-  test.each([
-    ["light", [232, 232, 232], "light"],
-    ["colourful", [47, 95, 208], "dark"],
-    ["nearly black", [7, 7, 10], "dark"],
-  ] as const)("is the edge of a %s picture, with words at 4.5 to 1", (_, edge, tone) => {
-    // Something in the middle, which the edge does not care about.
-    const made = groundOf(
-      pixels((x, y) => (x > 30 && x < 60 && y > 20 && y < 40 ? [255, 90, 40] : edge)),
-      96,
-      54,
-    );
-    expect(made.even).toBe(true);
-    expect(rgb(made.ground)).toEqual([...edge]);
-    expect(made.tone).toBe(tone);
-    for (const ink of [made.ink, made.mid, made.soft]) {
-      expect(contrast(rgb(ink), rgb(made.ground))).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
-  test("is calm under a picture whose edge is uneven", () => {
-    const made = groundOf(
-      pixels((x, y) =>
-        x < 48 ? (y < 27 ? [228, 87, 46] : [255, 201, 20]) : y < 27 ? [23, 190, 187] : [46, 40, 42],
-      ),
-      96,
-      54,
-    );
-    expect(made.even).toBe(false);
-    const [r, g, b] = rgb(made.ground);
-    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(45);
-    expect(contrast(rgb(made.soft), rgb(made.ground))).toBeGreaterThanOrEqual(4.5);
-  });
-
-  test("has words that can be read on any colour at all", () => {
-    for (let r = 0; r < 256; r += 17) {
-      for (let g = 0; g < 256; g += 17) {
-        for (let b = 0; b < 256; b += 17) {
-          const { ink, mid, soft } = wordsFor([r, g, b]);
-          for (const one of [ink, mid, soft]) {
-            expect(contrast(rgb(one), [r, g, b])).toBeGreaterThanOrEqual(4.5);
-          }
-        }
-      }
-    }
-  });
-});
 
 describe("the strip", () => {
   test.each([4, 14])("has all %i parts in view, numbered, one of them chosen", (n) => {

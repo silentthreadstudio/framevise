@@ -5,7 +5,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../../shared/ui/index.ts";
 import { Bar } from "../parts/Bar.tsx";
-import { FIRST_GROUND } from "../parts/ground.ts";
 import { Page } from "../parts/Page.tsx";
 import { Drawings } from "./Drawings.tsx";
 import { HOSTS, keepHost, readHost, readyLine } from "./host.ts";
@@ -59,7 +58,7 @@ export function First({
 
   return (
     <>
-      <Page wide ground={FIRST_GROUND}>
+      <Page wide>
         <h2 className="first-title" data-state={state} role="status">
           {state === "here"
             ? "Your film is here."
