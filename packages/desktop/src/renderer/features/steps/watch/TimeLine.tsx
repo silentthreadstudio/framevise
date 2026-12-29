@@ -36,6 +36,15 @@ export function TimeLine(props: {
     input.setAttribute("aria-valuetext", `${clock(second)} of ${clock(frames / rate)}`);
   });
   const length = all / rate;
+  /** Each note on its second, and beside the one before where the two would lie on each other. */
+  let last = "";
+  const pins = clips.pins
+    .toSorted((a, b) => (a.from ?? 0) - (b.from ?? 0))
+    .map((pin) => {
+      const at = `${Math.min(100, ((pin.from ?? 0) / length) * 100)}%`;
+      last = last ? `max(${at}, ${last} + 32px)` : at;
+      return { ...pin, left: last };
+    });
   return (
     <section className="timeline-strip" aria-label="Player">
       <button
@@ -69,13 +78,14 @@ export function TimeLine(props: {
           }}
         />
         {length > 0 &&
-          clips.pins.map(({ note, number, from = 0 }) => (
+          pins.map(({ note, number, from = 0, left }) => (
             <button
               key={note.id}
               type="button"
               className="bare time-note"
               data-now={clips.selected === note.id ? "" : undefined}
-              style={{ left: `${Math.min(100, (from / length) * 100)}%` }}
+              // `max` takes a sum without `calc` of its own.
+              style={{ left }}
               aria-label={`Note ${number} at ${clock(from)}: ${note.text}`}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => clips.onPin({ note, number, from })}
