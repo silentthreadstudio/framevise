@@ -22,6 +22,13 @@ export interface Main {
   className?: string;
 }
 
+/** The other answer to what waits, at the foot of its list. */
+export interface Later {
+  label: string;
+  onPress(): void;
+  disabled?: boolean | undefined;
+}
+
 export interface Suggestion {
   icon: Parameters<typeof Icon>[0]["name"];
   label: string;
@@ -47,7 +54,7 @@ export function Bar(props: {
   /** What was understood of the words, over the field; the first is what Return does. */
   suggestions?: { items: readonly Suggestion[]; at: number } | undefined;
   /** What waits to be sent, in a list behind one button. */
-  waiting?: { count: number; list: ReactNode } | undefined;
+  waiting?: { count: number; list: ReactNode; later?: Later | undefined } | undefined;
   actions: readonly Action[];
   main?: Main | undefined;
   /** Trouble, or news, over the bar. */
@@ -139,7 +146,15 @@ export function Bar(props: {
 }
 
 /** His notes and changes that wait, each to be changed or taken back. */
-function Waiting({ count, list }: { count: number; list: ReactNode }) {
+function Waiting({
+  count,
+  list,
+  later,
+}: {
+  count: number;
+  list: ReactNode;
+  later?: Later | undefined;
+}) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -173,6 +188,17 @@ function Waiting({ count, list }: { count: number; list: ReactNode }) {
           }}
         >
           {list}
+          {later && (
+            <button
+              type="button"
+              className="bare menu-item bar-yes waits-later"
+              disabled={later.disabled}
+              onClick={later.onPress}
+            >
+              <Icon name="done" />
+              {later.label}
+            </button>
+          )}
         </div>
       )}
       <button

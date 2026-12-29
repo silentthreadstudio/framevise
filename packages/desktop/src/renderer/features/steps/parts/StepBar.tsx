@@ -199,20 +199,15 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
                   }
                 : undefined;
 
-  const later: Action[] =
-    owed > 0 && yes
-      ? [
-          ...(actions.length ? [{ id: "rule-later", rule: true } as const] : []),
-          {
-            id: "later",
-            icon: "done",
-            label: "Go on, change it later",
-            disabled: off || lacks !== undefined,
-            onPress: () => bar.answer("approve"),
-            className: "bar-yes",
-          },
-        ]
-      : [];
+  // The film ends with a yes and no notes: there it is not offered.
+  const later =
+    owed > 0 && yes && step !== "cut"
+      ? {
+          label: "Go on, change it later",
+          disabled: off || lacks !== undefined,
+          onPress: () => bar.answer("approve"),
+        }
+      : undefined;
 
   let strip: ReactNode;
   if (error) {
@@ -264,8 +259,8 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
           ],
         }
       }
-      waiting={count > 0 ? { count, list: <YourNotes /> } : undefined}
-      actions={writing ? [] : [...actions, ...later]}
+      waiting={count > 0 ? { count, list: <YourNotes />, later } : undefined}
+      actions={writing ? [] : actions}
       main={main}
     />
   );

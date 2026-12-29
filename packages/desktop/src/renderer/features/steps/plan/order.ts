@@ -91,14 +91,20 @@ export interface Tile {
   now: MomentNow;
 }
 
+/** A film is made of parts here: one that he added and said nothing of yet is a new one. */
+const named = (now: MomentNow): MomentNow =>
+  now.of === undefined && !now.see ? { ...now, title: "New part" } : now;
+
 export function tilesOf(moments: readonly SheetMoment[], order: readonly MomentPut[]): Tile[] {
   let added = 0;
-  const tiles = momentsNow(moments, order).map(
-    (now, at): Tile =>
-      now.of === undefined
-        ? { key: `new-${++added}`, at, now }
-        : { key: `m-${now.of}`, at, of: now.of, now },
-  );
+  const tiles = momentsNow(moments, order)
+    .map(named)
+    .map(
+      (now, at): Tile =>
+        now.of === undefined
+          ? { key: `new-${++added}`, at, now }
+          : { key: `m-${now.of}`, at, of: now.of, now },
+    );
   const planned = momentsNow(moments, asPlanned(moments));
   for (const now of planned) {
     const { of = 0 } = now;

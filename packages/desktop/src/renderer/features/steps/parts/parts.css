@@ -136,6 +136,39 @@
   }
 }
 
+/* All that is pressed here has the same soft corner; a sound is played by a square key. */
+.page :is(.tag, button.choose, button.play.round, .step-skip) {
+  border-radius: 9px;
+}
+
+.page button.choose {
+  min-height: 44px;
+  border: 0;
+  background: var(--key);
+  box-shadow: none;
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.page button.choose:not(.bare):hover {
+  background: var(--lit);
+}
+
+.page button.choose.bare {
+  background: none;
+}
+
+.page .tag {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.page button.play.round:not(:active, :disabled) {
+  background: var(--ground-ink, var(--page-ink));
+  box-shadow: none;
+  color: var(--ground, var(--page-calm));
+}
+
 /* The dock */
 
 .step-dock {
@@ -200,13 +233,12 @@
   font-weight: var(--weight-strong);
 }
 
+/* As wide as a drawing, and so as tall. */
 .strip-part[data-place] {
   margin-left: 10px;
-  max-width: clamp(52px, 88px * var(--ratio), 112px);
 }
 
 .strip-part[data-place] > .strip-blank {
-  min-height: 52px;
   opacity: 1;
 }
 
@@ -638,6 +670,11 @@
     min-width: 0;
     max-width: none;
   }
+}
+
+.float .waits-later {
+  margin-top: 6px;
+  box-shadow: 0 -1px 0 var(--lit);
 }
 
 .waits .your-notes {

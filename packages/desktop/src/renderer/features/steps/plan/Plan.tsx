@@ -32,11 +32,12 @@ import { PLAN_WAITS, stays } from "../Coming.tsx";
 import { Asked, ratioOf } from "../Intent.tsx";
 import { YouWrote } from "../LookedBack.tsx";
 import { askedFor, spotOf } from "../model.ts";
+import { Sentence } from "../page/Sentence.tsx";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { type Part as Place, Strip } from "../parts/Strip.tsx";
-import { changeKey, Rows } from "../Rows.tsx";
+import { changeKey } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
@@ -118,8 +119,8 @@ export function Plan(
   );
 
   const [chosen, setChosen] = useState<string>();
-  /** The row of the whole film that is open. */
-  const [open, setOpen] = useState<number>();
+  /** All the Director said of the plan is read when he asks. */
+  const [told, setTold] = useState(false);
   const whole = chosen === WHOLE;
   const tile = whole ? undefined : (tiles.find(({ key }) => key === chosen) ?? tiles[0]);
 
@@ -132,7 +133,7 @@ export function Plan(
     !of || of.at === undefined
       ? undefined
       : of.of === undefined
-        ? { at: { step }, on: "the new moment", fresh: Number(of.key.slice(4)) }
+        ? { at: { step }, on: "the new part", fresh: Number(of.key.slice(4)) }
         : {
             at: { step, moment: of.of },
             on: stamp(time ?? of.now.at),
@@ -151,7 +152,7 @@ export function Plan(
 
   const choose = (key: string) => {
     setChosen(key);
-    setOpen(undefined);
+    setTold(false);
   };
 
   // A note taken up again, from the list or from the page: its part comes with it.
@@ -248,7 +249,7 @@ export function Plan(
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when it is another one
   useEffect(() => {
     setChosen(undefined);
-    setOpen(undefined);
+    setTold(false);
     was.current = [];
   }, [round, status]);
 
@@ -557,6 +558,7 @@ export function Plan(
         {wholeThere && (
           <div ref={page} className="part-whole" hidden={!whole}>
             <h1 className="sr-only">{headOf(moments.length, drawn)}</h1>
+            {songs.length === 0 && <p className="part-n">All of the film</p>}
             {songs.length > 0 && (
               <Songs
                 key={`songs-${round}`}
@@ -574,16 +576,25 @@ export function Plan(
                 onSecond={reached}
               />
             )}
-            {rows.length > 0 && (
-              <Rows
-                {...{ step, sheet, rows, pen, update, open }}
-                hide={found && found.at + 1}
-                before={rowBefore}
-                heard={url}
-                onOpen={setOpen}
-              />
+            <Sentence
+              {...{ step, sheet, pen, update }}
+              hide={found && found.at + 1}
+              before={rowBefore}
+              heard={url}
+            />
+            {sheet.say && songs.length > 0 && (
+              <button
+                type="button"
+                className="bare part-more part-told"
+                aria-expanded={told}
+                onClick={() => setTold(!told)}
+              >
+                {told ? "Less about the plan" : "More about the plan"}
+              </button>
             )}
-            {sheet.say && <Say key={`say-${round}`} text={sheet.say} />}
+            {sheet.say && (told || songs.length === 0) && (
+              <Say key={`say-${round}`} text={sheet.say} />
+            )}
             {weak && (
               <p className="part-quiet" dir="auto">
                 <strong>Not sure yet:</strong> {weak}
@@ -609,7 +620,7 @@ export function Plan(
           <Ask
             {...{ step, sheet, answers, draft, update, pen }}
             picked={decision?.pick}
-            still={open !== undefined}
+            still={false}
           />
         )}
         <ToTheTeam notes={detail.notes} step={step} />

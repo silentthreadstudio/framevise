@@ -123,7 +123,11 @@
 }
 
 .part-whole > * + * {
-  margin-top: 20px;
+  margin-top: 16px;
+}
+
+.page .part-told {
+  margin-left: 0;
 }
 
 .page .part-whole .songs h2 {
@@ -145,6 +149,15 @@
 }
 
 /* Its songs, each a line on the ground: play, name and kind, choose, and its wave under them. */
+.part-whole .songs > p:empty {
+  display: none;
+}
+
+.page .part-whole button.play.round {
+  width: 52px;
+  height: 52px;
+}
+
 .part-whole .songs > p {
   margin: 0;
   color: var(--text-2);
@@ -152,8 +165,8 @@
 
 .part-whole .songs ul {
   display: grid;
-  gap: 22px;
-  margin: 22px 0 0;
+  gap: 14px;
+  margin: 18px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -180,7 +193,8 @@
 }
 
 .song-words strong {
-  font-size: 17px;
+  font-size: 22px;
+  letter-spacing: -0.015em;
   font-weight: var(--weight-strong);
 }
 
@@ -279,14 +293,4 @@
 /* The songs ask for the same room. */
 .page .page-words:has(> .part-whole:not([hidden]))::before {
   flex-basis: 4px;
-}
-
-/* The facts of the whole film lie on the ground too, one line each. */
-.page .part-whole .trait:not([data-changed]) {
-  background: none;
-  box-shadow: none;
-}
-
-.page .part-whole .trait:not([data-changed]) > .trait-head {
-  padding-inline: 0;
 }
