@@ -43,8 +43,13 @@ test("one press installs the six into the home, and each new film gets its own c
   const ran: string[][] = [];
   const spawn: Spawn = (argv) => {
     ran.push([...argv]);
-    assert.ok(!existsSync(join(libraries, "left-over")), "the folder is emptied first");
-    installed(argv[argv.indexOf("--prefix") + 1] as string);
+    // Only npm's install writes, and only into the test's home: every other command is a look.
+    const at = argv.indexOf("--prefix");
+    if (at > 0) {
+      assert.equal(argv[at + 1], libraries);
+      assert.ok(!existsSync(join(libraries, "left-over")), "the folder is emptied first");
+      installed(libraries);
+    }
     const exited = Promise.resolve<Exit>({ code: 0, signal: null, stderr: "" });
     return { pid: 1, exited, kill: () => true };
   };
