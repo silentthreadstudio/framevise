@@ -263,7 +263,7 @@ export function usePen(props: {
       });
       setSent({ notes: [] });
       // The step may already read as answered, which moved the words aside.
-      update(({ pick: _, order: __, ...d }) => ({
+      update(({ pick: _, order: __, mix: ___, ...d }) => ({
         ...d,
         marks: d.marks?.filter(({ key }) => !keys.has(key)) ?? [],
         earlier: d.earlier.filter(({ key }) => !keys.has(key)),

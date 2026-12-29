@@ -510,7 +510,7 @@ describe("what is watched", () => {
   const trade =
     /\b(scenes?|takes?|sketch(es)?|animatic|styleframes?|beat|gate|stage|submission)\b/i;
 
-  test("looks play together, each over its colours and letters, when the sheet has them", () => {
+  test("looks play together, and their parts are not mixed until he asks", () => {
     const told = answers.map((one, i) =>
       i === 0
         ? { ...one, colours: ["#1f35f2", "#fbf0dc"], letters: "a.png", suggested: true as const }
@@ -520,12 +520,13 @@ describe("what is watched", () => {
     expect(read(html)).toContain("How should it look?");
     expect(read(html)).toContain("Dark, and then light. Suggested");
     expect(read(html)).toContain("Pick one first");
-    expect(html).toContain('aria-label="Play both"');
-    expect(html.match(/look-colours/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Play both videos"');
+    expect(read(html)).toContain("Mix them");
+    expect(html).not.toContain("mix-colours");
     expect(read(html)).not.toMatch(trade);
     const plain = page("plan.looks", watched("looks", { say: "Two.", answers, alsoMoment: true }));
     expect(read(plain)).toContain("Your pick settles two things: the look, and the big moment.");
-    expect(plain).not.toMatch(/look-told|Suggested/);
+    expect(read(plain)).not.toContain("Suggested");
   });
 
   test("what the Director doubts stands under each look, and not over all of them", () => {

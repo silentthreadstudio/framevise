@@ -47,7 +47,7 @@ module.exports = async ({ app, win }) => {
   const opened = (film, step) =>
     go(
       `${film}.${step}`,
-      `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector('.track-play:not(:disabled)')`,
+      `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector('.track-play:not(:disabled), .style-play:not(:disabled)')`,
     );
   /** What `framevise wait` says to the Director, without the line that names the next command. */
   const heard = async (film) => {
@@ -108,31 +108,28 @@ module.exports = async ({ app, win }) => {
     await opened("look-tall", "looks");
     await expect("document.querySelector('.bar-yes').disabled", "no yes before a pick");
     await both("look-tall");
-    // A press on the second one takes it, and all go on playing.
+    // A press on a picture stops them all and takes none; he chooses by its button or number.
     await key(" ", " ");
     await until(
-      "[...document.querySelectorAll('.watch video')].every((v) => v.currentTime > 0.5)",
+      "[...document.querySelectorAll('.watch .frame video')].every((v) => v.currentTime > 0.5)",
       "all play",
     );
-    await press(".looks .frame", { nth: 1, at: [0.5, 0.3] });
-    await until("document.querySelectorAll('.looks > li')[1].matches('[data-picked]')", "picked");
-    await expect(
-      "[...document.querySelectorAll('.watch video')].every((v) => !v.paused)",
-      "they go on",
+    await press(".style-video .frame", { nth: 1, at: [0.5, 0.3] });
+    await until(
+      "[...document.querySelectorAll('.watch .frame video')].every((v) => v.paused)",
+      "all stopped",
     );
-    await key(" ", " ");
+    await expect("!document.querySelector('[data-picked]')", "a press on a video picks none");
+    await press(".style-row .choose", { nth: 1 });
+    await until("document.querySelectorAll('.style-row')[1].matches('[data-picked]')", "picked");
     await both("look-tall-picked");
-    await press(".look-large", { nth: 1 });
-    await until("document.querySelector('.looks[data-large]')", "one large");
-    await pause(300);
-    await both("look-tall-large");
-    await press(".look-keys button", { nth: 1 });
-    await expect(
-      "document.querySelector('[data-picked]').dataset.answer === 'grey'",
-      "what is large is what a yes takes",
-    );
-    await key("Escape");
+    await press(".mix-open");
+    await press('[data-mix="movement"][data-of="warm"]');
+    await until("document.querySelector('.bar-yes').textContent.includes('movement')", "mixed");
+    await both("look-tall-mix");
+    // Of the one he chose now it is no mix.
     await key("1", "1");
+    await until("document.querySelector('.bar-yes').textContent === 'Yes, this one'", "no mix");
     await send("yes");
     same(
       await heard("look-tall"),
@@ -144,10 +141,6 @@ module.exports = async ({ app, win }) => {
     await opened("look-wide", "looks");
     await key("2", "2");
     await both("look-wide");
-    await press(".look-large", { nth: 1 });
-    await pause(300);
-    await both("look-wide-large");
-    // Without colours and letters their places are not there.
     await make("tall");
     await opened("tall", "looks");
     await both("look-plain");

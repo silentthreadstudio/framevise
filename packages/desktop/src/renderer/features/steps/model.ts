@@ -20,6 +20,7 @@ import {
 import { safeAddress } from "../../shared/review/Markdown.tsx";
 import { count } from "../../shared/review/model.ts";
 import { clock, moment } from "../../shared/words.ts";
+import { mixWords } from "./mix.ts";
 
 /** The step of a new film that a gate id names; none for a film of the older steps. */
 export function stepOf(gateId: string): StepId | undefined {
@@ -213,6 +214,9 @@ export const wrote = (draft: Draft) => along(draft).notes > 0;
 export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
   if (step === "cut") return "Yes, it is done";
   const { notes, words } = along(draft);
+  // What he mixed is said, also where notes go along.
+  const mixed = step === "looks" && mixWords(sheet.answers ?? [], draft.pick, draft.mix);
+  if (mixed) return `Yes, ${mixed}`;
   if (notes > 0) return "Yes, with my notes";
   if (words) return `Yes, with ${words}`;
   if (step === "explore") return "Yes, plan the film";

@@ -58,10 +58,16 @@ export async function send({
   }
   const offered = detail.gates.find((g) => g.gate.gate_id === gateId)?.options;
   const pick = offered?.some((o) => o.id === draft.pick) ? draft.pick : undefined;
+  // Only what comes from another than the one he picked is said, and only of those that are offered.
+  const taken = Object.entries(draft.mix ?? {}).filter(
+    ([, id]) => id !== pick && offered?.some((o) => o.id === id),
+  );
+  const mix = taken.length > 0 ? Object.fromEntries(taken) : undefined;
   await client.decide(gateId, {
     verdict,
     ...(words ? { note: words } : {}),
     ...(pick ? { pick } : {}),
+    ...(pick && mix ? { mix } : {}),
     ...(changes.length > 0 ? { changes } : {}),
     ...(order ? { moments: order.put } : {}),
     ...(round === undefined ? {} : { round }),

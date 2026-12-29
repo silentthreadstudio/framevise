@@ -6,6 +6,7 @@
 import {
   type Box,
   type FormatId,
+  type LookMix,
   type MomentChange,
   type MomentPut,
   momentChanges,
@@ -90,6 +91,8 @@ export interface Draft {
   note: string;
   pick?: string;
   notes: DraftNote[];
+  /** Of Look: from which version each part comes, where not from the one he chose. */
+  mix?: LookMix;
   /** Of a new film's step: the notes that go with his answer. */
   marks?: Mark[];
   /** Of the film plan: its moments as he wants them, and those of the plan he saw. */

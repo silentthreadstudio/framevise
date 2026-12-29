@@ -1,0 +1,388 @@
+/*
+ * Look: each version is its video, and beside it its name, what it is and four of its pictures. His
+ * mix stands with the words at the left.
+ */
+.styles {
+  --clear: max(96px, var(--foot, 0px));
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 20px var(--clear);
+  overflow-y: auto;
+  background: var(--well);
+}
+
+.style-list,
+.style-frames {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.style-list {
+  display: grid;
+  gap: 20px;
+}
+
+.style-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(232px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.style-video {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--radius-card);
+  container-type: inline-size;
+}
+
+.style-video .frame {
+  width: 100%;
+  margin: 0;
+  border-radius: var(--radius-card);
+}
+
+.style-video .frame :is(.well, .picture) {
+  border-radius: var(--radius-card);
+}
+
+.style-row[data-picked] .style-video {
+  box-shadow: var(--ring-chosen);
+}
+
+/* Over the hand that marks a place, which takes all the rest of the picture. */
+.style-video button.style-play.round {
+  position: absolute;
+  z-index: 1;
+}
+
+.style-video button.style-play.round:not([data-large]) {
+  bottom: var(--space-3);
+  left: var(--space-3);
+}
+
+.style-length,
+.style-given {
+  position: absolute;
+  bottom: var(--space-3);
+  pointer-events: none;
+}
+
+.style-length {
+  left: var(--space-3);
+}
+
+.style-given {
+  right: var(--space-3);
+}
+
+.style-given .tag {
+  background: var(--on-picture);
+  color: var(--owner);
+}
+
+/* A small one has room for one of the two at its foot. */
+@container (max-width: 420px) {
+  .style-video .frame:has(.style-given) .style-length {
+    display: none;
+  }
+}
+
+.style-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.style-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 44px;
+}
+
+.style-head h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--type-heading);
+}
+
+.style-letter {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-small);
+  background: var(--key);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.style-row[data-picked] .style-head .style-letter {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.style-mark {
+  margin-top: var(--space-1);
+  color: var(--agent);
+  font-size: var(--type-label);
+}
+
+.style-line {
+  margin-top: var(--space-1);
+  line-height: 1.4;
+}
+
+.style-frames {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.style-frames button.style-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  aspect-ratio: var(--ratio);
+  border-radius: var(--radius-small);
+}
+
+.style-frame :is(video, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.style-frame > span {
+  position: absolute;
+  bottom: var(--space-1);
+  left: var(--space-1);
+  padding: 0 6px;
+  border-radius: var(--radius-small);
+  background: var(--on-picture);
+  color: var(--text);
+  font: var(--type-label) / 1.5 var(--mono);
+  white-space: nowrap;
+}
+
+.style-frame:hover:not(:disabled) {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+.style-frames button.style-frame:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Upright ones stand side by side, each over its words. */
+.style-list[data-tall] {
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+}
+
+.style-list[data-tall] .style-row {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+.style-list[data-tall] .style-video {
+  justify-self: center;
+  width: min(100%, calc(56vh * var(--ratio)));
+}
+
+.style-list[data-tall] .style-frames {
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+}
+
+/* His mix */
+
+.mix-ask {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.mix-ask p,
+.style-more {
+  color: var(--text-2);
+}
+
+.pane .mix-open {
+  min-height: 44px;
+  padding: 0 var(--space-4);
+}
+
+.style-more {
+  margin-top: var(--space-4);
+}
+
+.mix {
+  margin-top: var(--space-5);
+}
+
+.judge .mix h2 {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  font-size: var(--type-heading);
+}
+
+.mix-grid {
+  --cols: 104px repeat(var(--n), minmax(0, 1fr));
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: var(--space-3) 14px;
+  align-items: center;
+}
+
+.mix-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: end;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+}
+
+/* A name too long for beside its letter stands under it, whole. */
+.mix-head > :last-child {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+/* A fieldset takes no grid from its parent, so it has the same columns itself. */
+.mix-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--cols);
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mix-name {
+  display: grid;
+  line-height: 1.35;
+}
+
+.mix-name strong {
+  font-weight: var(--weight-strong);
+}
+
+.mix-name small {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.mix-row button.mix-one {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 72px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+
+.mix-one :is(img, video),
+.mix-colours {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.mix-colours > span {
+  flex: 1;
+}
+
+.mix-colours > span:first-child {
+  flex: 2;
+}
+
+.mix-row button.mix-one[aria-pressed="true"] {
+  box-shadow: var(--ring-chosen);
+}
+
+.mix-row button.mix-one:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 6px;
+}
+
+.mix-says {
+  display: grid;
+  gap: 2px;
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+}
+
+.mix-says strong {
+  font-weight: var(--weight-strong);
+}
+
+.mix-says span {
+  color: var(--text-2);
+}
+
+@media (max-width: 1200px) {
+  .styles {
+    padding: 16px 16px var(--clear);
+  }
+
+  .style-row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(232px, 1fr);
+    gap: 16px;
+  }
+
+  .mix-grid {
+    --cols: 88px repeat(var(--n), minmax(0, 1fr));
+    column-gap: 10px;
+  }
+
+  .mix-row {
+    gap: 10px;
+  }
+
+  .mix-row button.mix-one {
+    height: 56px;
+  }
+}
+
+@media (max-width: 760px) {
+  .styles {
+    order: -1;
+    height: 82vh;
+  }
+
+  .style-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.style-video :is(video, img) {
+  border-radius: var(--radius-card);
+}
