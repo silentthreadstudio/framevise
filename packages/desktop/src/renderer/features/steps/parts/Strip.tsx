@@ -22,6 +22,8 @@ export interface Part {
   /** Its name, and a few words under it, beside its picture: parts of this kind are not numbered. */
   name?: string | undefined;
   sub?: string | undefined;
+  /** The team is at it: its few words are in the agent's blue. */
+  tone?: "agent" | undefined;
   /** What stands for its picture: a clip that plays small. */
   node?: ReactNode;
   /** It is no part of the row that is counted and moved: it stands at the end, with its name. */
@@ -159,6 +161,8 @@ export function Strip(props: {
             className="bare strip-part"
             data-key={part.key}
             data-place={part.place === undefined ? undefined : ""}
+            data-tone={part.tone}
+            data-full={part.name}
             data-lit={lit === part.key ? "" : undefined}
             data-held={held?.key === part.key ? "" : undefined}
             aria-selected={own}

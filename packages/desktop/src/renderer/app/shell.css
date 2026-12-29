@@ -377,9 +377,10 @@
 }
 
 .film-name-icon {
-  position: relative;
-  display: grid;
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
 }
 
 .film-name-icon .icon {
@@ -387,15 +388,14 @@
   height: 16px;
 }
 
-/* How many other films wait for him. */
+/* How many other films wait for him: beside the sign, with air before the film's name. */
 .film-name .count {
-  position: absolute;
-  top: -8px;
-  right: -10px;
   width: auto;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 3px;
+  min-width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  padding: 0 5px;
+  font-size: var(--type-label);
 }
 
 .film-name-words {

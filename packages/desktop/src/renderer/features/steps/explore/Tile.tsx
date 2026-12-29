@@ -119,6 +119,7 @@ export function Tile(props: TileProps) {
       data-thing={id}
       data-said={mark === "like" || mark === "no" ? mark : undefined}
       data-selected={selected ? "" : undefined}
+      data-full={name}
     >
       <div className="tile-face">
         <button
@@ -162,7 +163,7 @@ export function Tile(props: TileProps) {
               </span>
             )}
       </div>
-      <p className="tile-name" dir="auto" title={name} aria-hidden={fact ? undefined : true}>
+      <p className="tile-name" dir="auto" aria-hidden={fact ? undefined : true}>
         {name}
       </p>
     </li>

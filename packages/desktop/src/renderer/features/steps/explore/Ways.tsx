@@ -36,11 +36,22 @@ export function Ways(props: {
 }) {
   const { answers, at, things, files, source, heading } = props;
   const [told, setTold] = useState(false);
+  /** The picture's own shape, once it is here: what was measured of it can be missing. */
+  const [own, setOwn] = useState<{ of: string; ratio: number }>();
   const one = answers[at] as SheetAnswer;
   const { id, title, line, file, suggested, weak } = one;
   const media = files.media.find(({ path }) => path === file);
   const there = media !== undefined;
   const url = there ? source.client.mediaUrl(source.film, media.path, source.revision) : undefined;
+  const measured = media?.w && media.h ? media.w / media.h : undefined;
+  const ratio = own && own.of === url ? own.ratio : measured;
+  const shaped = (of: Element) => {
+    const w =
+      of instanceof HTMLVideoElement ? of.videoWidth : (of as HTMLImageElement).naturalWidth;
+    const h =
+      of instanceof HTMLVideoElement ? of.videoHeight : (of as HTMLImageElement).naturalHeight;
+    if (url && w && h) setOwn({ of: url, ratio: w / h });
+  };
   const found = media === undefined ? undefined : fileOf(files, media.path);
   const from = (one.from ?? []).flatMap(
     (id) => things.find((thing) => thing.id === id && !thing.gone) ?? [],
@@ -52,9 +63,9 @@ export function Ways(props: {
         <div
           className="way-see"
           key={id}
-          style={
-            media?.w && media.h ? ({ "--ratio": media.w / media.h } as CSSProperties) : undefined
-          }
+          style={ratio ? ({ "--ratio": ratio } as CSSProperties) : undefined}
+          onLoadCapture={({ target }) => shaped(target as Element)}
+          onLoadedMetadataCapture={({ target }) => shaped(target as Element)}
         >
           {url && found ? (
             found.kind === "image" ? (

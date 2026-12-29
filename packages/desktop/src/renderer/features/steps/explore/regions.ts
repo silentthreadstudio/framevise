@@ -37,10 +37,13 @@ const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu)
  * alone. Undefined where none of these tells it.
  */
 export function questionFor(
-  { from, task, brings }: Pick<RoomHelper, "from" | "task" | "brings">,
+  { from, task, brings, question }: Pick<RoomHelper, "from" | "task" | "brings" | "question">,
   questions: readonly RoomQuestion[],
   things: readonly Thing[],
 ): string | undefined {
+  // What its brief says wins over anything read from its words.
+  const own = questions.find((one) => one.question === question);
+  if (own) return own.question;
   const because = questions.find(({ finds }) => from !== undefined && finds.includes(from));
   if (because) return because.question;
   const said = new Set(wordsOf(task));

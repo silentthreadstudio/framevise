@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 import type { Draft, Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
-import { Icon } from "../../../shared/ui/index.ts";
+import { FullName, Icon } from "../../../shared/ui/index.ts";
 import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
 import { type Files, fileOf } from "../files.ts";
 import { useLookedBack } from "../LookedBack.tsx";
@@ -391,18 +391,21 @@ export function Explore(props: ExploreProps) {
           node: <Mosaic things={things.filter(isThere)} source={source} />,
         },
         ...places.map((one): Part => {
-          const sub = one.liked
+          const count = one.liked
             ? `${one.liked} liked`
             : one.found
               ? `${one.found} found`
               : working
                 ? "Looking"
                 : "Nothing";
+          const theirs = helpers.filter(({ question }) => question === one.question).length;
+          const sub = theirs ? (one.found ? `At work, ${count}` : "At work") : count;
           return {
             key: one.key,
             label: `${one.question} ${sub}`,
             name: one.question,
             sub,
+            ...(theirs ? { tone: "agent" as const } : {}),
             node: <Thumb thing={faceOf(one.finds)} source={source} />,
           };
         }),
@@ -468,6 +471,7 @@ export function Explore(props: ExploreProps) {
 
   return (
     <>
+      <FullName />
       <div ref={main} className="explore-page" data-place={thing ? "opened" : way ? "ways" : place}>
         <div ref={stage} className="explore-stage">
           {page}

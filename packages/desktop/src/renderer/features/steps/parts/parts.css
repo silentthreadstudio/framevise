@@ -746,3 +746,7 @@
     display: none;
   }
 }
+
+.strip-part[data-tone="agent"] small {
+  color: var(--agent);
+}

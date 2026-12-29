@@ -21,12 +21,24 @@ function groundFor(finds: readonly Thing[], source: Source): Picture | undefined
   return undefined;
 }
 
-/** Who is at work. Which question each one is on is not told, so none is said to be on this one. */
-export function AtWork({ helpers }: { helpers: readonly RoomHelper[] }) {
+/**
+ * Who is at work on `question`: those whose brief says it. Those whose brief says none stand on every
+ * question, and none of them is said to be on this one.
+ */
+export function AtWork({
+  helpers: all,
+  question,
+}: {
+  helpers: readonly RoomHelper[];
+  question?: string | undefined;
+}) {
+  const own = all.filter((one) => question !== undefined && one.question === question);
+  const helpers = own.length > 0 ? own : all.filter((one) => one.question === undefined);
   if (helpers.length === 0) return null;
+  const where = own.length > 0 ? " on this question" : " now";
   return (
     <section className="ask-work" aria-label="The team at work">
-      <h2>{helpers.length === 1 ? "At work now" : `${helpers.length} at work now`}</h2>
+      <h2>{helpers.length === 1 ? `At work${where}` : `${helpers.length} at work${where}`}</h2>
       <ul>
         {helpers.slice(0, 3).map((one) => (
           <li key={`${one.agent} ${one.since}`} dir="auto">
@@ -137,7 +149,7 @@ export function Question(props: {
       {working && props.away && (
         <p className="see-quiet">Nobody works on it now. Go on in the chat.</p>
       )}
-      {working && !props.away && <AtWork helpers={props.helpers} />}
+      {working && !props.away && <AtWork helpers={props.helpers} question={question} />}
       {props.children}
     </Page>
   );

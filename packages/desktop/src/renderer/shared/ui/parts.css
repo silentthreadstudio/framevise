@@ -311,3 +311,20 @@ button.like-no-key[data-says="no"][aria-pressed="true"]:not(:disabled) {
   background: var(--text);
   color: var(--deck);
 }
+
+/* A cut name, read in full over what it names. */
+.full-name {
+  position: fixed;
+  z-index: 20;
+  width: max-content;
+  padding: 8px 12px;
+  border-radius: var(--radius-key);
+  background: var(--on-dock-raise);
+  box-shadow:
+    0 0 0 1px var(--on-dock-lit),
+    0 12px 32px var(--shade-held);
+  color: var(--on-dock);
+  font-weight: var(--weight-strong);
+  line-height: 1.35;
+  pointer-events: none;
+}
