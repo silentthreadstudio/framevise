@@ -284,6 +284,7 @@ export function placeOf(at: NoteAt, sheet: Sheet, rows: readonly string[][]): st
   if (at.ask) return "The question";
   if (at.row !== undefined && sheet.rows) return sheet.rows[at.row - 1]?.name;
   if (at.moment !== undefined) return sheet.moments?.[at.moment - 1]?.title;
+  if (at.picture !== undefined) return sheet.pictures?.[at.picture - 1]?.title;
   if (at.answer) return sheet.answers?.find(({ id }) => id === at.answer)?.title;
   if (at.row === undefined) return undefined;
   const [when, name] = rows[at.row - 1] ?? [];

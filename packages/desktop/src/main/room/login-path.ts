@@ -5,6 +5,7 @@
  * away, nothing of its environment is kept or written down, and one that hangs is killed.
  */
 import { spawn } from "node:child_process";
+import type { EventEmitter } from "node:events";
 import { delimiter, isAbsolute } from "node:path";
 
 /** A profile that takes longer is not waited for: the usual folders are searched instead. */
@@ -49,8 +50,10 @@ export function loginShellPath(
       out = (out + text).slice(-OUTPUT_MAX);
       if (read(out) !== undefined) end();
     });
-    child.on("error", end);
-    child.on("close", end);
+    // With two @types/node versions installed, a child process loses its events.
+    const events = child as unknown as EventEmitter;
+    events.on("error", end);
+    events.on("close", end);
   });
 }
 

@@ -67,6 +67,7 @@ export const isWhole = ({ at, time, region, fresh }: About) =>
   fresh === undefined &&
   !at.answer &&
   !at.row &&
+  !at.picture &&
   !at.moment &&
   !at.ask &&
   !at.file &&

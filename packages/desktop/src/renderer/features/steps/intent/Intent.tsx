@@ -63,9 +63,16 @@ export function Intent(props: PageProps) {
     items.find(({ key }) => key === (looked ?? pick)) ??
     (ways ? items.find(({ sub }) => sub === "Suggested") : undefined) ??
     items[0];
-  // He just starts to write: on the way he picked, when there are ways.
+  /** Which of the film's sketches is large, from 1: a note is on it, and the bar names it. */
+  const sketch =
+    !ways && pictures.length > 0 && large ? items.indexOf(large) + 1 : 0;
+  // He just starts to write: on the way he picked, or on the sketch that is chosen.
   pen.chosen.current = () =>
-    ways && picked ? { at: { step, answer: picked.id }, on: picked.title } : undefined;
+    ways && picked
+      ? { at: { step, answer: picked.id }, on: picked.title }
+      : sketch && large
+        ? { at: { step, picture: sketch }, on: large.title }
+        : undefined;
   const choose = (key: string) => {
     setLooked(key);
     if (ways) update?.((d) => ({ ...d, pick: key }));
@@ -99,19 +106,21 @@ export function Intent(props: PageProps) {
     <Ask {...{ step, sheet, answers, draft, update, pen }} picked={decision?.pick} still={false} />
   );
 
-  // What his words are about: a sketch cannot be written on alone, so it is never named as one.
+  // What his words are about.
   const writing =
     draft.writing && (draft.writing.text.trim() || bar?.open) ? draft.writing : undefined;
   const about = writing
     ? writing.at.ask
       ? "The question"
-      : writing.at.row
-        ? (rows[writing.at.row - 1]?.name ?? "The film")
-        : writing.at.answer
-          ? parted(answers.find(({ id }) => id === writing.at.answer)?.title ?? "The film")[0]
-          : writing.time === undefined
-            ? "The film"
-            : clock(writing.time)
+      : writing.at.picture
+        ? (pictures[writing.at.picture - 1]?.title ?? "The film")
+        : writing.at.row
+          ? (rows[writing.at.row - 1]?.name ?? "The film")
+          : writing.at.answer
+            ? parted(answers.find(({ id }) => id === writing.at.answer)?.title ?? "The film")[0]
+            : writing.time === undefined
+              ? "The film"
+              : clock(writing.time)
     : undefined;
 
   return (
@@ -222,7 +231,8 @@ export function Intent(props: PageProps) {
             name: about ?? (ways && picked ? parted(picked.title)[0] : (large?.title ?? title)),
             ...(file && !moving ? { src: url(file) } : { icon: "picture" as const }),
             onWider:
-              writing && (writing.at.answer || writing.at.row || writing.at.ask)
+              writing &&
+              (writing.at.answer || writing.at.row || writing.at.ask || writing.at.picture)
                 ? () => widen(props.update, step)
                 : undefined,
           }}

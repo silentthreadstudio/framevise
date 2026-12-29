@@ -156,6 +156,7 @@ export function usePen(props: {
       at.turn === "answer" ||
       at.turn === "change" ||
       own?.at.find !== undefined ||
+      own?.at.picture !== undefined ||
       own?.at.moment !== undefined;
     const about = asked ? own : undefined;
     write(about ?? { at: { step: at.step } });
