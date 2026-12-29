@@ -22,7 +22,7 @@
 @import "../features/steps/watch/watch.css";
 @import "../features/steps/plan/plan.css";
 @import "../features/steps/last.css";
-@import "../features/steps/look.css";
+@import "../features/steps/look/look.css";
 @import "../features/steps/explore/table.css";
 @import "../features/steps/explore/zoom.css";
 @import "../features/steps/explore/thing.css";

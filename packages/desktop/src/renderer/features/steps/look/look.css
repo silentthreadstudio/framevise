@@ -1,0 +1,298 @@
+/* Look: one look large, its words and colours at the left, the others playing small in the strip. */
+.step[data-step="looks"] .page-words::before {
+  flex-basis: clamp(4px, 14vh - 64px, 62px);
+}
+
+.step[data-step="looks"] .see-card {
+  top: 20px;
+  --room: calc(100cqh - 44px);
+}
+
+.page .see-n b {
+  margin-left: 12px;
+  color: var(--text);
+}
+
+.look-colours {
+  display: flex;
+  flex: none;
+  width: 300px;
+  height: 34px;
+  margin-top: 26px;
+  overflow: hidden;
+  border-radius: 9px;
+}
+
+.look-colours > span {
+  flex: 1;
+}
+
+.page .look-frames {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page .look-frames button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.look-frames :is(img, video) {
+  width: 100%;
+  aspect-ratio: var(--ratio, 16 / 9);
+  border-radius: 7px;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.page .look-more {
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* The one key over the video: square, in its middle; while it plays it stands back. */
+.page .look-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  translate: -50% -50%;
+  border-radius: 14px;
+  background: var(--play-top);
+  color: var(--page-ink);
+  box-shadow: 0 8px 24px var(--shade-held);
+}
+
+.look-play .icon {
+  width: 30px;
+  height: 30px;
+}
+
+.look-play .icon path {
+  fill: currentcolor;
+}
+
+.page .look-play[data-playing] {
+  opacity: 0;
+}
+
+.page .see-card:hover .look-play[data-playing],
+.page .look-play[data-playing]:focus-visible {
+  opacity: 1;
+}
+
+/* For who has no pointer: it shows as the keyboard reaches it. */
+.page .area-key {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: var(--dock);
+  color: var(--play-top);
+  font-weight: var(--weight-strong);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.page .area-key:focus-visible {
+  opacity: 1;
+}
+
+.look-given {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: var(--owner);
+  color: var(--page-ink);
+  font-weight: var(--weight-strong);
+}
+
+/* A strip whose parts carry their names. */
+.parts-strip[data-named] {
+  gap: 36px;
+}
+
+.parts-strip[data-named] .strip-part {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 16px;
+  max-width: none;
+  text-align: left;
+  container-type: normal;
+}
+
+.parts-strip[data-named] .strip-part > :is(img, video, .strip-blank) {
+  flex: none;
+  width: min(156px, 88px * var(--ratio));
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.parts-strip[data-named] .strip-part > video {
+  aspect-ratio: var(--ratio);
+  opacity: 0.7;
+}
+
+.parts-strip[data-named] .strip-part[aria-selected="true"] > video {
+  opacity: 1;
+  box-shadow: var(--ring-part);
+}
+
+.strip-name {
+  display: grid;
+  white-space: nowrap;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 17px;
+  font-weight: var(--weight-strong);
+}
+
+.strip-name small {
+  font-size: var(--type-label);
+  font-weight: 400;
+}
+
+.strip-part[aria-selected="true"] .strip-name {
+  color: var(--text);
+}
+
+/* His mix, among the words */
+.mix {
+  width: 100%;
+}
+
+.mix h2 {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.mix-grid {
+  --cols: 92px repeat(var(--n), minmax(0, 1fr));
+  display: grid;
+  grid-template-columns: var(--cols);
+  gap: 10px;
+  align-items: center;
+}
+
+.mix-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: end;
+  gap: 2px 6px;
+  min-width: 0;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+/* A fieldset takes no grid from its parent, so it has the same columns itself. */
+.mix-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--cols);
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mix-name {
+  display: grid;
+  line-height: 1.3;
+}
+
+.mix-name small {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.page .mix-row button.mix-one {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--key);
+}
+
+.mix-one :is(img, video),
+.mix-colours {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.mix-colours > span {
+  flex: 1;
+}
+
+.page .mix-row button.mix-one[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px var(--text);
+}
+
+.mix-says {
+  display: grid;
+  gap: 2px;
+  margin: 16px 0 0;
+  font-size: var(--type-body);
+}
+
+.mix-says strong {
+  font-weight: var(--weight-strong);
+}
+
+.mix-says span {
+  color: var(--text-2);
+}
+
+@media (max-width: 1100px) {
+  .strip-name {
+    white-space: normal;
+  }
+
+  .look-colours {
+    width: 100%;
+  }
+
+  .parts-strip[data-named] {
+    gap: 20px;
+  }
+}
+
+@media (max-width: 620px) {
+  .parts-strip[data-named] .strip-part > :is(img, video, .strip-blank) {
+    width: 80px;
+  }
+
+  .strip-name {
+    font-size: var(--type-label);
+  }
+}

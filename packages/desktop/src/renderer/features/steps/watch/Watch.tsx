@@ -11,6 +11,7 @@ import { clock } from "../../../shared/words.ts";
 import { useHeading } from "../Around.tsx";
 import { Done } from "../Done.tsx";
 import { question } from "../model.ts";
+import { toggleArea } from "../page/area.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -121,26 +122,6 @@ export function Watch(props: PageProps) {
   const marks = pen.write && !decision && view !== "before" && !back;
   const point = (region: Box | undefined) =>
     update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d));
-  const area = () => {
-    if (writing?.region) return point(undefined);
-    if (!item) return;
-    clips.group.pause();
-    const { w = 1920, h = 1080 } = item.media ?? {};
-    const region = {
-      x: Math.round(w * 0.35),
-      y: Math.round(h * 0.35),
-      w: Math.round(w * 0.3),
-      h: Math.round(h * 0.3),
-    };
-    const about = clips.about(item, region);
-    // Words that are there already are now about this place.
-    if (writing?.text.trim()) {
-      update((d) =>
-        d.writing ? { ...d, writing: { ...about, key: d.writing.key, text: d.writing.text } } : d,
-      );
-    } else pen.write?.(about);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
-  };
   const actions: Action[] =
     marks && item
       ? [
@@ -149,7 +130,7 @@ export function Watch(props: PageProps) {
             icon: "place",
             label: "Mark an area",
             pressed: Boolean(writing?.region),
-            onPress: area,
+            onPress: () => toggleArea({ clips, item, draft, update, pen }),
           },
         ]
       : [];

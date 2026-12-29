@@ -517,11 +517,11 @@ describe("what is watched", () => {
         : one,
     );
     const html = page("plan.looks", watched("looks", { say: "Two.", answers: told }));
-    expect(read(html)).toContain("How should it look?");
-    expect(read(html)).toContain("Dark, and then light. Suggested");
-    expect(read(html)).toContain("Pick one first");
+    expect(read(html)).toContain("Look A of two Suggested At once Dark, and then light.");
+    expect(read(html)).toContain("Yes, A");
+    expect(read(html)).toContain("Mix A and B");
     expect(html).toContain('aria-label="Play both videos"');
-    expect(read(html)).toContain("Mix them");
+    expect(html).toContain('aria-label="B, Like a sunrise.');
     expect(html).not.toContain("mix-colours");
     expect(read(html)).not.toMatch(trade);
     const plain = page("plan.looks", watched("looks", { say: "Two.", answers, alsoMoment: true }));
@@ -529,13 +529,12 @@ describe("what is watched", () => {
     expect(read(plain)).not.toContain("Suggested");
   });
 
-  test("what the Director doubts stands under each look, and not over all of them", () => {
+  test("what the Director doubts is said of the look that is large", () => {
     const doubts = ["It may look cheap.", "The end blurs."];
     const doubted = answers.map((one, i) => ({ ...one, weak: doubts[i] }));
     const html = read(page("plan.looks", watched("looks", { say: "Two.", answers: doubted })));
-    expect(html).toContain("Dark, and then light. Not sure: It may look cheap.");
-    expect(html).toContain("We see it coming. Not sure: The end blurs.");
-    expect(html).not.toContain("The Director is not sure");
+    expect(html).toContain("Not sure yet: It may look cheap.");
+    expect(html).not.toContain("The end blurs.");
   });
 
   test("before there is a look he sees the big moment of his plan", () => {

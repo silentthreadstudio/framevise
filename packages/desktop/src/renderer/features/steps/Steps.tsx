@@ -25,8 +25,8 @@ import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./Intent.tsx";
-import { Look } from "./Look.tsx";
 import { BackBar, LookedBack, LookedBackSlot, useLookedBack } from "./LookedBack.tsx";
+import { Look } from "./look/Look.tsx";
 import {
   answered,
   askedFor,
@@ -158,8 +158,8 @@ export function StepView(props: StepViewProps) {
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
-  const Judged = { looks: Look }[step as string];
-  const watched = step === "moment" || step === "cut";
+  /** Look, the big moment and the film: something to watch and judge. */
+  const watched = step === "looks" || step === "moment" || step === "cut";
   const open = detail.stage === step;
   /** The film is not yet shown, or was sent back. */
   const making = step === "cut" && open && (!sheet || row?.gate.status === "decided");
@@ -178,9 +178,7 @@ export function StepView(props: StepViewProps) {
   const plan =
     step === "plan" &&
     (coming || sheet?.moments !== undefined || (open && (!here || detail.draft !== undefined)));
-  const two =
-    table ||
-    (step === "intent" ? (here ? sheet && isPaned(sheet) : open) : Boolean(Judged && sheet));
+  const two = table || (step === "intent" && (here ? sheet && isPaned(sheet) : open));
   /** The page, the strip and the one bar: what a step shows once it has its new form. */
   const form = plan || making || coming || (watched && here && sheet);
   const all = useMemo(() => (table ? thingsOf(detail) : []), [table, detail]);
@@ -234,6 +232,8 @@ export function StepView(props: StepViewProps) {
         />
       ) : making ? (
         <BeingMade {...paged} />
+      ) : full && step === "looks" ? (
+        <Look key={here.submission?.shown?.round} {...full} />
       ) : full ? (
         <Watch key={here.submission?.shown?.round} {...full} />
       ) : (
@@ -259,13 +259,7 @@ export function StepView(props: StepViewProps) {
           onAside={setAside}
         />
       ) : two ? (
-        here && Judged ? (
-          <Judged
-            key={here.submission?.shown?.round}
-            {...props}
-            {...{ detail, row: here, draft, update, pen }}
-          />
-        ) : here ? (
+        here ? (
           <Intent {...props} detail={detail} row={here} draft={draft} update={update} pen={pen} />
         ) : (
           <Making {...props} detail={detail} />

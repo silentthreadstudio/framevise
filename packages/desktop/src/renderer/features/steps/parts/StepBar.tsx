@@ -188,7 +188,7 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
             : owed > 0 && (yes || turn === "team" || turn === "change")
               ? {
                   label: sending ? "Sending" : turn === "team" ? sendWords(draft) : changes,
-                  onPress: turn === "team" ? bar.tell : () => bar.answer("changes", props.pick),
+                  onPress: turn === "team" ? bar.tell : () => bar.answer("changes"),
                   tone: "go",
                   disabled: off,
                   className: "bar-change",
@@ -210,7 +210,7 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
   const later =
     owed > 0 && yes && step !== "cut"
       ? {
-          label: "Go on, change it later",
+          label: props.yes ? `${props.yes}, and change it later` : "Go on, change it later",
           disabled: off || lacks !== undefined,
           onPress: () => bar.answer("approve", props.pick),
         }

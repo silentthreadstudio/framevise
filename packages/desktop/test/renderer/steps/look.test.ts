@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomDecideRequest, RoomFilmResponse, SheetAnswer } from "@framevise/spec";
-import { secondsOf } from "../../../src/renderer/features/steps/Look.tsx";
+import { secondsOf } from "../../../src/renderer/features/steps/look/frames.tsx";
 import { goesInto, mixSays, mixWords } from "../../../src/renderer/features/steps/mix.ts";
 import { pickOf, yesWords } from "../../../src/renderer/features/steps/model.ts";
 import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
