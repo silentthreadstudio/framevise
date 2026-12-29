@@ -78,6 +78,8 @@ export function Look(props: PageProps) {
   const ratio = ratioOf(shown);
   const writing = draft.writing;
   const second = writing?.text.trim() || writing?.region ? writing.time : undefined;
+  /** His words are open or half written: the bar says what they are about, and may widen it. */
+  const about = writing && (writing.text.trim() || bar?.open) ? writing : undefined;
 
   const read = (text: string): Doing | undefined => {
     if (!several || !onPick || !answer) return undefined;
@@ -311,12 +313,12 @@ export function Look(props: PageProps) {
           online={props.online}
           selected={{
             name:
-              several && writing?.text.trim() && !writing.at.answer
+              several && about && !about.at.answer
                 ? "All of them"
                 : `${letter}, ${name}${second === undefined ? "" : `, ${second.toFixed(1)} s`}`,
             picture: <Small clips={clips} path={shown?.path} />,
             onWider:
-              several && writing?.text.trim() && writing.at.answer
+              several && about?.at.answer
                 ? () => widen(update, step)
                 : undefined,
           }}

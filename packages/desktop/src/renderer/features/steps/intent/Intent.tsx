@@ -94,7 +94,8 @@ export function Intent(props: PageProps) {
   const line = ways ? answers.find(({ id }) => id === large?.key)?.line : undefined;
 
   // What his words are about: a sketch cannot be written on alone, so it is never named as one.
-  const writing = draft.writing?.text.trim() ? draft.writing : undefined;
+  const writing =
+    draft.writing && (draft.writing.text.trim() || bar?.open) ? draft.writing : undefined;
   const about = writing
     ? writing.at.ask
       ? "The question"

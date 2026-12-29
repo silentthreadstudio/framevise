@@ -56,7 +56,11 @@ module.exports = async ({ app, win }) => {
     return stdout.trim().split("\n").slice(0, -1);
   };
   const send = async (button) => {
-    await press(`.bar-${button}`);
+    // With notes that wait, a yes all the same is at the foot of their list.
+    if (button === "yes" && (await js("Boolean(document.querySelector('.bar-waiting'))"))) {
+      await press(".bar-waiting");
+      await press(".waits-later");
+    } else await press(`.bar-${button}`);
     await until("document.querySelector('#said')", "the answer sent");
   };
 
@@ -71,11 +75,12 @@ module.exports = async ({ app, win }) => {
   await until(writing, "the bar on his pick");
   await type("The lit window should be in every reading, “always”.");
   await key("Enter");
+  await key("Escape");
   await key("2", "2");
   await press(".bar-write");
-  await press("button.bar-on");
   await type("The dough, and the baker has the last word.");
-  await key("Escape");
+  await press("button.bar-sel");
+  await key("Enter");
   await send("yes");
   same(
     await heard("words"),
@@ -110,8 +115,9 @@ module.exports = async ({ app, win }) => {
   await until("document.activeElement.matches('.bar-text')", "a note beside the place");
   await type("More flour in this light.");
   await key("Enter");
-  await expect("!document.querySelector('.track-play')", "no player for pictures");
+  await expect("!document.querySelector('.look-play')", "no player for pictures");
   // A place is no pick: he takes one by its number.
+  await key("Escape");
   await key("1", "1");
   await send("yes");
   same(
