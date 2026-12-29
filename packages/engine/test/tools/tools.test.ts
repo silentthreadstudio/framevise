@@ -104,6 +104,12 @@ test("what is there is told with its version, and looked at once until asked aga
     const films = await of(tools, "film-tools");
     assert.deepEqual([films.state, films.why, films.parts?.length], ["missing", undefined, 6]);
     assert.match(String(films.blocked), /^Node .* is not on this computer/);
+    const [uv, node] = [await of(tools, "uv"), await of(tools, "node")];
+    assert.deepEqual(
+      [uv.onlyWhenMissing, uv.state, uv.install?.runs],
+      [true, "missing", "brew install uv"],
+    );
+    assert.deepEqual([node.need, node.command], ["needed", "brew install node"]);
     const blender = await of(tools, "blender");
     assert.deepEqual(
       [blender.state, blender.install?.runs],
@@ -213,6 +219,8 @@ test("only copied commands where there is no button: Linux, and a voice on an In
     async (tools) => {
       const ffmpeg = await of(tools, "ffmpeg");
       assert.deepEqual([ffmpeg.command, ffmpeg.install], ["sudo apt install ffmpeg", undefined]);
+      const uv = await of(tools, "uv");
+      assert.deepEqual([uv.command?.startsWith("curl "), uv.install], [true, undefined]);
       const blender = await of(tools, "blender");
       assert.equal(blender.where, "framevise does not run it yet.");
     },
@@ -304,7 +312,7 @@ test("only the app's own window presses install; agents have no route, and pages
     assert.equal(await post("tools/ffmpeg/install", base), 403);
     assert.equal(await post("tools/ffmpeg/install", app, '{"command":"rm"}'), 422);
     assert.equal(pc.ran.length, 0);
-    assert.equal((await client.tools({})).tools.length, 4);
+    assert.equal((await client.tools({})).tools.length, 6);
     assert.ok(!pc.ran.some((argv) => argv[0] === "brew"));
     assert.equal(await post("tools/ffmpeg/install", app), 200);
     assert.equal((await client.tools({})).tools[0]?.state, "installing");

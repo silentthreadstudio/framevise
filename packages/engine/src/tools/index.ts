@@ -187,6 +187,7 @@ export function createTools(options: ToolsOptions): Tools {
     const steps = system && toolSteps(system, folders);
     const [program = ""] = steps?.[0] ?? [];
     const can = system?.button && !job && now.state !== "ready";
+    const command = system?.copy ?? (steps && commandLine(steps));
     const blocked = can && !locate(program) ? noInstaller(program) : undefined;
     const why = job ? undefined : (ended?.why ?? now.why);
     return {
@@ -194,7 +195,8 @@ export function createTools(options: ToolsOptions): Tools {
       ...{ licence: entry.licence, site: entry.site },
       ...(entry.parts ? { parts: [...entry.parts] } : {}),
       ...(system?.size ? { size: system.size } : {}),
-      ...(steps ? { command: commandLine(steps) } : {}),
+      ...(command ? { command } : {}),
+      ...(entry.onlyWhenMissing ? { onlyWhenMissing: true as const } : {}),
       ...(system?.where ? { where: system.where } : {}),
       state: job ? "installing" : ended?.failed ? "failed" : now.state,
       ...(!job && now.version ? { version: now.version } : {}),

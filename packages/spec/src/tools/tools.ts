@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 
-export const ToolId = z.enum(["ffmpeg", "film-tools", "voices", "blender"]);
+export const ToolId = z.enum(["ffmpeg", "film-tools", "voices", "blender", "uv", "node"]);
 export type ToolId = z.infer<typeof ToolId>;
 
 /** `needed` for every film, `voice` if the user wants one, `used` only if they use it. */
@@ -29,6 +29,8 @@ export interface ToolSystem {
    * the folder of framevise's audio tools, `{libraries}` for the one that keeps the film libraries.
    */
   steps: readonly (readonly string[])[];
+  /** A command to copy that needs a shell, and so is never run: in place of `steps`. */
+  copy?: string;
   /** framevise may run it on a press. Absent: it is only copied. */
   button?: true;
   /** Where the user runs the copied command, when that matters. */
@@ -71,6 +73,8 @@ export interface ToolEntry {
   linux?: ToolSystem;
   /** A folder of framevise's own that is emptied before an install, so none is left half done. */
   fresh?: string;
+  /** Shown only while it is not ready: what everybody who got this far has as a rule. */
+  onlyWhenMissing?: true;
   detect: ToolDetect;
 }
 
@@ -89,6 +93,8 @@ export const Tool = z.strictObject({
   licence: z.string().min(1),
   site: z.url(),
   size: z.string().optional(),
+  /** The screen shows it only while its state is not `ready`. */
+  onlyWhenMissing: z.literal(true).optional(),
   parts: z.array(ToolPart).optional(),
   /** The command to copy; absent where none is known for this system. */
   command: z.string().optional(),
