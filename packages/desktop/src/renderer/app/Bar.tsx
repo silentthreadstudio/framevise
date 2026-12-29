@@ -20,7 +20,6 @@ export function Bar({
   films,
   gateId,
   detail,
-  url,
   onFilms,
   onOpen,
 }: {
@@ -30,8 +29,6 @@ export function Bar({
   gateId: string | null;
   /** The film on screen in full, where it goes the six steps. */
   detail?: RoomFilmResponse | undefined;
-  /** Where one of its files is loaded from. */
-  url?: ((path: string, round: number) => string | undefined) | undefined;
   onFilms: () => void;
   onOpen: (gateId: string) => void;
 }) {
@@ -49,7 +46,6 @@ export function Bar({
         here={gateId.slice(film.film.length + 1)}
         online={status === "online"}
         waiting={waiting - (film.gate ? 1 : 0)}
-        url={url ?? (() => undefined)}
         onFilms={onFilms}
         onOpen={onOpen}
       />

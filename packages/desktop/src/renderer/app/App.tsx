@@ -65,8 +65,6 @@ export function App({
     const timer = setInterval(again, LOOK_MS);
     return () => clearInterval(timer);
   }, [theirs, again]);
-  const client = state.status === "looking" ? undefined : state.client;
-  const epoch = state.status === "online" ? state.epoch : 0;
   const name = films?.find((f) => f.film === slug)?.title;
   useEffect(() => {
     document.title = titleOf(gateId, name);
@@ -95,7 +93,6 @@ export function App({
         films={films}
         gateId={gateId}
         detail={detail}
-        url={(path, round) => stepped && client?.mediaUrl(stepped, path, `${epoch}.${round}`)}
         onFilms={() => route.open(null)}
         onOpen={route.open}
       />

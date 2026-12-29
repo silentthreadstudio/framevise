@@ -129,7 +129,7 @@ describe("the bar", () => {
     const html = bar([film("kite", 3, { steps: true })], "kite.concept");
     const pressed = [...html.matchAll(/<button [^>]*title="([^"]+)"/g)].map(([, t]) => t);
     const there = GATES.slice(0, 4).map((id) => approvalName(id as string));
-    expect(pressed).toEqual(["The kite: all films", ...there]);
+    expect(pressed).toEqual([...there, "The kite: all films"]);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toContain('data-state="given" data-here=""');
   });

@@ -1,10 +1,10 @@
 /**
- * The top line of a film of the six steps: its name, which is the way to all films, the steps, each
- * finished one with a small picture of what he chose, and who works now.
+ * The top line of a film of the six steps: the steps as words, each finished one with a tick and
+ * pressed to look back at it, then quietly the film's name, which is the way to all films, and whose
+ * turn it is. It lies on the ground of the page under it.
  */
-import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec";
+import type { RoomFilmResponse, RoomFilmSummary } from "@framevise/spec";
 import { useEffect, useState } from "react";
-import { chosenIn, lateIn } from "../features/steps/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
 import { type Lines, whoLines } from "./who.ts";
 import { approvalName } from "./words.ts";
@@ -14,18 +14,17 @@ const COUNT_MS = 20_000;
 
 export function StepsBar(props: {
   film: RoomFilmSummary;
-  /** The film itself, once it is there: what he chose, and who is at work. */
+  /** The film itself, once it is there: who is at work. */
   detail: RoomFilmResponse | undefined;
   /** The step on screen. */
   here: string;
   online: boolean;
   /** How many other films wait for him. */
   waiting: number;
-  url(path: string, round: number): string | undefined;
   onFilms(): void;
   onOpen(gateId: string): void;
 }) {
-  const { film, detail, here, online, waiting, url, onFilms, onOpen } = props;
+  const { film, detail, here, online, waiting, onFilms, onOpen } = props;
   const { now, steps, done, of } = film.approvals;
   return (
     <header
@@ -34,37 +33,14 @@ export function StepsBar(props: {
       data-steps=""
       data-engine={online ? "online" : "looking"}
     >
-      <Button
-        variant="quiet"
-        className="film-name"
-        title={`${film.title}: all films`}
-        onClick={onFilms}
-      >
-        <span className="film-name-icon">
-          <Icon name="films" />
-          {waiting > 0 && <span className="count" aria-hidden="true" />}
-        </span>
-        <span className="film-name-words" dir="auto">
-          {film.title}
-        </span>
-        <span className="sr-only">
-          , all films{waiting > 0 && `, ${waiting} ${waiting === 1 ? "waits" : "wait"} for you`}
-        </span>
-      </Button>
       <ol className="steps-line" aria-label={`Steps, ${done} of ${of} done`}>
-        {steps.map(({ id, approved }, i) => {
+        {steps.map(({ id, approved }) => {
           const current = id === now;
           const state = current ? (film.gate ? "now" : "theirs") : approved ? "given" : "later";
           const name = approvalName(id);
           const inside = (
             <>
-              <span className="step-thumb" aria-hidden="true">
-                {approved ? (
-                  <Small of={detail && chosenIn(detail, id as StepId)} url={url} />
-                ) : (
-                  i + 1
-                )}
-              </span>
+              {approved && !current && <Icon name="done" />}
               <span className="step-name">{name}</span>
               <span className="sr-only">
                 {
@@ -98,31 +74,25 @@ export function StepsBar(props: {
           );
         })}
       </ol>
+      <Button
+        variant="quiet"
+        className="film-name"
+        title={`${film.title}: all films`}
+        onClick={onFilms}
+      >
+        <span className="film-name-icon">
+          <Icon name="films" />
+          {waiting > 0 && <span className="count" aria-hidden="true" />}
+        </span>
+        <span className="film-name-words" dir="auto">
+          {film.title}
+        </span>
+        <span className="sr-only">
+          , all films{waiting > 0 && `, ${waiting} ${waiting === 1 ? "waits" : "wait"} for you`}
+        </span>
+      </Button>
       <WhoWorks film={film} detail={detail} online={online} />
     </header>
-  );
-}
-
-/** A picture of what he chose; a tick where there is none to show. */
-function Small(props: {
-  of: ReturnType<typeof chosenIn>;
-  url(path: string, round: number): string | undefined;
-}) {
-  const { of } = props;
-  const [failed, setFailed] = useState<string>();
-  const src = of && props.url(of.path, of.round);
-  if (!src || failed === src) return <Icon name="done" />;
-  return of.media.seconds === undefined ? (
-    <img src={src} crossOrigin="anonymous" alt="" onError={() => setFailed(src)} />
-  ) : (
-    <video
-      src={`${src}#t=${lateIn(of.media.seconds)}`}
-      crossOrigin="anonymous"
-      muted
-      preload="metadata"
-      tabIndex={-1}
-      onError={() => setFailed(src)}
-    />
   );
 }
 
