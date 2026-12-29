@@ -216,20 +216,20 @@ button.side-key {
 }
 
 /* One question, and all that was found for it. */
-.region {
+.quest {
   position: absolute;
   border-radius: var(--radius-float);
   background: color-mix(in srgb, var(--panel) 55%, var(--deck));
 }
 
-.region > header {
+.quest > header {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
   padding: 14px 16px 0;
 }
 
-.region h2 {
+.quest h2 {
   display: -webkit-box;
   flex: 1;
   min-width: 0;
@@ -239,7 +239,7 @@ button.side-key {
   -webkit-box-orient: vertical;
 }
 
-.region button.region-more {
+.quest button.quest-more {
   flex: none;
   min-height: 26px;
   padding: 0;
@@ -247,12 +247,12 @@ button.side-key {
   line-height: 26px;
 }
 
-.region-more em {
+.quest-more em {
   color: var(--agent);
   font-style: normal;
 }
 
-.region-busy {
+.quest-busy {
   display: flex;
   flex: none;
   align-items: center;
@@ -263,7 +263,7 @@ button.side-key {
   line-height: 26px;
 }
 
-.region-said {
+.quest-said {
   display: -webkit-box;
   position: relative;
   margin: 2px 16px 0;
@@ -276,7 +276,7 @@ button.side-key {
   -webkit-line-clamp: 2;
 }
 
-.region-said::before {
+.quest-said::before {
   position: absolute;
   top: 6px;
   left: 0;
@@ -287,7 +287,7 @@ button.side-key {
   content: "";
 }
 
-.region-none {
+.quest-none {
   position: absolute;
   bottom: 16px;
   left: 16px;
@@ -295,7 +295,8 @@ button.side-key {
   font-size: var(--type-label);
 }
 
-.world .working {
+.working {
+  position: absolute;
   display: grid;
   place-items: center;
   border: 2px dashed var(--agent);

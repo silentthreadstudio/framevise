@@ -324,7 +324,7 @@ export function Explore(props: ExploreProps) {
                 </Button>
                 <Asks
                   regions={regions}
-                  head="Everything we found"
+                  all="Everything we found"
                   onRegion={(key) => {
                     onAside(round);
                     requestAnimationFrame(() => go(key));

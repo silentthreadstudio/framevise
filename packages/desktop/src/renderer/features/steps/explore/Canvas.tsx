@@ -185,7 +185,7 @@ export function Canvas(props: CanvasProps) {
   const show = (on: HTMLElement) => {
     const at = room.current;
     const id = on.closest<HTMLElement>("[data-thing]")?.dataset.thing;
-    const region = on.closest<HTMLElement>("[data-region]")?.dataset.region;
+    const region = on.closest<HTMLElement>("[data-quest]")?.dataset.quest;
     const own = layout.laid.find((one) => one.region.key === region);
     const box = (id === undefined ? undefined : layout.at.get(id)) ?? own;
     if (!at || !box) return;
@@ -239,8 +239,8 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
   const id = useId();
   return (
     <section
-      className="region"
-      data-region={key}
+      className="quest"
+      data-quest={key}
       data-list={list ? "" : undefined}
       style={{ left: x, top: y, width: w, height: h }}
       aria-labelledby={id}
@@ -250,7 +250,7 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
           {title}
         </h2>
         {(more > 0 || open) && (
-          <Button variant="quiet" className="region-more" onClick={() => onRegion(key)}>
+          <Button variant="quiet" className="quest-more" onClick={() => onRegion(key)}>
             {open ? "Fewer" : `${more} more`}
             {news > 0 && <em>, {news} new</em>}
             <span className="sr-only"> of {title}</span>
@@ -258,14 +258,14 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
         )}
         {/* Where there is no room for the next find, the head says who is at it. */}
         {helper && !next && (
-          <span className="region-busy">
+          <span className="quest-busy">
             <span className="side-dot" />
             At work
           </span>
         )}
       </header>
       {said && (
-        <p className="region-said" dir="auto" title={said}>
+        <p className="quest-said" dir="auto" title={said}>
           {said}
         </p>
       )}
@@ -288,7 +288,7 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
       {helper && next && (
         <Working helper={helper} box={{ ...next, x: next.x - x, y: next.y - y }} />
       )}
-      {things.length === 0 && !helper && <p className="region-none">Nothing yet</p>}
+      {things.length === 0 && !helper && <p className="quest-none">Nothing yet</p>}
     </section>
   );
 }

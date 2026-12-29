@@ -4,6 +4,15 @@
   overflow-y: auto;
 }
 
+/* The list of all that was found, under the words. */
+.explore > .pane .side-back {
+  margin-top: var(--space-5);
+}
+
+.explore > .pane section {
+  margin-top: var(--space-5);
+}
+
 .ways-films {
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 420px));
@@ -29,13 +38,13 @@
 }
 
 /* The picture keeps the film's own shape, and never pushes the choice out of sight. */
-.way .card-picture {
+.way-film .card-picture {
   aspect-ratio: var(--shape);
   max-height: max(160px, 100vh - 560px);
   width: 100%;
 }
 
-.way .card-picture > :is(img, video) {
+.way-film .card-picture > :is(img, video) {
   object-fit: contain;
 }
 
@@ -46,16 +55,16 @@
   color: var(--text-2);
 }
 
-.way .card-words {
+.way-film .card-words {
   gap: 6px;
   padding: 14px 16px 16px;
 }
 
-.way .card-words h3 {
+.way-film .card-words h3 {
   font-size: var(--type-heading);
 }
 
-.way .card-words p {
+.way-film .card-words p {
   color: var(--text);
   font-size: var(--type-body);
 }
@@ -80,7 +89,7 @@
   content: "";
 }
 
-.way .card-foot {
+.way-film .card-foot {
   padding: 0 16px 16px;
 }
 
@@ -211,15 +220,15 @@
     max-width: 160px;
   }
 
-  .way .card-words {
+  .way-film .card-words {
     padding: 10px 12px 12px;
   }
 
-  .way .card-words p {
+  .way-film .card-words p {
     font-size: var(--type-label);
   }
 
-  .way .card-foot {
+  .way-film .card-foot {
     padding: 0 12px 12px;
   }
 }
@@ -260,6 +269,15 @@
 
   .explore > .table-side.pane:not(.thing-page) {
     overflow-y: auto;
+  }
+
+  /* The list of all that was found, under the words. */
+  .explore > .pane .side-back {
+    margin-top: var(--space-5);
+  }
+
+  .explore > .pane section {
+    margin-top: var(--space-5);
   }
 
   .ways-films {

@@ -14,12 +14,12 @@ export function Asks(props: {
   regions: readonly Region[];
   fresh?: ReadonlySet<string>;
   onRegion(key: string): void;
-  /** What the whole list is called. */
-  head: string;
+  /** What all of it is called, where it is one list. */
+  all?: string;
 }) {
-  const { regions, fresh, onRegion, head } = props;
-  const asked = regions.filter(({ kind }) => !kind);
-  const rest = regions.filter(({ kind }) => kind);
+  const { regions, fresh, onRegion, all } = props;
+  const asked = all ? [] : regions.filter(({ kind }) => !kind);
+  const rest = all ? regions : regions.filter(({ kind }) => kind);
   const list = (title: string, some: readonly Region[]) =>
     some.length > 0 && (
       <section>
@@ -45,8 +45,8 @@ export function Asks(props: {
     );
   return (
     <>
-      {list(asked.length > 0 ? "The team asks" : head, asked)}
-      {list(asked.length > 0 ? "Also on the table" : head, rest)}
+      {list("The team asks", asked)}
+      {list(all ?? (asked.length > 0 ? "Also on the table" : "On the table"), rest)}
     </>
   );
 }
@@ -155,7 +155,7 @@ export function Side(props: {
       {working && !found && !work?.away && (
         <p className="side-soon">The first finds take a few minutes. They stay on this table.</p>
       )}
-      <Asks regions={regions} fresh={fresh} onRegion={onRegion} head="On the table" />
+      <Asks regions={regions} fresh={fresh} onRegion={onRegion} />
       {likes + noes > 0 && (
         <section>
           <h2 className="side-name">You so far</h2>

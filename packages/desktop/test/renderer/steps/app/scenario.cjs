@@ -53,7 +53,8 @@ module.exports = async ({ app, win }) => {
         const { top, bottom } = e.getBoundingClientRect();
         const bar = document.querySelector('.note-bar')?.getBoundingClientRect().top ?? innerHeight;
         // Where all of a row is pressed, the ring is around the row.
-        const bare = [undefined, '::after'].every((p) => getComputedStyle(e, p).outlineStyle === 'none');
+        const card = e.closest('.card');
+        const bare = [[e], [e, '::after'], ...(card ? [[card]] : [])].every(([one, p]) => getComputedStyle(one, p).outlineStyle === 'none');
         return bottom < 48 || top > bar || bare;
       })()`);
       if (hidden) throw new Error(`the keyboard is out of sight on "${at}"`);
@@ -318,17 +319,23 @@ module.exports = async ({ app, win }) => {
   await opened("looking", "explore");
   const place = "document.querySelector('.world').style.transform";
   const lay = await js(place);
+  const card = '[data-thing="window"] .card-open';
+  // Like and no stand under the picture of every find, without opening it.
   await expect(
-    "document.querySelectorAll('.grows path').length === 2",
-    "what grew from the window",
+    `[...document.querySelectorAll('.find:not([data-row])')].every((find) => {
+      const picture = find.querySelector('.card-picture').getBoundingClientRect();
+      const keys = find.querySelector('.like-no');
+      return !keys || keys.getBoundingClientRect().top >= picture.bottom;
+    })`,
+    "no key lies on a picture",
   );
-  await tabTo("thing-window");
+  await tabTo("One lit window");
   await key("Enter");
   await until("document.querySelector('.thing-page h1')?.textContent === 'One lit window'", "open");
   await shot("looking-opened-wide", WIDE, HIGH);
   same(await js(place), lay, "where the table lies under what is open");
   await key("Escape");
-  await until("document.activeElement.id === 'thing-window'", "back, with the keyboard on it");
+  await until(`document.activeElement.matches('${card}')`, "back, with the keyboard on it");
   same(await js(place), lay, "where the table lies");
   await key("Enter");
   await until("document.querySelector('.bar-like')", "open again");
@@ -342,7 +349,7 @@ module.exports = async ({ app, win }) => {
     await press(".side-key");
   }
   await until(
-    "document.querySelector('.side-groups [data-like] i')?.textContent === '1'",
+    "document.querySelector('.side-lines [data-mark=like] .line-end').textContent === '1'",
     "counted",
   );
   same(sent().at(-1).body.at, { step: "explore", find: "window", mark: "like" }, "the like");
@@ -363,13 +370,13 @@ module.exports = async ({ app, win }) => {
   await opened("ways-tall", "explore");
   await js("document.querySelector('.ways-room').scrollTo(0, 1e6)");
   const air = await js(
-    "document.querySelector('.note-bar').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.answer-weak')].map((one) => one.getBoundingClientRect().bottom))",
+    "document.querySelector('.note-bar').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.way-doubt')].map((one) => one.getBoundingClientRect().bottom))",
   );
   if (air < 24) throw new Error(`${air} px between the last doubt and the bar`);
   await opened("ways", "explore");
   await expect(`${yes}.disabled`, "no film is picked for him");
   await press(".side-back");
-  await until("document.querySelector('.world .thing')", "the table again");
+  await until("document.querySelector('.world .find')", "the table again");
   await expect(`!${yes}`, "no yes to what he does not see");
 
   // Intent in two: a row is changed in its place with the keyboard, and goes with the yes.

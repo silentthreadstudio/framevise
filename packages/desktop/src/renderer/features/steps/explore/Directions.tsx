@@ -48,7 +48,7 @@ export function Directions(props: {
             <li key={id} data-picked={mine ? "" : undefined}>
               {grown && <Grew {...props} from={from(one)} />}
               <Card
-                className="way"
+                className="way-film"
                 name={title}
                 chosen={mine}
                 picture={

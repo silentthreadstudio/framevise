@@ -177,14 +177,17 @@ function begin(region: Region, taken: readonly Box[], few: boolean): Box {
   const xs = new Set([EDGE, ...taken.map((one) => one.x + one.w + APART)]);
   const ys = new Set([EDGE, ...taken.map((one) => one.y + one.h + APART)]);
   let best: Box | undefined;
-  // Another width where that brings it higher.
+  // The other width only where that brings it higher by more than a row: else it folds its finds.
   for (const w of small && things.length > 0 ? [SMALL] : small ? [SMALL, LARGE] : [LARGE, SMALL]) {
     const h = wants(region, w, few);
     for (const y of ys) {
       for (const x of xs) {
         const box = { x, y, w, h };
         if (x + w > ACROSS - EDGE || taken.some((one) => over(box, one))) continue;
-        if (!best || y < best.y || (y === best.y && w === best.w && x < best.x)) best = box;
+        const better =
+          !best ||
+          (w === best.w ? y < best.y || (y === best.y && x < best.x) : y < best.y - TILE.h);
+        if (better) best = box;
       }
     }
   }
@@ -200,7 +203,8 @@ export interface How {
 
 export function layOut(regions: readonly Region[], how: How = {}): Layout {
   const { places: before = {}, ranks = new Map(), open = new Set() } = how;
-  const few = regions.length <= FEW;
+  // What he brought is no question, and takes no room from them.
+  const few = regions.filter(({ kind }) => kind !== "yours").length <= FEW;
   const places: Record<string, Box> = {};
   for (const { key } of regions) {
     const known = before[key];
