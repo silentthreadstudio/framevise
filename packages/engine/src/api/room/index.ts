@@ -30,6 +30,7 @@ import {
   type RoomWork,
   type Shown,
   Slug,
+  ToolPress,
   UNOPENED_MAX,
 } from "@framevise/spec";
 import { printable, registeredDirs, said } from "../../client/registry.ts";
@@ -38,6 +39,7 @@ import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
 import { excusedIn } from "../../process/submitted.ts";
 import type { Finished } from "../../steps/finished.ts";
+import type { Tools } from "../../tools/index.ts";
 import type { Film, Films } from "../films.ts";
 import { loopbackHosts, readBody, tokenCheck } from "../page.ts";
 import { refusalStatus } from "../status.ts";
@@ -69,10 +71,13 @@ export interface RoomOptions {
   who?: (film: Film) => RoomWho | undefined;
   /** The files of a new film that has its last yes. */
   finished?: Finished;
+  /** The programs films need; only the app's own window starts or stops an install. */
+  tools?: Tools;
 }
 
 export function createRoom(options: RoomOptions): Handler {
-  const { journal, films, events, home, token, port, maxBody, log, work, finished } = options;
+  const { journal, films, events, home, token, port, maxBody, log, work, finished, tools } =
+    options;
   const allowed = tokenCheck(token);
   const timeline = createTimeline({ home, journal, log });
 
@@ -240,6 +245,10 @@ export function createRoom(options: RoomOptions): Handler {
   const route = async (request: Request, path: string): Promise<Response | undefined> => {
     const [head = "", ...rest] = path.slice(ROOM_PREFIX.length).split("/");
     if (request.method === "GET") {
+      if (tools && head === "tools" && rest.length === 0) {
+        const again = new URL(request.url).searchParams.has("again");
+        return json(200, await tools.list(again));
+      }
       if (head === "films" && rest.length === 0) return json(200, list());
       if (head === "films" && rest.length === 1) return json(200, await detail(decoded(rest[0])));
       if (head === "events" && rest.length === 0) {
@@ -260,6 +269,20 @@ export function createRoom(options: RoomOptions): Handler {
       }
     }
     if (request.method === "POST") {
+      const [id, press] = rest;
+      if (
+        tools &&
+        head === "tools" &&
+        rest.length === 2 &&
+        (press === "install" || press === "stop")
+      ) {
+        // As a yes: the app's own window, and here not even a request with no Origin.
+        if (request.headers.get("origin") !== ROOM_ORIGIN) return refused();
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        parseRecord(ToolPress, parseJson(body), "request");
+        return json(200, await tools[press](decoded(id)));
+      }
       if (head === "films" && rest.length === 2 && rest[1] === "reveal" && finished) {
         const body = await readBody(request, maxBody);
         if (body === undefined) return tooLarge(maxBody);

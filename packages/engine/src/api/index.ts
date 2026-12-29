@@ -14,6 +14,7 @@ import { ownCode } from "../client/code.ts";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
+import { AUDIO_WORKER } from "../jobs/mix.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
@@ -22,6 +23,7 @@ import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openMaking } from "../steps/making.ts";
 import type { PictureOf } from "../steps/preview.ts";
 import { openWho, type Who } from "../steps/who.ts";
+import { createTools, type Tools, type ToolsOptions } from "../tools/index.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage } from "./page.ts";
@@ -57,6 +59,8 @@ export interface ServeOptions {
   work?: WorkOptions;
   /** How the engine looks for its socket and lock; the real pace and clock when absent. */
   watch?: WatchOptions;
+  /** How programs are looked for and installed; a test stands in for them. */
+  tools?: Partial<ToolsOptions>;
   /** Shows a finished film in the Finder; a test stands in for it. */
   reveal?: (file: string) => Promise<void>;
   /** Reads the picture that a page shows of itself; the real page when absent. */
@@ -166,6 +170,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     return name;
   };
   let work: Work | undefined;
+  let tools: Tools | undefined;
   let unwatch = () => {};
   const cleanup = async () => {
     unwatch();
@@ -174,6 +179,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     memory.team.close();
     await Promise.all(listeners.map((l) => l.stop()));
     // Before the journal: cancelled jobs are recorded, and no render outlives the engine.
+    await tools?.close();
     await work?.close();
     // The journal closes after the files are gone: until then no other engine can start on it. One
     // that started because the home was deleted has put its own files there, which stay.
@@ -238,6 +244,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       scheduler: () => work?.scheduler,
     });
     finish = (slug) => finished.make(films.byGate(`${slug}.cut`));
+    const spawn = writtenDown(options.work?.spawn ?? runtimeSpawn, running);
+    tools = createTools({ spawn, home: paths.home, audio: AUDIO_WORKER, ...options.tools });
     let pagePort = 0;
     const gatePage = createPage({
       journal,
@@ -258,6 +266,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       work: (film, away) => workIn(journal, memory, film, making.of(film.slug), away),
       who: workers.of,
       finished,
+      tools,
     });
     const page = await listen(
       { hostname: "127.0.0.1", port: 0, maxBody: PAGE_LISTEN_MAX },
@@ -270,7 +279,6 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     listeners.push(page);
     pagePort = page.port ?? 0;
     const hyperframes = { scratch, ...options.work?.hyperframes };
-    const spawn = writtenDown(options.work?.spawn ?? runtimeSpawn, running);
     work = createWork({ journal, log, ...options.work, spawn, hyperframes });
     const api = createApi({
       info,
@@ -279,6 +287,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       work,
       voice: options.work?.voice,
       making,
+      tools,
       home: paths.home,
       host: openHost({ journal, films, home: paths.home, memory, changed: workers.look }),
       team: memory.team,

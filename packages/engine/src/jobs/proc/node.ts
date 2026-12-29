@@ -41,7 +41,9 @@ export const spawn: Spawn = (argv, options = {}) => {
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");
   child.stdout?.on("data", (text: string) => lines.push(text));
+  const errors = lineReader(options.onErrorLine);
   child.stderr?.on("data", (text: string) => {
+    errors.push(text);
     err = tail(err + text);
   });
 
@@ -59,6 +61,7 @@ export const spawn: Spawn = (argv, options = {}) => {
       reapGroup(pid);
       void drain(pipes).then(() => {
         lines.end();
+        errors.end();
         resolve({ code, signal, stderr: err });
       });
     });

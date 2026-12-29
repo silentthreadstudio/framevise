@@ -30,7 +30,9 @@ export const spawn: Spawn = (argv, options = {}) => {
   const lines = lineReader(options.onLine, options.onOutput);
   let err = "";
   const stdout = read(sub.stdout, (text) => lines.push(text));
+  const errors = lineReader(options.onErrorLine);
   const stderr = read(sub.stderr, (text) => {
+    errors.push(text);
     err = tail(err + text);
   });
 
@@ -38,6 +40,7 @@ export const spawn: Spawn = (argv, options = {}) => {
     reapGroup(sub.pid);
     await drain(Promise.all([stdout, stderr]));
     lines.end();
+    errors.end();
     return {
       code: sub.exitCode,
       signal: sub.signalCode === null ? null : String(sub.signalCode),
