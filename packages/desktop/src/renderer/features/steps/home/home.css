@@ -3,7 +3,9 @@
  * line at the top says where he is.
  */
 .step.home[data-form="page"] .page-words {
+  box-sizing: border-box;
   width: 100%;
+  padding-right: var(--side);
 }
 
 .step.home .page-words::before {
@@ -91,6 +93,10 @@
 
 /* The first screen */
 
+.step.home[data-home="first"] .page-words::before {
+  flex-basis: clamp(4px, 15vh - 40px, 96px);
+}
+
 .first-title {
   max-width: 1100px;
   margin: 0 0 min(40px, 4vh);
@@ -119,6 +125,7 @@
 }
 
 .first-steps b {
+  margin-bottom: 8px;
   display: flex;
   align-items: center;
   height: 30px;
@@ -338,6 +345,10 @@
   line-height: 1.08;
 }
 
+.home-words .see-p span {
+  display: block;
+}
+
 .home-words .see-p {
   max-width: 560px;
   font-size: clamp(18px, 1.67vw, 24px);
@@ -357,9 +368,11 @@
   opacity: 0.16;
 }
 
-/* The strips of the films and of the tools: each with its name beside it. */
-
-.home .parts-strip {
+/*
+ * The strips of the films and of the tools: each with its name beside it, at its own shape, as many
+ * as there are. Looks and explore name their parts too, so these say so more exactly.
+ */
+.step.home[data-home] .parts-strip {
   gap: 30px;
   height: 100px;
   /* Room for the ring of the chosen one. */
@@ -368,53 +381,54 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  scroll-padding-inline: 6px;
 }
 
-.home .parts-strip .strip-part {
+/* The keyboard's ring goes round the picture: round the name too it would be cut by the strip. */
+.step.home[data-home] .parts-strip .strip-part:focus-visible {
+  outline: none;
+}
+
+.step.home[data-home] .parts-strip .strip-part:focus-visible > :first-child {
+  outline: 2px solid var(--focus-on-dock);
+  outline-offset: 4px;
+}
+
+.step.home[data-home] .parts-strip .strip-part {
   display: flex;
   flex: 0 0 auto;
+  flex-direction: row;
   align-items: center;
   gap: 16px;
   max-width: none;
   text-align: left;
+  container-type: normal;
 }
 
-.home .strip-part > :is(img, video, .strip-blank) {
-  display: block;
+.step.home[data-home] .parts-strip .strip-part > :is(img, video, .strip-blank) {
+  display: grid;
   flex: none;
   width: calc(88px * var(--own, 1));
+  max-width: none;
   height: 88px;
   aspect-ratio: auto;
   border-radius: var(--radius-thumb);
   object-fit: cover;
 }
 
-.home .strip-part > video {
-  opacity: 0.62;
-}
-
-.home .strip-part:hover > video {
-  opacity: 0.85;
-}
-
-.home .strip-part[aria-selected="true"] > video {
+.step.home[data-home] .parts-strip .strip-part > :is(img, video) {
   opacity: 1;
+}
+
+.step.home[data-home] .parts-strip .strip-part[aria-selected="true"] > :is(img, video) {
   box-shadow: var(--ring-part);
-}
-
-.home .strip-part > img {
-  opacity: 0.8;
-}
-
-.home .strip-part[aria-selected="true"] > img {
-  opacity: 1;
 }
 
 .home .strip-blank {
   font-size: var(--type-title);
 }
 
-.home .strip-name {
+.step.home[data-home] .parts-strip .strip-name {
   display: grid;
   max-width: 200px;
   font-size: 17px;
@@ -427,11 +441,12 @@
   text-overflow: ellipsis;
 }
 
-.home .strip-part[aria-selected="false"] .strip-title {
+.step.home[data-home] .parts-strip .strip-part[aria-selected="false"] .strip-title {
   color: var(--text-2);
 }
 
-.home .strip-name small {
+.step.home[data-home] .parts-strip .strip-name small {
+  display: block;
   overflow: hidden;
   color: var(--text-2);
   font-size: 15px;
@@ -439,12 +454,12 @@
   white-space: nowrap;
 }
 
-.film-strip {
+.films-row {
   position: relative;
   min-height: 88px;
 }
 
-.film-strip-none {
+.films-row-none {
   display: flex;
   align-items: center;
   height: 88px;
@@ -452,7 +467,7 @@
 }
 
 /* The films past the right end. */
-.film-more {
+.films-row .film-more {
   position: absolute;
   top: -6px;
   right: -6px;
@@ -482,7 +497,7 @@
 }
 
 @media (max-width: 1100px) {
-  .home .parts-strip {
+  .step.home[data-home] .parts-strip {
     gap: 22px;
   }
 

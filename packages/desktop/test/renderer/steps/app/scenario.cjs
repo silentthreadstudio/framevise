@@ -71,7 +71,7 @@ module.exports = async ({ app, win }) => {
     );
 
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "online");
-  await until("document.querySelectorAll('.film-row').length > 5", "the films listed");
+  await until("document.querySelectorAll('.home[data-home=films] .strip-part').length > 5", "the films listed");
 
   const pages = [
     ["three", "intent"],
@@ -114,7 +114,7 @@ module.exports = async ({ app, win }) => {
       await size(width);
     }
     await press(".film-name");
-    await until("document.querySelector('.film-row')", "all films again");
+    await until("document.querySelector('.home[data-home=films] .strip-part')", "all films again");
   }
 
   // Intent by keyboard: 3 picks, the first letter opens the bar on it, and the pick then changes.

@@ -57,7 +57,11 @@ export function App({
   /** No film is open: the films, the first screen or the tools. */
   const home = gateId === null || gateId === TOOLS;
   // What is missing is said at the top of those, and read again when he comes back to them.
-  const { data: tools, reload: look } = useResource(
+  const {
+    data: tools,
+    error: toolsUnknown,
+    reload: look,
+  } = useResource(
     connection,
     "bar:tools",
     (client) => client.tools(),
@@ -112,7 +116,7 @@ export function App({
         detail={detail}
         onFilms={() => route.open(null)}
         onOpen={route.open}
-        missing={tools === undefined ? undefined : missingNeeded(tools)}
+        missing={tools === undefined || toolsUnknown ? undefined : missingNeeded(tools)}
       />
       <div
         className="screens"

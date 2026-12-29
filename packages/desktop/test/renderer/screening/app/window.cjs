@@ -16,7 +16,7 @@ module.exports = async ({ app, win }) => {
   await until(bar, "drawn");
   await step("make");
   await step("gates");
-  await until(`${bar}.dataset.engine === 'online' && document.querySelector('.film-row')`, "films");
+  await until(`${bar}.dataset.engine === 'online' && document.querySelector('.home[data-home=films] .strip-part')`, "films");
 
   const offered = () =>
     ["all-films", "next-waiting"].map(

@@ -23,13 +23,27 @@ const POLL_MS = 700;
 export function Tools({ connection, onOpen }: { connection: Connection; onOpen(to: null): void }) {
   const state = useConnection(connection);
   const client = state.status === "looking" ? undefined : state.client;
-  const [tries, setTries] = useState(0);
+  /** The next reading looks at the computer again, and does not answer from what it knows. */
+  const again = useRef(false);
   const { data, error, reload } = useResource(
     connection,
-    `tools#${tries}`,
-    (engine) => engine.tools(tries > 0),
+    "tools",
+    (engine) => {
+      const fresh = again.current;
+      again.current = false;
+      return engine.tools(fresh);
+    },
     () => false,
   );
+  const look = useCallback(() => {
+    again.current = true;
+    reload();
+  }, [reload]);
+  // He installs in his terminal and comes back: it is looked at again, with nothing to press.
+  useEffect(() => {
+    addEventListener("focus", look);
+    return () => removeEventListener("focus", look);
+  }, [look]);
   const [chosen, setChosen] = useState<ToolId>();
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState("");
@@ -113,7 +127,7 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
               {tool.size && tool.state !== "ready" && <p className="tool-size">{tool.size}</p>}
               <p className="see-quiet">
                 {tool.name} is not part of framevise. It is free, made by other people, and you
-                install it on your computer. Licence: {tool.licence}.
+                install it on your Mac. Licence: {tool.licence}.
               </p>
               {tool.parts && (
                 <p className="see-quiet tool-parts">
@@ -142,7 +156,7 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
                 <>
                   <p className="tool-ready">
                     <Icon name="done" />
-                    {tool.name} {tool.version ?? ""} is on your computer.
+                    {tool.name} {tool.version ?? ""} is on your Mac.
                   </p>
                   <Site tool={tool} head="Its makers" />
                   {tool.output && (
@@ -197,7 +211,7 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
             <h2 className="tool-name" data-long="">
               {error ? "framevise did not answer." : "Looking at your computer."}
             </h2>
-            {error && <p className="see-p">{error}</p>}
+            {error && <p className="see-p">So it is not known what is on your Mac.</p>}
           </div>
         )}
       </Page>
@@ -213,7 +227,6 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
               name: one.name,
               sub: says(one),
               label: `${one.name}. ${says(one)}`,
-              marked: one.need === "needed" && one.state !== "ready",
               node: (
                 <span className="strip-blank tool-sign">
                   <Icon name={ICONS[one.id]} />
@@ -246,21 +259,10 @@ export function Tools({ connection, onOpen }: { connection: Connection; onOpen(t
               }
             },
           }}
-          actions={
-            data
-              ? [
-                  {
-                    id: "again",
-                    icon: "reload",
-                    label: "Look again",
-                    onPress: () => setTries((n) => n + 1),
-                  },
-                ]
-              : []
-          }
+          actions={[]}
           main={
             error && !data
-              ? { label: "Try again", tone: "go", onPress: () => setTries((n) => n + 1) }
+              ? { label: "Try again", tone: "go", onPress: look }
               : main
           }
         />

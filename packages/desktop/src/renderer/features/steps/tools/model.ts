@@ -41,5 +41,5 @@ export function says({ state, need, parts }: Tool): string {
 export const hostOf = (site: string) => new URL(site).host.replace(/^www\./, "");
 
 /** A long command is one line, cut in the middle: its end stays. */
-export const cutInTwo = (command: string, end = 26): [head: string, tail: string] =>
+export const cutInTwo = (command: string, end = 18): [head: string, tail: string] =>
   command.length <= end * 2 ? [command, ""] : [command.slice(0, -end), command.slice(-end)];

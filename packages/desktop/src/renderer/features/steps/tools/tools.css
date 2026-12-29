@@ -5,7 +5,7 @@
   justify-content: space-between;
   gap: 40px;
   width: 100%;
-  margin-top: min(12px, 1vh);
+  margin-top: min(52px, 6vh);
 }
 
 .tool-name {
@@ -194,10 +194,11 @@
 }
 
 .tool-more + .tool-output {
+  margin-top: 8px;
   height: min(150px, 18vh);
 }
 
-.home .strip-part > .tool-sign {
+.step.home[data-home] .parts-strip .strip-part > .tool-sign {
   width: 88px;
 }
 
@@ -206,18 +207,11 @@
   height: 32px;
 }
 
-.home .strip-part[aria-selected="true"] > .tool-sign {
+.step.home[data-home] .parts-strip .strip-part[aria-selected="true"] > .tool-sign {
   background: var(--art-shade);
   color: var(--page-ink);
 }
 
-.home .strip-part > .strip-mark {
-  right: auto;
-  bottom: auto;
-  top: 6px;
-  left: 74px;
-  background: var(--stamp);
-}
 
 @media (max-width: 900px) {
   .tool-page {

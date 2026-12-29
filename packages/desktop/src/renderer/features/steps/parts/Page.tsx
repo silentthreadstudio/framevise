@@ -166,7 +166,8 @@ export function Page(props: {
         {see}
         {(see === undefined ? [before, now] : []).map(
           (one, i) =>
-            one && (
+            one &&
+            (one.video === undefined ? (
               <img
                 key={one.src}
                 className="page-picture"
@@ -179,7 +180,21 @@ export function Page(props: {
                 aria-hidden={i === 0 || undefined}
                 draggable={false}
               />
-            ),
+            ) : (
+              // One frame of a clip, standing still.
+              <video
+                key={one.src}
+                className="page-picture"
+                data-even={one.ground.even ? "" : undefined}
+                data-before={i === 0 ? "" : undefined}
+                style={{ "--ratio": one.ratio } as CSSProperties}
+                src={`${one.src}#t=${one.video}`}
+                crossOrigin="anonymous"
+                muted
+                preload="auto"
+                aria-hidden="true"
+              />
+            )),
         )}
         {!picture && see === undefined && instead}
       </div>

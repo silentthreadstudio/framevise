@@ -5,7 +5,7 @@
  */
 const [WIDTH, HEIGHT] = (process.env.FRAMEVISE_SIZE || "1440x900").split("x").map(Number);
 const CODES = {
-  ...{ Tab: 9, Enter: 13, Escape: 27, End: 35, Home: 36 },
+  ...{ Backspace: 8, Tab: 9, Enter: 13, Escape: 27, End: 35, Home: 36 },
   ...{ ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 },
 };
 const CONTROLS =

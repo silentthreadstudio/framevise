@@ -1,6 +1,7 @@
 /** How the films and the tools stand on their screens: what is first, what is said, what is found. */
 import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, Tool } from "@framevise/spec";
+import { questionFor } from "../../../src/renderer/features/steps/explore/regions.ts";
 import { faceOf, plainly } from "../../../src/renderer/features/steps/home/face.ts";
 import { readyLine } from "../../../src/renderer/features/steps/home/host.ts";
 import { found, listed, says } from "../../../src/renderer/features/steps/home/listed.ts";
@@ -156,7 +157,23 @@ describe("the tools", () => {
   test("a long command is cut in the middle and loses nothing", () => {
     const long = `npm install ${"library@1.0.0 ".repeat(12)}`;
     expect(cutInTwo(long).join("")).toBe(long);
-    expect(cutInTwo(long)[1]).toHaveLength(26);
+    expect(cutInTwo(long)[1]).toHaveLength(18);
     expect(cutInTwo("brew install ffmpeg")).toEqual(["brew install ffmpeg", ""]);
+  });
+});
+
+describe("a helper sent for a question", () => {
+  const questions = [
+    { question: "Why does ice float?", answer: "", finds: ["a"] },
+    { question: "Who saw it first?", answer: "", finds: ["b"] },
+  ];
+
+  test("is shown on its own question, whatever its words point at", () => {
+    const helper = { from: "a", task: "why does ice float", brings: undefined };
+    expect(questionFor({ ...helper, question: "Who saw it first?" }, questions, [])).toBe(
+      "Who saw it first?",
+    );
+    // Without one, or with one that is not on the page, it is as before.
+    expect(questionFor(helper, questions, [])).toBe("Why does ice float?");
   });
 });

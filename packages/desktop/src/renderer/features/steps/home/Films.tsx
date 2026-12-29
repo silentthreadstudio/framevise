@@ -121,8 +121,7 @@ export function Films({
           films={shown}
           faces={faces}
           chosen={one?.key}
-          onChoose={(key) => (key === one?.key ? open(key) : setChosen(key))}
-          onOpen={open}
+          onChoose={setChosen}
         />
         <Bar
           selected={
@@ -194,7 +193,6 @@ export function Films({
 
 function Words({ one, face }: { one: Listed; face: Face | undefined }) {
   const long = one.title.length > 28 ? "very" : one.title.length > 10 ? "" : undefined;
-  const line = [face?.say, face?.shape].filter(Boolean).join(" ");
   return (
     <div className="home-words" key={one.key}>
       <p className="see-n" data-state={one.state}>
@@ -208,9 +206,10 @@ function Words({ one, face }: { one: Listed; face: Face | undefined }) {
           {one.why}
         </p>
       ) : (
-        line && (
+        (face?.say || face?.shape) && (
           <p className="see-p" dir="auto">
-            {line}
+            {face.say}
+            {face.shape && <span>{face.shape}</span>}
           </p>
         )
       )}
@@ -272,7 +271,6 @@ function FilmStrip(props: {
   faces: ReadonlyMap<string, Face>;
   chosen: string | undefined;
   onChoose(key: string): void;
-  onOpen(key: string): void;
 }) {
   const { films, faces, chosen } = props;
   const box = useRef<HTMLDivElement>(null);
@@ -286,10 +284,19 @@ function FilmStrip(props: {
       [...list.children].filter((part) => part.getBoundingClientRect().left > end - 48).length,
     );
   }, []);
+  const inSight = useCallback(() => {
+    box.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, []);
   useEffect(() => {
     const list = box.current?.querySelector(".parts-strip");
     if (!list) return;
-    const watch = new ResizeObserver(count);
+    // A narrower window leaves the chosen one in sight.
+    const watch = new ResizeObserver(() => {
+      inSight();
+      count();
+    });
     watch.observe(list);
     list.addEventListener("scroll", count);
     return () => {
@@ -299,10 +306,8 @@ function FilmStrip(props: {
   }, [count]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: what stands there changes what is past
   useEffect(() => {
+    inSight();
     count();
-    box.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [chosen, films.length, faces.size]);
 
   const parts = films.map((film): Part => {
@@ -335,9 +340,9 @@ function FilmStrip(props: {
   });
 
   return (
-    <div ref={box} className="film-strip">
+    <div ref={box} className="films-row">
       {parts.length === 0 ? (
-        <p className="film-strip-none">Clear the field to see all films again.</p>
+        <p className="films-row-none">Clear the field to see all films again.</p>
       ) : (
         <Strip
           label="Your films"

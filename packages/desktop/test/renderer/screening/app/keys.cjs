@@ -181,7 +181,7 @@ module.exports = async ({ app, win }) => {
   };
   await findable("the beat");
   await js("document.querySelector('header button.quiet').click()");
-  await until("document.querySelector('.film-row button')", "the films");
+  await until("document.querySelector('.home[data-home=films] .strip-part')", "the films");
   await findable("the films");
   debug.detach();
 };
