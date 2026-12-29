@@ -1,4 +1,5 @@
 /** What the app keeps of a film's table on this computer: how he left it, and what he has seen. */
+import type { Box, Places } from "./places.ts";
 import type { View } from "./view.ts";
 
 export interface Kept {
@@ -7,6 +8,8 @@ export interface Kept {
   shut?: boolean | undefined;
   /** The things that are not new to him any more. */
   seen: readonly string[];
+  /** The room of each region, which it keeps. */
+  places?: Places | undefined;
 }
 
 const keyOf = (film: string) => `fv-table:${film}`;
@@ -16,6 +19,13 @@ const isView = (v: unknown): v is View =>
   ["x", "y", "z"].every((key) => Number.isFinite((v as Record<string, unknown>)[key])) &&
   (v as View).z > 0;
 
+const isBox = (v: unknown): v is Box =>
+  typeof v === "object" &&
+  v !== null &&
+  ["x", "y", "w", "h"].every((key) => Number.isFinite((v as Record<string, unknown>)[key]));
+const placesOf = (v: unknown): Places =>
+  Object.fromEntries(Object.entries(v ?? {}).filter((one): one is [string, Box] => isBox(one[1])));
+
 /** Undefined where he was never here. */
 export function readKept(film: string): Kept | undefined {
   try {
@@ -24,6 +34,7 @@ export function readKept(film: string): Kept | undefined {
     return {
       ...(isView(kept.view) ? { view: kept.view } : {}),
       ...(typeof kept.shut === "boolean" ? { shut: kept.shut } : {}),
+      places: placesOf(kept.places),
       seen: Array.isArray(kept.seen) ? kept.seen.filter((id) => typeof id === "string") : [],
     };
   } catch {

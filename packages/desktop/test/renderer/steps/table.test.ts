@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { around, type Box, layOut } from "../../../src/renderer/features/steps/explore/places.ts";
-import { countOf, thingsOf } from "../../../src/renderer/features/steps/explore/things.ts";
 import {
-  edgeOf,
-  fit,
-  opening,
-  WHOLE,
-  zoomed,
-} from "../../../src/renderer/features/steps/explore/view.ts";
+  around,
+  type Box,
+  type Layout,
+  layOut,
+  type Places,
+} from "../../../src/renderer/features/steps/explore/places.ts";
+import { ranksOf, regionsOf } from "../../../src/renderer/features/steps/explore/regions.ts";
+import {
+  countOf,
+  type Thing,
+  thingsOf,
+} from "../../../src/renderer/features/steps/explore/things.ts";
+import { edgeOf, fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
 import { films } from "./app/film.ts";
 
 const KINDS = ["song", "inspiration", "test", "film", "fact", "picture", "font", "voice"] as const;
@@ -25,77 +30,87 @@ const many = Array.from({ length: 40 }, (_, i) => {
 const hits = (a: Box, b: Box) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+const QUESTIONS = ["Which name?", "How does it move?", "What do others do?"];
+/** Every fourth find answers no question. */
+const asked = (some: readonly Thing[]) =>
+  QUESTIONS.map((question, q) => ({
+    question,
+    finds: some.filter((_, i) => i % 4 === q).map(({ id }) => id),
+  }));
+const boxesOf = ({ laid }: Layout): Box[] => laid.map(({ x, y, w, h }) => ({ x, y, w, h }));
+const overlaps = (boxes: readonly Box[]) =>
+  boxes.filter((a, i) => boxes.some((b, j) => i < j && hits(a, b)));
+
 describe("the table of Explore", () => {
-  test("what lies there never moves when more comes, and nothing lies on another", () => {
-    const whole = layOut(many, []).at;
-    for (let n = 1; n < many.length; n++) {
-      for (const [id, box] of layOut(many.slice(0, n), []).at) expect(whole.get(id)).toEqual(box);
+  test("a region keeps its place while finds arrive, and lies on no other", () => {
+    let places: Places = {};
+    const corner = new Map<string, string>();
+    for (let n = 1; n <= many.length; n++) {
+      const some = many.slice(0, n);
+      const layout = layOut(regionsOf(some, asked(some)), { places });
+      places = layout.places;
+      for (const { region, x, y, w } of layout.laid) {
+        const at = `${x} ${y} ${w}`;
+        expect(corner.get(region.key) ?? at).toBe(at);
+        corner.set(region.key, at);
+      }
+      expect(overlaps(boxesOf(layout))).toEqual([]);
+      expect(overlaps([...layout.at.values()])).toEqual([]);
     }
-    const boxes = [...whole.values()];
-    expect(boxes.filter((a, i) => boxes.some((b, j) => i < j && hits(a, b)))).toEqual([]);
   });
 
-  test("what somebody works on takes a free place, and gives it to nobody else's", () => {
+  test("forty finds: each region shows its strongest, and opening one shows all and moves none", () => {
+    const liked = many.map((one): Thing => (one.id === "t-36" ? { ...one, mark: "like" } : one));
+    const regions = regionsOf(liked, asked(liked));
+    const ranks = ranksOf(liked, new Set());
+    const shut = layOut(regions, { ranks });
+    const [first] = shut.laid;
+    expect(first?.more).toBeGreaterThan(0);
+    expect(shut.at.has("t-36")).toBe(true);
+    const key = first?.region.key ?? "";
+    const open = layOut(regions, { places: shut.places, ranks, open: new Set([key]) });
+    expect(open.laid[0]?.more).toBe(0);
+    expect(open.places).toEqual(shut.places);
+    expect(overlaps(boxesOf(open))).toEqual([]);
+  });
+
+  test("a refused find keeps its card, and one that is left has none", () => {
+    const [, second, third] = own;
+    const marked = own.map((one): Thing => {
+      if (one.id === second?.id) return { ...one, mark: "no" };
+      return one.id === third?.id ? { ...one, mark: "leave" } : one;
+    });
+    const { at } = layOut(regionsOf(marked));
+    expect([at.has(second?.id ?? ""), at.has(third?.id ?? "")]).toEqual([true, false]);
+  });
+
+  test("the question somebody works on has a place for the next find, clear of the others", () => {
     const helpers = detail.work?.helpers ?? [];
-    const { at, slots, lines } = layOut(own, helpers);
-    expect(slots.map(({ helper }) => helper.agent)).toEqual(["scout"]);
-    expect([...at.values()].some((box) => slots.some((slot) => hits(box, slot)))).toBe(false);
-    expect(layOut(own, []).at).toEqual(at);
-    expect(lines.map(({ from, open }) => [from, open])).toEqual([
-      ["window", false],
-      ["window", true],
-    ]);
-  });
-
-  test("one that is taken away leaves its place empty, and a line only joins what is there", () => {
-    const gone = own.map((one) => (one.id === "window" ? { ...one, gone: true } : one));
-    const { at, lines } = layOut(gone, []);
-    expect(at).toEqual(layOut(own, []).at);
-    expect(lines).toEqual([]);
+    const questions = [{ question: "What says somebody waits?", finds: ["window"] }];
+    const { laid, at } = layOut(regionsOf(own, questions, helpers));
+    const busy = laid.filter(({ next }) => next);
+    expect(busy.map(({ region }) => region.key)).toEqual(["What says somebody waits?"]);
+    expect([...at.values()].some((box) => hits(box, busy[0]?.next as Box))).toBe(false);
   });
 
   test("his idea and the sketch he chose lie there first", () => {
     expect(own[0]).toMatchObject({ id: "yours", title: "The dough" });
     expect(own[0]?.files).toHaveLength(1);
-    expect(countOf(own.slice(1))).toBe(6);
+    expect(countOf(own.filter(({ kind }) => kind !== "yours"))).toBe(6);
   });
 
-  test("the whole table has the shape of the window, so that few things are seen large", () => {
-    /** What nine finds were with a cheap model, what a real table has, and one of every kind. */
-    const mixes = [
-      ["fact", "fact", "fact", "fact", ...Array(5).fill("inspiration")],
-      ["film", "fact", "inspiration", "song", "test", "inspiration", "fact", "font", "picture"],
-      KINDS,
-    ] as const;
-    const seen = (kinds: readonly (typeof KINDS)[number][], n: number, h: number) => {
-      const things = Array.from({ length: n }, (_, i) => {
-        const kind = kinds[i % kinds.length] ?? "fact";
-        const own = kind === "film" ? { w: 1920, h: 1080 } : { w: h === 1080 ? 1920 : 1080, h };
-        return { ...sample, id: `t-${i}`, kind, first: { kind, files: 1, ...own } };
-      });
-      const all = around([...layOut([own[0] ?? sample, ...things], []).at.values()]);
-      // The table's part of a window of 1440 by 900, over the bar.
-      return Math.round((fit(all, 1120, 756).z / WHOLE) * 100);
-    };
-    for (const h of [1080, 1920]) {
-      for (const kinds of mixes) {
-        expect(seen(kinds, 9, h)).toBeGreaterThanOrEqual(70);
-        expect(seen(kinds, 20, h)).toBeGreaterThanOrEqual(45);
-        expect(seen(kinds, 40, h)).toBeGreaterThanOrEqual(30);
-      }
-    }
+  test("every picture he approved in Intent stands under Yours", () => {
+    const clear = films().find(({ slug }) => slug === "clear")?.answer;
+    const mine = clear ? thingsOf(clear).filter(({ kind }) => kind === "yours") : [];
+    expect(mine.length).toBeGreaterThan(1);
+    expect(new Set(mine.map(({ files }) => files[0]?.path)).size).toBe(mine.length);
+    expect(mine.map(({ id }) => id).slice(0, 2)).toEqual(["yours", "yours-2"]);
   });
 
-  test("whoever comes to it for the first time sees all of it, as long as it can be read", () => {
-    const from = (n: number) => {
-      const all = around([...layOut(many.slice(0, n), []).at.values()]);
-      return { all, view: opening(all, 1120, 756, 900) };
-    };
-    const { all, view } = from(9);
-    expect(all.x * view.z + view.x).toBeGreaterThanOrEqual(0);
-    expect((all.x + all.w) * view.z + view.x).toBeLessThanOrEqual(1120);
-    expect((all.y + all.h) * view.z + view.y).toBeLessThanOrEqual(756);
-    expect(from(40).view).toMatchObject({ x: 0, y: 0, z: 1120 / 900 });
+  test("it opens at 100 percent, in the middle of a window wider than the table", () => {
+    const all = { x: 12, y: 12, w: 900, h: 600 };
+    expect(opening(all, 1000)).toEqual({ x: 38, y: 0, z: 1 });
+    expect(opening({ ...all, w: 1200 }, 1000)).toEqual({ x: 0, y: 0, z: 1 });
   });
 
   test("a thing out of sight is told at the edge it lies behind, and one in sight is not", () => {
@@ -109,7 +124,7 @@ describe("the table of Explore", () => {
   test("it comes nearer around the pointer, and a group fits in what is seen", () => {
     const view = zoomed({ x: 10, y: 20, z: 1 }, 2, 300, 200);
     expect([(300 - view.x) / view.z, (200 - view.y) / view.z]).toEqual([290, 180]);
-    const box = around([...layOut(many, []).at.values()]);
+    const box = around(layOut(regionsOf(many)).laid);
     const { x, y, z } = fit(box, 1100, 700);
     expect(box.x * z + x).toBeGreaterThanOrEqual(0);
     expect((box.y + box.h) * z + y).toBeLessThanOrEqual(700);

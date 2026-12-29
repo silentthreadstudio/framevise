@@ -73,17 +73,25 @@ export function Line(props: {
   /** What it is, said quietly before the name: "Song", "Length". */
   kind?: string;
   chosen?: boolean;
+  /** For a line that is pressed and stays so. */
+  pressed?: boolean;
   onOpen?: () => void;
   children?: ReactNode;
 }) {
-  const { name, icon, picture, kind, chosen, onOpen, children } = props;
+  const { name, icon, picture, kind, chosen, pressed, onOpen, children } = props;
   return (
     <div className="line" data-chosen={chosen ? "" : undefined}>
       {icon && <Icon name={icon} />}
       {picture && <img src={picture} crossOrigin="anonymous" alt="" />}
       {kind && <span className="line-kind">{kind}</span>}
       {onOpen ? (
-        <button type="button" className="bare line-open line-name" dir="auto" onClick={onOpen}>
+        <button
+          type="button"
+          className="bare line-open line-name"
+          dir="auto"
+          aria-pressed={pressed}
+          onClick={onOpen}
+        >
           {name}
         </button>
       ) : (

@@ -1,9 +1,9 @@
 /**
- * Where things lie on the table. Each is placed once, in the order it came, by what it was then: the
- * same things give the same places after every start, and one that comes later moves none of them.
+ * Where the regions lie on the table, and in them the cards. A region gets its place once, and keeps
+ * it: it grows down as long as nothing lies there, and what has no room then stands behind "more".
  */
-import type { RoomHelper } from "@framevise/spec";
-import { type Group, groupName, looksOf, type Thing } from "./things.ts";
+import { LATER, type Ranks, type Region } from "./regions.ts";
+import { fontOf, looksOf, type Thing } from "./things.ts";
 
 export interface Box {
   x: number;
@@ -11,280 +11,255 @@ export interface Box {
   w: number;
   h: number;
 }
-export interface Label {
-  group: Group;
-  name: string;
-  x: number;
-  y: number;
-}
-export interface Slot extends Box {
-  helper: RoomHelper;
-  key: string;
-}
-export interface Line {
-  from: string;
-  to: string;
-  d: string;
-  /** It leads to something that is still being made. */
+/** The room that is a region's own, kept from one time to the next. */
+export type Places = Readonly<Record<string, Box>>;
+
+export interface Laid extends Box {
+  region: Region;
+  /** How many lines its question and its answer take. */
+  lines: { title: number; said: number };
+  /** Cards one under the other: it has nothing to look at but words and sounds. */
+  list: boolean;
+  /** One picture alone takes all of the region. */
+  alone: boolean;
+  /** How many of its finds are not shown. */
+  more: number;
+  /** He opened it: all of them are there. */
   open: boolean;
+  /** Where the next find will stand; without room for it, it comes behind "more". */
+  next?: Box | undefined;
 }
 export interface Layout {
-  /** Of each thing, the box of its picture or its card; its words hang under it. */
+  laid: readonly Laid[];
+  /** Of each find that is shown, its card. */
   at: ReadonlyMap<string, Box>;
-  labels: Label[];
-  slots: Slot[];
-  lines: Line[];
+  places: Places;
 }
 
-/** Where the first thing lies, with the name of its group over it. */
-const START = { x: 32, y: 56 };
-/** Between two groups: under one the name of the next has its room. */
-const APART = { x: 44, y: 60 };
-/** What the words under a picture take. */
-const WORDS = 44;
-/** A card, and between two of them. */
-const CARD = { w: 267, h: 150 };
+/** One card with its picture, its name and the two keys. */
+export const TILE = { w: 160, h: 210 };
 const GAP = 14;
-/** As wide as this, two stand beside each other and not three. */
-const WIDE = 330;
-/** The part of the window that the table is seen in, as wide by as high. */
-const SHAPE = 1.5;
-/** A group goes on where it is until that makes the whole table this much smaller to look at. */
-const STAYS = 1.12;
+/** One card in a list: a few words, or as many as there may be. */
+const LOW = 64;
+const HIGH = 82;
+const UNDER = 6;
+/** A region is as wide as two cards or as three; one of each fill the table. */
+const PAD = 16;
+export const SMALL = 2 * TILE.w + GAP + 2 * PAD;
+export const LARGE = 3 * TILE.w + 2 * GAP + 2 * PAD;
+/** Between two regions, and around them all. */
+const APART = 16;
+export const EDGE = 12;
+/** As wide as this the table is seen whole in its width. */
+export const ACROSS = 2 * EDGE + SMALL + APART + LARGE;
+/** With more regions than this each begins with one row, so that he sees more of them. */
+const FEW = 4;
+/** What "12 more" takes beside the question. */
+const KEY = 104;
 
-/** How a group lies: how high its things are, how far apart, and what their words take. */
-const LIES: Record<Group, { high: number; gap: number; words: number }> = {
-  yours: { high: CARD.h, gap: 14, words: 62 },
-  film: { high: CARD.h, gap: 18, words: WORDS },
-  song: { high: 58, gap: 8, words: 0 },
-  voice: { high: 58, gap: 8, words: 0 },
-  fact: { high: CARD.h, gap: 14, words: 0 },
-  font: { high: 128, gap: 12, words: 0 },
-  inspiration: { high: CARD.h, gap: 18, words: WORDS },
-  picture: { high: CARD.h, gap: 18, words: WORDS },
-  test: { high: 265, gap: 18, words: WORDS },
-};
-/** Sounds are a list: the room for three is kept, and after four they go on beside it. */
-const LISTED = 4;
-const KEPT = 3;
-const isList = (group: Group) => group === "song" || group === "voice";
+const linesOf = (text: string, letter: number, w: number) =>
+  Math.min(2, Math.max(1, Math.ceil((text.length * letter) / w)));
 
-const within = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
-
-/** The size it came with. */
-function sizeOf({ first }: Pick<Thing, "first">): { w: number; h: number } {
-  const { kind, files } = first;
-  const { high } = LIES[kind];
-  // Its page's own picture may come yet: they are wide.
-  if (files === 0 || isList(kind) || kind === "fact" || kind === "font") {
-    return { w: CARD.w, h: Math.min(high, CARD.h) };
-  }
-  const ratio = within(first.w && first.h ? first.w / first.h : 1.2, 0.5, 2.4);
-  // A wide test needs no more room than a tall one.
-  const h = kind === "test" && ratio > 1.2 ? CARD.h : high;
-  return { w: Math.round(within(h * ratio * Math.max(1, Math.min(files, 3)), 120, 430)), h };
+function headOf({ title, said, things }: Region, w: number) {
+  const beside = things.length > w / TILE.w ? KEY : 0;
+  const lines = {
+    title: linesOf(title, 10.4, w - 2 * PAD - beside),
+    said: said ? linesOf(said, 7.1, w - 2 * PAD - 18) : 0,
+  };
+  return { lines, h: high(lines) };
 }
+const high = ({ title, said }: Laid["lines"]) => 14 + title * 26 + (said ? 2 + said * 20 : 0) + 12;
 
-/** Some of a group, one line under the other. */
-interface Block extends Box {
-  group: Group;
-  /** The line that is being filled: where it is, how high, how many it holds and where it ends. */
-  line: { y: number; h: number; n: number; end: number };
+/** The most that stands over the cards: the answer may become longer. */
+const headMost = (region: Region, w: number) =>
+  high({ title: headOf(region, w).lines.title, said: region.kind && !region.said ? 0 : 2 });
+
+const isList = ({ things }: Region) =>
+  things.length > 0 && things.every((one) => looksOf(one).length === 0 && !fontOf(one));
+
+/** A name of a few letters stands large, with two lines under it. */
+export const SHORT = 18;
+const rowOf = ({ title, line, by, files, failed }: Thing) =>
+  !failed && (files.length > 0 || (title.length <= SHORT && (line ?? by ?? "").length <= 32))
+    ? LOW
+    : HIGH;
+
+const across = (w: number) => Math.floor((w - 2 * PAD + GAP) / (TILE.w + GAP));
+const rowsOf = (n: number) => n * TILE.h + (n - 1) * GAP;
+
+/** How high a region of the width `w` wants to be, in one row of cards or in two. */
+function wants(region: Region, w: number, few: boolean): number {
+  const n = region.things.length + (region.helpers.length > 0 ? 1 : 0);
+  const most = rowsOf(few ? 2 : 1);
+  const inside = isList(region)
+    ? Math.min(most, listed(region) - UNDER + (region.helpers.length > 0 ? LOW + UNDER : 0))
+    : rowsOf(Math.min(few ? 2 : 1, Math.ceil(n / across(w))));
+  return headMost(region, w) + Math.max(TILE.h, inside) + PAD;
 }
+const listed = ({ things }: Region) => things.reduce((sum, one) => sum + rowOf(one) + UNDER, 0);
 
-const over = (a: Box, b: Box) =>
-  a.x < b.x + b.w + APART.x &&
-  b.x < a.x + a.w + APART.x &&
-  a.y < b.y + b.h + APART.y &&
-  b.y < a.y + a.h + APART.y;
-
-/**
- * Each group lies as a block, three across, and the blocks beside and under each other so that all
- * of them have the shape of the window. A block grows down; where another one lies there already, or
- * the table would become long and thin, its group goes on in a block of the same name.
- */
-class Table {
-  readonly labels: Label[];
-  private readonly blocks: Block[];
-  /** How far it reaches. */
-  private size: { w: number; h: number };
-
-  constructor(from?: Table) {
-    this.labels = [...(from?.labels ?? [])];
-    this.blocks = (from?.blocks ?? []).map((one) => ({ ...one, line: { ...one.line } }));
-    this.size = { ...(from?.size ?? { w: 0, h: 0 }) };
-  }
-
-  place(group: Group, w: number, h: number): Box {
-    const { gap, words } = LIES[group];
-    const own = this.blocks.findLast((one) => one.group === group);
-    const fresh = this.open(group, w, h);
-    if (!own) return this.begin(group, fresh, words);
-    const { line } = own;
-    const most = isList(group) ? 1 : Math.max(w, line.end - own.x) > 3 * WIDE ? 2 : 3;
-    const beside = { x: line.end + GAP, y: line.y, w, h };
-    const under = { x: own.x, y: line.y + line.h + words + gap, w, h };
-    const ways = [
-      {
-        box: beside,
-        n: line.n + 1,
-        fits: line.n < most && h <= line.h && beside.x + w - own.x <= across(w),
-      },
-      { box: under, n: 1, fits: !isList(group) || (under.y - own.y) / (h + gap) < LISTED },
-    ].filter(({ box, fits }) => fits && this.isFree(box, words, own));
-    const way = ways.toSorted((a, b) => this.reach(a.box, words) - this.reach(b.box, words))[0];
-    if (!way || this.reach(way.box, words) > this.reach(fresh, words) * STAYS) {
-      return this.begin(group, fresh, words);
+/** The cards of a region in the room it has. */
+function fill(
+  region: Region,
+  place: Box,
+  ranks: Ranks,
+  open: boolean,
+): { laid: Laid; at: [string, Box][] } {
+  const { things, helpers } = region;
+  const { x, y, w } = place;
+  const head = headOf(region, w);
+  const room = open ? Number.POSITIVE_INFINITY : place.h - head.h - PAD;
+  const list = isList(region);
+  const busy = helpers.length > 0;
+  const alone = !list && things.length === 1 && !busy;
+  const strongest = things
+    .map((one, i) => ({ one, i, rank: ranks.get(one.id) ?? LATER }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map(({ one }) => one);
+  const [left, top] = [x + PAD, y + head.h];
+  const inner = w - 2 * PAD;
+  const at: [string, Box][] = [];
+  let next: Box | undefined;
+  let end = top;
+  if (list) {
+    const shown = new Set<Thing>();
+    let used = 0;
+    for (const one of strongest) {
+      const h = rowOf(one);
+      if (shown.size > 0 && used + h > room) break;
+      shown.add(one);
+      used += h + UNDER;
     }
-    return this.put(own, way.box, words, way.n);
+    for (const one of things) {
+      if (!shown.has(one)) continue;
+      at.push([one.id, { x: left, y: end, w: inner, h: rowOf(one) }]);
+      end += rowOf(one) + UNDER;
+    }
+    if (busy && shown.size === things.length && used + LOW <= room) {
+      next = { x: left, y: end, w: inner, h: LOW };
+      end += LOW + UNDER;
+    }
+    end -= UNDER;
+  } else {
+    const n = across(w);
+    const rows = Math.max(1, Math.floor((room + GAP) / (TILE.h + GAP)));
+    const cells = Math.min(n * rows, things.length + (busy ? 1 : 0));
+    const cell = (i: number): Box => ({
+      x: left + (i % n) * (TILE.w + GAP),
+      y: top + Math.floor(i / n) * (TILE.h + GAP),
+      ...TILE,
+    });
+    const shown = new Set(strongest.slice(0, cells));
+    for (const one of things) {
+      if (shown.has(one)) at.push([one.id, alone ? { ...cell(0), w: inner } : cell(at.length)]);
+    }
+    if (busy && at.length === things.length && at.length < cells) next = cell(at.length);
+    end = top + rowsOf(Math.max(1, Math.ceil(cells / n)));
   }
+  // An empty one keeps the height of a row, as the others beside it.
+  if (things.length === 0 && !busy) end = top + LOW;
+  return {
+    laid: {
+      ...{ region, x, y, w, h: end + PAD - y },
+      ...{ lines: head.lines, list, alone, more: things.length - at.length, open, next },
+    },
+    at,
+  };
+}
 
-  /** How small the whole table is seen when it reaches as far as `box` too. */
-  private reach({ x, y, w, h }: Box, words: number): number {
-    return Math.max(this.size.w / SHAPE, (x + w) / SHAPE, this.size.h, y + h + words);
-  }
+const beside = (a: Box, b: Box) => a.x < b.x + b.w + APART && b.x < a.x + a.w + APART;
+const over = (a: Box, b: Box) => beside(a, b) && a.y < b.y + b.h + APART && b.y < a.y + a.h + APART;
 
-  private isFree({ x, y, w, h }: Box, words: number, own?: Block): boolean {
-    const box = { x, y, w, h: h + words };
-    return !this.blocks.some((one) => one !== own && over(box, one));
-  }
-
-  /** The free place for a new block that keeps the table's shape best, near its beginning. */
-  private open(group: Group, w: number, h: number): Box {
-    const kept = this.keeps(group, w, h);
-    const xs = [START.x, ...this.blocks.flatMap((b) => [b.x, b.x + b.w + APART.x])];
-    const ys = [START.y, ...this.blocks.flatMap((b) => [b.y, b.y + b.h + APART.y])];
-    let best: { box: Box; cost: number } | undefined;
-    for (const x of new Set(xs)) {
-      for (const y of new Set(ys)) {
-        if (!this.isFree({ x, y, ...kept }, 0)) continue;
-        const cost = this.reach({ x, y, ...kept }, 0) + (x / SHAPE + y) / 50;
-        if (!best || cost < best.cost) best = { box: { x, y, w, h }, cost };
+/** The highest free place, and the one farthest to the left of those. */
+function begin(region: Region, taken: readonly Box[], few: boolean): Box {
+  const { things, helpers } = region;
+  const small = isList(region) || things.length + helpers.length < 3;
+  const xs = new Set([EDGE, ...taken.map((one) => one.x + one.w + APART)]);
+  const ys = new Set([EDGE, ...taken.map((one) => one.y + one.h + APART)]);
+  let best: Box | undefined;
+  // Another width where that brings it higher.
+  for (const w of small && things.length > 0 ? [SMALL] : small ? [SMALL, LARGE] : [LARGE, SMALL]) {
+    const h = wants(region, w, few);
+    for (const y of ys) {
+      for (const x of xs) {
+        const box = { x, y, w, h };
+        if (x + w > ACROSS - EDGE || taken.some((one) => over(box, one))) continue;
+        if (!best || y < best.y || (y === best.y && w === best.w && x < best.x)) best = box;
       }
     }
-    return best?.box ?? { x: START.x, y: this.size.h + APART.y, w, h };
   }
-
-  /** The room a block has from its beginning. */
-  private keeps(group: Group, w: number, h: number): { w: number; h: number } {
-    const { gap, words } = LIES[group];
-    const lines = isList(group) ? KEPT : 1;
-    return { w, h: lines * (h + words) + (lines - 1) * gap };
-  }
-
-  private begin(group: Group, box: Box, words: number): Box {
-    const { x, y, w, h } = box;
-    const block: Block = {
-      ...{ group, x, y, ...this.keeps(group, w, h) },
-      line: { y, h, n: 0, end: x },
-    };
-    this.blocks.push(block);
-    this.labels.push({ group, name: groupName(group), x, y });
-    return this.put(block, box, words, 1);
-  }
-
-  private put(block: Block, box: Box, words: number, n: number): Box {
-    const { x, y, w, h } = box;
-    block.line = { y, h: n === 1 ? h : block.line.h, n, end: x + w };
-    block.w = Math.max(block.w, x + w - block.x);
-    block.h = Math.max(block.h, y + h + words - block.y);
-    this.size = { w: Math.max(this.size.w, x + w), h: Math.max(this.size.h, y + h + words) };
-    return box;
-  }
+  return best ?? { x: EDGE, y: Math.max(...ys), w: SMALL, h: wants(region, SMALL, few) };
 }
 
-/** How wide a line of things as wide as `w` may be. */
-const across = (w: number) => (w > WIDE ? 2 * 430 + GAP : 3 * WIDE + 2 * GAP);
+export interface How {
+  places?: Places | undefined;
+  ranks?: Ranks | undefined;
+  /** Those he opened. */
+  open?: ReadonlySet<string> | undefined;
+}
 
-/** The things, and beside them those that somebody is at work on now. */
-export function layOut(things: readonly Thing[], helpers: readonly RoomHelper[]): Layout {
-  const table = new Table();
+export function layOut(regions: readonly Region[], how: How = {}): Layout {
+  const { places: before = {}, ranks = new Map(), open = new Set() } = how;
+  const few = regions.length <= FEW;
+  const places: Record<string, Box> = {};
+  for (const { key } of regions) {
+    const known = before[key];
+    if (known) places[key] = known;
+  }
+  for (const region of regions) {
+    const own = places[region.key];
+    if (!own) continue;
+    const grown = { ...own, h: Math.max(own.h, wants(region, own.w, true)) };
+    const free = Object.entries(places).every(
+      ([key, one]) => key === region.key || !over(grown, one),
+    );
+    if (free) places[region.key] = grown;
+  }
+  for (const region of regions) {
+    places[region.key] ??= begin(region, Object.values(places), few);
+  }
   const at = new Map<string, Box>();
-  for (const thing of things) {
-    const { w, h } = sizeOf(thing);
-    at.set(thing.id, table.place(thing.first.kind, w, h));
+  const down: { was: Box; now: Laid; end: number }[] = [];
+  const all = regions
+    .map((region) => ({ region, place: places[region.key] as Box }))
+    .sort((a, b) => a.place.y - b.place.y || a.place.x - b.place.x);
+  for (const { region, place } of all) {
+    // What lies under one that he opened goes down with its end, and comes back when he closes it.
+    const over = down.filter(({ was }) => beside(was, place) && was.y < place.y);
+    const y = Math.max(place.y, ...over.map(({ end }) => end + APART));
+    const { laid, at: cards } = fill(region, { ...place, y }, ranks, open.has(region.key));
+    for (const [id, box] of cards) at.set(id, box);
+    down.push({ was: place, now: laid, end: Math.max(y + place.h, y + laid.h) });
   }
-  // Placed on a copy: what somebody works on takes no place from what is really there.
-  const next = new Table(table);
-  const slots = helpers.map((helper): Slot => {
-    const group = helper.brings ?? "inspiration";
-    const { high } = LIES[group];
-    const w = group === "test" ? 212 : CARD.w;
-    return { helper, key: `${helper.agent} ${helper.since}`, ...next.place(group, w, high) };
-  });
-  const there = new Map(things.filter(({ gone }) => !gone).map((thing) => [thing.id, thing]));
-  const lines: Line[] = [];
-  const join = (from: string | undefined, to: string, box: Box | undefined, open: boolean) => {
-    const start = from !== to && from && there.has(from) ? at.get(from) : undefined;
-    if (!from || !start || !box) return;
-    const named = next.labels.some(({ y }) => y === box.y);
-    lines.push({ from, to, open, d: lineOf(start, box, named ? 40 : 12) });
-  };
-  for (const { id, from } of there.values()) join(from, id, at.get(id), false);
-  for (const slot of slots) join(slot.helper.from, slot.key, slot, true);
-  return { at, labels: next.labels, slots, lines };
+  const byKey = new Map(down.map(({ now }) => [now.region.key, now]));
+  const laid = regions.flatMap(({ key }) => byKey.get(key) ?? []);
+  return { laid, at, places };
 }
 
-/** What only he picks out, side by side; the table itself stays as it is. */
-export function layOutSome(things: readonly Thing[]): Layout {
-  const at = new Map<string, Box>();
-  const [wide, gap] = [1180, 28];
-  let [x, y, high] = [START.x, START.y, 0];
-  for (const thing of things) {
-    const own = sizeOf(thing);
-    // Larger than on the table, where there is something to look at.
-    const by = looksOf(thing).length > 0 ? 250 / own.h : 1;
-    const [w, h] = [Math.round(own.w * by), Math.round(own.h * by)];
-    if (x > START.x && x + w > START.x + wide) {
-      x = START.x;
-      y += high + WORDS + gap;
-      high = 0;
-    }
-    at.set(thing.id, { x, y, w, h });
-    x += w + gap;
-    high = Math.max(high, h);
-  }
-  const ids = new Set(things.map(({ id }) => id));
-  const lines = things.flatMap(({ id, from }): Line[] => {
-    const [start, end] = [from && ids.has(from) ? at.get(from) : undefined, at.get(id)];
-    return start && end && from ? [{ from, to: id, open: false, d: lineOf(start, end, 14) }] : [];
-  });
-  return { at, labels: [], slots: [], lines };
+/** What only he picks out, side by side in one region of its own. */
+export function layOutSome(title: string, things: readonly Thing[]): Layout {
+  const region: Region = { key: title, title, sign: "heart", kind: "yours", things, helpers: [] };
+  const n = Math.min(5, Math.max(2, things.length));
+  const w = n * TILE.w + (n - 1) * GAP + 2 * PAD;
+  const { laid, at } = fill(region, { x: EDGE, y: EDGE, w, h: 0 }, new Map(), true);
+  return { laid: [laid], at: new Map(at), places: {} };
 }
 
-/**
- * The line that grows from `from` into the left side of `to`. It runs between the rows, `over` the one
- * it goes to, and never over words.
- */
-function lineOf(from: Box, to: Box, over: number): string {
-  const r = 10;
-  const sx = from.x + from.w - 14;
-  const sy = from.y + from.h;
-  const gx = to.x - 7;
-  const ey = to.y + Math.min(40, to.h / 2);
-  const under = to.y > sy;
-  // Up and round, where both lie in one row.
-  const by = under ? to.y - over : sy + WORDS + 4;
-  const left = gx < sx ? -1 : 1;
-  const down = under ? 1 : -1;
-  if (under && Math.abs(gx - sx) < 2 * r) {
-    return `M${sx} ${sy}V${ey - r}Q${sx} ${ey} ${to.x} ${ey}`;
-  }
-  return [
-    `M${sx} ${sy}V${by - r}Q${sx} ${by} ${sx + left * r} ${by}`,
-    `H${gx - left * r}Q${gx} ${by} ${gx} ${by + down * r}`,
-    `V${ey - down * 7}Q${gx} ${ey} ${to.x} ${ey}`,
-  ].join("");
-}
-
-/** What `boxes` take together, with the words under them. */
+/** What `boxes` take together. */
 export function around(boxes: readonly Box[]): Box {
-  if (boxes.length === 0) return { x: 0, y: 0, w: 800, h: 500 };
+  if (boxes.length === 0) return { x: 0, y: 0, w: ACROSS, h: 500 };
   const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y)) - 34;
+  const y = Math.min(...boxes.map((b) => b.y));
   return {
     ...{ x, y },
     w: Math.max(...boxes.map((b) => b.x + b.w)) - x,
-    h: Math.max(...boxes.map((b) => b.y + b.h + WORDS)) - y,
+    h: Math.max(...boxes.map((b) => b.y + b.h)) - y,
   };
+}
+
+/** Where a find is, or the region that has it behind "more". */
+export function spotsIn({ laid, at }: Layout): ReadonlyMap<string, Box> {
+  return new Map(
+    laid.flatMap((one) => one.region.things.map(({ id }) => [id, at.get(id) ?? one] as const)),
+  );
 }

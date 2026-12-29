@@ -22,17 +22,16 @@ import { cardId } from "./Card.tsx";
 import { Directions } from "./Directions.tsx";
 import { keep, readKept } from "./kept.ts";
 import { Opened } from "./Opened.tsx";
-import { around, layOut, layOutSome } from "./places.ts";
-import { type Only, Side } from "./Side.tsx";
-import { atWork, type Group, isThere, type Thing } from "./things.ts";
-import { type Eye, fit, openEye, opening, still, type View } from "./view.ts";
+import { around, layOut, layOutSome, type Places } from "./places.ts";
+import { type Ranks, ranksOf, regionsOf } from "./regions.ts";
+import { Asks, type Only, Side } from "./Side.tsx";
+import { atWork, isThere, type Thing } from "./things.ts";
+import { type Eye, fit, into, openEye, opening, still, type View, WHOLE } from "./view.ts";
 
 /** Below this the list starts closed: the table needs the room. */
-const NARROW = 1100;
+const NARROW = 1266;
 /** How long he sees that his answer was taken. */
 const TAKEN_MS = 450;
-/** What both columns and one more picture need, in the table's own size. */
-const FIRST = 900;
 
 export interface ExploreProps extends StepViewProps {
   row: RoomGate | undefined;
@@ -79,6 +78,10 @@ export function Explore(props: ExploreProps) {
     [things, seen],
   );
 
+  const { gate, submission } = row ?? {};
+  const shownNow = submission?.shown;
+  const sheet: Sheet = shownNow?.sheet ?? { say: "" };
+  const { answers = [] } = sheet;
   const working = detail.stage === step && row?.gate.status !== "pending";
   const helpers = useMemo(
     () => (working ? atWork(detail.work?.helpers) : []),
@@ -89,16 +92,32 @@ export function Explore(props: ExploreProps) {
     () => things.filter(({ mark, gone }) => shown && mark === shown && !gone),
     [things, shown],
   );
-  const layout = useMemo(
-    () => (shown ? layOutSome(some) : layOut(things, helpers)),
-    [shown, some, things, helpers],
+  const questions = detail.table?.questions;
+  const regions = useMemo(
+    () => regionsOf(things, questions, helpers),
+    [things, questions, helpers],
   );
+  const grown = useMemo(() => new Set(answers.flatMap(({ from }) => from ?? [])), [answers]);
+  const [opens, setOpens] = useState<ReadonlySet<string>>(() => new Set());
+  // Asked when he comes and when he opens a region: a like never moves the card under his hand.
+  const [ranks, setRanks] = useState<Ranks>(() => ranksOf(things, grown));
+  // Each region keeps the place it came to, from one visit to the next.
+  const places = useRef<Places>(first?.places ?? {});
+  const layout = useMemo(() => {
+    if (shown) return layOutSome(shown === "like" ? "You like" : "You said no", some);
+    const next = layOut(regions, { places: places.current, ranks, open: opens });
+    places.current = next.places;
+    return next;
+  }, [shown, some, regions, ranks, opens]);
+  useEffect(() => {
+    if (!shown) keep(film, { places: layout.places });
+  }, [film, shown, layout]);
   const size = () => {
     const { clientWidth: w = 1, clientHeight: h = 1 } = room.current ?? {};
     return [w, h - BAR] as const;
   };
   // As it lay when he came: nothing that arrives later moves the table under his eyes.
-  const [came] = useState(() => around([...layout.at.values(), ...layout.slots]));
+  const [came] = useState(() => around(layout.laid));
   useLayoutEffect(() => {
     const at = room.current;
     if (!at) return;
@@ -106,7 +125,7 @@ export function Explore(props: ExploreProps) {
       setNarrow(innerWidth < NARROW);
       // Hidden under what he opened it has no size, and keeps its place.
       if (at.clientWidth === 0) return;
-      eye.start(opening(came, at.clientWidth, at.clientHeight - BAR, FIRST));
+      eye.start(opening(came, at.clientWidth));
     };
     look();
     const watch = new ResizeObserver(look);
@@ -120,8 +139,9 @@ export function Explore(props: ExploreProps) {
     only.current = next;
     flushSync(() => setShown(next));
     if (next) {
-      const own = layOutSome(things.filter(({ mark, gone }) => mark === next && !gone));
-      eye.set(fit(around([...own.at.values()]), ...size()));
+      const own = things.filter(({ mark, gone }) => mark === next && !gone);
+      const { laid } = layOutSome("", own);
+      eye.set(fit(around(laid), ...size()));
     } else if (last.current) eye.set(last.current);
   };
   // He took back the last of them: there is nothing left to pick out.
@@ -131,21 +151,23 @@ export function Explore(props: ExploreProps) {
     if (none) pickOut(undefined);
   }, [none]);
 
-  const go = (group: Group | "failed") => {
+  /** To a region, at the size he reads at. */
+  const go = (key: string) => {
     if (shown) pickOut(undefined);
-    const all = layOut(things, helpers);
-    const own = things.filter((one) =>
-      group === "failed"
-        ? one.failed && one.mark !== "leave" && !one.gone
-        : one.kind === group && isThere(one),
-    );
-    eye.go(fit(around(own.flatMap(({ id }) => all.at.get(id) ?? [])), ...size()));
+    const own = places.current[key];
+    if (!own) return;
+    const view = eye.now();
+    eye.go(into({ ...view, z: Math.max(view.z, WHOLE) }, own, ...size()));
+  };
+  const more = (key: string) => {
+    setRanks(ranksOf(things, grown));
+    setOpens((all) => {
+      const next = new Set(all);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   };
 
-  const { gate, submission } = row ?? {};
-  const shownNow = submission?.shown;
-  const sheet: Sheet = shownNow?.sheet ?? { say: "" };
-  const { answers = [] } = sheet;
   const decision = gate?.status === "decided" ? gate.decision : undefined;
   const pending = gate?.status === "pending";
   const asked = pending
@@ -176,7 +198,7 @@ export function Explore(props: ExploreProps) {
   /** Grows out of its place on the table, or goes back into it. */
   const over = (id: string, change: () => void, done?: () => void) => {
     const face = () =>
-      room.current?.querySelector<HTMLElement>(`[data-thing="${CSS.escape(id)}"] .thing-face`);
+      room.current?.querySelector<HTMLElement>(`[data-thing="${CSS.escape(id)}"] .card`);
     if (still() || !document.startViewTransition) {
       flushSync(change);
       return done?.();
@@ -202,9 +224,10 @@ export function Explore(props: ExploreProps) {
     over(id, () => onOpened(id));
   };
   const stand = (id: string | undefined) =>
-    ((id && document.getElementById(cardId(id))) || heading.current)?.focus({
-      preventScroll: true,
-    });
+    (
+      (id && document.getElementById(cardId(id))?.querySelector<HTMLElement>(".card-open")) ||
+      heading.current
+    )?.focus({ preventScroll: true });
   const said = thing?.mark;
   const back = useRef(() => {});
   back.current = () => {
@@ -279,6 +302,12 @@ export function Explore(props: ExploreProps) {
                 <h1 ref={heading} tabIndex={-1} dir="auto">
                   {question(step, sheet)}
                 </h1>
+                <p className="side-how">
+                  {answers.length > 2 ? "Three" : answers.length > 1 ? "Two" : "One"} way
+                  {answers.length > 1 ? "s" : ""} to tell it.
+                  {answers.some(({ from }) => from?.length) &&
+                    " Above each one you see what it grew from."}
+                </p>
                 <Say key={round} text={sheet.say} />
                 {sheet.weak && (
                   <p className="weak" dir="auto">
@@ -288,10 +317,20 @@ export function Explore(props: ExploreProps) {
               </>
             )}
             {lies && (
-              <Button className="side-back" onClick={() => onAside(round)}>
-                <Icon name="left" />
-                Back to the table
-              </Button>
+              <>
+                <Button className="side-back" onClick={() => onAside(round)}>
+                  <Icon name="left" />
+                  Back to the table
+                </Button>
+                <Asks
+                  regions={regions}
+                  head="Everything we found"
+                  onRegion={(key) => {
+                    onAside(round);
+                    requestAnimationFrame(() => go(key));
+                  }}
+                />
+              </>
             )}
             <YourNotes />
           </div>
@@ -307,14 +346,15 @@ export function Explore(props: ExploreProps) {
         </>
       ) : (
         <Side
-          {...{ detail, working, things, fresh, shut, heading, above }}
+          {...{ detail, working, things, regions, fresh, shut, heading, above }}
+          likes={onMark !== undefined}
           only={shown}
           onShut={(to) => {
             setClosed(to);
             keep(film, { shut: to });
           }}
           onOnly={pickOut}
-          onGroup={go}
+          onRegion={go}
           back={ready ? () => onAside(undefined) : undefined}
         >
           {asked?.note && (
@@ -327,11 +367,13 @@ export function Explore(props: ExploreProps) {
         </Side>
       )}
       <Canvas
-        {...{ things: shown ? some : things, layout, eye, source, room, fresh }}
+        {...{ layout, eye, source, room, fresh }}
+        onRegion={more}
         hidden={films || thing !== undefined}
         sample={title}
         onSeen={see}
         onOpen={open}
+        onSay={onMark && ((id, says) => onMark(id, says ?? "none"))}
         onAnswer={
           onMark &&
           ((id, mark) => {

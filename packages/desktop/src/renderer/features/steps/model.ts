@@ -219,7 +219,12 @@ export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
   if (mixed) return `Yes, ${mixed}`;
   if (notes > 0) return "Yes, with my notes";
   if (words) return `Yes, with ${words}`;
-  if (step === "explore") return "Yes, plan the film";
+  if (step === "explore") {
+    // The film he chose is named: by the name it brings, else by its own where that is short.
+    const way = sheet.answers?.find(({ id }) => id === draft.pick);
+    const name = way && (way.name ?? (way.title.length <= 32 ? way.title : undefined));
+    return name ? `Yes, make ${name}` : "Yes, plan the film";
+  }
   const at = sheet.answers?.findIndex(({ id }) => id === pickOf(step, sheet, draft)) ?? -1;
   // Where he picks by eye it is seen which one.
   if (at >= 0 && (sheet.answers?.length ?? 0) > 1 && (areWays(sheet) || isWatched(step))) {

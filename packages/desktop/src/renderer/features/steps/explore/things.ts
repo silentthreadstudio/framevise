@@ -12,7 +12,7 @@ import type {
 import type { Icon } from "../../../shared/ui/index.ts";
 import { areWays } from "../model.ts";
 
-type Sign = Parameters<typeof Icon>[0]["name"];
+export type Sign = Parameters<typeof Icon>[0]["name"];
 
 /** `yours` is what he brought: his idea, and the sketch he chose in Intent. */
 export type Group = "yours" | FindKind;
@@ -62,6 +62,7 @@ export const GROUPS: readonly (readonly [group: FindKind, name: string, sign: Si
   ["fact", "Facts", "info"],
   ["font", "Letters", "letter"],
 ];
+export const signOf = (group: Group): Sign => GROUPS.find(([id]) => id === group)?.[2] ?? "heart";
 export const groupName = (group: Group): string =>
   group === "yours" ? "Yours" : (GROUPS.find(([id]) => id === group)?.[1] ?? "");
 
@@ -130,31 +131,45 @@ function ofSheet(sheet: Sheet, media: readonly ShownMedia[]): Thing[] {
   });
 }
 
-/** What he brought from Intent: his words, and the picture he chose there. */
-function yours(detail: RoomFilmResponse): Thing | undefined {
+/**
+ * What he brought from Intent: his words, and every picture he approved there. The first is of the
+ * way he chose, where he chose one.
+ */
+function yours(detail: RoomFilmResponse): Thing[] {
   const intent = detail.gates.find(({ gate }) => gate.stage === "intent");
   const shown = intent?.submission?.shown;
   const { answers = [], pictures = [], title, say } = shown?.sheet ?? {};
   const pick = intent?.gate.status === "decided" ? intent.gate.decision.pick : undefined;
   const way = shown && areWays(shown.sheet) ? answers.find(({ id }) => id === pick) : undefined;
-  const path = way?.file ?? pictures[0]?.file;
-  const media = shown?.media.find((one) => one.path === path);
+  const all = [
+    ...(way?.file ? [{ file: way.file, title: way.title }] : []),
+    ...pictures.filter(({ file }) => file !== way?.file),
+  ].flatMap((one) => {
+    const media = shown?.media.find(({ path }) => path === one.file);
+    return media ? [{ title: one.title, media }] : [];
+  });
   const words = detail.work?.idea ?? say;
-  if (!words && !media) return undefined;
-  const { w, h } = media ?? {};
-  return {
-    ...{ id: "yours", kind: "yours" as const, title: way?.title ?? title ?? "Your idea" },
-    ...{ line: words, files: media ? [fileOf(media)] : [], version: "0", found: false },
-    first: { kind: "yours", files: media ? 1 : 0, ...(w && h ? { w, h } : {}) },
+  if (!words && all.length === 0) return [];
+  const own = (i: number, name: string, media?: ShownMedia): Thing => {
+    const { w, h } = media ?? {};
+    return {
+      ...{ id: i === 0 ? "yours" : `yours-${i + 1}`, kind: "yours", title: name },
+      ...{ files: media ? [fileOf(media)] : [], version: "0", found: false },
+      ...(i === 0 ? { line: words } : {}),
+      first: { kind: "yours", files: media ? 1 : 0, ...(w && h ? { w, h } : {}) },
+    };
   };
+  const first = way?.title ?? title ?? "Your idea";
+  return all.length === 0
+    ? [own(0, first)]
+    : all.map((one, i) => own(i, i === 0 ? first : one.title, one.media));
 }
 
 /** Everything that has a place on the table, in the order it came. */
 export function thingsOf(detail: RoomFilmResponse): Thing[] {
   const shown = detail.gates.find(({ gate }) => gate.stage === "explore")?.submission?.shown;
-  const own = yours(detail);
   return [
-    ...(own ? [own] : []),
+    ...yours(detail),
     ...(detail.table?.finds ?? []).map(ofFind),
     ...(shown ? ofSheet(shown.sheet, shown.media) : []),
   ];
@@ -167,6 +182,8 @@ export const countOf = (things: readonly Thing[]) =>
     0,
   );
 
+/** Those that keep a place on the table: also the refused and the ones that did not open. */
+export const isOn = ({ gone, mark }: Thing) => !gone && mark !== "leave";
 /** Those on the table that opened and are not left. */
 export const isThere = ({ gone, mark, failed }: Thing) => !gone && mark !== "leave" && !failed;
 /** What a group counts: what he said no to is counted by itself. */

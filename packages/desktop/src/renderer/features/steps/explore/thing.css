@@ -1,4 +1,4 @@
-/* One thing on the table: a picture, a clip, a sound, a fact or letters. */
+/* The other songs or letters beside an opened one, and what the table's cards take of them. */
 
 .thing {
   --round: var(--radius-card);
@@ -17,36 +17,6 @@
 
 .thing[data-shape="look"] .thing-face {
   background: var(--panel);
-}
-
-.thing-row {
-  display: flex;
-  flex: 1;
-  gap: 2px;
-  min-height: 0;
-}
-
-.thing-row > * {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  object-fit: cover;
-}
-
-.thing-words {
-  width: 100%;
-  padding: 6px 2px 0 1px;
-  font-size: var(--type-label);
-  line-height: 1.35;
-}
-
-.thing-words > * {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Its name is the button; all of the thing is where it is pressed. */
@@ -88,21 +58,16 @@
   pointer-events: none;
 }
 
-.thing[data-mark="like"] .thing-face {
-  outline: calc(2.4px * var(--back)) solid var(--owner);
-  outline-offset: 0;
-}
-
 .thing .thing-open:focus-visible {
   outline: none;
 }
 
 .thing-open:focus-visible::after {
-  outline: calc(3px * var(--back)) solid var(--focus);
-  outline-offset: calc(3px * var(--back));
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
 }
 
-.thing :is(.play-key, .thing-keys) {
+.thing .play-key {
   position: relative;
   z-index: 2;
 }
@@ -110,50 +75,6 @@
 .thing-by {
   color: var(--text-2);
   font-size: var(--type-label);
-}
-
-.thing-heart,
-.thing-new {
-  position: absolute;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.thing-heart {
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin: -12px;
-  border-radius: 50%;
-  background: var(--owner);
-  color: var(--deck);
-  transform: scale(min(var(--back), 1.4));
-}
-
-.thing-heart .icon {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-}
-
-.thing-new {
-  top: 6px;
-  left: 6px;
-  padding: 2px 8px;
-  border-radius: var(--radius-small);
-  background: var(--agent);
-  color: var(--deck);
-  font-size: var(--type-label);
-  font-weight: var(--weight-strong);
-  transform: scale(min(var(--back), 1.5));
-  transform-origin: 0 0;
-}
-
-.thing[data-mark="no"] :is(.thing-face, .thing-words) {
-  opacity: 0.38;
 }
 
 /* A sound */
@@ -164,13 +85,6 @@
   gap: 12px;
   padding: 0 14px 0 12px;
   background: var(--panel);
-}
-
-.thing:is([data-shape="sound"], [data-shape="font"]) .thing-new {
-  top: 6px;
-  right: 8px;
-  left: auto;
-  transform-origin: 100% 0;
 }
 
 .thing-sound {
@@ -227,135 +141,167 @@
   font-size: var(--type-label);
 }
 
-/* Words alone */
+/* One find on the table: the shared card, in the room its region gives it. */
 
-.thing[data-shape="words"] .thing-face {
-  gap: 6px;
-  padding: 14px 16px;
+.find {
+  position: absolute;
+}
+
+.find > .card {
+  height: 100%;
+}
+
+.find .card:not(:has(.card-open:hover)) {
   background: var(--panel);
 }
 
-.thing[data-shape="words"] .thing-face > * {
+.find .card-picture {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  aspect-ratio: auto;
+}
+
+.find-looks {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+
+.find-looks[data-n="2"],
+.find-looks[data-n="4"] {
+  grid-template-columns: 1fr 1fr;
+}
+
+.find-looks[data-n="3"] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.find-looks > * {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+.find-words,
+.find-number {
   display: -webkit-box;
+  max-width: 100%;
+  padding: 0 12px;
   overflow: hidden;
-  line-height: 1.25;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.thing[data-shape="words"] button.thing-open {
-  font-size: var(--type-heading);
-  letter-spacing: -0.01em;
-  -webkit-line-clamp: 3;
-}
-
-.thing[data-shape="words"] .thing-by {
-  font-size: var(--type-label);
-}
-
-/* "New" beside the words, never over them. */
-.thing:is([data-shape="words"], [data-shape="fact"]) .thing-new {
-  top: calc(var(--high) - 6px);
-  right: 6px;
-  left: auto;
-  translate: 0 -100%;
-  transform-origin: 100% 100%;
-}
-
-.thing[data-thing="yours"] .thing-words small {
-  display: -webkit-box;
-  white-space: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-/* One whose source did not open */
-
-.thing[data-shape="failed"] {
-  min-width: 212px;
-}
-
-.thing[data-shape="failed"] .thing-face {
-  justify-content: center;
-  gap: 6px;
-  min-height: 118px;
-  padding: 12px 14px;
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.thing[data-shape="failed"] .thing-name {
+  color: var(--text-2);
   font-size: var(--type-label);
   line-height: 1.35;
-}
-
-.thing[data-shape="failed"] .thing-by {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.thing-keys {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.thing .thing-keys button {
-  min-height: var(--control-small);
-  padding-inline: 10px;
-  font-size: var(--type-label);
-  font-weight: var(--weight-strong);
-}
-
-/* A fact: the number, or the claim, over all of the card */
-
-.thing[data-shape="fact"] .thing-face {
-  justify-content: space-between;
-  gap: 6px;
-  padding: 14px 16px 12px;
-  background: var(--panel);
-}
-
-.thing[data-shape="fact"] .thing-face p > * {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: var(--type-label);
-  line-height: 1.3;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.thing[data-shape="fact"] .thing-face p > small {
-  font-size: var(--type-label);
-  -webkit-line-clamp: 1;
-}
-
-.thing-face[data-number] .thing-open {
-  font-size: var(--type-display);
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-
-.thing[data-shape="fact"] .thing-face:not([data-number]) > button.thing-open {
-  display: -webkit-box;
-  font-size: var(--type-heading);
-  letter-spacing: -0.015em;
-  line-height: 1.18;
-  white-space: normal;
+  text-align: center;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
 
-/* From afar only the names stay, as large as before; then they too would be dots, and the pictures
-   are left. A name still takes the keyboard. */
-.world[data-far="names"] .thing-words .thing-open {
-  font-size: calc(var(--type-label) * var(--back));
+.find-number {
+  color: var(--text);
+  font-size: var(--type-display);
+  font-weight: var(--weight-strong);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
 }
 
-.world[data-far="names"] :is(.thing-by, .thing-name + p),
-.world[data-far="none"] :is(.thing-words, .thing-by, .thing-name + p) {
-  opacity: 0;
+.find-sound {
+  width: 100%;
+  padding: 0 12px;
+}
+
+.find .card-picture:has(> .thing-letters) {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.find .card-picture > .play-key {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+}
+
+.find .card-words {
+  padding: 7px 10px 8px;
+}
+
+.find .card-words :is(h3, p) {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.find .card-words p {
+  -webkit-line-clamp: 1;
+}
+
+.find .card-foot {
+  padding: 0 10px 10px;
+}
+
+.find .card-foot button:not(.like-no-key) {
+  min-height: var(--control-small);
+  padding-inline: 10px;
+  font-size: var(--type-label);
+}
+
+.find .card[data-refused] .card-picture > * {
+  filter: grayscale(1) brightness(0.38);
+}
+
+/* One of a list: words and a sound, with the keys at its end. */
+
+.find[data-row] > .card {
+  flex-direction: row;
+  align-items: center;
+}
+
+.find[data-row] .card-picture {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  overflow: visible;
+  background: none;
+}
+
+.find[data-row] .card-picture > .play-key {
+  position: relative;
+  bottom: auto;
+  left: auto;
+  margin-left: 10px;
+}
+
+.find[data-row] .card-picture > span.tag {
+  position: absolute;
+  z-index: 1;
+  top: -10px;
+  left: 8px;
+}
+
+.find[data-row] .card-words {
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-2) 0 14px;
+}
+
+.find[data-short] .card-words h3 {
+  font-size: var(--type-heading);
+  line-height: 1.25;
+}
+
+.find[data-row] .card-words :is(h3, p) {
+  -webkit-line-clamp: 1;
+}
+
+.find[data-row] .card-foot {
+  margin: 0;
+  padding: 0 10px 0 0;
 }

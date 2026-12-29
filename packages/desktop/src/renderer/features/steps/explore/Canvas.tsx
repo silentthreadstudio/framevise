@@ -8,6 +8,7 @@ import {
   type PointerEvent as Press,
   type RefObject,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,20 +17,17 @@ import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
 import { Card } from "./Card.tsx";
 import { hold } from "./media.ts";
-import { around, type Box, type Layout } from "./places.ts";
-import { countOf, type Group, inGroup, type Thing, teamName } from "./things.ts";
-import { type Eye, edgeOf, fit, held, into, READS, useEye, WHOLE, zoomed } from "./view.ts";
+import { around, type Box, type Laid, type Layout } from "./places.ts";
+import { teamName } from "./things.ts";
+import { type Eye, edgeOf, fit, held, into, useEye, WHOLE, zoomed } from "./view.ts";
 
 /** What the bar covers at the bottom. */
 export const BAR = 96;
-/** From here on the words under the pictures are too small to read, and the names of the groups grow. */
-const FAR = 0.8;
 /** How long a thing lies in front of him before it is not new any more. */
 const SEEN_MS = 8_000;
 const ARROW = 90;
 
 export interface CanvasProps {
-  things: readonly Thing[];
   layout: Layout;
   eye: Eye;
   source: Source;
@@ -37,6 +35,9 @@ export interface CanvasProps {
   fresh: ReadonlySet<string>;
   onSeen(id: string): void;
   onOpen(id: string): void;
+  /** "N more", and back. */
+  onRegion(key: string): void;
+  onSay?: ((id: string, says: "like" | "no" | undefined) => void) | undefined;
   onAnswer?: ((id: string, mark: "again" | "leave") => void) | undefined;
   /** Something lies over all of it. */
   hidden: boolean;
@@ -45,13 +46,11 @@ export interface CanvasProps {
 }
 
 export function Canvas(props: CanvasProps) {
-  const { things, layout, eye, source, sample, fresh, onSeen, onOpen, onAnswer, room, hidden } =
-    props;
+  const { layout, eye, fresh, onSeen, room, hidden } = props;
   const world = useRef<HTMLDivElement>(null);
-  const all = useMemo(() => around([...layout.at.values(), ...layout.slots]), [layout]);
+  const all = useMemo(() => around(layout.laid), [layout]);
   const live = useRef({ all, eye });
   live.current = { all, eye };
-  const far = useEye(eye, ({ z }) => (z < READS ? 2 : z < FAR ? 1 : 0));
 
   useLayoutEffect(() => {
     const at = world.current;
@@ -60,7 +59,6 @@ export function Canvas(props: CanvasProps) {
     const put = () => {
       const { x, y, z } = eye.now();
       at.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
-      at.style.setProperty("--z", String(z));
       room.current?.style.setProperty("--grid", `${26 * (z / WHOLE)}px`);
       room.current?.style.setProperty("--shift", `${x}px ${y}px`);
       // As one picture while it moves, and sharp again when it rests.
@@ -183,21 +181,20 @@ export function Canvas(props: CanvasProps) {
     delete event.currentTarget.dataset.held;
   };
 
-  /** The keyboard came to a thing out of sight: the table moves, and the page never scrolls. */
-  const show = (id: string | undefined) => {
+  /** The keyboard came to what is out of sight: the table moves, and the page never scrolls. */
+  const show = (on: HTMLElement) => {
     const at = room.current;
-    const box = id === undefined ? undefined : layout.at.get(id);
+    const id = on.closest<HTMLElement>("[data-thing]")?.dataset.thing;
+    const region = on.closest<HTMLElement>("[data-region]")?.dataset.region;
+    const own = layout.laid.find((one) => one.region.key === region);
+    const box = (id === undefined ? undefined : layout.at.get(id)) ?? own;
     if (!at || !box) return;
     at.scrollTo(0, 0);
-    const to = into(eye.now(), { ...box, h: box.h + 40 }, at.clientWidth, at.clientHeight - BAR);
+    const to = into(eye.now(), box, at.clientWidth, at.clientHeight - BAR);
     const { x, y } = eye.now();
     if (to.x !== x || to.y !== y) eye.go(to);
   };
 
-  /** A group that goes on in another place is counted once. */
-  const isFirst = (group: Group, i: number) =>
-    layout.labels.findIndex((one) => one.group === group) === i;
-  const count = (group: Group) => countOf(inGroup(things, group));
   return (
     <section
       ref={room}
@@ -218,41 +215,13 @@ export function Canvas(props: CanvasProps) {
       }}
       onFocus={(event) => {
         if (!event.target.matches(":focus-visible")) return;
-        show((event.target as HTMLElement).closest<HTMLElement>("[data-thing]")?.dataset.thing);
+        show(event.target as HTMLElement);
       }}
     >
-      <div ref={world} className="world" data-far={["", "names", "none"][far] || undefined}>
-        <svg className="grows" width="1" height="1" aria-hidden="true">
-          {layout.lines.map(({ from, to, d }) => (
-            <path key={`${from} ${to}`} d={d} pathLength={1} />
-          ))}
-        </svg>
-        {layout.labels.map(({ group, name, x, y }, i) => (
-          <h2 key={`${x} ${y}`} className="group-name" style={{ left: x, top: y }}>
-            <span>
-              {name}
-              {group !== "yours" && isFirst(group, i) && count(group) > 0 && (
-                <span className="muted"> {count(group)}</span>
-              )}
-            </span>
-          </h2>
+      <div ref={world} className="world">
+        {layout.laid.map((one) => (
+          <Region key={one.region.key} laid={one} at={layout.at} {...props} />
         ))}
-        {layout.slots.map((slot) => (
-          <Working key={slot.key} helper={slot.helper} box={slot} />
-        ))}
-        {things.map((thing) => {
-          const box = layout.at.get(thing.id);
-          if (!box || thing.gone || thing.mark === "leave") return null;
-          return (
-            <Card
-              key={thing.id}
-              {...{ thing, box, source, sample }}
-              isNew={fresh.has(thing.id)}
-              onOpen={() => onOpen(thing.id)}
-              onAnswer={onAnswer && thing.found ? (mark) => onAnswer(thing.id, mark) : undefined}
-            />
-          );
-        })}
       </div>
       <Edges {...{ eye, room, fresh }} at={layout.at} />
       <Zoom eye={eye} move={move} all={all} room={room} />
@@ -260,7 +229,71 @@ export function Canvas(props: CanvasProps) {
   );
 }
 
-/** The place of what somebody is at work on: it is there only as long as that is so. */
+/** One question, or one kind of find, with its finds. */
+function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
+  const { laid, at, source, sample, fresh, onOpen, onRegion, onSay, onAnswer } = props;
+  const { region, x, y, w, h, lines, list, more, open, next } = laid;
+  const { key, title, said, things, helpers } = region;
+  const [helper] = helpers;
+  const news = things.filter(({ id }) => fresh.has(id) && !at.has(id)).length;
+  const id = useId();
+  return (
+    <section
+      className="region"
+      data-region={key}
+      data-list={list ? "" : undefined}
+      style={{ left: x, top: y, width: w, height: h }}
+      aria-labelledby={id}
+    >
+      <header>
+        <h2 id={id} dir="auto" style={{ WebkitLineClamp: lines.title }}>
+          {title}
+        </h2>
+        {(more > 0 || open) && (
+          <Button variant="quiet" className="region-more" onClick={() => onRegion(key)}>
+            {open ? "Fewer" : `${more} more`}
+            {news > 0 && <em>, {news} new</em>}
+            <span className="sr-only"> of {title}</span>
+          </Button>
+        )}
+        {/* Where there is no room for the next find, the head says who is at it. */}
+        {helper && !next && (
+          <span className="region-busy">
+            <span className="side-dot" />
+            At work
+          </span>
+        )}
+      </header>
+      {said && (
+        <p className="region-said" dir="auto" title={said}>
+          {said}
+        </p>
+      )}
+      {things.map((thing) => {
+        const box = at.get(thing.id);
+        if (!box) return null;
+        return (
+          <Card
+            key={thing.id}
+            {...{ thing, source, sample }}
+            box={{ ...box, x: box.x - x, y: box.y - y }}
+            row={list}
+            isNew={fresh.has(thing.id)}
+            onOpen={() => onOpen(thing.id)}
+            onSay={onSay && ((says) => onSay(thing.id, says))}
+            onAnswer={onAnswer && thing.found ? (mark) => onAnswer(thing.id, mark) : undefined}
+          />
+        );
+      })}
+      {helper && next && (
+        <Working helper={helper} box={{ ...next, x: next.x - x, y: next.y - y }} />
+      )}
+      {things.length === 0 && !helper && <p className="region-none">Nothing yet</p>}
+    </section>
+  );
+}
+
+/** Where the next find will stand, and who is at it. It is there only as long as that is so. */
 function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
   return (
     <div
@@ -269,7 +302,7 @@ function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
       data-low={box.h < 100 ? "" : undefined}
     >
       <p>
-        {teamName(helper.agent)}
+        <b>{teamName(helper.agent)}</b>
         {helper.task && <span dir="auto">{helper.task}</span>}
       </p>
     </div>

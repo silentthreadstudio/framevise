@@ -1,41 +1,86 @@
-/** The narrow side of the table: what is looked for, who is at work, and what lies there. */
+/** The words beside the table: what he does here, what the team asks, and what he said so far. */
 
 import type { RoomFilmResponse } from "@framevise/spec";
 import type { ReactNode } from "react";
-import { Button, Icon } from "../../../shared/ui/index.ts";
-import { AtWork } from "../AtWork.tsx";
-import { atWork, countOf, GROUPS, type Group, inGroup, type Thing } from "./things.ts";
+import { Button, Icon, Line } from "../../../shared/ui/index.ts";
+import type { Region } from "./regions.ts";
+import { atWork, type Thing } from "./things.ts";
 
 /** What he picked out to see alone. */
 export type Only = "like" | "no" | undefined;
+
+/** The questions of the team, and then what answers none; each line leads to its region. */
+export function Asks(props: {
+  regions: readonly Region[];
+  fresh?: ReadonlySet<string>;
+  onRegion(key: string): void;
+  /** What the whole list is called. */
+  head: string;
+}) {
+  const { regions, fresh, onRegion, head } = props;
+  const asked = regions.filter(({ kind }) => !kind);
+  const rest = regions.filter(({ kind }) => kind);
+  const list = (title: string, some: readonly Region[]) =>
+    some.length > 0 && (
+      <section>
+        <h2 className="side-name">{title}</h2>
+        <ul className="side-lines">
+          {some.map(({ key, title, sign, things, helpers }) => {
+            const news = fresh ? things.filter(({ id }) => fresh.has(id)).length : 0;
+            return (
+              <li key={key}>
+                <Line name={title} icon={sign} onOpen={() => onRegion(key)}>
+                  {news > 0 && <em>{news} new</em>}
+                  {helpers.length > 0 ? <b>At work</b> : null}
+                  <span>
+                    {things.length}
+                    <span className="sr-only"> finds</span>
+                  </span>
+                </Line>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  return (
+    <>
+      {list(asked.length > 0 ? "The team asks" : head, asked)}
+      {list(asked.length > 0 ? "Also on the table" : head, rest)}
+    </>
+  );
+}
 
 export function Side(props: {
   detail: RoomFilmResponse;
   /** The team is at it: nothing waits for him. */
   working: boolean;
   things: readonly Thing[];
+  regions: readonly Region[];
   fresh: ReadonlySet<string>;
+  /** A like reaches the team. */
+  likes: boolean;
   only: Only;
   shut: boolean;
   heading: React.RefObject<HTMLHeadingElement | null>;
   onShut(shut: boolean): void;
   onOnly(only: Only): void;
-  onGroup(group: Group | "failed"): void;
+  onRegion(key: string): void;
   /** The way back to the films to choose from. */
   back?: (() => void) | undefined;
   above: ReactNode;
   children: ReactNode;
 }) {
-  const { detail, working, things, fresh, only, shut, heading, onShut, onOnly, onGroup } = props;
+  const { detail, working, things, regions, fresh, only, shut, heading } = props;
+  const { onShut, onOnly, onRegion } = props;
   const { table, work } = detail;
   const helpers = working ? atWork(work?.helpers) : [];
-  const own = things.find(({ kind }) => kind === "yours");
-  const look = table?.look ?? own?.title ?? "Your film";
+  const head = props.likes ? "Like what belongs in your film" : "What the team found";
   if (shut) {
     return (
       <div className="table-side" data-shut="">
-        <h1 ref={heading} tabIndex={-1} className="sr-only" dir="auto">
-          {look}
+        <h1 ref={heading} tabIndex={-1} className="sr-only">
+          {head}
         </h1>
         <Button
           variant="quiet"
@@ -55,26 +100,31 @@ export function Side(props: {
       </div>
     );
   }
-  const likes = things.filter((one) => one.mark === "like" && !one.gone);
-  const noes = things.filter((one) => one.mark === "no" && !one.gone);
-  const failed = things.filter((one) => one.failed && !one.gone && one.mark !== "leave");
-  const lines = GROUPS.map(([group, name, sign]) => ({
-    group,
-    name,
-    sign,
-    some: inGroup(things, group),
-  }));
-  const any = lines.some(({ some }) => some.length > 0) || failed.length > 0 || noes.length > 0;
+  const some = (mark: "like" | "no") => things.filter((one) => one.mark === mark && !one.gone);
+  const likes = some("like").length;
+  const noes = some("no").length;
+  const found = things.some(({ kind }) => kind !== "yours");
+  const said = (mark: "like" | "no", name: string, n: number) =>
+    n > 0 && (
+      <li data-mark={mark}>
+        <Line
+          name={name}
+          icon={mark === "like" ? "heart" : "no"}
+          pressed={only === mark}
+          chosen={only === mark}
+          onOpen={() => onOnly(only === mark ? undefined : mark)}
+        >
+          <span>{n}</span>
+        </Line>
+      </li>
+    );
   return (
     <div className="table-side pane">
       {props.above}
       <div className="side-head">
-        <div>
-          {table?.look && <p className="side-name">We look for</p>}
-          <h1 ref={heading} tabIndex={-1} dir="auto">
-            {look}
-          </h1>
-        </div>
+        <h1 ref={heading} tabIndex={-1}>
+          {head}
+        </h1>
         <Button
           variant="quiet"
           className="side-key"
@@ -84,78 +134,34 @@ export function Side(props: {
           <Icon name="left" />
         </Button>
       </div>
+      {props.likes && (
+        <p className="side-how">
+          Press the heart or the cross on any card. The team follows what you like.
+        </p>
+      )}
+      {table?.look && (
+        <p className="side-look" dir="auto">
+          We look for: {table.look}
+        </p>
+      )}
       {props.back && (
         <Button variant="light" className="side-back" onClick={props.back}>
           Choose the film
         </Button>
       )}
-      {working && (
-        <>
-          <AtWork work={work} />
-          {!any && helpers.length > 0 && (
-            <p className="side-soon">
-              The first finds take a few minutes. They stay on this table.
-            </p>
-          )}
-        </>
+      {working && work?.away && (
+        <p className="side-soon">Nobody works on it now. Go on in the chat.</p>
       )}
-      {any && (
-        <section aria-labelledby="on-the-table">
-          <h2 id="on-the-table" className="side-name">
-            On the table
-          </h2>
-          <ul className="side-groups">
-            {likes.length > 0 && (
-              <li>
-                <button
-                  type="button"
-                  aria-pressed={only === "like"}
-                  data-like=""
-                  onClick={() => onOnly(only === "like" ? undefined : "like")}
-                >
-                  <Icon name="heart" />
-                  <span>You like</span>
-                  <i>{likes.length}</i>
-                </button>
-              </li>
-            )}
-            {lines.map(({ group, name, sign, some }) => {
-              const news = some.filter(({ id }) => fresh.has(id)).length;
-              return (
-                some.length > 0 && (
-                  <li key={group}>
-                    <button type="button" onClick={() => onGroup(group)}>
-                      <Icon name={sign} />
-                      <span>{name}</span>
-                      {news > 0 && <em>{news} new</em>}
-                      <i>{countOf(some)}</i>
-                    </button>
-                  </li>
-                )
-              );
-            })}
-            {noes.length > 0 && (
-              <li>
-                <button
-                  type="button"
-                  aria-pressed={only === "no"}
-                  onClick={() => onOnly(only === "no" ? undefined : "no")}
-                >
-                  <Icon name="no" />
-                  <span>You said no</span>
-                  <i>{noes.length}</i>
-                </button>
-              </li>
-            )}
-            {failed.length > 0 && (
-              <li>
-                <button type="button" onClick={() => onGroup("failed")}>
-                  <Icon name="warn" />
-                  <span>Did not open</span>
-                  <i>{failed.length}</i>
-                </button>
-              </li>
-            )}
+      {working && !found && !work?.away && (
+        <p className="side-soon">The first finds take a few minutes. They stay on this table.</p>
+      )}
+      <Asks regions={regions} fresh={fresh} onRegion={onRegion} head="On the table" />
+      {likes + noes > 0 && (
+        <section>
+          <h2 className="side-name">You so far</h2>
+          <ul className="side-lines">
+            {said("like", "You like", likes)}
+            {said("no", "You said no", noes)}
           </ul>
         </section>
       )}

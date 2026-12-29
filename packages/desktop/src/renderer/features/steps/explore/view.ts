@@ -12,8 +12,8 @@ export interface View {
   z: number;
 }
 
-/** What he reads as 100%. */
-export const WHOLE = 1.25;
+/** What he reads as 100%: one of the table's is one of the window's. */
+export const WHOLE = 1;
 const NEAR = 4;
 const FAR = 0.2;
 const GO_MS = 360;
@@ -107,13 +107,11 @@ export function fit(box: Box, w: number, h: number, most = WHOLE): View {
 export const READS = WHOLE / 2;
 
 /**
- * Where the table begins for one who never moved it: at its corner, as near as all of it can be
- * seen. Where that would be too far to read, only its corner is in sight.
+ * Where the table begins for one who never moved it: at 100%, so that nothing is smaller than it was
+ * drawn, in the middle where the window is wider than the table.
  */
-export function opening(all: Box, w: number, h: number, first: number): View {
-  const corner = { x: 0, y: 0, z: Math.min(WHOLE, Math.max(1, w / first)) };
-  const { z } = fit(all, w, h, corner.z);
-  return z < READS ? corner : { x: EDGE - all.x * z, y: EDGE - all.y * z, z };
+export function opening(all: Box, w: number): View {
+  return { x: Math.max(0, (w - all.w) / 2 - all.x), y: 0, z: WHOLE };
 }
 
 /** Moves `view` just as far as `box` needs to be seen. */
