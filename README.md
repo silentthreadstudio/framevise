@@ -32,6 +32,9 @@ approval along the way. You bring the host (Claude Code or OpenCode) and the mod
 - [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai) 2.6.4 or later, which does
   the work with the model you choose. Sign in to it before you start.
 
+`framevise tools`, once you have started below, says which of the tools films use are on your computer and how
+to get the others ([security.md](docs/security.md#installing-tools)).
+
 ## Start
 
 From the source to the first approval. The repository is private for now, so cloning it needs access.
