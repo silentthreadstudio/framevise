@@ -2,6 +2,7 @@
  * A place in the picture, to write on: it begins in the middle, where the arrow keys move and size
  * it, and a drag on the picture marks any other. Asked again, the words stay and the place goes.
  */
+import type { StepId } from "@framevise/spec";
 import type { Draft, Update } from "../../../shared/review/draft.ts";
 import type { Clips, Item } from "../use-clips.tsx";
 import type { Pen } from "../use-pen.ts";
@@ -34,4 +35,12 @@ export function toggleArea(of: {
     );
   } else pen.write?.(about);
   requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
+}
+
+/** Makes the words that he writes be about all that the step shows, and leaves him to write on. */
+export function widen(update: (change: (draft: Draft) => Draft) => void, step: StepId) {
+  update(({ writing, ...d }) =>
+    writing ? { ...d, writing: { key: writing.key, at: { step }, text: writing.text } } : d,
+  );
+  document.querySelector<HTMLElement>(".bar-write")?.focus();
 }

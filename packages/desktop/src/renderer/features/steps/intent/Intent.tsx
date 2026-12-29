@@ -19,6 +19,7 @@ import { clock, fileTitle } from "../../../shared/words.ts";
 import { type StepViewProps, ToTheTeam, useHeading } from "../Around.tsx";
 import { fileOf } from "../files.ts";
 import { areWays, question } from "../model.ts";
+import { widen } from "../page/area.ts";
 import { Sentence } from "../page/Sentence.tsx";
 import { type PageProps, parted, ratioOfFormat, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -211,6 +212,10 @@ export function Intent(props: PageProps) {
           selected={{
             name: about ?? (ways && picked ? parted(picked.title)[0] : (large?.title ?? title)),
             ...(file && !moving ? { src: url(file) } : { icon: "picture" as const }),
+            onWider:
+              writing && (writing.at.answer || writing.at.row || writing.at.ask)
+                ? () => widen(props.update, step)
+                : undefined,
           }}
           actions={[]}
           asks={`Write what you would change, or another ${ways ? "idea" : "ending"}`}

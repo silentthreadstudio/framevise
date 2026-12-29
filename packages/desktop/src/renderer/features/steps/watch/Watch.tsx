@@ -11,7 +11,7 @@ import { clock } from "../../../shared/words.ts";
 import { useHeading } from "../Around.tsx";
 import { Done } from "../Done.tsx";
 import { question } from "../model.ts";
-import { toggleArea } from "../page/area.ts";
+import { toggleArea, widen } from "../page/area.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -146,14 +146,7 @@ export function Watch(props: PageProps) {
     picture: <Small clips={clips} path={item?.path} />,
     live: where ? undefined : <Now clips={clips} />,
     onWider:
-      words && (words.time !== undefined || words.region)
-        ? () => {
-            update(({ writing: one, ...d }) =>
-              one ? { ...d, writing: { key: one.key, at: { step }, text: one.text } } : d,
-            );
-            document.querySelector<HTMLElement>(".bar-write")?.focus();
-          }
-        : undefined,
+      words && (words.time !== undefined || words.region) ? () => widen(update, step) : undefined,
   };
 
   const versions = several && (

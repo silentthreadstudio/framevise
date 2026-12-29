@@ -11,7 +11,9 @@ export const SkipToAnswer = () => (
   <button
     type="button"
     className="step-skip"
-    onClick={() => document.querySelector<HTMLElement>(".bar-text, .note-bar button")?.focus()}
+    onClick={() =>
+      document.querySelector<HTMLElement>(".bar-text:not(:disabled), .one-bar .bar-main")?.focus()
+    }
   >
     Go to your answer
   </button>

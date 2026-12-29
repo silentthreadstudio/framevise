@@ -185,6 +185,8 @@ function Waiting({
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    // The list opens above its button: the keyboard goes into it, not past it.
+    box.current?.querySelector<HTMLElement>(".waits button:not(:disabled)")?.focus();
     const press = (event: PointerEvent) => {
       if (!box.current?.contains(event.target as Node)) setOpen(false);
     };

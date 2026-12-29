@@ -161,6 +161,8 @@
 
 .strip-name {
   display: grid;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   gap: 2px;
   min-width: 0;
@@ -176,6 +178,34 @@
 
 .strip-part[aria-selected="true"] .strip-name {
   color: var(--text);
+}
+
+/* More than four with their names: each name stands under its picture, on one line. */
+.parts-strip[data-named]:has(> :nth-child(5)) {
+  gap: 10px;
+}
+
+.parts-strip[data-named]:has(> :nth-child(5)) .strip-part {
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 156px;
+}
+
+.parts-strip[data-named]:has(> :nth-child(5)) .strip-part > :is(img, video, .strip-blank) {
+  width: 100%;
+  max-width: 112px;
+}
+
+.parts-strip[data-named]:has(> :nth-child(5)) .strip-name {
+  display: block;
+  max-width: 100%;
+  font-size: var(--type-label);
+}
+
+.parts-strip[data-named]:has(> :nth-child(5)) .strip-name small {
+  display: none;
 }
 
 /* His mix, among the words */
@@ -288,11 +318,34 @@
 }
 
 @media (max-width: 620px) {
-  .parts-strip[data-named] .strip-part > :is(img, video, .strip-blank) {
-    width: 80px;
+  /* The name stands under its picture, on one line. */
+  .parts-strip[data-named] {
+    gap: 10px;
+    height: auto;
   }
 
-  .strip-name {
+  .parts-strip[data-named] .strip-part {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .parts-strip[data-named] .strip-part > :is(img, video, .strip-blank) {
+    width: 100%;
+    max-width: 112px;
+  }
+
+  .parts-strip[data-named] .strip-name {
+    max-width: 100%;
+    overflow: hidden;
     font-size: var(--type-label);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .parts-strip[data-named] .strip-name small {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }

@@ -11,7 +11,7 @@ import { Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
 import { goesInto, letterOf, mixSays, mixWords } from "../mix.ts";
 import { question } from "../model.ts";
-import { toggleArea } from "../page/area.ts";
+import { toggleArea, widen } from "../page/area.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -310,8 +310,15 @@ export function Look(props: PageProps) {
           {...{ detail, back, read }}
           online={props.online}
           selected={{
-            name: `${letter}, ${name}${second === undefined ? "" : `, ${second.toFixed(1)} s`}`,
+            name:
+              several && writing?.text.trim() && !writing.at.answer
+                ? "All of them"
+                : `${letter}, ${name}${second === undefined ? "" : `, ${second.toFixed(1)} s`}`,
             picture: <Small clips={clips} path={shown?.path} />,
+            onWider:
+              several && writing?.text.trim() && writing.at.answer
+                ? () => widen(update, step)
+                : undefined,
           }}
           actions={
             mixLabel && onPick
