@@ -464,7 +464,10 @@ export function openFinds({
     questionOf: (brief, from) => {
       const finds = findsIn(journal, slug);
       const questions = byQuestion(look().questions, finds.values()).map((q) => q.question);
-      const bare = (words: string) => flat(words).replace(/[\s?¿.!]+$/, "").replace(/^¿/, "");
+      const bare = (words: string) =>
+        flat(words)
+          .replace(/[\s?¿.!]+$/, "")
+          .replace(/^¿/, "");
       const said = flat(brief);
       const named = questions
         .filter((q) => bare(q) !== "" && said.includes(bare(q)))
