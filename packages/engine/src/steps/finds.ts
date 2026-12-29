@@ -260,8 +260,8 @@ export interface Finds {
   /** The find of this id as it was last seen, one that is there. */
   known(id: string): RoomFind | undefined;
   /**
-   * The question of the team that a helper works on: the one whose words its brief holds, else the
-   * one that the find it was called because of answers. Undefined where neither says it.
+   * The question of the team that a helper works on: the one its brief names in a line `Answers:`,
+   * else the one whose words the brief holds, else the one that the find it was called because of answers. Undefined where neither says it.
    */
   questionOf(brief: string, from?: string): string | undefined;
   /** What is wrong with the files, each with its name. */
@@ -468,6 +468,12 @@ export function openFinds({
         flat(words)
           .replace(/[\s?¿.!]+$/, "")
           .replace(/^¿/, "");
+      const [, answers = ""] = /^[ \t]*Answers:[ \t]*(.*\S)/im.exec(brief) ?? [];
+      if (answers) {
+        const line = questions.find((q) => bare(q) === bare(answers));
+        // One that is not on the page yet is told as the brief words it.
+        return line ?? cutShort(answers, QUESTION_MAX);
+      }
       const said = flat(brief);
       const named = questions
         .filter((q) => bare(q) !== "" && said.includes(bare(q)))

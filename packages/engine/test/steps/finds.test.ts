@@ -318,3 +318,20 @@ test("a helper says which question it works on, from its brief or the find it go
       ],
     );
   }));
+
+test("the line Answers of a brief says the question, over other words in it", () =>
+  exploring(async (r) => {
+    r.put("explore.md", "# A new name\n\n## Which new name?\n\n## Does it move well?\n");
+    await tableOf(r);
+    const call = async (description: string, line: string) => {
+      const prompt = `Video: lio\nBrings: test\nWe know which new name it is.\n${line}\nOpen: fv-trial`;
+      await r.host.may("Agent", { subagent_type: "fv-animator", description, prompt });
+    };
+    await call("Listed", "Answers: does it move well?");
+    await call("Not yet on the page", "Answers: Is it loud enough?");
+    const work = (await r.app("films/lio")).body.work as RoomWork;
+    assert.deepEqual(
+      work.helpers.map((h) => h.question),
+      ["Is it loud enough?", "Does it move well?"],
+    );
+  }));
