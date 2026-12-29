@@ -97,8 +97,8 @@ export function First({
         ) : (
           state === "write" && (
             <p className="first-once">
-              First time? In your films folder, run <code>framevise install --host {host} --new</code>{" "}
-              once.
+              First time? In your films folder, run{" "}
+              <code>framevise install --host {host} --new</code> once.
             </p>
           )
         )}
