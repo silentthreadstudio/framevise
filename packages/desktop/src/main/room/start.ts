@@ -14,6 +14,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { connect, engineHome, enginePaths, RUN_FLAGS } from "@framevise/engine/client";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import type { StartResult } from "../../preload/bridge.ts";
+import { loginShellPath } from "./login-path.ts";
 
 /** Where programs are installed that an app opened from the Finder does not have on its PATH. */
 const MORE_PATH = ["/opt/homebrew/bin", "/usr/local/bin"];
@@ -24,6 +25,8 @@ export interface EngineSources {
   /** The bundle's resources, where a built engine would be. */
   resources: string | undefined;
   env?: NodeJS.ProcessEnv;
+  /** The PATH of the user's login shell; asked once. */
+  loginPath?: (env: NodeJS.ProcessEnv) => Promise<string | undefined>;
 }
 
 /**
@@ -95,12 +98,17 @@ export function engineStarter(
   limits = LIMITS,
 ): () => Promise<StartResult> {
   let pending: Promise<StartResult> | undefined;
+  /** The answer of the first asking, also when there was none. */
+  let shell: Promise<string | undefined> | undefined;
+  const { loginPath = loginShellPath } = sources;
   const run = async (): Promise<StartResult> => {
     const env = sources.env ?? process.env;
+    // The engine inherits this PATH: it looks for tools there, installs and renders with them.
+    shell ??= loginPath(env).catch(() => undefined);
+    const theirs = (await shell)?.split(delimiter) ?? [];
+    const path = [...theirs, ...(env.PATH ?? "").split(delimiter), ...MORE_PATH];
+    env.PATH = [...new Set(path.filter(Boolean))].join(delimiter);
     const engine = engineFor(sources);
-    // The engine inherits this PATH, and renders with what it finds there.
-    const path = (env.PATH ?? "").split(delimiter);
-    env.PATH = [...path, ...MORE_PATH.filter((folder) => !path.includes(folder))].join(delimiter);
     const home = engineHome(env);
     try {
       if ((await heard(enginePaths(home).socket, limits.request)) === "silent") {

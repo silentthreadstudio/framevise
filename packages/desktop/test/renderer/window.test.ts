@@ -1,9 +1,10 @@
 /** The window's title bar and the one start: what main does for the bar and the not-running screen. */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loginShellPath } from "../../src/main/room/login-path.ts";
 import { engineFor, engineStarter, startHandler } from "../../src/main/room/start.ts";
 import { confineWindow } from "../../src/main/room/window.ts";
 import { menuStateHandler } from "../../src/main/window/menu.ts";
@@ -215,5 +216,54 @@ describe("a pressed link", () => {
     ]) {
       expect(press(url)).toEqual([]);
     }
+  });
+});
+
+describe("the login shell's PATH", () => {
+  /** A stand-in for the user's shell: what it does in place of running the question. */
+  async function asked(body: string, limitMs = 2_000) {
+    const folder = mkdtempSync(join(tmpdir(), "fv-sh-"));
+    const shell = join(folder, "shell");
+    writeFileSync(shell, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    try {
+      return await loginShellPath({ SHELL: shell, PATH: "/usr/bin:/bin" }, limitMs);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+
+  test("is read between its marks, whatever the profile prints around it", async () => {
+    const path = await asked(
+      'echo "Welcome back!"; PATH=/opt/tools/bin:relative:/usr/bin:/opt/tools/bin; eval "$2"; echo bye',
+    );
+    expect(path).toBe("/opt/tools/bin:/usr/bin");
+  });
+
+  test("is none when the shell hangs, fails or says nothing", async () => {
+    expect(await asked("sleep 30", 200)).toBeUndefined();
+    expect(await asked("exit 1")).toBeUndefined();
+    expect(await loginShellPath({})).toBeUndefined();
+    expect(await loginShellPath({ SHELL: "/nowhere/shell" })).toBeUndefined();
+  }, 5_000);
+
+  test("stands first in what the engine is started with, and is asked once", async () => {
+    let times = 0;
+    const env = { FRAMEVISE_HOME: "/h", FRAMEVISE_ENGINE: "/opt/fv", PATH: "/usr/bin" };
+    const loginPath = async () => {
+      times++;
+      return "/users/tools:/usr/bin";
+    };
+    const start = engineStarter({ ...checkout, env, loginPath }, async () => undefined as never);
+    await start();
+    await start();
+    expect(times).toBe(1);
+    expect(env.PATH).toBe("/users/tools:/usr/bin:/opt/homebrew/bin:/usr/local/bin");
+  });
+
+  test("leaves the usual folders when the shell says nothing", async () => {
+    const env = { FRAMEVISE_HOME: "/h", FRAMEVISE_ENGINE: "/opt/fv", PATH: "/usr/bin" };
+    const loginPath = async () => undefined;
+    await engineStarter({ ...checkout, env, loginPath }, async () => undefined as never)();
+    expect(env.PATH).toBe("/usr/bin:/opt/homebrew/bin:/usr/local/bin");
   });
 });
