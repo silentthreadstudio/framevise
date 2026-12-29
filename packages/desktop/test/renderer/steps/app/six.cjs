@@ -266,7 +266,10 @@ module.exports = async ({ app, win }) => {
     throw new Error(`the plan for the makers: ${written}`);
   }
 
-  await until("document.querySelector('.see-card img')?.naturalWidth > 0", "his plan stays, at Look");
+  await until(
+    "document.querySelector('.see-card img')?.naturalWidth > 0",
+    "his plan stays, at Look",
+  );
   await shot("six-plan-stays", ...size);
   await step();
   // Look and big moment: clips of pages, with a sound.

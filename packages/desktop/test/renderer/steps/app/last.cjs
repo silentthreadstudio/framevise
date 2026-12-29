@@ -47,7 +47,7 @@ module.exports = async ({ app, win }) => {
   const opened = (film, step) =>
     go(
       `${film}.${step}`,
-      `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector('.track-play:not(:disabled), .style-play:not(:disabled)')`,
+      `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector('.time-play:not(:disabled), .look-play:not(:disabled)')`,
     );
   /** What `framevise wait` says to the Director, without the line that names the next command. */
   const heard = async (film) => {
@@ -59,7 +59,11 @@ module.exports = async ({ app, win }) => {
   const text = (selector) =>
     js(`document.querySelector(${JSON.stringify(selector)}).textContent.trim()`);
   const send = async (button) => {
-    await press(`.bar-${button}`);
+    // With notes that wait, a yes all the same is at the foot of their list.
+    if (button === "yes" && (await js("Boolean(document.querySelector('.bar-waiting'))"))) {
+      await press(".bar-waiting");
+      await press(".waits-later");
+    } else await press(`.bar-${button}`);
     await until("document.querySelector('#said')", "the answer sent");
   };
   /** The numbers of the pictures that are on screen, read from the pictures themselves. */
@@ -84,7 +88,7 @@ module.exports = async ({ app, win }) => {
     for (let i = 0; i < times; i++) {
       seen.push(
         await js(
-          "(() => { const all = [...document.querySelectorAll('.watch video')].map((v) => v.currentTime); return Math.max(...all) - Math.min(...all); })()",
+          "(() => { const all = [...document.querySelectorAll('.see-card video')].map((v) => v.currentTime); return Math.max(...all) - Math.min(...all); })()",
         ),
       );
       await pause(25);
@@ -96,7 +100,7 @@ module.exports = async ({ app, win }) => {
   };
   const stopped = () =>
     until(
-      "document.querySelector('.track-now')?.dataset.frame && [...document.querySelectorAll('.watch video')].every((v) => v.paused && !v.seeking)",
+      "document.querySelector('.track-now')?.dataset.frame && [...document.querySelectorAll('.see-card video')].every((v) => v.paused && !v.seeking)",
       "all stopped",
     );
   const frame = (n) =>
@@ -106,30 +110,34 @@ module.exports = async ({ app, win }) => {
   parts.look = async () => {
     await make("look-tall");
     await opened("look-tall", "looks");
-    await expect("document.querySelector('.bar-yes').disabled", "no yes before a pick");
+    // The button names the one that is large; a yes takes that one.
+    await expect("document.querySelector('.bar-yes').textContent === 'Yes, A'", "it says which");
     await both("look-tall");
     // A press on a picture stops them all and takes none; he chooses by its button or number.
     await key(" ", " ");
     await until(
-      "[...document.querySelectorAll('.watch .frame video')].every((v) => v.currentTime > 0.5)",
+      "[...document.querySelectorAll('.see-card .frame video')].every((v) => v.currentTime > 0.5)",
       "all play",
     );
-    await press(".style-video .frame", { nth: 1, at: [0.5, 0.3] });
+    await press(".see-one[data-on] .frame", { at: [0.5, 0.3] });
     await until(
-      "[...document.querySelectorAll('.watch .frame video')].every((v) => v.paused)",
+      "[...document.querySelectorAll('.see-card .frame video')].every((v) => v.paused)",
       "all stopped",
     );
-    await expect("!document.querySelector('[data-picked]')", "a press on a video picks none");
-    await press(".style-row .choose", { nth: 1 });
-    await until("document.querySelectorAll('.style-row')[1].matches('[data-picked]')", "picked");
+    await expect(
+      "document.querySelector('.bar-yes').textContent === 'Yes, A'",
+      "a press on a video picks none",
+    );
+    await press(".strip-part", { nth: 1 });
+    await until("document.querySelector('.bar-yes').textContent === 'Yes, B'", "picked");
     await both("look-tall-picked");
-    await press(".mix-open");
+    await press(".bar-act");
     await press('[data-mix="movement"][data-of="warm"]');
     await until("document.querySelector('.bar-yes').textContent.includes('movement')", "mixed");
     await both("look-tall-mix");
     // Of the one he chose now it is no mix.
     await key("1", "1");
-    await until("document.querySelector('.bar-yes').textContent === 'Yes, this one'", "no mix");
+    await until("document.querySelector('.bar-yes').textContent === 'Yes, A'", "no mix");
     await send("yes");
     same(
       await heard("look-tall"),
@@ -151,36 +159,31 @@ module.exports = async ({ app, win }) => {
     await make("moment");
     await opened("hours", "moment");
     await both("moment");
-    const sound = "[...document.querySelectorAll('.watch video')].map((v) => !v.muted)";
+    const sound = "[...document.querySelectorAll('.see-card video')].map((v) => !v.muted)";
     same(await js(sound), [true, false], "one is heard");
     await key(" ", " ");
     await until(
-      "[...document.querySelectorAll('.watch video')].every((v) => v.currentTime > 0.3)",
+      "[...document.querySelectorAll('.see-card video')].every((v) => v.currentTime > 0.3)",
       "both play",
     );
     await apart("two clips from the start");
-    await press(".hear", { nth: 1 });
-    same(await js(sound), [false, true], "the other is heard");
-    await expect("!document.querySelector('.version[aria-pressed=true]')", "to hear is no pick");
-    // The one he picks is the one he hears, by a key, on the picture and in the list.
+    // The one he takes is the one he hears: by its place in the list, and by its key.
+    await press(".version-one", { nth: 1 });
+    same(await js(sound), [false, true], "the other is taken, and heard");
     await key("1", "1");
     same(await js(sound), [true, false], "a key picks, and is heard");
-    await press(".frame", { nth: 1, at: [0.5, 0.2] });
-    same(await js(sound), [false, true], "a press on the picture picks, and is heard");
-    await press(".hear");
-    same(await js(sound), [true, false], "the other is heard alone");
     await expect(
-      "document.querySelectorAll('.version')[1].getAttribute('aria-pressed') === 'true'",
-      "the pick stays",
+      "document.querySelectorAll('.version-one')[0].getAttribute('aria-pressed') === 'true'",
+      "the pick is said",
     );
-    await press(".version", { nth: 1 });
+    await press(".version-one", { nth: 1 });
     same(await js(sound), [false, true], "his pick again, and it is heard");
     // A press on the line of time jumps to its second.
     const now = "Number(document.querySelector('.track-now').dataset.frame)";
-    await drag(".track .tl-lane .tl-track", [0.8, 0.5], [0.8, 0.5]);
+    await drag(".time-range", [0.8, 0.5], [0.8, 0.5]);
     await until(`${now} > 0`, "a press on the line jumps");
     const there = Number(await js(now));
-    await drag(".track .tl-lane .tl-track", [0.3, 0.5], [0.3, 0.5]);
+    await drag(".time-range", [0.3, 0.5], [0.3, 0.5]);
     await until(`${now} > 0 && ${now} < ${there}`, "and back");
     // A jump holds them all on its picture; from there they go on together.
     await key("Home");
@@ -188,7 +191,7 @@ module.exports = async ({ app, win }) => {
     await frame(60);
     await key(" ", " ");
     await until(
-      "[...document.querySelectorAll('.watch video')].every((v) => !v.paused && !v.seeking && v.currentTime > 1.1)",
+      "[...document.querySelectorAll('.see-card video')].every((v) => !v.paused && !v.seeking && v.currentTime > 1.1)",
       "both play again",
     );
     await apart("two clips after a jump");
@@ -205,24 +208,26 @@ module.exports = async ({ app, win }) => {
     await frame(126);
     same(await numbers(), [63, 126], "the pictures themselves");
     // A drag marks the place, on the picture he saw.
-    await drag(".frame", [0.25, 0.25], [0.5, 0.5], { nth: 1 });
+    await drag(".see-one[data-on] .frame", [0.25, 0.25], [0.5, 0.5]);
     await until("document.activeElement.matches('.bar-text')", "a note beside the place");
     await type("The light should start lower, here.");
     await both("moment-mark");
     await key("Enter");
-    await until("document.activeElement.matches('.watch')", "the keys are the player's again");
+    await key("Escape");
     await key("1", "1");
     await key("Home");
     await key("ArrowRight", undefined, true);
     await key("T", "T");
     await type("oo still.");
     // Without the mouse: a place, moved to the right by an arrow key.
-    await tabTo(".bar-place");
+    await tabTo(".bar-act:not(.bar-waiting)");
     await key("Enter");
+    await until("document.querySelector('.mark-move')", "a place on the picture");
+    await tabTo(".mark-move", true);
     await key("ArrowRight");
-    await tabTo(".bar-text", true);
+    await tabTo(".bar-text");
     await key("Enter");
-    await until("document.activeElement.matches('.watch')", "the keys are the player's again");
+    await key("Escape");
     await both("moment-noted");
     await send("yes");
     same(
@@ -239,43 +244,31 @@ module.exports = async ({ app, win }) => {
     await make("moment-one");
     await opened("moment-one", "moment");
     await both("moment-one");
-    await press(".frame", { at: [0.5, 0.2] });
-    await until("!document.querySelector('.watch video').paused", "a press plays it");
-    await press(".frame", { at: [0.5, 0.2] });
-    await until("document.querySelector('.watch video').paused", "a press stops it");
+    await press(".see-one[data-on] .frame", { at: [0.5, 0.2] });
+    await until("!document.querySelector('.see-card video').paused", "a press plays it");
+    await press(".see-one[data-on] .frame", { at: [0.5, 0.2] });
+    await until("document.querySelector('.see-card video').paused", "a press stops it");
     await send("yes");
     same((await heard("moment-one"))[0], "Big moment: yes, in the app.", "one version, and yes");
-  };
-
-  /** The film's small pictures fill the line of time from end to end, one beside the other. */
-  const filled = async () => {
-    await until("document.querySelector('.film-strip')?.hasAttribute('data-drawn')", "its strip");
-    const gaps = `(() => {
-      const c = document.querySelector('.film-strip canvas');
-      const { data } = c.getContext('2d').getImageData(0, Math.floor(c.height / 2), c.width, 1);
-      return Array.from({ length: c.width }, (_, x) => x).filter((x) => data[x * 4 + 3] < 250).length;
-    })()`;
-    same(await js(gaps), 0, "no gap in the strip");
   };
 
   parts.film = async () => {
     await make("versions");
     await opened("post", "cut");
-    await filled();
     await both("film-first");
     // With a note, even a half-written one, the film cannot be ended by accident.
     await key("ArrowRight", undefined, true);
-    await drag(".frame", [0.25, 0.25], [0.75, 0.5]);
+    await drag(".see-one[data-on] .frame", [0.25, 0.25], [0.75, 0.5]);
     await until("document.activeElement.matches('.bar-text')", "a note on the film");
     await type("Too dark.");
     await expect("!document.querySelector('.bar-yes')", "no yes while he writes");
     await key("Enter");
-    same(await text(".bar-change"), "Send 1 note", "one note, one button");
+    same(await text(".bar-change"), "Make this 1 change", "one note, one button");
     await key("ArrowRight", undefined, true);
     await key("T", "T");
     await type("oo still.");
     await key("Enter");
-    same(await text(".bar-change"), "Send 2 notes", "two notes, one button");
+    same(await text(".bar-change"), "Make these 2 changes", "two notes, one button");
     await expect("!document.querySelector('.bar-yes')", "no yes with notes");
     await both("film-noted");
     await send("change");
@@ -285,7 +278,7 @@ module.exports = async ({ app, win }) => {
       "document.body.innerText.includes('Your film is being made')",
       "his answer is there",
     );
-    await until("document.querySelector('.track-play:not(:disabled)')", "his last round");
+    await until("document.querySelector('.time-play:not(:disabled)')", "his last round");
     await make("called-back");
     const busy = "document.querySelector('.who')?.textContent.includes('Lighter, and quieter')";
     await until(busy, "the helper that was called back");
@@ -299,17 +292,15 @@ module.exports = async ({ app, win }) => {
 
     await make("film-square");
     await opened("square-post", "cut");
-    await filled();
     await both("film-square");
 
     // Two rounds: a thing he asked for plays at its second in both.
     await make("film");
     await opened("whole", "cut");
-    await filled();
     await both("film-second");
-    await press(".asked button", { nth: 1 });
+    await press(".asked-one", { nth: 1 });
     await until(
-      "document.querySelectorAll('.watch video').length === 2 && [...document.querySelectorAll('.watch video')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
+      "document.querySelectorAll('.see-card video').length === 2 && [...document.querySelectorAll('.see-card video')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
       "both rounds play from there",
     );
     await apart("two rounds, asked for", 50);
@@ -320,13 +311,16 @@ module.exports = async ({ app, win }) => {
     same(await numbers(), [at, at], "both rounds on the same picture");
     await both("film-both");
     await key("0", "0");
-    await until("document.querySelectorAll('.looks > li:not([hidden])').length === 1", "one round");
+    await until(
+      "document.querySelectorAll('.see-card .see-one[data-on]').length === 1",
+      "one round",
+    );
     await expect(
       `document.querySelector('.track-now').dataset.frame === '${at}'`,
       "the same second",
     );
     await both("film-round");
-    await drag(".looks > li:not([hidden]) .frame", [0.5, 0.25], [0.75, 0.5]);
+    await drag(".see-one[data-on] .frame", [0.5, 0.25], [0.75, 0.5]);
     await until("document.activeElement.matches('.bar-text')", "a note on this round");
     await type("Warmer, less white.");
     await key("Enter");
@@ -341,25 +335,24 @@ module.exports = async ({ app, win }) => {
     await until(files, "both files and the line of the song");
     await opened("whole", "cut");
     await until(files, "they stay");
-    await filled();
     await both("film-done-wide");
     await make("finish");
     await opened("post", "cut");
     await send("yes");
-    await until("document.querySelector('.film-room > .phone-copy .done-key')", "the phone copy");
+    await until("document.querySelector('.phone-copy .done-key')", "the phone copy");
     await until("document.querySelector('.phone-copy video').readyState >= 2", "its picture");
     await both("film-done");
     // He may still write: then only the change can be sent.
     await key("T", "T");
     await type("oo dark here.");
     await key("Enter");
-    same(await text(".bar-change"), "Send 1 note", "one more change");
+    same(await text(".bar-change"), "Make this 1 change", "one more change");
     await expect("!document.querySelector('.bar-yes')", "no second yes");
 
     await make("wait");
     await go(
       "wait.cut",
-      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('progress')?.value > 0 && document.querySelector('.track-play:not(:disabled)')",
+      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('progress')?.value > 0 && document.querySelector('.time-play:not(:disabled)')",
     );
     await both("film-wait");
     if (process.env.SHOTS) {

@@ -317,10 +317,7 @@ export function Look(props: PageProps) {
                 ? "All of them"
                 : `${letter}, ${name}${second === undefined ? "" : `, ${second.toFixed(1)} s`}`,
             picture: <Small clips={clips} path={shown?.path} />,
-            onWider:
-              several && about?.at.answer
-                ? () => widen(update, step)
-                : undefined,
+            onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
           }}
           actions={
             mixLabel && onPick

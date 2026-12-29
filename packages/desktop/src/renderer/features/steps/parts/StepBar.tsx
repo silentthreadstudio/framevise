@@ -267,7 +267,7 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
         }
       }
       waiting={count > 0 ? { count, list: <YourNotes />, later } : undefined}
-      actions={writing ? [] : actions}
+      actions={writing ? actions.filter((one) => "whileWriting" in one) : actions}
       main={main}
     />
   );

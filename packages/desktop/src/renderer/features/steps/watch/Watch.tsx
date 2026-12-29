@@ -129,6 +129,7 @@ export function Watch(props: PageProps) {
             id: "area",
             icon: "place",
             label: "Mark an area",
+            whileWriting: true,
             pressed: Boolean(writing?.region),
             onPress: () => toggleArea({ clips, item, draft, update, pen }),
           },

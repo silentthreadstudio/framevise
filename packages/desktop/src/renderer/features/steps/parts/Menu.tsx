@@ -16,6 +16,8 @@ export type Action =
       disabled?: boolean | undefined;
       /** Of one alone that is on or off. */
       pressed?: boolean | undefined;
+      /** It stays beside the words he writes, which it says more about. */
+      whileWriting?: boolean | undefined;
       className?: string;
     }
   | {
