@@ -201,7 +201,8 @@ function faults(raw: Json, issue: Issue): Miss[] {
     .slice(0, issue.code === "unrecognized_keys" ? undefined : -1)
     .reduce<unknown>((v, key) => (v as Json | undefined)?.[key], raw) as Json | undefined;
   if (issue.code === "unrecognized_keys") {
-    const known = inside ? (INSIDE[path.length > 2 ? "others" : (path[0] ?? "")] ?? []) : FIELDS;
+    const deeper = path[2] === "at" ? "at" : "others";
+    const known = inside ? (INSIDE[path.length > 2 ? deeper : (path[0] ?? "")] ?? []) : FIELDS;
     return (issue.keys ?? []).map((key) => {
       const meant = near(key, known);
       return meant
@@ -237,6 +238,8 @@ const INSIDE: Record<string, readonly string[]> = {
   rows: ["name", "value", "line", "file", "others", "kind"],
   others: ["value", "line", "file"],
   asked: ["time", "what", "done", "why"],
+  came: ["note", "done", "what", "why", "at"],
+  at: ["answer", "moment", "picture", "row", "time"],
   moments: ["title", "seconds", "file", "see", "hear", "becomes", "big"],
 };
 
@@ -339,6 +342,12 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return inside ? DOUBT : "Second 4 is slow.";
     case "asked":
       return ASKED;
+    case "came":
+      return [{ note: "n-1234", done: true, what: "What you did" }];
+    case "note":
+      return text ?? "n-1234";
+    case "own":
+      return Array.isArray(value) ? value.slice(0, 10) : ["A new title"];
     case "what":
       return text ? oneLine(text).slice(0, 120) : "Less to read";
     case "why":

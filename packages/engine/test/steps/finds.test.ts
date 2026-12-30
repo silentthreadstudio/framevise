@@ -1,6 +1,7 @@
 /** The table of Explore: a saved find is there at once, keeps its place, and a like reaches the team. */
 import assert from "node:assert/strict";
 import { rmSync, utimesSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RoomFilmsResponse, RoomFind, RoomTable, RoomWork } from "@framevise/spec";
@@ -139,7 +140,8 @@ test("the film is called as the direction he took, where that one brings a name"
     assert.equal((await title())?.title, "Lío");
     await r.decide("explore", { verdict: "changes", pick: "a", note: "Warmer." });
     assert.equal((await title())?.title, "Lío", "only with his yes");
-    await r.show("explore", { answers: [way("a", { name: "Picozul" }), way("b")] });
+    const answers = [way("a", { name: "Picozul" }), way("b")];
+    await r.show("explore", { answers, came: await r.came() });
     await r.decide("explore", { verdict: "approve", pick: "a" });
     assert.equal((await title())?.title, "Picozul");
     const said = await r.client.stepWait({ film: r.dir });
@@ -335,3 +337,47 @@ test("the line Answers of a brief says the question, over other words in it", ()
       ["Is it loud enough?", "Does it move well?"],
     );
   }));
+
+test("a source of this Mac is told to the app by its last two parts alone", () => {
+  const sourceOf = (source: string) =>
+    readFind(JSON.stringify({ kind: "test", title: "A", source })).find?.source;
+  assert.equal(sourceOf(`${homedir()}/games/dino/art/egg.png`), "art/egg.png");
+  assert.equal(sourceOf("~/notes.txt"), "notes.txt");
+  assert.equal(sourceOf("file:///Volumes/disk/my%20game/"), "disk/my game");
+  assert.equal(sourceOf("dino/art"), "dino/art");
+  assert.equal(sourceOf("https://a.example/b/c/d"), "https://a.example/b/c/d");
+});
+
+test("a find with one wrong field is shown without it, and who saves it hears why at once", () =>
+  exploring(async (r) => {
+    const find = { kind: "test", title: "Egg", source: "a.example/page", licence: 7 };
+    const content = JSON.stringify(find);
+    const input = { file_path: join(r.dir, "finds/egg.json"), content };
+    const told = await r.client.host({
+      ...{ kind: "may", session: "s1", who: "helper", cwd: r.folder, agent: "fv-animator" },
+      ...{ tool: "Write", input },
+    });
+    assert.equal(told.deny, undefined);
+    assert.match(told.say ?? "", /finds\/egg\.json: "source" must be .*shown without "source"/);
+    assert.match(told.say ?? "", /"licence" .*shown without "licence"/);
+    r.put("finds/egg.json", content);
+    assert.deepEqual((await tableOf(r))?.finds[0]?.find, { kind: "test", title: "Egg" });
+
+    // One that a shell wrote is told by the next hook, and no second time.
+    r.put("finds/hen.json", JSON.stringify({ kind: "test", title: "Hen", more: "x" }));
+    const next = () =>
+      r.client.host({
+        kind: "may",
+        session: "s1",
+        who: "main",
+        cwd: r.folder,
+        tool: "Read",
+        input: {},
+      });
+    assert.match((await next()).say ?? "", /finds\/hen\.json: "more"/);
+    assert.doesNotMatch((await next()).say ?? "", /finds\//);
+  }));
+
+test("a find that lacks its kind or title is not shown", () => {
+  assert.equal(readFind('{"title":"A","source":"x y"}').find, undefined);
+});

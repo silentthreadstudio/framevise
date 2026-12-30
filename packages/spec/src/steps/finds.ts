@@ -40,10 +40,17 @@ export const Find = z.strictObject({
   more: z.array(FilePath).min(1).max(8).optional(),
   /** Who made it. */
   by: TextLine.max(120).optional(),
-  /** The page it was found on. */
+  /**
+   * The page it was found on, or the file or folder of this Mac: the find's file may hold the whole
+   * path, and the room tells only its last two parts, such as `art/rats.png`.
+   */
   source: z
     .string()
-    .regex(/^https?:\/\/[^\s"<>\\]+$/, "must be the whole address of a page, https://…")
+    .max(2000)
+    .regex(
+      /^(?:https?:\/\/[^\s"<>\\]+|[^/\n~][^/\n]*(?:\/[^/\n]+)?)$/,
+      "must be the whole address of a page, https://…, or a file or folder of this Mac, from / or ~",
+    )
     .optional(),
   /** Whether it may be used, in words. */
   licence: TextLine.max(200).optional(),

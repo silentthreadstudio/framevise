@@ -96,6 +96,8 @@ export interface Journal {
   stages(film: string): Submission[];
   gates(film: string): Gate[];
   notes(film: string): Note[];
+  /** Every state of every note, oldest first, with its `seq`: when it was sent. */
+  noteRows(film: string): { seq: number; note: Note }[];
   jobs(film: string): Job[];
   /** Every decision, oldest first: a decision is history, never replaced. */
   decisions(film: string): DecisionEntry[];
@@ -281,6 +283,13 @@ function journalOn(db: Db, path: string): Journal {
     stages: (film) => current<Submission>(latest, film, "stage"),
     gates: (film) => current<Gate>(latest, film, "gate"),
     notes: (film) => current<Note>(latest, film, "note"),
+    noteRows: (film) => {
+      live();
+      return history.all(film, "note").map((row) => ({
+        seq: Number(row.seq),
+        note: JSON.parse(String(row.body)) as Note,
+      }));
+    },
     jobs: (film) => current<Job>(latest, film, "job"),
     decisions: (film) => {
       live();

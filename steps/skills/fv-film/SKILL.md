@@ -33,7 +33,7 @@ Read the first cut for these five before anything else:
 ## Notes from the user
 
 - Write each one down with its second and their words. Ask only if two readings make two different repairs.
-- The sheet of the next round says in `asked` what came of every one. "Not done" always has a reason they can judge: what you tried, and what was worse. Never leave one out.
+- The sheet of the next round says in `came` what came of every one. "Not done" always has a reason they can judge: what you tried, and what was worse. Never leave one out.
 - Change that, and compare with the version they saw. If the new one is not clearly better, the old one stays.
 - The same place refused twice: stop repairing and change what it is.
 - The whole refused: do not polish. Go back to the plan, or to the direction.

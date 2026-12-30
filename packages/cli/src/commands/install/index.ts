@@ -11,9 +11,10 @@
  * OpenCode `provider/model#variant`). A flag left out keeps the answer saved in `.fv/profile.json`;
  * `--permissions`, `--no-stop-hook` and `--no-model` put a saved answer back to its default.
  *
- * `--new` installs the agents and skills for the six steps (`steps/`) in place of today's, and makes
- * the Director the one who answers in this folder. Only per project: a user's own settings hold for
- * every folder, and the Director would answer in all of them.
+ * A folder gets the agents and skills for the six steps (`steps/`), with the Director as the one who
+ * answers in it; `--new` asks for the same and is kept for those who type it. A user's own settings
+ * hold for every folder and the Director would answer in all of them, so `--scope user` installs the
+ * earlier set and refuses `--new`.
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -185,7 +186,9 @@ const installCommand: Command = {
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
-      return installed(await install(ctx, { host, scope, answers: given, steps }));
+      // A folder gets the six steps with or without --new; a user's own settings never do.
+      const taken = scope === "project";
+      return installed(await install(ctx, { host, scope, answers: given, steps: taken }));
     }),
 };
 

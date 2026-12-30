@@ -7,7 +7,7 @@ import { enginePaths } from "../../src/client/paths.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { heardIn, openMemory } from "../../src/steps/host.ts";
 import { test } from "../helpers/spawning.ts";
-import { refusal, rig } from "./rig.ts";
+import { bare, refusal, rig } from "./rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
 beforeEach(async () => {
@@ -116,7 +116,7 @@ describe("a step", () => {
     });
     assert.equal(now.state, "changes");
     assert.match(now.lines.join("\n"), /no, he is younger/);
-    assert.equal((await r.show("intent")).shown.round, 2);
+    assert.equal((await r.show("intent", { came: await r.came() })).shown.round, 2);
     assert.match(await refusal(r.yes("intent", "he is younger")), /before Intent was shown/);
     // Shown once more while it waits: what he said to the round before is old.
     await r.host.said("yes, the first");
@@ -212,7 +212,8 @@ describe("a finished film", () => {
     assert.equal((await change("the ending slower")).now.state, "changes");
     assert.deepEqual(await animate(), ["cut", "changes", ""]);
     const asked = [{ what: "Lighter", done: true }];
-    assert.equal((await r.show("cut", { asked })).shown.round, 2);
+    const came = await r.came();
+    assert.equal((await r.show("cut", { asked, came })).shown.round, 2);
     await r.decide("cut", { verdict: "approve" });
     assert.equal((await r.client.next({ film: r.dir }))?.step, null);
   });
@@ -238,7 +239,7 @@ describe("a finished film", () => {
     assert.equal((await r.decide("cut", { verdict: "changes", round: 1 })).status, 200);
     const waited = await r.client.stepWait({ film: r.dir });
     assert.ok(waited.status === "answered");
-    assert.deepEqual(waited.answer.lines, [
+    assert.deepEqual(bare(waited.answer.lines), [
       "Film: change this, in the app.",
       "Note at second 0.5: Slower",
     ]);

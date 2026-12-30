@@ -24,7 +24,7 @@ import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
 import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
-import { STEPS } from "./order.ts";
+import { SERIES, STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
 import { fromTheUser, ideaIn } from "./words.ts";
@@ -366,6 +366,8 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     }
     if (led?.steps.now().step && WRITERS.has(tool)) {
       const path = pathOf(input, cwd);
+      // What a series keeps for its next episodes stands beside their folders.
+      if (path === join(dirname(led.dir), SERIES)) return undefined;
       const names = path === undefined ? [] : within(led, path);
       const [first = "", ...rest] = names;
       const sheet = first === "show" && rest.length === 1 && rest[0]?.endsWith(".json");
@@ -500,7 +502,25 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       return {};
     }
     journal.appendHost(led.slug, { session, what: "said", text: said });
+    led.steps.heard();
     return { say: led.steps.now().lines.join("\n") };
+  };
+
+  /**
+   * What is wrong with a find, told to whoever's hook saw it first: of one about to be written, and
+   * of those a shell or another tool wrote.
+   */
+  const wrongFinds = (event: HostEvent): string | undefined => {
+    if (event.kind !== "may" && event.kind !== "used" && event.kind !== "called") return undefined;
+    const led = ledBy(event.session);
+    if (event.kind === "may" && WRITERS.has(event.tool.toLowerCase())) {
+      const path = pathOf(event.input, event.cwd);
+      const film = path === undefined ? undefined : holding(path);
+      if (!film || path === undefined || !IS_FIND.test(path)) return undefined;
+      const content = text(event.input.content);
+      return content ? film.steps.wrongFinds(basename(path), readFind(content).faults) : undefined;
+    }
+    return led?.steps.wrongFinds();
   };
 
   /** Whether the conversation asks to show a step of the film it leads. */
@@ -517,7 +537,9 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       if (led) memory.team.handed(led, event.notes);
       return {};
     }
-    const said = decide(event);
+    const decided = decide(event);
+    const wrong = decided.deny === undefined ? wrongFinds(event) : undefined;
+    const said = wrong ? { ...decided, say: joined(decided.say, wrong) } : decided;
     // A helper is not the Director, and what a host drops was never handed over.
     if (who !== "main" || !event.reads) return said;
     const led = ledBy(session);
@@ -532,7 +554,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     if (said.deny !== undefined) return said;
     if (event.kind === "used") {
       const wrong = led.steps.wrongDraft();
-      if (wrong) return { ...said, say: said.say ? `${said.say}\n${wrong}` : wrong };
+      if (wrong) return { ...said, say: joined(said.say, wrong) };
     }
     const letters = memory.team.hand(led);
     if (!letters) return said;
@@ -542,7 +564,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       const deny = `Nothing was shown yet, because a note came before it.\n${letters.say}\nThen run framevise show again.`;
       return { deny, notes };
     }
-    return { say: said.say ? `${said.say}\n${letters.say}` : letters.say, notes };
+    return { say: joined(said.say, letters.say), notes };
   };
 
   const listen: Host["listen"] = async ({ session, pid, maxMs }) => {
@@ -555,6 +577,8 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+const joined = (first: string | undefined, then: string) => (first ? `${first}\n${then}` : then);
 
 /** The real path of `path`, or `path` itself where it cannot be told. */
 function real(path: string): string {
