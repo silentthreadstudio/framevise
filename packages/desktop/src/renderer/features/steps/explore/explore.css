@@ -729,11 +729,15 @@ html[data-side] .step[data-film] .explore-dock:not(:has(.parts-strip, .timeline-
   padding: 6px 46px 6px 6px;
   overflow-x: auto;
   overflow-y: hidden;
+  /* It rests with a whole topic at its left. */
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 6px;
   scrollbar-width: none;
   mask-image: linear-gradient(to right, var(--dock) calc(100% - 40px), transparent);
 }
 
 .explore-dock .parts-strip[data-named] .strip-part {
+  scroll-snap-align: start;
   display: flex;
   flex: none;
   flex-direction: row;

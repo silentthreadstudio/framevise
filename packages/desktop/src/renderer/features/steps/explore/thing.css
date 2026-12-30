@@ -184,6 +184,10 @@
   display: block;
 }
 
+.find .card-picture .find-looks > button.clip-key {
+  position: absolute;
+}
+
 .find-looks > :not(.clip-key) {
   width: 100%;
   height: 100%;

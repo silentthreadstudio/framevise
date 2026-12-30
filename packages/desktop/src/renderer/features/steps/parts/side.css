@@ -658,7 +658,9 @@ button.see-it {
   padding: 0;
 }
 
-.over[data-tight] > .bar-act > span {
+/* The name says more than its small picture does. */
+.over[data-tight] > .bar-act > span,
+.over[data-tight] > .over-place > :not(b) {
   display: none;
 }
 
