@@ -154,7 +154,10 @@ export const COMMANDS: Record<string, Listed> = {
     "list the programs films need, or install one at a terminal",
     () => import("./commands/tools/index.ts"),
   ),
-  uninstall: command("remove what install wrote", () => import("./commands/uninstall/index.ts")),
+  uninstall: command(
+    "remove what install wrote, or all of framevise",
+    () => import("./commands/uninstall/index.ts"),
+  ),
   update: command(
     "bring installed files up to this version",
     () => import("./commands/update/index.ts"),
@@ -299,6 +302,9 @@ const OPTIONS: Record<string, string> = {
   "--no-stop-hook": "leave the Stop hook out, as by default",
   "--model": "the model the host's agents use",
   "--no-model": "drop the saved model",
+  "--everything":
+    "take all of framevise off this Mac: the engine, the tools it fetched, the command; films stay",
+  "--yes": "do it without the question, for a script",
   "--new": "changes nothing: a folder gets the six steps without it",
 };
 
