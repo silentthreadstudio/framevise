@@ -1,5 +1,7 @@
 /** Every comment gets an answer: what is shown next says what became of each, or is refused. */
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import type { RoomFilmResponse, SheetCame } from "@framevise/spec";
 import { test } from "../helpers/spawning.ts";
@@ -86,4 +88,14 @@ test("a note to the team does not hold up a first round, and is due with the sec
   const refused = await refusal(r.show("explore"));
   assert.match(refused, new RegExp(early));
   assert.doesNotMatch(refused, new RegExp(press));
+});
+
+test("the Director may write the file of a series, and next names it", async () => {
+  await r.host.bash("framevise next");
+  const file = join(r.folder, "series.md");
+  assert.equal(await r.host.may("Write", { file_path: file }), "");
+  assert.match(await r.host.may("Write", { file_path: join(r.folder, "other.md") }), /words only/);
+  writeFileSync(file, "Episode 2: the hat.");
+  const { lines } = (await r.client.next({ film: r.dir })) as { lines: string[] };
+  assert.match(lines.join("\n"), /one of a series: read .*series\.md/);
 });

@@ -51,7 +51,7 @@ import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
 import { marksIn, openFinds } from "./finds.ts";
-import { STEPS } from "./order.ts";
+import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
 import { ASKED, PAGES, readSheet, tableRows } from "./sheet.ts";
@@ -251,6 +251,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
         }
       }
       lines.push(...toAnswer(step, lines));
+      const series = join(dirname(dir), SERIES);
+      if (existsSync(series)) {
+        lines.push(`This video is one of a series: read ${series} before you go on.`);
+      }
       lines.push(
         `Open the skill ${skill} now, before anything else in this step.`,
         `The user gets: ${gets}.`,

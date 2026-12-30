@@ -24,7 +24,7 @@ import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
 import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
-import { STEPS } from "./order.ts";
+import { SERIES, STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
 import { fromTheUser, ideaIn } from "./words.ts";
@@ -366,6 +366,8 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     }
     if (led?.steps.now().step && WRITERS.has(tool)) {
       const path = pathOf(input, cwd);
+      // What a series keeps for its next episodes stands beside their folders.
+      if (path === join(dirname(led.dir), SERIES)) return undefined;
       const names = path === undefined ? [] : within(led, path);
       const [first = "", ...rest] = names;
       const sheet = first === "show" && rest.length === 1 && rest[0]?.endsWith(".json");

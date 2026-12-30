@@ -29,6 +29,9 @@ const look = (id: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One line.", "file": "tests/${id}.mp4", ` +
   `"colours": ["#1f35f2", "#fbf0dc"], "letters": "tests/${id}-letters.png" }`;
 
+/** The file of a series, in the folder that holds its films: the next episodes' order and facts. */
+export const SERIES = "series.md";
+
 /** One moment of the film plan. */
 export const MOMENT =
   '{ "title": "A heap falls", "seconds": 5, "file": "tried/plan-1.svg", ' +
