@@ -1,6 +1,6 @@
 /**
- * The box, closed, at the bottom right: where he writes a comment, and the step's yes. While the team
- * works it says who does what; after an answer of the Director, what came of his comments.
+ * The box, closed, at the bottom right: one row, the field where he writes and the step's yes. Over
+ * it a line each for who works, and for what came of his comments.
  */
 import type { RoomFilmResponse, StepId } from "@framevise/spec";
 import type { RefObject } from "react";
@@ -54,9 +54,16 @@ export function Box(props: {
   held: number;
   look(): void;
 }) {
-  const { bar, detail, step, keys, opener, news, sent, trouble, back, unsent, written } = props;
+  const { bar, detail, step, keys, opener, news, sent, trouble, back, unsent, written, held } =
+    props;
+  const reads = back && held > 0;
   return (
-    <section className="box" aria-label="You and the team">
+    <section
+      className="box"
+      // One button alone needs no frame round it.
+      data-alone={back && !reads ? "" : undefined}
+      aria-label="You and the team"
+    >
       {trouble && (
         <p className="box-trouble" role="alert">
           {trouble}
@@ -98,28 +105,40 @@ export function Box(props: {
           </button>
         </p>
       )}
-      {bar && (
-        <button
-          type="button"
-          ref={opener}
-          className="bare box-write"
-          data-written={written ? "" : undefined}
-          aria-expanded="false"
-          aria-label={written ? `Go on with your comment: ${written}` : undefined}
-          onClick={bar.start}
-        >
-          <Icon name="pencil" />
-          <span dir="auto">{written || props.asks}</span>
-        </button>
-      )}
-      {back && props.held > 0 && (
-        <button type="button" ref={opener} className="bare box-write" onClick={props.look}>
-          <Icon name="pencil" />
-          <span>What you and the team said</span>
-        </button>
-      )}
-      {back && <p className="box-quiet">Nothing changes here.</p>}
-      <Keys keys={keys} />
+      <div className="box-row">
+        {bar && (
+          <button
+            type="button"
+            ref={opener}
+            className="bare box-write"
+            data-written={written ? "" : undefined}
+            aria-expanded="false"
+            aria-label={written ? `Go on with your comment: ${written}` : undefined}
+            onClick={bar.start}
+          >
+            <Icon name="pencil" />
+            <span dir="auto">{written || props.asks}</span>
+          </button>
+        )}
+        {reads && (
+          <button
+            type="button"
+            ref={opener}
+            className="bare box-write"
+            data-reads=""
+            aria-expanded="false"
+            onClick={props.look}
+          >
+            <Icon name="comment" />
+            <span>What you said here</span>
+            <b>
+              {held}
+              <span className="sr-only">{held === 1 ? " comment" : " comments"}</span>
+            </b>
+          </button>
+        )}
+        <Keys keys={keys} />
+      </div>
     </section>
   );
 }

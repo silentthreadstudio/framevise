@@ -4,7 +4,7 @@
  */
 :root {
   --side-width: clamp(336px, 29.2vw, 420px);
-  --box-width: clamp(300px, 27.8vw, 400px);
+  --box-width: clamp(340px, 32vw, 460px);
 }
 
 /* The page moves over for the panel: nothing is under it. */
@@ -40,28 +40,49 @@ html[data-side] .step {
   height: 18px;
 }
 
-/* The box */
+/*
+ * The box has one shape on every step: a line each for the team and the news, as wide as it is, and
+ * under them one row. There the field takes the room and a button is as wide as its words; where
+ * those are long, or there are two, the buttons go under the field.
+ */
 
 .box {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   width: var(--box-width);
   min-width: 0;
-  padding: 8px;
+  padding: 6px;
   border-radius: var(--radius-float);
   background: var(--dock);
   box-shadow: 0 0 0 1px var(--lit);
   pointer-events: auto;
 }
 
+.box[data-alone] {
+  width: auto;
+  /* Where it stands with a frame. */
+  margin: 6px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.box-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* On one line with a button it takes all that is free; on a line of its own the button does. */
 button.box-write {
   display: flex;
+  flex: 999 1 190px;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  min-width: 0;
   min-height: 52px;
-  padding: 8px 16px;
+  padding: 8px 14px;
   border-radius: var(--radius-bar);
   background: var(--raise);
   box-shadow: inset 0 0 0 2px var(--lit);
@@ -70,22 +91,53 @@ button.box-write {
   cursor: text;
 }
 
+button.box-write[data-reads] {
+  cursor: pointer;
+}
+
 button.box-write:hover {
   box-shadow: inset 0 0 0 2px var(--edge);
 }
 
-/* Half written: his words are shown, all of them, and wait in the yellow ring. */
+/* Half written: his words wait in the yellow ring. */
 button.box-write[data-written] {
   box-shadow: inset 0 0 0 2px var(--state-note);
   color: var(--text);
 }
 
-button.box-write span {
-  display: -webkit-box;
+button.box-write > span {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.box-write > b {
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.box-row > .keys {
+  display: flex;
+  flex: 1 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.box-row > .keys[data-two] {
+  flex-basis: 100%;
+}
+
+.box-row .key {
+  flex: 1 0 auto;
+  max-width: 100%;
+  padding-inline: 20px;
+}
+
+.box-row > .keys[data-two] > .key-send {
+  flex-grow: 0;
 }
 
 .box-line {
@@ -129,11 +181,6 @@ button.box-see {
   height: 9px;
   border-radius: 50%;
   background: currentColor;
-}
-
-.box-quiet {
-  padding: 0 10px;
-  color: var(--text-2);
 }
 
 .box-trouble {
@@ -1289,52 +1336,12 @@ button.place-add[aria-pressed="true"] {
   grid-column: 2;
   grid-row: 1 / span 4;
   align-self: end;
-  --box-width: clamp(340px, 32vw, 460px);
 }
 
 /* With the panel open the box is in it, and the foot keeps its height. */
 html[data-side] .step[data-film] .step-dock {
   min-height: 100px;
   padding-block: 14px;
-}
-
-.box {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: stretch;
-  padding: 6px;
-}
-
-.box > * {
-  flex: 1 0 100%;
-}
-
-.box > button.box-write {
-  flex: 1 1 130px;
-  /* Its words stand in one line where there is the width. */
-  min-width: min(178px, 46%);
-  padding-inline: 12px;
-  min-height: 56px;
-}
-
-.box > .keys {
-  flex: 1 1 130px;
-}
-
-.box > .keys:empty {
-  display: none;
-}
-
-.box > .box-quiet {
-  flex: 1 1 130px;
-  align-self: center;
-}
-
-.box .key {
-  min-height: 56px;
-  /* A short word is never cut in two. */
-  min-width: min-content;
-  overflow-wrap: normal;
 }
 
 .step-foot .box {
@@ -1447,7 +1454,7 @@ html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .abo
 }
 
 /*
- * In a wide window the line of time has all of it: the box stands beside the keys, in one row. News
+ * In a wide window the line of time has all of it: the box stands beside the keys. News
  * from the team makes it higher, over the edge of the stage, and nothing below it moves.
  */
 @media (min-width: 1300px) {
@@ -1461,12 +1468,6 @@ html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .abo
       bottom: calc(100% - 78px);
       z-index: 2;
       grid-area: auto;
-      width: 460px;
-    }
-
-    & > .box:has(> .box-line) {
-      width: calc(100% - 590px - var(--side) * 2);
-      max-width: 760px;
     }
 
     & .transport {
@@ -1476,20 +1477,6 @@ html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .abo
 
     & .steps {
       justify-self: center;
-    }
-
-    & .box-line {
-      flex: 1 1 236px;
-      line-height: 1.25;
-    }
-
-    /* What waits for him to send it comes before what is sent. */
-    & .box-line:has(~ .box-line[data-state="unsent"]) {
-      display: none;
-    }
-
-    & :is(button.box-write, .box > .keys) {
-      flex: 1 1 150px;
     }
   }
 }
