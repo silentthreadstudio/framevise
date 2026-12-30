@@ -546,7 +546,11 @@ type Placed = z.infer<z.ZodObject<typeof NOTE_PLACE>>;
 type Rule = [(note: Placed) => boolean, { path: string[]; message: string }];
 const REGION_OF: Rule = [
   ({ region, format, at }) => !region || format !== undefined || at !== undefined,
-  { path: ["region"], message: "a region needs a format, whose pixels it is in" },
+  {
+    path: ["region"],
+    message:
+      'a marked place needs to say what it is on: "at", such as { "step": "cut" }; or "format", on a film begun with an earlier framevise',
+  },
 ];
 const PART_OF: Rule = [
   ({ part, range }) => part === undefined || range !== undefined,
