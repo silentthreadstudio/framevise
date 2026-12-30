@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { usePaint, useStanding } from "../../../shared/player/use-transport.ts";
 import { moment } from "../../../shared/words.ts";
+import { stopAt } from "./every.ts";
 import type { FramesProps } from "./Frames.tsx";
 import { openSource, type Source } from "./source.ts";
 
@@ -10,15 +11,24 @@ const MOST = 40;
 const HEIGHT = 420;
 
 export function Grid(
-  props: FramesProps & { frames: number; rate: number; url: string; bytes: number },
+  props: FramesProps & {
+    frames: number;
+    rate: number;
+    url: string;
+    bytes: number;
+    /** Only these stand there. */
+    stops: readonly number[] | undefined;
+  },
 ) {
-  const { clips, item, source, open, picked, onPick, frames, rate, url, bytes } = props;
+  const { clips, item, source, open, picked, onPick, frames, rate, url, bytes, stops } = props;
   const { group } = clips;
   const { client, film, revision } = source;
-  const count = Math.min(MOST, frames);
-  const first = (cell: number) => Math.floor((cell * frames) / count);
+  const count = stops?.length ?? Math.min(MOST, frames);
+  const first = (cell: number) => stops?.[cell] ?? Math.floor((cell * frames) / count);
   const cellOf = (frame: number) =>
-    Math.min(count - 1, Math.floor(((frame + 1) * count - 1) / frames));
+    stops
+      ? stops.indexOf(stopAt(stops, frame))
+      : Math.min(count - 1, Math.floor(((frame + 1) * count - 1) / frames));
   const toClip = (wanted: number) =>
     Math.min(frames - 1, Math.floor((wanted / group.rate()) * rate + 1e-3));
   const go = (frame: number) => group.go(Math.ceil((frame / rate) * group.rate() - 1e-3));
@@ -62,7 +72,7 @@ export function Grid(
       group.look(false);
       if (page) delete page.dataset.frames;
     };
-  }, [open, url]);
+  }, [open, url, stops]);
   usePaint(group, ({ wanted }) => {
     const frame = toClip(wanted);
     if (at.current === frame) return;

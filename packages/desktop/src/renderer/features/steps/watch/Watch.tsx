@@ -16,7 +16,8 @@ import { useHeading } from "../Around.tsx";
 import { answersAt, threadOf } from "../comments.ts";
 import { useStage } from "../compare/use-stage.tsx";
 import { Done } from "../Done.tsx";
-import { Frames, type Way, Ways } from "../layers/Frames.tsx";
+import type { Every } from "../layers/every.ts";
+import { Frames, usePicked, type Way, Ways, Which } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
@@ -131,6 +132,7 @@ export function Watch(props: PageProps) {
   const item = film ? (view === "before" ? before : now) : large;
   const shape = ratioOf(item);
   const [way, setWay] = useState<Way>("video");
+  const [every, setEvery] = useState<Every>("all");
   const { lanes, pictures } = useLanes(source, item);
   const own = film && view === "before" ? last?.shown?.sheet.sounds : sheet.sounds;
   const tracks = useTracks({
@@ -159,6 +161,7 @@ export function Watch(props: PageProps) {
   // The bar: the second he stands on, or the one his words are on.
   const writing = draft.writing;
   const open = writing?.at.step === step ? writing : undefined;
+  const picked = usePicked(open, clips);
   const { topics, asks } = useTopics({
     ...{ step, clips, lanes, update, pen, scenes, writing: open },
     item: marks ? item : undefined,
@@ -302,7 +305,8 @@ export function Watch(props: PageProps) {
                 key={item.key}
                 {...{ clips, item, source, pictures }}
                 open={way === "frames" && canFrame}
-                picked={open?.time === undefined ? [] : [open.time]}
+                {...{ every, scenes }}
+                picked={picked}
                 onPick={marks ? () => pen.write?.(clips.about(item)) : undefined}
                 onShut={() => setWay("video")}
               />
@@ -319,6 +323,9 @@ export function Watch(props: PageProps) {
                   disabled={!canFrame}
                   more={view === "now" ? stage.tabs : undefined}
                 />
+                {way === "frames" && canFrame && !stage.on && (
+                  <Which {...{ clips, every, scenes }} item={item} onEvery={setEvery} />
+                )}
                 {bar && pen.adding && item ? (
                   <Adding
                     group={clips.group}

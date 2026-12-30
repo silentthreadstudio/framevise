@@ -10,7 +10,8 @@ import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { useHeading } from "../Around.tsx";
 import { threadOf } from "../comments.ts";
 import { useStage } from "../compare/use-stage.tsx";
-import { Frames, type Way, Ways } from "../layers/Frames.tsx";
+import type { Every } from "../layers/every.ts";
+import { Frames, usePicked, type Way, Ways, Which } from "../layers/Frames.tsx";
 import { goesInto, letterOf, mixSays, mixWords } from "../mix.ts";
 import { question } from "../model.ts";
 import { widen } from "../page/area.ts";
@@ -129,9 +130,11 @@ export function Look(props: PageProps) {
   const mixed = mixWords(answers, pick ?? shown?.key, mix);
   const marks = pen.write && !decision && !back && shown;
   const [way, setWay] = useState<Way>("video");
+  const [every, setEvery] = useState<Every>("all");
   const { lanes, pictures } = useLanes(source, shown);
   const canFrame = shown !== undefined && clips.clipOf(shown) !== undefined;
 
+  const picked = usePicked(writing, clips);
   const { topics, asks } = useTopics({
     ...{ step, clips, lanes, update, pen, writing },
     item: marks ? shown : undefined,
@@ -196,7 +199,8 @@ export function Look(props: PageProps) {
                 {...{ clips, source, pictures }}
                 item={shown}
                 open={way === "frames" && canFrame}
-                picked={writing?.time === undefined ? [] : [writing.time]}
+                {...{ every }}
+                picked={picked}
                 onPick={marks ? () => pen.write?.(clips.about(shown)) : undefined}
                 onShut={() => setWay("video")}
               />
@@ -213,6 +217,9 @@ export function Look(props: PageProps) {
                   disabled={!canFrame}
                   more={stage.tabs}
                 />
+                {way === "frames" && canFrame && !stage.on && (
+                  <Which {...{ clips, every }} item={shown} onEvery={setEvery} />
+                )}
                 {bar && pen.adding ? (
                   <Adding
                     group={clips.group}

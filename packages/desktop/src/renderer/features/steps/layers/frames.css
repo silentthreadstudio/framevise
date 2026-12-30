@@ -47,6 +47,17 @@ fieldset.stage-ways {
   pointer-events: none;
 }
 
+.see-over > .which {
+  margin-right: auto;
+}
+
+/* Where there is no room for both, the rounds wait until he is back at the video. */
+@container (max-width: 860px) {
+  .see-over:has(> .which) > .rounds {
+    display: none;
+  }
+}
+
 .see-over > * {
   pointer-events: auto;
 }
@@ -91,9 +102,14 @@ fieldset.stage-ways {
   position: absolute;
   z-index: 1;
   top: -14px;
-  left: -40px;
-  width: 80px;
-  padding: 4px 0;
+  left: 0;
+  min-width: 80px;
+  max-width: 260px;
+  padding: 4px 14px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  text-overflow: ellipsis;
+  white-space: pre;
   border-radius: var(--radius-key);
   background: var(--play-top);
   color: var(--deck);

@@ -300,11 +300,20 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   display: grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 26px;
   margin-left: auto;
   border-radius: var(--radius-small);
   color: var(--text-2);
+}
+
+.player .tl-lane .tl-name:has(.lane-on) {
+  overflow: visible;
+}
+
+.player .tl-name:has(.lane-on) .lane-label {
+  overflow: visible;
+  letter-spacing: -0.01em;
 }
 
 .player button.lane-on:hover {

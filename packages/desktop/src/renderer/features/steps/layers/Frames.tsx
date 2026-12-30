@@ -2,13 +2,16 @@
  * The other view of a clip: all of its frames, one behind another. The one under the pointer comes
  * out and says its second, the arrow keys go frame by frame, and a press picks one to write about.
  */
-import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Pictures } from "../../../shared/player/pictures.ts";
+import type { Scene } from "../../../shared/player/scenes.ts";
 import { usePaint, useStanding } from "../../../shared/player/use-transport.ts";
+import type { Mark } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { moment } from "../../../shared/words.ts";
 import { fileOf } from "../files.ts";
 import { type Clips, type Item, REST_AT } from "../use-clips.tsx";
+import { choicesOf, EVERY, type Every, nextStop, stopAt, stopsOf } from "./every.ts";
 import { createFan, type FanView } from "./fan.ts";
 import { Grid } from "./Grid.tsx";
 
@@ -28,6 +31,9 @@ export interface FramesProps {
   open: boolean;
   /** The seconds he has written about. */
   picked: readonly number[];
+  /** Which of them stand there. */
+  every?: Every | undefined;
+  scenes?: readonly Scene[] | undefined;
   /** He takes the frame he is at to write about; absent where nothing can be written. */
   onPick?: (() => void) | undefined;
   onShut(): void;
@@ -52,13 +58,21 @@ export function Frames(props: FramesProps) {
   const toGroup = (frame: number) => Math.ceil((frame / rate) * group.rate() - 1e-3);
   const toClip = (frame: number) =>
     Math.min(Math.max(0, frames - 1), Math.floor((frame / group.rate()) * rate + 1e-3));
-  const latest = useRef({ picked, open });
-  latest.current = { picked, open };
+  const { every = "all", scenes } = props;
+  const stops = useMemo(
+    () => stopsOf(every, { frames, rate, scenes }),
+    [every, frames, rate, scenes],
+  );
+  const cardAt = (frame: number) =>
+    stops ? stopAt(stops, frame, { rate, scenes: every === "scenes" ? scenes : undefined }) : frame;
+  const latest = useRef({ picked, open, stops });
+  latest.current = { picked, open, stops };
 
   const give = useCallback(() => {
     fan.current?.set({
       ...at.current,
       open: latest.current.open,
+      stops: latest.current.stops,
       picked: latest.current.picked.map((second) => Math.floor(second * rate + 1e-3)),
     });
   }, [rate]);
@@ -142,7 +156,7 @@ export function Frames(props: FramesProps) {
     }
     clips.wake();
     group.look(true);
-    const now = toClip(group.current().wanted);
+    const now = cardAt(toClip(group.current().wanted));
     at.current = { focus: now, at: now, fine: false };
     own.current = group.current().wanted;
     give();
@@ -170,13 +184,38 @@ export function Frames(props: FramesProps) {
     return group.subscribe(() => {
       const { wanted, playing } = group.current();
       if (playing || wanted === own.current) return;
-      const focus = toClip(wanted);
+      const focus = cardAt(toClip(wanted));
       const by = Math.abs(focus - at.current.focus);
       at.current = { focus, at: focus, fine: by <= 2 && by > 0 };
       own.current = wanted;
       give();
     });
-  }, [opens, group, give]);
+  }, [opens, group, give, stops]);
+  // Another choice: he is at the card of the scene or the second he was in.
+  const had = useRef(stops);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as he chooses
+  useEffect(() => {
+    if (had.current === stops) return;
+    had.current = stops;
+    if (opens) settle(cardAt(toClip(group.current().wanted)));
+  }, [stops, opens]);
+  // With some of them alone the arrow keys go from one to the next.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one listener for each choice
+  useEffect(() => {
+    if (!opens || !stops) return;
+    const key = (event: KeyboardEvent) => {
+      const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : undefined;
+      if (!by || event.metaKey || event.ctrlKey || event.altKey) return;
+      const on = event.target as HTMLElement;
+      if (on.closest("textarea, select, .side, [role=menu], .frame-area")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const next = nextStop(stops, toClip(group.current().wanted), by);
+      if (next !== undefined) settle(next);
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, [opens, stops]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: when he picks another
   useEffect(() => give(), [picked.join(), give]);
 
@@ -198,8 +237,12 @@ export function Frames(props: FramesProps) {
   }, [begun, pictures, url, frames, rate]);
 
   usePaint(group, ({ wanted }) => {
-    const second = wanted / group.rate();
-    if (label.current) label.current.textContent = moment(second, 1);
+    const card = cardAt(toClip(wanted));
+    const second = stops ? card / rate : wanted / group.rate();
+    const scene = every === "scenes" ? scenes?.find((one) => within(one, second)) : undefined;
+    if (label.current) {
+      label.current.textContent = `${scene ? `${scene.name}  ` : ""}${moment(second, 1)}`;
+    }
     host.current?.setAttribute("aria-valuenow", String(wanted));
     host.current?.setAttribute("aria-valuetext", moment(second, 1));
   });
@@ -239,15 +282,22 @@ export function Frames(props: FramesProps) {
       const whole = Math.trunc(rest);
       if (!whole) return;
       rest -= whole;
+      if (stops) {
+        const place = stops.indexOf(at.current.at) + whole;
+        const next = stops[Math.min(stops.length - 1, Math.max(0, place))];
+        return next === undefined ? undefined : settle(next);
+      }
       settle(Math.min(frames - 1, Math.max(0, at.current.at + whole)));
     };
     stage.addEventListener("wheel", wheel, { passive: false });
     return () => stage.removeEventListener("wheel", wheel);
-  }, [opens, frames, rate]);
+  }, [opens, frames, rate, stops]);
 
   if (!begun) return null;
   if (plain) {
-    return open ? <Grid {...props} frames={frames} rate={rate} url={url} bytes={bytes} /> : null;
+    return open ? (
+      <Grid {...props} stops={stops} frames={frames} rate={rate} url={url} bytes={bytes} />
+    ) : null;
   }
   return (
     <div
@@ -276,6 +326,7 @@ export function Frames(props: FramesProps) {
       onKeyDown={(event) => {
         if (event.key === "Enter" && onPick) {
           event.preventDefault();
+          if (stops) settle(at.current.focus);
           onPick();
         } else if (event.key === "Escape") {
           event.preventDefault();
@@ -288,6 +339,51 @@ export function Frames(props: FramesProps) {
     </div>
   );
 }
+
+const within = ({ from, dur }: Scene, second: number) =>
+  second >= from - 1e-3 && second < from + dur - 1e-3;
+
+/** Which frames stand there, beside Video and Frames while they are open. */
+export function Which(props: {
+  every: Every;
+  onEvery(every: Every): void;
+  clips: Clips;
+  item: Item | undefined;
+  scenes?: readonly Scene[] | undefined;
+}) {
+  const clip = props.item && props.clips.clipOf(props.item);
+  const all = clip ? choicesOf({ ...clip, scenes: props.scenes }) : [];
+  if (all.length < 2) return null;
+  return (
+    <fieldset className="stage-ways which">
+      <legend className="sr-only">Which frames</legend>
+      {all.map((one) => (
+        <button
+          key={one}
+          type="button"
+          className="bare"
+          aria-pressed={props.every === one}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => props.onEvery(one)}
+        >
+          {EVERY[one]}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+/** The second his comment is on. Before his first word it goes along with him, and marks none he left. */
+export function usePicked(writing: Mark | undefined, { group }: Clips): readonly number[] {
+  const { time, text = "", region, also } = writing ?? {};
+  const kept = Boolean(text.trim() || region || also);
+  const there = useStanding(
+    group,
+    ({ wanted }) => time !== undefined && Math.abs(wanted / group.rate() - time) < 0.05,
+  );
+  return time !== undefined && (kept || there) ? [time] : NONE;
+}
+const NONE: readonly number[] = [];
 
 export function useStill(): boolean {
   const [plain, setPlain] = useState(still);

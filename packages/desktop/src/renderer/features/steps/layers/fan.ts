@@ -4,6 +4,7 @@
  * nothing is decoded that does not stand on the stage.
  */
 import { placeOf, type Sheet } from "../../../shared/player/pictures.ts";
+import { placeAmong } from "./every.ts";
 import { type Card, cards, type Fan, follow, placed, type Spring, under } from "./layout.ts";
 import { createPaint, DEPTH, EYE, type Held, type Pose } from "./paint.ts";
 import { type Of, openSource, type Picture } from "./source.ts";
@@ -25,6 +26,8 @@ export interface FanState {
   fine: boolean;
   /** Those he has picked. */
   picked: readonly number[];
+  /** Only these stand there, each as far from the next; without it all of them do. */
+  stops?: readonly number[] | undefined;
 }
 
 export interface FanOf {
@@ -60,11 +63,19 @@ export interface FanView {
 /** So many of the frames lie as close as they come, in seconds; and going one by one. */
 const CLOSE = 0.12;
 const FINE = 1.15;
+/** The same for chosen ones, in cards; so few of them have room beside each other. */
+const CLOSE_CARDS = 4;
+const FEW = 14;
 const TURN = (46 * Math.PI) / 180;
 /** So many pictures are kept, at half the size of the one that faces him. */
 const KEPT = 84;
 /** A picture that is there takes the place of the small one within this, in seconds. */
 const SHARPENS = 0.14;
+/** What the choices over them and the second under them need, points. */
+const HEAD = 74;
+const FOOT = 20;
+/** So far out they are as another choice of them comes. */
+const AGAIN = 0.6;
 /** The picture under them is waited for no longer than this. */
 const LANDS_MS = 700;
 /**
@@ -93,6 +104,11 @@ export function createFan(of: FanOf): FanView | undefined {
   host.append(canvas);
 
   let state: FanState | undefined;
+  let stops: readonly number[] | undefined;
+  /** Where a frame lies in the row. */
+  const among = (frame: number) => (stops ? placeAmong(stops, frame) : frame);
+  /** Few stand evenly, many lie closer around him. */
+  const closest = () => (stops ? (stops.length <= FEW ? stops.length : CLOSE_CARDS) : CLOSE * rate);
   const open: Spring = { now: 0, speed: 0 };
   const at: Spring = { now: 0, speed: 0 };
   const close: Spring = { now: CLOSE * rate, speed: 0 };
@@ -146,7 +162,7 @@ export function createFan(of: FanOf): FanView | undefined {
     const { w } = slot();
     const edge = Math.min(w * 0.42 + 22, stage.w * 0.2);
     return {
-      frames,
+      frames: stops?.length ?? frames,
       left: edge,
       right: stage.w - edge,
       at: at.now,
@@ -154,13 +170,15 @@ export function createFan(of: FanOf): FanView | undefined {
     };
   };
   const ratio = () => picture.w / picture.h;
+  /** Under what stands at the top of the stage, and over the second on the lower edge. */
+  const room = () => Math.max(120, stage.h - HEAD - FOOT);
   /** A card in the row, and the one that faces him. */
   const slot = () => {
-    const h = Math.min(picture.h * 0.8, (stage.w * 0.4) / ratio());
+    const h = Math.min(picture.h * 0.8, room() * 0.9, (stage.w * 0.4) / ratio());
     return { w: h * ratio(), h };
   };
   const front = () => {
-    const h = Math.min(picture.h * 0.9, (stage.w * 0.52) / ratio());
+    const h = Math.min(picture.h * 0.9, room(), (stage.w * 0.52) / ratio());
     return { w: h * ratio(), h };
   };
 
@@ -175,7 +193,7 @@ export function createFan(of: FanOf): FanView | undefined {
       const one = kept.get(frame);
       return one !== undefined && (one.whole || !full);
     };
-    const near = placed(fan(), to.focus);
+    const near = placed(fan(), among(to.focus));
     const rest = all
       .filter(({ frame, out }) => out > 0.25 && frame !== to.focus && !have(frame, false))
       .sort((a, b) => Math.abs(a.x - near) - Math.abs(b.x - near))
@@ -198,23 +216,23 @@ export function createFan(of: FanOf): FanView | undefined {
     last = time;
     const { focus, picked } = state;
     let moves = follow(open, state.open ? 1 : 0, state.open ? 9.5 : 12, seconds, 0.0008);
-    moves = follow(at, state.at, 11, seconds, 0.01) || moves;
-    moves = follow(close, state.fine ? FINE : CLOSE * rate, 11, seconds, 0.01) || moves;
+    moves = follow(at, among(state.at), 11, seconds, 0.01) || moves;
+    moves = follow(close, state.fine && !stops ? FINE : closest(), 11, seconds, 0.01) || moves;
 
     const row = fan();
-    all = cards(row);
+    all = cards(row).map((card) => ({ ...card, frame: stops?.[card.frame] ?? card.frame }));
     // Those that must be there stand there, also where no other of their kind does.
     for (const frame of new Set([focus, ...picked])) {
       const had = all.find((one) => one.frame === frame);
       if (had) had.out = 1;
       else {
         const after = all.findIndex((one) => one.frame > frame);
-        const one = { frame, x: placed(row, frame), out: 1 };
+        const one = { frame, x: placed(row, among(frame)), out: 1 };
         if (after < 0) all.push(one);
         else all.splice(after, 0, one);
       }
     }
-    moves = follow(middle, placed(row, focus), 20, seconds, 0.05) || moves;
+    moves = follow(middle, placed(row, among(focus)), 20, seconds, 0.05) || moves;
     for (const { frame } of all) {
       if (frame === focus && !facing.has(frame)) facing.set(frame, { now: 0, speed: 0 });
     }
@@ -250,7 +268,7 @@ export function createFan(of: FanOf): FanView | undefined {
       const z = mix(-130 - 330 * along, 0, faces);
       const depth = (DEPTH - z) / DEPTH;
       const sx = mix(x + aside, facingX, faces);
-      const cy = picture.y + picture.h * 0.482;
+      const cy = Math.max(picture.y + picture.h * 0.482, HEAD + frontOf.h / 2);
       const slotX = eye.x + (sx - eye.x) * depth;
       const slotY = eye.y + (cy - eye.y) * depth;
       const isPicked = picked.includes(frame);
@@ -349,17 +367,30 @@ export function createFan(of: FanOf): FanView | undefined {
   return {
     set(next) {
       const begins = !state;
+      const others = stops?.join() !== next.stops?.join();
+      stops = next.stops;
+      if (others && !begins) {
+        // Another choice: they come out of the picture anew, from halfway.
+        at.now = among(next.at);
+        at.speed = 0;
+        close.now = closest();
+        middle.now = placed(fan(), among(next.focus));
+        middle.speed = 0;
+        facing.clear();
+        facing.set(next.focus, { now: 1, speed: 0 });
+        open.now = Math.min(open.now, AGAIN);
+      }
       if (begins) {
         if (!next.open) return;
         measure();
         open.now = 0;
         open.speed = 0;
-        at.now = next.at;
+        at.now = among(next.at);
         at.speed = 0;
-        close.now = CLOSE * rate;
+        close.now = closest();
         facing.clear();
         facing.set(next.focus, { now: 1, speed: 0 });
-        middle.now = placed(fan(), next.focus);
+        middle.now = placed(fan(), among(next.focus));
         middle.speed = 0;
         const seen = of.seen();
         // The first one is the picture itself, to the point.
@@ -388,7 +419,7 @@ export function createFan(of: FanOf): FanView | undefined {
     },
     under: (x) => under(all, x),
     density: () => {
-      const [row, now] = [fan(), state?.at ?? 0];
+      const [row, now] = [fan(), among(state?.at ?? 0)];
       return 1 / Math.max(0.001, placed(row, now + 1) - placed(row, now));
     },
     close() {
