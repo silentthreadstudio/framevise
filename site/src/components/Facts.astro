@@ -1,0 +1,73 @@
+---
+import { PAGES, SITE } from "../site.ts";
+
+/**
+ * What a search engine reads about the page: who makes framevise and what it is on every page, and
+ * on all but the first the way that leads to it.
+ */
+const { path, title } = Astro.props;
+interface Props {
+  path: string;
+  title: string;
+}
+
+const at = (part: string) => `${SITE.url}/#${part}`;
+const studio = { "@id": `${SITE.studio.url}/#studio` };
+const parent = PAGES.find((page) => page.path !== "/" && path.startsWith(`${page.path}/`));
+const way = [PAGES[0], ...(parent ? [parent] : []), { path, name: title }];
+
+const facts = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      ...studio,
+      name: SITE.studio.name,
+      url: `${SITE.studio.url}/`,
+      email: SITE.contact,
+    },
+    {
+      "@type": "WebSite",
+      "@id": at("website"),
+      name: SITE.name,
+      url: `${SITE.url}/`,
+      inLanguage: "en",
+      publisher: studio,
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": at("app"),
+      name: SITE.name,
+      description: SITE.line,
+      url: `${SITE.url}/`,
+      image: `${SITE.url}/share/framevise.png`,
+      applicationCategory: "MultimediaApplication",
+      operatingSystem: "macOS 13 or later, Apple chip",
+      softwareVersion: SITE.version,
+      downloadUrl: `${SITE.url}/install`,
+      license: SITE.licence.url,
+      isAccessibleForFree: true,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      author: studio,
+      sameAs: SITE.repository,
+    },
+    ...(path === "/"
+      ? []
+      : [
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: way.map((page, i) => ({
+              "@type": "ListItem",
+              position: i + 1,
+              name: page.name,
+              item: new URL(page.path, SITE.url).href,
+            })),
+          },
+        ]),
+  ],
+};
+// A "<" in a text must not end the script.
+const json = JSON.stringify(facts).replaceAll("<", "\\u003c");
+---
+
+<script is:inline type="application/ld+json" set:html={json} />

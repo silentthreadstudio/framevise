@@ -1,0 +1,6 @@
+Contact: https://github.com/silentthreadstudio/framevise/security/advisories/new
+Contact: mailto:hello@silentthreadstudio.com
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en, es
+Policy: https://github.com/silentthreadstudio/framevise/blob/main/docs/security.md
+Canonical: https://framevise.silentthreadstudio.com/.well-known/security.txt

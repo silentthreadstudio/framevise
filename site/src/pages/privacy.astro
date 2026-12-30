@@ -1,0 +1,88 @@
+---
+import Page from "../layouts/Page.astro";
+import { SITE } from "../site.ts";
+---
+
+<Page
+  title="Privacy. framevise"
+  description="The website sets no cookies and counts nobody. The app has no account and sends no usage data."
+>
+  <div class="page">
+    <h1>No cookies<i class="dot"></i></h1>
+    <p class="big">The site counts nobody. The app has no account and sends no usage data.</p>
+    <section>
+      <h2>The site</h2>
+      <p>
+        It has no forms, no ads and no counter of visits. It loads nothing
+        that follows you.
+      </p>
+      <p>
+        It is served by Vercel, which has to see the address of your computer to send you a page, and
+        keeps a record of requests for a time. <a href="https://vercel.com/legal/privacy-policy">What Vercel says about it</a>.
+      </p>
+    </section>
+    <section>
+      <h2>The app</h2>
+      <p>
+        framevise has no account and sends no usage data. Your films, your notes and your yeses stay on
+        your Mac.
+      </p>
+      <p>
+        The agents run in your own Claude Code or OpenCode. What they read and write goes to the model
+        provider you chose there, under its rules.
+      </p>
+      <p>
+        The install command and the tools are fetched from their makers, who then see the address of
+        your computer. <a href={`${SITE.repository}/blob/main/docs/security.md`}>The whole list</a>.
+      </p>
+    </section>
+    <section>
+      <h2>Questions</h2>
+      <p>
+        <a href={`mailto:${SITE.contact}`}>{SITE.contact}</a>
+      </p>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .page {
+    padding: clamp(150px, 15vw, 260px) var(--side) 130px;
+  }
+  h1 {
+    font-size: clamp(56px, 11.4vw, 210px);
+    line-height: 0.88;
+  }
+  .big {
+    margin-top: clamp(32px, 4vw, 64px);
+    max-width: 20em;
+    font-size: clamp(26px, 3vw, 52px);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  section {
+    margin-top: clamp(64px, 6vw, 104px);
+  }
+  section p {
+    margin-top: 20px;
+    max-width: 34em;
+    color: var(--text-2);
+  }
+  @media (min-width: 861px) {
+    section {
+      display: grid;
+      grid-template-columns: 26% minmax(0, 1fr);
+    }
+    section h2 {
+      grid-row: 1 / span 3;
+    }
+    section p {
+      grid-column: 2;
+    }
+    section h2 + p {
+      margin-top: 0.3em;
+    }
+  }
+</style>

@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from "astro/config";
 import films from "./scripts/astro-films.mjs";
+import policy from "./scripts/astro-policy.mjs";
 
 export default defineConfig({
   site: "https://framevise.silentthreadstudio.com",
@@ -14,5 +15,5 @@ export default defineConfig({
     inlineStylesheets: "always",
   },
   devToolbar: { enabled: false },
-  integrations: [films()],
+  integrations: [films(), policy()],
 });

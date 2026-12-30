@@ -1,14 +1,14 @@
 ---
 import Open from "../components/Open.astro";
 import Page from "../layouts/Page.astro";
-import { SITE } from "../site.ts";
+import { isDraft, SITE } from "../site.ts";
 ---
 
 <Page
   title="About framevise"
   description="framevise is made by Silent Thread, a game studio and dev-tools Lab from Colombia, founded by Esteban Estrada."
   share="about"
-  noindex
+  noindex={isDraft("/about")}
 >
   <div class="page">
     <h1>Made by<br />Silent Thread<i class="dot"></i></h1>
