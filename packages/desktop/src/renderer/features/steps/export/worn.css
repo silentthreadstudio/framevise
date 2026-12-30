@@ -1,0 +1,148 @@
+/*
+ * What the exported film carries, over the film at the left of its page: the still, the watermark as
+ * it stands at each second, and the outro in the film's place.
+ */
+.see-card > :is(.worn-still, .worn-outro) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-picture);
+  object-fit: cover;
+}
+
+/* A press goes to the film under it, which plays. */
+.worn-still {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out;
+}
+
+.worn-still[data-on] {
+  opacity: 1;
+}
+
+.worn-outro:not([data-on]) {
+  visibility: hidden;
+}
+
+.worn-outro {
+  cursor: pointer;
+}
+
+.worn-mark {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.worn-mark[data-shape="none"] {
+  opacity: 0;
+}
+
+.worn-mark[data-moves] {
+  transition: opacity 0.4s;
+}
+
+.worn-line,
+.worn-edge {
+  fill: none;
+}
+
+.worn-line {
+  stroke: var(--text);
+}
+
+.worn-edge {
+  opacity: 0.55;
+  stroke: var(--deck);
+}
+
+.worn-edge circle {
+  fill: var(--deck);
+}
+
+.worn-dot {
+  fill: var(--stamp);
+}
+
+.worn-word {
+  fill: var(--text);
+}
+
+.worn-ground {
+  fill: var(--deck);
+  fill-opacity: 0.8;
+}
+
+.worn-open {
+  opacity: 0;
+}
+
+.worn-open[data-on] {
+  opacity: 1;
+}
+
+/* On a bright film it is dark, with a light edge. */
+.worn-mark[data-dark] .worn-line {
+  stroke: var(--worn-ink);
+}
+
+.worn-mark[data-dark] .worn-dot {
+  fill: var(--worn-ink-dot);
+}
+
+.worn-mark[data-dark] .worn-edge {
+  stroke: var(--worn-paper);
+}
+
+.worn-mark[data-dark] .worn-edge circle {
+  fill: var(--worn-paper);
+}
+
+/* As long as the engine takes for it, and only while the film plays: a jump is a jump. */
+.worn-mark[data-moves] :is(.worn-moves, .worn-open, .worn-line) {
+  transition-duration: 0.46s;
+  transition-property: d, x, y, cx, cy, width, height, stroke, stroke-width, opacity;
+  transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* The outro's piece at the end of the line of time */
+.time-after {
+  position: absolute;
+  top: 24px;
+  right: 0;
+  height: 4px;
+  border-radius: 0 var(--radius-mark) var(--radius-mark) 0;
+  background: var(--owner);
+  box-shadow: -3px 0 0 var(--panel);
+  pointer-events: none;
+}
+
+.done-play .time-head {
+  z-index: 1;
+}
+
+.time-rail > button.time-outro {
+  position: absolute;
+  top: 30px;
+  right: -8px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  color: var(--owner);
+  font-size: var(--type-label);
+  line-height: 26px;
+}
+
+.time-rail > button.time-outro:hover {
+  background: var(--raise);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .worn-still,
+  .worn-mark[data-moves],
+  .worn-mark[data-moves] :is(.worn-moves, .worn-open, .worn-line) {
+    transition: none;
+  }
+}

@@ -4,6 +4,8 @@ import {
   GateDecideResponse,
   Note,
   type RoomDecideRequest,
+  RoomExport,
+  type RoomExportRequest,
   RoomFilmResponse,
   type RoomFilmSummary,
   RoomFilmsResponse,
@@ -42,6 +44,8 @@ export interface RoomClient {
   install(id: ToolId): Promise<Tool>;
   stop(id: ToolId): Promise<Tool>;
   film(slug: string): Promise<RoomFilmResponse>;
+  /** What a finished film can carry when it is exported, once what is asked there was done. */
+  exported(film: string, request?: RoomExportRequest): Promise<RoomExport>;
   /** Where a film file is served. `revision` makes the page load it again. */
   mediaUrl(film: string, path: string, revision?: string): string;
   text(film: string, path: string, revision?: string): Promise<FilmText>;
@@ -132,6 +136,10 @@ export function createRoomClient(
     install: async (id) => Tool.parse(await post(`tools/${id}/install`, {})),
     stop: async (id) => Tool.parse(await post(`tools/${id}/stop`, {})),
     film: async (slug) => RoomFilmResponse.parse(await get(`films/${encodeURIComponent(slug)}`)),
+    exported: async (film, request) => {
+      const path = `films/${encodeURIComponent(film)}/export`;
+      return RoomExport.parse(await (request ? post(path, request) : get(path)));
+    },
     mediaUrl,
     bytes: async (film, path, revision, range) => {
       const init = range && { headers: { range: `bytes=${range[0]}-${range[1] - 1}` } };

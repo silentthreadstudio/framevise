@@ -1,0 +1,436 @@
+/*
+ * "Add to it": two rows with a small picture, what it is, and a switch. The designs of the watermark
+ * open under its row, in the place of what stands there, so that Export keeps its place.
+ */
+.page .export-adds {
+  position: relative;
+  margin-top: clamp(16px, 2.4vh, 28px);
+}
+
+.export-adds legend {
+  color: var(--text);
+  font-size: var(--type-lead);
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+}
+
+.adds-say {
+  position: absolute;
+  top: -32px;
+  right: 0;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 24px;
+}
+
+.adds-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 66px;
+  border-bottom: 1px solid var(--line);
+}
+
+.export-adds button.adds-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  height: 60px;
+  border-radius: var(--radius-key);
+  text-align: left;
+}
+
+.adds-open > span:last-child {
+  min-width: 0;
+}
+
+.adds-open strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  line-height: 1.35;
+}
+
+.adds-open strong .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+}
+
+.adds-open:hover strong .icon {
+  color: var(--text);
+}
+
+.adds-open small {
+  display: block;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adds-open small[data-making] {
+  color: var(--state-team);
+}
+
+.adds-picture {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 77px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: var(--radius-thumb);
+  background: var(--key);
+  transition: opacity var(--time);
+}
+
+.adds-picture > img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+
+.adds-picture > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Small, it is seen by the name alone; as it plays, whole. */
+  scale: 1.1;
+  transition: scale 0.2s ease-out;
+}
+
+.export-adds .adds-open:hover .adds-picture > video {
+  scale: 1;
+}
+
+.adds-row:not([data-on]) .adds-picture {
+  opacity: 0.35;
+}
+
+/* The switch: yellow is on, as everything that is chosen. */
+.export-adds button.adds-switch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 44px;
+  border-radius: var(--radius-float);
+}
+
+.adds-switch > span {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: var(--radius-float);
+  background: var(--lit);
+  transition: background 0.18s;
+}
+
+.adds-switch > span::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--text-2);
+  content: "";
+  transition:
+    translate 0.18s ease-out,
+    background 0.18s;
+}
+
+.adds-switch[aria-checked="true"] > span {
+  background: var(--owner);
+}
+
+.adds-switch[aria-checked="true"] > span::after {
+  background: var(--deck);
+  translate: 20px 0;
+}
+
+.export-adds:disabled :is(.adds-row, .adds-designs) {
+  opacity: 0.5;
+}
+
+.adds-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0 0;
+  font-size: var(--type-label);
+}
+
+.adds-failed button {
+  min-height: 24px;
+  text-decoration: underline;
+}
+
+/* The designs, and the corner */
+.adds-designs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 20px;
+  align-items: start;
+  padding: 12px 0 0;
+}
+
+.adds-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 116px));
+  gap: 10px;
+}
+
+.adds-corners {
+  display: contents;
+}
+
+:is(.adds-design, .adds-corner) {
+  position: relative;
+  cursor: pointer;
+}
+
+:is(.adds-design, .adds-corner) > input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.adds-design > .adds-picture {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.6;
+}
+
+.adds-design > span:last-child {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.3;
+}
+
+.adds-design:hover > span:last-child {
+  color: var(--text);
+}
+
+.adds-design:has(:checked) > .adds-picture {
+  box-shadow: 0 0 0 2px var(--owner);
+}
+
+.adds-design:has(:checked) > span:last-child {
+  color: var(--owner);
+  font-weight: var(--weight-strong);
+}
+
+:is(.adds-design, .adds-corner):has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: var(--radius-thumb);
+}
+
+/* The film's own shape with a place in each corner; each has a quarter of it to press. */
+.adds-film {
+  position: relative;
+  display: grid;
+  grid-row: 1;
+  grid-column: 2;
+  grid-template-rows: 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
+  height: 88px;
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  border-radius: var(--radius-thumb);
+  background: var(--key);
+}
+
+.adds-film > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.45;
+}
+
+.adds-film .adds-corner:has(:focus-visible) {
+  outline-offset: -2px;
+}
+
+.adds-corner > i {
+  position: absolute;
+  width: 62%;
+  max-width: 38px;
+  height: 12px;
+  border-radius: var(--radius-mark);
+  background: var(--on-picture);
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
+}
+
+.adds-corner:hover > i {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.adds-corner[data-corner$="left"] > i {
+  left: 10%;
+}
+
+.adds-corner[data-corner$="right"] > i {
+  right: 10%;
+}
+
+.adds-corner[data-corner^="top"] > i {
+  top: 8px;
+}
+
+.adds-corner[data-corner^="bottom"] > i {
+  bottom: 8px;
+}
+
+/* What TikTok, Reels and Shorts write lies under it. */
+[data-tall] .adds-film .adds-corner[data-corner^="bottom"] > i {
+  bottom: 20px;
+}
+
+/* Where Automatic put it, and where he did. */
+.adds-corner[data-now] > i {
+  background: var(--text);
+  box-shadow: none;
+}
+
+.adds-corner:has(:checked) > i {
+  background: var(--owner);
+  box-shadow: none;
+}
+
+.adds-corner[data-corner="auto"] {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 0 14px;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  font-weight: var(--weight-strong);
+  line-height: 40px;
+}
+
+.adds-corner[data-corner="auto"]:hover {
+  background: var(--lit);
+}
+
+.adds-corner[data-corner="auto"]:has(:checked) {
+  background: var(--tint-note);
+  box-shadow: inset 0 0 0 2px var(--owner);
+  color: var(--owner);
+}
+
+.adds-designs p {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  align-content: center;
+  min-height: 40px;
+  margin: 0 0 0 122px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.4;
+}
+
+/* What opens takes its height from the air round it, so that the page still stands whole. */
+.step:has(> .page[data-done] :is(.adds-designs, .export-there)):not(:has(.see-card[data-tall])) {
+  --edge-foot: 24px;
+}
+
+.page[data-done] > .page-words:has(.adds-designs) {
+  --air: clamp(12px, 2.4vh, 24px);
+  padding-bottom: var(--air);
+}
+
+.page .page-words:has(.adds-designs) > :is(.export-which, .export-adds, .export-go) {
+  margin-top: var(--air);
+}
+
+/* As the page in a low window. */
+@media (max-height: 820px) {
+  .page .export-adds {
+    margin-top: 12px;
+  }
+
+  .adds-row {
+    height: 56px;
+  }
+
+  .export-adds button.adds-open {
+    height: 52px;
+  }
+
+  .adds-open > .adds-picture {
+    width: 64px;
+    height: 40px;
+  }
+
+  .step:has(> .page[data-done] :is(.adds-designs, .export-there)):not(:has(.see-card[data-tall])) {
+    --edge-foot: 16px;
+  }
+
+  .page[data-done] > .page-words:has(.adds-designs) {
+    --air: 12px;
+  }
+
+  .adds-three {
+    grid-template-columns: repeat(3, minmax(0, 100px));
+  }
+}
+
+@media (max-height: 740px) {
+  /* The film keeps its size: only the air over and under the page goes. */
+  .step:has(> .page[data-done] .adds-designs) {
+    padding-top: 8px;
+    padding-bottom: 6px;
+  }
+
+  .adds-row {
+    height: 50px;
+  }
+
+  .export-adds button.adds-open {
+    height: 46px;
+  }
+
+  .page[data-done] > .page-words:has(.adds-designs) {
+    --air: 8px;
+  }
+
+  .adds-designs {
+    gap: 8px 14px;
+    padding-top: 8px;
+  }
+
+  .export-adds:not([data-tall]) .adds-film {
+    height: 72px;
+  }
+
+  .adds-designs p {
+    margin-left: 116px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adds-picture > video,
+  .adds-switch > span,
+  .adds-switch > span::after {
+    transition: none;
+  }
+}

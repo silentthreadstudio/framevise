@@ -1,12 +1,32 @@
 /** What the page of a finished film says of its three files. */
-import type { ExportAs, RoomCopy, RoomFinished } from "@framevise/spec";
-import { clock } from "../../../shared/words.ts";
+import type {
+  ExportAdds,
+  ExportAs,
+  RoomCopy,
+  RoomFinished,
+  WatermarkDesign,
+} from "@framevise/spec";
+import { second } from "../../../shared/words.ts";
 
 export const FILES: readonly { as: ExportAs; name: string; line: string }[] = [
   { as: "original", name: "Original", line: "Best quality, to keep" },
   { as: "publish", name: "To publish", line: "Looks the same" },
   { as: "send", name: "To send", line: "Smaller picture, for chats" },
 ];
+
+export const DESIGN: Record<WatermarkDesign, string> = {
+  moving: "Moving",
+  name: "Name",
+  mark: "Mark",
+};
+
+export const CORNER: Record<ExportAdds["corner"], string> = {
+  auto: "Automatic",
+  "top-left": "Top left",
+  "top-right": "Top right",
+  "bottom-left": "Bottom left",
+  "bottom-right": "Bottom right",
+};
 
 /** Small ones so exactly that the three can be told apart; the number stays with its unit. */
 function weight(bytes: number): string {
@@ -32,14 +52,14 @@ export function sizeOf(file: RoomCopy): string {
 export const isSame = ({ original, publish }: RoomFinished): boolean =>
   "path" in publish && publish.bytes === original.bytes;
 
-export const percent = (done: number) => `${Math.floor(done * 100)}\u00a0%`;
+/** Never all of it while it is still being made. */
+export const percent = (done: number) => `${Math.min(99, Math.floor(done * 100))}\u00a0%`;
 
-/** What the Export button gives, in one line. */
-export function gives(files: RoomFinished, as: ExportAs): string {
-  const { seconds } = files.original;
+/** What the Export button gives, in one line; `seconds` with the outro where it is on. */
+export function gives(files: RoomFinished, as: ExportAs, seconds?: number): string {
   const file = files[as];
   if ("state" in file && file.state === "failed") return "This file could not be made.";
-  const long = seconds === undefined ? "" : `, ${clock(seconds)}`;
+  const long = seconds === undefined ? "" : `, ${second(seconds)}`;
   const size = "state" in file && file.about === undefined ? "" : `, ${sizeOf(file)}`;
   return `One video${long}${size}.`;
 }
@@ -50,7 +70,15 @@ export function kept(files: RoomFinished, as: ExportAs): string {
   if ("state" in file && file.state === "failed") return "Choose the original instead.";
   if (as === "publish" && isSame(files))
     return "Your film is small already, so this is the original.";
-  return "Your original is always kept.";
+  const makes = "state" in file && file.state === "unmade" ? `${takes(files)} ` : "";
+  return `${makes}Your original is always kept.`;
+}
+
+/** One with a watermark or an outro is made only when he exports it: as long as was measured. */
+function takes({ original: { seconds = 60 } }: RoomFinished): string {
+  if (seconds <= 25) return "It is made in under a minute.";
+  if (seconds <= 100) return "It takes a minute or two.";
+  return "It takes some minutes.";
 }
 
 /** The folder a file went to, and its name. */

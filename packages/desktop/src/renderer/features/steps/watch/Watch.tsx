@@ -15,7 +15,9 @@ import { Button, Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
 import { answersAt, threadOf } from "../comments.ts";
 import { useStage } from "../compare/use-stage.tsx";
-import { Done } from "../export/Done.tsx";
+import { DonePage } from "../export/Done.tsx";
+import { useDone } from "../export/use-done.ts";
+import { AfterFilm, Worn } from "../export/Worn.tsx";
 import type { Every } from "../layers/every.ts";
 import { Frames, usePicked, type Way, Ways, Which } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
@@ -100,6 +102,7 @@ export function Watch(props: PageProps) {
     scenes,
     timed: true,
   });
+  const done = useDone({ page: props, clips, on: calm });
   const see = (id: string) => {
     setLooked(id);
     clips.hear(id);
@@ -158,6 +161,8 @@ export function Watch(props: PageProps) {
       if (film) setView("now");
     },
   });
+  // The keys of the player go through the outro too.
+  if (calm) instead.current = done.player;
   // biome-ignore lint/correctness/useExhaustiveDependencies: as he comes to it
   useEffect(() => {
     if (!calm) return;
@@ -312,10 +317,13 @@ export function Watch(props: PageProps) {
                   {view === "both" && before && <span className="see-name">{one.title}</span>}
                 </div>
               ))}
+              {calm && <Worn done={done} />}
             </div>
             {calm && detail.finished && (
               <div className="done-play" style={{ "--ratio": shape } as CSSProperties}>
-                <TimeLine clips={clips} name="the film" bare />
+                <TimeLine clips={{ ...clips, group: done.player }} name="the film" bare>
+                  <AfterFilm done={done} />
+                </TimeLine>
               </div>
             )}
             {item && clips.moving && !calm && (
@@ -366,7 +374,7 @@ export function Watch(props: PageProps) {
         {beside ? (
           <Head page={props} of={of} said={!finished}>
             {calm ? (
-              <Done page={props} sheet={sheet} heading={heading} />
+              <DonePage page={props} sheet={sheet} heading={heading} done={done} ratio={shape} />
             ) : finished ? (
               <>
                 <h1 ref={heading} tabIndex={-1}>

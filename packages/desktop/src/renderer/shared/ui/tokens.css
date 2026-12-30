@@ -75,6 +75,10 @@
   --focus: #ffffff;
   /* Keeps a mark drawn on a picture readable over any colour. */
   --mark-edge: #000000;
+  /* The watermark on a bright film: the box, its dot, and the light edge round them. */
+  --worn-ink: #1a1815;
+  --worn-ink-dot: #e2512c;
+  --worn-paper: #f4f0e8;
 
   /*
    * A button is a key: no outline, a warm light on its top edge and the dark ground under it. Each

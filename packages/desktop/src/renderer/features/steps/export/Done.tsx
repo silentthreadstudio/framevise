@@ -3,68 +3,50 @@ import type { ExportAs, RoomCopy, RoomFinished, Sheet } from "@framevise/spec";
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from "react";
 import { Button, Icon } from "../../../shared/ui/index.ts";
 import type { StepViewProps } from "../Around.tsx";
-import { type Exporting, useExport } from "./use-export.ts";
+import { AddToIt } from "./Adds.tsx";
+import type { Done } from "./use-done.ts";
+import type { Exporting } from "./use-export.ts";
 import { FILES, gives, isSame, kept, percent, placeOf, sizeOf } from "./words.ts";
 
-export function Done(props: {
+export function DonePage(props: {
   page: StepViewProps;
   sheet: Sheet;
   heading: RefObject<HTMLHeadingElement | null>;
+  done: Done;
+  /** The shape of the film. */
+  ratio: number;
 }) {
-  const { page, sheet, heading } = props;
-  const { film, finished } = page.detail;
-  const exporting = useExport(film);
-  const [picked, setPicked] = useState<ExportAs>();
-  const { state } = exporting;
-  const as = (exporting.busy ? state?.as : undefined) ?? picked ?? state?.as ?? "publish";
-  // What is chosen stays so when the export that said it is forgotten.
-  const out = {
-    ...exporting,
-    start: (one: ExportAs) => {
-      setPicked(one);
-      exporting.start(one);
-    },
-    again: () => {
-      setPicked(as);
-      exporting.again();
-    },
-  };
+  const { page, sheet, heading, done, ratio } = props;
+  const { files, as, exporting } = done;
+  /** The designs of the watermark are open. */
+  const [open, setOpen] = useState(false);
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
         Your film is done.
       </h1>
-      {finished ? (
-        <Which
-          files={finished}
-          as={as}
-          busy={out.busy}
-          onPick={(next) => {
-            if (state) exporting.again();
-            setPicked(next);
-          }}
-        />
+      {files ? (
+        <>
+          <Which files={files} as={as} onPick={done.pick} />
+          <AddToIt {...{ done, ratio, open }} onOpen={setOpen} online={page.online} />
+        </>
       ) : (
         <p className="export-gone">
           Its file is not in the folder of the film any more. Ask the Director to make it again.
         </p>
       )}
-      {/* The block "Add to it", what goes into the exported film, has its place here. */}
-      {sheet.credit && <Credit line={sheet.credit} />}
-      {finished && <Go files={finished} as={as} out={out} online={page.online} />}
+      {sheet.credit && !(open && as !== "original") && <Credit line={sheet.credit} />}
+      {files && (
+        <Go {...{ files, as }} seconds={done.seconds} out={exporting} online={page.online} />
+      )}
     </>
   );
 }
 
-function Which(props: {
-  files: RoomFinished;
-  as: ExportAs;
-  busy: boolean;
-  onPick(as: ExportAs): void;
-}) {
-  const { files, as, busy, onPick } = props;
+function Which(props: { files: RoomFinished; as: ExportAs; onPick(as: ExportAs): void }) {
+  const { files, as, onPick } = props;
   return (
-    <fieldset className="export-which" disabled={busy}>
+    <fieldset className="export-which">
       <legend>Which file do you want?</legend>
       <div>
         {FILES.map((one) => (
@@ -87,7 +69,8 @@ function Which(props: {
 }
 
 function Size({ file }: { file: RoomCopy }) {
-  const making = "state" in file && file.state !== "failed" ? file : undefined;
+  const making =
+    "state" in file && file.state !== "failed" && file.state !== "unmade" ? file : undefined;
   return (
     <span className="export-size" data-making={making ? "" : undefined}>
       <b>{sizeOf(file)}</b>
@@ -101,8 +84,14 @@ const Line = ({ done }: { done: number }) => (
 );
 
 /** The one button, and in its place what comes of it. */
-function Go(props: { files: RoomFinished; as: ExportAs; out: Exporting; online: boolean }) {
-  const { files, as, out, online } = props;
+function Go(props: {
+  files: RoomFinished;
+  as: ExportAs;
+  seconds: number | undefined;
+  out: Exporting;
+  online: boolean;
+}) {
+  const { files, as, seconds, out, online } = props;
   const { state, asking } = out;
   const box = useRef<HTMLDivElement>(null);
   const now = asking && !state ? "asking" : (state?.state ?? "");
@@ -119,7 +108,7 @@ function Go(props: { files: RoomFinished; as: ExportAs; out: Exporting; online: 
 
   if (state?.state === "waiting" || state?.state === "copying") {
     const waits = state.state === "waiting";
-    const done = waits ? ("done" in file ? (file.done ?? 0) : 0) : (state.done ?? 0);
+    const done = state.done ?? 0;
     const { folder } = placeOf(state.file ?? "");
     return (
       <div ref={box} className="export-go" data-on="">
@@ -193,7 +182,7 @@ function Go(props: { files: RoomFinished; as: ExportAs; out: Exporting; online: 
       ) : (
         <p className="export-gives">
           <span role="status">
-            {state?.state === "cancelled" ? "Nothing was exported." : gives(files, as)}
+            {state?.state === "cancelled" ? "Nothing was exported." : gives(files, as, seconds)}
           </span>
           <span>{kept(files, as)}</span>
         </p>
