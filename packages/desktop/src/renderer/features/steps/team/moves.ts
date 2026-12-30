@@ -453,7 +453,26 @@ function beats(at: number[], strong: ReadonlySet<number>, of: Omit<Phrase, "trac
   };
 }
 
-export const phraseOf = (who: Member): Phrase => PHRASES[who];
+/** Small, the ball has the room of a letter: it jumps where it stands, and not so high. */
+const ON_THE_SPOT: Track = [
+  "crew-hop",
+  [0.7, REST],
+  [0.91, to(0, -9), RISE],
+  [1.12, REST, FALL],
+  [2.95, REST],
+  [3.27, to(0, -20), RISE],
+  [3.59, REST, FALL],
+  [5.75, REST],
+  [5.96, to(0, -9), RISE],
+  [6.17, REST, FALL],
+];
+
+export function phraseOf(who: Member, large = true): Phrase {
+  const phrase = PHRASES[who];
+  if (large || who !== "animator") return phrase;
+  const own = phrase.tracks.filter(([part]) => part !== "crew-across" && part !== "crew-hop");
+  return { ...phrase, tracks: [...own, ON_THE_SPOT] };
+}
 
 /** The poses of one part as the browser takes them: each says how the next one is reached. */
 export function framesOf([, ...poses]: Track, who: Member, seconds: number): Keyframe[] {

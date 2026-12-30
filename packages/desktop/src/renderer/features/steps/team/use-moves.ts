@@ -83,7 +83,7 @@ export function useMoves(
   const moves = works && seated && seen;
   useEffect(() => {
     if (!moves) return;
-    const phrase = phraseOf(who);
+    const phrase = phraseOf(who, large);
     let running: Animation[] = [];
     let next: ReturnType<typeof setTimeout>;
     const go = () => {
@@ -99,5 +99,5 @@ export function useMoves(
       clearTimeout(next);
       home(running);
     };
-  }, [moves, who, drawing]);
+  }, [moves, who, large, drawing]);
 }
