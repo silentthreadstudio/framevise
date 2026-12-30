@@ -7,8 +7,8 @@ import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec"
 import { useEffect, useState } from "react";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
-import { type Face, faceOf } from "./faces.ts";
-import { focusOf } from "./focus.ts";
+import { type Face, facesOf } from "./faces.ts";
+import { Telling } from "./Telling.tsx";
 import { type Lines, whoLines } from "./who.ts";
 import { approvalName } from "./words.ts";
 
@@ -53,13 +53,13 @@ export function StepsBar(props: {
           const state = current ? (film.gate ? "now" : "theirs") : approved ? "given" : "later";
           const name = approvalName(id);
           const turn = state === "now" ? "Your turn" : state === "theirs" ? "At work" : undefined;
-          const face = own && client && state !== "later" ? faceOf(own, id as StepId) : undefined;
+          const faces = own && client && state !== "later" ? facesOf(own, id as StepId) : [];
           const inside = (
             <>
               <span className="step-face" aria-hidden="true">
                 <span className="step-number">{i + 1}</span>
-                {face && client && (
-                  <Picture key={face.path} face={face} film={film.film} client={client} />
+                {client && faces[0] && (
+                  <Picture key={faces[0].path} faces={faces} film={film.film} client={client} />
                 )}
                 {approved && !current && (
                   <span className="step-tick">
@@ -126,58 +126,18 @@ export function StepsBar(props: {
   );
 }
 
-/** Where a clip's middle is of one colour, a fade or a pause, another moment of it stands. */
-const MOMENTS = [0.5, 0.34, 0.66, 0.15];
-
-/** A still or a frame of a clip, cut where it shows most; where it shows nothing, the number. */
-function Picture({ face, film, client }: { face: Face; film: string; client: RoomClient }) {
-  const [gone, setGone] = useState(false);
-  const [at, setAt] = useState<string>();
-  const [moment, setMoment] = useState(0);
-  if (gone) return null;
-  const src = client.mediaUrl(film, face.path, face.revision);
-  /** Cuts what has arrived; false where there is nothing to see in it. */
-  const cut = (seen: HTMLImageElement | HTMLVideoElement): boolean => {
-    const frame = seen.parentElement;
-    const ratio = frame?.clientHeight ? frame.clientWidth / frame.clientHeight : 2;
-    const focus = focusOf(seen, ratio);
-    if (focus) setAt(`${focus.x}% ${focus.y}%`);
-    return focus !== undefined;
-  };
-  // Not shown before it is cut: it does not jump.
-  const style = at === undefined ? { opacity: 0 } : { objectPosition: at };
-  const seek = (video: HTMLVideoElement, which: number) => {
-    const seconds = face.clip?.seconds ?? video.duration;
-    if (Number.isFinite(seconds)) video.currentTime = seconds * (MOMENTS[which] ?? 0.5);
-  };
-  return face.clip ? (
-    <video
-      src={src}
-      style={style}
-      crossOrigin="anonymous"
-      muted
-      preload="auto"
-      tabIndex={-1}
-      onLoadedData={({ currentTarget }) => seek(currentTarget, 0)}
-      onSeeked={({ currentTarget }) => {
-        if (cut(currentTarget)) return;
-        if (moment + 1 >= MOMENTS.length) return setGone(true);
-        setMoment(moment + 1);
-        seek(currentTarget, moment + 1);
-      }}
-      onError={() => setGone(true)}
-    />
-  ) : (
-    <img
-      src={src}
-      style={style}
-      crossOrigin="anonymous"
-      alt=""
-      draggable={false}
-      onLoad={({ currentTarget }) => {
-        if (!cut(currentTarget)) setGone(true);
-      }}
-      onError={() => setGone(true)}
+/** The first of them that shows something, cut where it shows most; where none does, the number. */
+function Picture(props: { faces: readonly Face[]; film: string; client: RoomClient }) {
+  const { faces, film, client } = props;
+  const [at, setAt] = useState(0);
+  const face = faces[at];
+  if (!face) return null;
+  return (
+    <Telling
+      key={face.path}
+      src={client.mediaUrl(film, face.path, face.revision)}
+      clip={face.clip}
+      onNothing={() => setAt(at + 1)}
     />
   );
 }

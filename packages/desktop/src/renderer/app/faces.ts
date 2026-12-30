@@ -1,6 +1,6 @@
 /**
- * The one picture that stands for a step in the film strip: what he said yes to, else the first
- * sketch or find of it. None where the step has nothing to look at yet.
+ * The picture that stands for a step in the film strip: what he said yes to, and after it what may
+ * stand for it where that shows nothing: what was shown, what he liked, and the first finds.
  */
 import type { RoomFilmResponse, StepId } from "@framevise/spec";
 import { chosenIn } from "../features/steps/chosen.ts";
@@ -22,26 +22,38 @@ const face = (path: string, revision: string, seconds?: number): Face => ({
   ...(CLIP.test(path) ? { clip: { seconds } } : {}),
 });
 
-export function faceOf(detail: RoomFilmResponse, step: StepId): Face | undefined {
+/** How many are tried before the number of the step stands there. */
+const TRIED = 6;
+
+/** The best first. None where the step has nothing to look at yet. */
+export function facesOf(detail: RoomFilmResponse, step: StepId): Face[] {
+  const all: Face[] = [];
+  const add = (one: Face) => {
+    if (SEEN.test(one.path) && !all.some(({ path }) => path === one.path)) all.push(one);
+  };
   const chosen = chosenIn(detail, step);
-  if (chosen && SEEN.test(chosen.path)) {
-    return face(chosen.path, `s.${chosen.round}`, chosen.media.seconds);
-  }
+  if (chosen) add(face(chosen.path, `s.${chosen.round}`, chosen.media.seconds));
   const row = detail.gates.find(({ gate }) => gate.stage === step);
   const rounds = [...(row?.earlier ?? []), ...(row?.submission ? [row.submission] : [])].reverse();
   for (const { shown } of rounds) {
-    const media = shown?.media.find(({ path, w }) => w && SEEN.test(path));
-    if (shown && media) return face(media.path, `s.${shown.round}`, media.seconds);
+    for (const { path, w, seconds } of shown?.media ?? []) {
+      if (w) add(face(path, `s.${shown?.round}`, seconds));
+    }
   }
   if (step === "explore") {
-    for (const { find, media, preview } of detail.table?.finds ?? []) {
+    const finds = detail.table?.finds ?? [];
+    for (const { find, media, preview } of [
+      ...finds.filter(({ mark }) => mark === "like"),
+      ...finds,
+    ]) {
       const seen = media.find(({ path, w }) => w && SEEN.test(path)) ?? preview;
-      if (seen)
-        return face(seen.path, "s.find", find.file === seen.path ? seen.seconds : undefined);
+      if (seen) add(face(seen.path, "s.find", find.file === seen.path ? seen.seconds : undefined));
     }
   }
   // Of the step that is open: what the team has saved last.
-  if (detail.stage !== step) return undefined;
-  const made = detail.work?.files.find(({ path, kind }) => kind !== "audio" && SEEN.test(path));
-  return made && face(made.path, `s.${made.at}`);
+  if (all.length === 0 && detail.stage === step) {
+    const made = detail.work?.files.find(({ path, kind }) => kind !== "audio" && SEEN.test(path));
+    if (made) add(face(made.path, `s.${made.at}`));
+  }
+  return all.slice(0, TRIED);
 }
