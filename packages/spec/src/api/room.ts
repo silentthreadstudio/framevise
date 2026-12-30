@@ -303,6 +303,8 @@ export const RoomSubmission = z.strictObject({
   shown: Shown.optional(),
   /** Of a new film's whole film or big moment: its scenes, from the sheet or else the approved plan. */
   scenes: z.array(SheetScene).min(1).optional(),
+  /** Of the `takes` on its sheet: the id of the one he took last, in this round or before it. */
+  taken: Slug.optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 

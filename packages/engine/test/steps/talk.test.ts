@@ -385,9 +385,25 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
     const waiting = waits(r);
     await sent(r, { at: { step: "cut", take: "high", use: true } });
     assert.match(notesOf(await waiting), /to use the voice "high" \(high\)/);
-    await sent(r, { text: "Louder", range: [0, 1], part: "voice" });
+    const taken = async () => (await film(r)).gates.at(-1)?.submission?.taken ?? "none";
+    assert.equal(await taken(), "high");
+    await sent(r, { text: "No, this one", at: { step: "cut", take: "deep", use: true } });
+    assert.equal(await taken(), "deep");
+    await sent(r, { text: "Louder", range: [0, 1], part: "voice", at: { step: "cut" } });
+    await sent(r, { text: "Too thin", at: { step: "cut", take: "high" } });
+    assert.equal(await taken(), "deep", "a word on one does not take it");
     const none = await send(r, [{ text: "x", at: { step: "cut", take: "low", use: true } }]);
     assert.match(String(none.body.message), /shows no take "low"/);
+    // It holds in the next round while that take is still offered, and not for another of its name.
+    const next = async (takes: Json[]) => {
+      await r.client.next({ film: r.dir });
+      await waits(r);
+      await r.show("cut", { ...more, takes, came: await r.came() });
+      return await taken();
+    };
+    assert.equal(await next(more.takes), "deep");
+    assert.equal((await film(r)).gates.at(-1)?.earlier?.[0]?.taken, "deep");
+    assert.equal(await next(more.takes.map((one) => ({ ...one, title: "New" }))), "none");
   } finally {
     await r.close();
   }

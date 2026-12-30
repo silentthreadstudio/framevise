@@ -48,6 +48,8 @@ export interface Talk {
   /** Keeps what the Director says; the same thing said twice is there once. */
   answer(request: Omit<TeamAnswerRequest, "film">): Promise<TeamAnswer>;
   version(id: string): Version | undefined;
+  /** Of the takes that `step` showed: the id of the one he took last by then. */
+  taken(step: string, shown: Shown): string | undefined;
   /** For the app: the talk in its order, the places with versions, and before and after. */
   read(): { talk: RoomTalk[]; places: RoomPlace[]; pairs: RoomPair[] };
 }
@@ -244,6 +246,18 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
     return { step: id, round: shown.round, path, ...(time === undefined ? {} : { time }) };
   };
 
+  const taken: Talk["taken"] = (id, { round, sheet: { takes = [] } }) => {
+    if (takes.length === 0) return undefined;
+    const last = journal.notes(slug).findLast(({ state, where: { at } }) => {
+      const his = at?.take !== undefined && at.use === true && state !== "closed";
+      return his && at.step === id && (at.round ?? 1) <= round;
+    })?.where.at;
+    // The same id may stand for another take in a later round.
+    const his =
+      last && shownIn(last.step, last.round)?.sheet.takes?.find((t) => t.id === last.take);
+    return takes.find((t) => t.id === his?.id && t.title === his.title)?.id;
+  };
+
   const pairs = (notes: ReadonlyMap<string, Note>): RoomPair[] =>
     STEP_IDS.flatMap((id) =>
       rounds(id).flatMap(({ stage: { shown } }) =>
@@ -307,7 +321,7 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
     return { talk: talk(), places: places(notes), pairs: pairs(notes) };
   };
 
-  return { open, silent, answer, version, read };
+  return { open, silent, answer, version, taken, read };
 }
 
 /** Whether `own` is the stretch of `place`: the middle of one of them lies in the other. */
