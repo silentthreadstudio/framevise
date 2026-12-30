@@ -4,15 +4,23 @@
  */
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
-import { app, BrowserWindow, ipcMain, Menu, protocol, shell } from "electron";
-import { COMMAND_CHANNEL, MENU_CHANNEL, ROOM_CHANNEL, START_CHANNEL } from "../preload/bridge.ts";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
+import {
+  COMMAND_CHANNEL,
+  EXPORT_CHANNEL,
+  EXPORTED_CHANNEL,
+  MENU_CHANNEL,
+  ROOM_CHANNEL,
+  START_CHANNEL,
+} from "../preload/bridge.ts";
 import { takeOwnData } from "./app-data.ts";
+import { createExporter, exportHandler } from "./export.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
-import { roomHandler } from "./room/handover.ts";
+import { readRoom, roomHandler } from "./room/handover.ts";
 import { engineFor, engineStarter, startHandler } from "./room/start.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 import {
@@ -99,6 +107,22 @@ function start() {
   confineWindow(win.webContents, (url) => void shell.openExternal(url));
   keepButtonsInTheBar(win);
   ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
+  const exporter = createExporter({
+    room: () => readRoom(enginePaths()),
+    choose: async (defaultPath) => {
+      const filters = [{ name: "Video", extensions: ["mp4"] }];
+      const { filePath } = await dialog.showSaveDialog(win, { defaultPath, filters });
+      return filePath || undefined;
+    },
+    kept: join(app.getPath("userData"), "export.json"),
+    first: app.getPath("videos"),
+    tell: (state) => {
+      if (!win.isDestroyed()) win.webContents.send(EXPORTED_CHANNEL, state);
+    },
+    reveal: (file) => shell.showItemInFolder(file),
+  });
+  ipcMain.handle(EXPORT_CHANNEL, exportHandler(win.webContents, exporter.asked));
+  app.on("will-quit", exporter.close);
   const sources = { appPath: app.getAppPath(), resources: process.resourcesPath };
   // A built app holds no engine yet: the page then offers no button that could not work.
   const page = engineFor(sources) ? ROOM_PAGE : `${ROOM_PAGE}?start=none`;

@@ -4,6 +4,9 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import {
   COMMAND_CHANNEL,
+  EXPORT_CHANNEL,
+  EXPORTED_CHANNEL,
+  type ExportState,
   type FrameviseBridge,
   GATE_CHANNEL,
   MENU_CHANNEL,
@@ -26,6 +29,8 @@ const bridge: FrameviseBridge = {
   onGate: (listener) => listen<string>(GATE_CHANNEL, listener),
   onCommand: (listener) => listen<MenuCommand>(COMMAND_CHANNEL, listener),
   setMenu: ({ allFilms, nextWaiting }) => ipcRenderer.send(MENU_CHANNEL, { allFilms, nextWaiting }),
+  export: ({ film, act, as }) => ipcRenderer.invoke(EXPORT_CHANNEL, { film, act, as }),
+  onExport: (listener) => listen<ExportState>(EXPORTED_CHANNEL, listener),
   startEngine: () => ipcRenderer.invoke(START_CHANNEL),
   room: () => ipcRenderer.invoke(ROOM_CHANNEL),
 };

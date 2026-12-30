@@ -33,6 +33,31 @@ export interface MenuState {
   nextWaiting: boolean;
 }
 
+/** The page asks main on this channel to export a film; main tells how it goes on the other. */
+export const EXPORT_CHANNEL = "fv:export";
+export const EXPORTED_CHANNEL = "fv:exported";
+
+/** `again` forgets the last export, `show` shows its file in the Finder. */
+export interface ExportAsk {
+  film: string;
+  act: "start" | "stop" | "again" | "show" | "state";
+  /** With `start`. */
+  as?: "original" | "publish" | "send";
+}
+
+export interface ExportState {
+  film: string;
+  as: "original" | "publish" | "send";
+  /** `waiting`: a place is chosen, and the file is still being made. */
+  state: "waiting" | "copying" | "done" | "cancelled" | "failed";
+  /** Where it goes. */
+  file?: string;
+  /** Of `copying`, from 0 to 1. */
+  done?: number;
+  /** Of `failed`: one sentence. */
+  why?: string;
+}
+
 /** How to reach the running engine's HTTP listener on 127.0.0.1. */
 export interface RoomHandover {
   origin: string;
@@ -51,6 +76,10 @@ export interface FrameviseBridge {
   onCommand(listener: (command: MenuCommand) => void): () => void;
   /** Turns the menu's two choices on or off. */
   setMenu(state: MenuState): void;
+  /** Exports a finished film. It answers how the film's export stands; null before there is one. */
+  export(ask: ExportAsk): Promise<ExportState | null>;
+  /** Calls `listener` whenever an export goes on; returns the unsubscribe. */
+  onExport(listener: (state: ExportState) => void): () => void;
   /** Starts the engine as the command does, unless one already answers; false when it did not start. */
   startEngine(): Promise<StartResult>;
 }
