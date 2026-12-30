@@ -30,7 +30,7 @@ export function Move({ bridge }: { bridge: Pick<FrameviseBridge, "move"> }) {
           <div className="move-way" data-busy={busy ? "" : undefined}>
             <svg className="move-app" viewBox="0 0 100 100" aria-hidden="true">
               <rect className="move-tile" x="2" y="2" width="96" height="96" rx="24" />
-              <g transform="translate(21.4 24.4) scale(1.1)">
+              <g transform="translate(23.5 27.4) scale(1.1)">
                 <path className="logo-box" d={BOX} />
                 <circle className="logo-dot" cx="43" cy="36" r="9" />
               </g>

@@ -45,21 +45,21 @@ You can read [the script](scripts/pack/install.sh) first, or
 
 ## Make your first film
 
-1. Open Framevise. Under **Tools** it shows what a film needs and is not on your Mac yet. Each part has a button.
-2. Set up a folder for your films, and start your agent in it:
+1. **Open Framevise.** It takes you through the first steps, one button each: the `framevise` command, which the install
+   command has added already; a folder for your films, `~/Framevise` or another one; and the tools, with **Get all**,
+   270 MB.
+2. **Start your agent in that folder.** The app shows the line to paste into a terminal:
 
    ```sh
-   mkdir -p ~/Framevise
-   cd ~/Framevise
-   framevise install --host claude
-   claude
+   cd ~/Framevise && claude
    ```
 
-   For OpenCode, the last two lines are `framevise install --host opencode` and `opencode`. Claude Code asks whether
-   you trust the folder. Until you say yes, it asks again before each thing framevise does.
-3. Say what you want, in your own words: _Make a 30 second video about why bread smells so good._
+   For OpenCode it is `cd ~/Framevise && opencode`. Claude Code asks whether you trust the folder. Until you say yes, it
+   asks again before each thing framevise does.
+3. **Say what you want,** in your own words: _Make a 30 second video about why bread smells so good._
 
 The film appears in the app by itself. From there you look and decide.
+You can also set up the folder and get the tools [in the terminal](docs/install.md#in-the-terminal).
 
 ## What it needs
 
@@ -67,7 +67,8 @@ The film appears in the app by itself. From there you look and decide.
 - Your own Claude Code or OpenCode account. The team works on it, and a film counts against its limits.
 - About 1.1 GB of disk for the app and its tools. The voice takes 1.8 GB more.
 
-framevise brings none of these tools itself. It fetches each from its makers when you press its button:
+framevise brings none of these tools itself. It fetches each from its makers when you press the button. **Get all** brings
+all but the voices:
 
 | Tool                             | What for                                         | From                                 | To fetch |
 | -------------------------------- | ------------------------------------------------ | ------------------------------------ | -------- |
@@ -99,7 +100,7 @@ framevise has been tested on macOS 26 only. Apple has not checked the app:
 
 ## Remove it
 
-Quit Framevise, then type this yourself in a terminal:
+Quit Framevise, then type this in a terminal. It works for a person only, not for an agent or a script:
 
 ```sh
 framevise uninstall --everything

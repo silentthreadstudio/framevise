@@ -81,17 +81,17 @@
 
 .home-turn {
   flex: 1;
+  align-self: center;
   min-width: 0;
-  margin-bottom: 20px;
   color: var(--text-2);
   font-weight: var(--weight-strong);
   text-align: right;
 }
 
-/* framevise's own name closes the line: quiet, and there from the first day. */
+/* framevise's own name closes the line, in the middle of its height: only the tabs hang low. */
 .bar[data-home] > .logo {
+  align-self: center;
   height: 22px;
-  margin-bottom: 21px;
 }
 
 @media (max-width: 860px) {
@@ -107,8 +107,8 @@
 
 .bar button.home-tools {
   flex: none;
+  align-self: center;
   min-height: 44px;
-  margin-bottom: 9px;
   padding: 0 16px;
   border-radius: var(--radius-bar);
   background: var(--raise);

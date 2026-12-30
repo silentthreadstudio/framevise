@@ -22,6 +22,8 @@ const SETTINGS = [
   "FRAMEVISE_HOME",
   "FRAMEVISE_ENGINE",
   "PATH",
+  // All that a tool's own installer is told of the owner's shell (client/fetched.ts).
+  "HOME",
   // The renderer's ffmpeg and font caches, and the address of a job's font server.
   "HYPERFRAMES_FFMPEG_PATH",
   "HYPERFRAMES_FONT_CACHE_DIR",

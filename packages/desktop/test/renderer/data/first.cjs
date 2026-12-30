@@ -11,7 +11,7 @@ module.exports = async ({ app, win }) => {
   await h.shot("built-not-running");
   await h.step("start");
   await h.until(
-    `!${screen} && document.body.innerText.includes('What do you want to make')`,
+    `!${screen} && document.querySelector('.home[data-home=first] .start-step')`,
     "found it",
   );
   await h.shot("no-film");
