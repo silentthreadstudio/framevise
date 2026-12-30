@@ -21,6 +21,7 @@ import { askAgain } from "../../shared/ui/loads.ts";
 import { formatName, words } from "../../shared/words.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "./Around.tsx";
 import { Choices } from "./Choices.tsx";
+import { firstChange } from "./comments.ts";
 import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
@@ -178,7 +179,10 @@ export function StepView(props: StepViewProps) {
   useOnward({ gateId, step, detail: props.detail, writing, onOpen });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
-  const sheet = here?.submission?.shown?.sheet;
+  const { sheet, round } = here?.submission?.shown ?? {};
+  /** The round he came to; one that comes before his eyes begins where it is another. */
+  const [first] = useState(round);
+  const from = round === first ? undefined : firstChange(sheet);
   /** Words on one side, pictures on the other: Intent, and the wait for it. */
   /** Look, the big moment and the film: something to watch and judge. */
   const watched = step === "looks" || step === "moment" || step === "cut";
@@ -270,7 +274,7 @@ export function StepView(props: StepViewProps) {
       ) : full && step === "looks" ? (
         <Look key={here.submission?.shown?.round} {...full} />
       ) : full ? (
-        <Watch key={here.submission?.shown?.round} {...full} />
+        <Watch key={here.submission?.shown?.round} {...full} from={from} />
       ) : (
         <Coming {...paged} />
       )}

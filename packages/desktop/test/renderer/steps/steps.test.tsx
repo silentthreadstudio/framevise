@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision, RoomFilmResponse, RoomGate, Sheet, StepId } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cameLine, onFinds, threadOf } from "../../../src/renderer/features/steps/comments.ts";
+import {
+  cameLine,
+  firstChange,
+  onFinds,
+  threadOf,
+} from "../../../src/renderer/features/steps/comments.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
@@ -195,6 +200,18 @@ describe("a step on screen", () => {
     expect(rounds[0]?.comments[2]?.went).toBe("Went into round 2");
     expect(rounds.at(-1)?.own).toEqual(["The oven is warmer."]);
     expect(cameLine(rounds)).toBe("2 comments are answered");
+  });
+
+  test("a new round begins at the first second that was changed for him", () => {
+    const came = (note: string, done: boolean, time?: number) => ({
+      ...{ note, done, what: "x" },
+      ...(time === undefined ? {} : { at: { time } }),
+    });
+    const say = "x";
+    expect(firstChange({ say, came: [came("a", true, 8.1), came("b", true, 3)] })).toBe(3);
+    // What was not done changed nothing, and one without a second names no place.
+    expect(firstChange({ say, came: [came("a", false, 1), came("b", true)] })).toBeUndefined();
+    expect(firstChange({ say })).toBeUndefined();
   });
 
   test("without an answer a comment says where it went, and never that it is done", () => {

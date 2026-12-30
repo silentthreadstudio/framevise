@@ -28,6 +28,14 @@ export function cameOf(sheet: Sheet | undefined) {
   return { came: sheet?.came ?? [], own: sheet?.own ?? [] };
 }
 
+/** The first second that a round changed for him, where the Director named one. */
+export function firstChange(sheet: Sheet | undefined): number | undefined {
+  const times = cameOf(sheet).came.flatMap(({ done, at }) =>
+    done && at?.time !== undefined ? [at.time] : [],
+  );
+  return times.length > 0 ? Math.min(...times) : undefined;
+}
+
 /**
  * `unsent`: it is only here. `sending`, `sent`, `onit`: on its way, arrived, the Director has read
  * it. `went`: a later round was shown or he said yes, and nobody wrote what became of it.

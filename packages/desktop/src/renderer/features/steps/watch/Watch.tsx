@@ -43,7 +43,8 @@ import { aroundOf, pinsOf, stretchesOf } from "./yours.ts";
 
 type View = "before" | "now" | "both";
 
-export function Watch(props: PageProps) {
+/** `from`: the second of the film that a new round opens on. */
+export function Watch(props: PageProps & { from?: number | undefined }) {
   const { step, detail, pen, row, draft, update, bar, back } = props;
   const of = useShown(props);
   const { sheet, round, decision, source, files, answers, pick, onPick } = of;
@@ -114,13 +115,17 @@ export function Watch(props: PageProps) {
   const list = useRef<HTMLUListElement>(null);
   useNumberKeys(list, several ? answers.map(({ id }) => id) : [], onPick && take);
 
-  const wanted = useRef<number>(undefined);
+  /** Where the film goes once it can, and whether it plays from there. */
+  const wanted = useRef(
+    film && props.from !== undefined ? { time: props.from, plays: false } : undefined,
+  );
   const begin = useRef(() => {});
   begin.current = () => {
-    const both = !before || (opened && view === "both");
-    if (wanted.current === undefined || !both || clips.checking || !clips.ready) return;
-    clips.group.go(Math.floor(wanted.current * clips.group.rate() + 1e-3));
-    clips.group.toggle();
+    const to = wanted.current;
+    const both = !to?.plays || !before || (opened && view === "both");
+    if (!to || !both || clips.checking || !clips.ready) return;
+    clips.group.go(Math.floor(to.time * clips.group.rate() + 1e-3));
+    if (to.plays) clips.group.toggle();
     wanted.current = undefined;
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: when the rounds have come
@@ -133,7 +138,7 @@ export function Watch(props: PageProps) {
     stage.shut();
     // Where there is a round before, the two are seen side by side at that second.
     if (before) show("both");
-    wanted.current = time;
+    wanted.current = { time, plays: true };
     begin.current();
   };
 
