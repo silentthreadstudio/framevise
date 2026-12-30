@@ -12,7 +12,7 @@
     },
     "packages/cli": {
       "name": "@framevise/cli",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "framevise": "./src/main.ts",
       },
@@ -24,7 +24,7 @@
     },
     "packages/desktop": {
       "name": "@framevise/desktop",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@framevise/engine": "workspace:*",
         "@framevise/spec": "workspace:*",
@@ -40,14 +40,14 @@
     },
     "packages/engine": {
       "name": "@framevise/engine",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@framevise/spec": "workspace:*",
       },
     },
     "packages/hosts": {
       "name": "@framevise/hosts",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@framevise/spec": "workspace:*",
         "yaml": "2.9.1",
@@ -59,7 +59,7 @@
     },
     "packages/spec": {
       "name": "@framevise/spec",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "zod": "4.6.7",
       },

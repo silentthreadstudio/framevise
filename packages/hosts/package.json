@@ -1,6 +1,6 @@
 {
   "name": "@framevise/hosts",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Host adapters: compiles framevise's canonical agents and skills into Claude Code and OpenCode formats.",

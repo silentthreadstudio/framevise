@@ -1,5 +1,6 @@
 {
   "name": "framevise-monorepo",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "framevise: an open-source, host-agnostic system that takes an idea to a crafted, published film.",
