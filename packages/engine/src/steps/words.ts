@@ -16,9 +16,21 @@ export function fromTheUser(text: string): string | undefined {
   return /\S/.test(own) ? own.trimEnd() : undefined;
 }
 
+/** The marks a host puts around what the user pasted; one that was cut at the end of a text too. */
+const PASTED = /[ \t]*<\/?pasted_content\b[^>]*(?:>|$)[ \t]*\n?/gi;
+
+/** What the user wrote, without the marks of the host: what was pasted stays. */
+export const withoutMarks = (text: string): string =>
+  text
+    .replace(PASTED, (mark) => (mark.endsWith("\n") ? "\n" : " "))
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
 /** What a film began with: the last of `said` that is more than an "ok", without a command before it. */
 export function ideaIn(said: readonly string[]): string | undefined {
-  const bare = said.map((text) => text.replace(/^\s*\/[\w:-]+\s*/, "").trim()).filter(Boolean);
+  const bare = said
+    .map((text) => withoutMarks(text).replace(/^\s*\/[\w:-]+\s*/, ""))
+    .filter(Boolean);
   return bare.findLast((text) => text.split(/\s+/).length > 3) ?? bare.at(-1);
 }
 

@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { Icon } from "../../../shared/ui/index.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 
 export interface Part {
   key: string;
@@ -184,7 +185,7 @@ export function Strip(props: {
             {part.node ? (
               part.node
             ) : part.src ? (
-              <img src={part.src} crossOrigin="anonymous" alt="" draggable={false} />
+              <Picture src={part.src} alt="" draggable={false} />
             ) : (
               <span className="strip-blank">
                 {part.place !== undefined && <Icon name="song" />}

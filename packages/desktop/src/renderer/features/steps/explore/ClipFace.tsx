@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../../shared/ui/index.ts";
+import { reload } from "../../../shared/ui/loads.ts";
 import { Telling } from "../../../shared/ui/Telling.tsx";
 
 /** The picture alone, with the sign that it moves. */
@@ -14,7 +15,13 @@ export function ClipStill(props: { url: string; seconds?: number | undefined; si
     <span className="clip-still">
       {none ? (
         // Of one colour from end to end: its own picture, and not a hole.
-        <video src={`${url}#t=${(seconds ?? 0) / 2}`} crossOrigin="anonymous" muted tabIndex={-1} />
+        <video
+          src={`${url}#t=${(seconds ?? 0) / 2}`}
+          crossOrigin="anonymous"
+          muted
+          tabIndex={-1}
+          onError={reload}
+        />
       ) : (
         <Telling key={url} src={url} clip={{ seconds }} onNothing={() => setNone(true)} />
       )}

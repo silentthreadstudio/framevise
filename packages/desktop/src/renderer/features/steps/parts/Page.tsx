@@ -3,6 +3,7 @@
  * the one dark ground of the app.
  */
 import { type CSSProperties, type ReactNode, type UIEvent, useEffect, useState } from "react";
+import { fileOf, loadPicture, reload, until } from "../../../shared/ui/loads.ts";
 
 export interface Picture {
   src: string;
@@ -22,45 +23,47 @@ const WIDE = 16 / 9;
 function read(picture: Picture): Promise<Read> {
   const had = known.get(picture.src);
   if (had) return Promise.resolve({ ...picture, ratio: had });
-  return new Promise((resolve) => {
-    const done = (w: number, h: number) => {
-      const ratio = w / h || WIDE;
-      if (w && h) known.set(picture.src, ratio);
-      resolve({ ...picture, ratio });
-    };
-    const none = () => resolve({ ...picture, ratio: WIDE });
-    if (picture.video !== undefined) {
-      const clip = document.createElement("video");
-      [clip.crossOrigin, clip.preload] = ["anonymous", "metadata"];
-      clip.onloadedmetadata = () => done(clip.videoWidth, clip.videoHeight);
-      clip.onerror = none;
-      clip.src = picture.src;
-      return;
-    }
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.onload = () => done(image.naturalWidth, image.naturalHeight);
-    image.onerror = none;
-    image.src = picture.src;
+  const of = (w: number, h: number): Read => {
+    if (w && h) known.set(picture.src, w / h);
+    return { ...picture, ratio: w / h || WIDE };
+  };
+  if (picture.video === undefined) {
+    return loadPicture(picture.src).then((one) => of(one.naturalWidth, one.naturalHeight));
+  }
+  return new Promise((resolve, reject) => {
+    const clip = document.createElement("video");
+    [clip.crossOrigin, clip.preload] = ["anonymous", "metadata"];
+    clip.onloadedmetadata = () => resolve(of(clip.videoWidth, clip.videoHeight));
+    clip.onerror = reject;
+    clip.src = picture.src;
   });
 }
 
-/** The picture to show: the one before stays until the next is read, so that nothing flashes. */
-function useRead(picture: Picture | undefined): { now?: Read; before?: Read } {
-  const [shown, setShown] = useState<{ now?: Read; before?: Read }>({});
+interface Shown {
+  now?: Read;
+  before?: Read;
+  /** It did not load yet, and nothing of it was seen before. */
+  waits?: boolean;
+}
+
+/**
+ * The picture to show: the one before stays until the next is read, so that nothing flashes. One
+ * that does not load gives way to what stands in its place, except to an earlier one of itself.
+ */
+function useRead(picture: Picture | undefined): Shown {
+  const [shown, setShown] = useState<Shown>({});
   const { src, alt, video } = picture ?? {};
   useEffect(() => {
     if (src === undefined) return setShown({});
-    let gone = false;
-    read({ src, alt: alt ?? "", video }).then((now) => {
-      if (gone) return;
-      setShown((was) =>
-        was.now && was.now.src !== now.src ? { now, before: was.now } : { ...was, now },
-      );
-    });
-    return () => {
-      gone = true;
-    };
+    return until(
+      () => read({ src, alt: alt ?? "", video }),
+      (now) =>
+        setShown(({ now: was, before }) =>
+          was && was.src !== now.src ? { now, before: was } : { now, ...(before && { before }) },
+        ),
+      () =>
+        setShown((was) => (was.now && fileOf(was.now.src) === fileOf(src) ? was : { waits: true })),
+    );
   }, [src, alt, video]);
   return shown;
 }
@@ -92,9 +95,15 @@ export function Page(props: {
   children: ReactNode;
 }) {
   const { picture, instead, see, wide, done, children } = props;
-  const { now, before } = useRead(see === undefined ? picture : undefined);
+  const { now, before, waits } = useRead(see === undefined ? picture : undefined);
   return (
-    <main className="page" data-wide={wide ? "" : undefined} data-done={done ? "" : undefined}>
+    <main
+      className="page"
+      data-wide={wide ? "" : undefined}
+      data-done={done ? "" : undefined}
+      // Its picture is on its way.
+      data-reads={picture && see === undefined && !now && !waits ? "" : undefined}
+    >
       <div className="page-words" onScroll={onScroll}>
         {children}
       </div>
@@ -125,13 +134,14 @@ export function Page(props: {
                 src={`${one.src}#t=${one.video}`}
                 crossOrigin="anonymous"
                 muted
+                onError={reload}
                 preload="auto"
                 tabIndex={-1}
                 aria-hidden="true"
               />
             )),
         )}
-        {!picture && see === undefined && instead}
+        {(!picture || waits) && see === undefined && instead}
       </div>
     </main>
   );

@@ -6,6 +6,31 @@
   width: 100%;
 }
 
+/* Two lines of his idea, and the key that opens the rest under them. */
+.see-idea {
+  max-width: 100%;
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: var(--type-say);
+}
+
+.see-idea span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.see-idea [data-all] span {
+  display: block;
+  white-space: pre-line;
+}
+
+.page .see-idea .part-more {
+  margin: 4px 0;
+}
+
 /* His question stays in view: the Director's words start shorter here. */
 .page .intent-words .say-words[data-short] {
   max-height: 3.1lh;

@@ -17,6 +17,7 @@ import {
   wider,
   yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
+import { Box } from "../../../src/renderer/features/steps/parts/Box.tsx";
 import { nameWidth } from "../../../src/renderer/features/steps/Rows.tsx";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
@@ -144,7 +145,8 @@ describe("a step on screen", () => {
     // The panel of the step stands beside, with his words and where they were.
     expect(back).toContain("You and the team, Intent");
     expect(back).toContain("on all of it The dough. But let the baker have the last word.");
-    expect(back).toContain("Nothing changes here.");
+    // That nothing changes is said once, by the page.
+    expect(back.match(/Nothing changes here\./g)).toHaveLength(1);
     expect(back).toContain("Back to Film Plan");
     expect(page("plan.intent")).not.toContain("<textarea");
     const chat = read(page("plan.explore"));
@@ -153,6 +155,23 @@ describe("a step on screen", () => {
     expect(read(page("again.intent"))).toContain("You brought it");
     // Sent, and said so at once on the box.
     expect(read(page("asked.plan"))).toContain("3 comments sent See it");
+  });
+
+  test("looking back, the closed bar counts his comments, or is the way on alone", () => {
+    const closed = (held: number) =>
+      renderToStaticMarkup(
+        <Box
+          {...{ bar: undefined, detail: detailOf("plan"), step: "intent", held, unsent: 0 }}
+          {...{ news: undefined, sent: undefined, arrived: undefined, trouble: undefined }}
+          {...{ asks: "Ask", written: "", back: true, opener: { current: null }, look() {} }}
+          keys={[{ label: "Back to Film Plan", onPress() {}, tone: "light" }]}
+        />,
+      );
+    expect(read(closed(2))).toMatch(/^ What you said here 2 comments Back to Film Plan $/);
+    expect(read(closed(1))).toContain("1 comment Back");
+    expect(closed(1)).not.toContain("data-alone");
+    expect(read(closed(0))).toMatch(/^ Back to Film Plan $/);
+    expect(closed(0)).toContain("data-alone");
   });
 
   test("shown again, it says what was asked and what came of it", () => {

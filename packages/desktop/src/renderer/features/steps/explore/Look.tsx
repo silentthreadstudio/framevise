@@ -1,9 +1,12 @@
 /** What a thing looks like, small: its pictures or its clip, its letters, or how its sound runs. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
+import { reload } from "../../../shared/ui/loads.ts";
+import { still } from "../../../shared/ui/move.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { fewer, seen, useSmall, useWave } from "./media.ts";
 import type { Thing, ThingFile } from "./things.ts";
-import { still, WHOLE } from "./view.ts";
+import { WHOLE } from "./view.ts";
 
 export interface OfThing {
   thing: Thing;
@@ -31,7 +34,7 @@ function Small(props: { file: ThingFile; version: string; source: Source; w: num
   }, [made]);
   if (made === "failed") {
     const url = source.client.mediaUrl(source.film, file.path, version);
-    return <img src={url} crossOrigin="anonymous" alt="" draggable={false} />;
+    return <Picture src={url} alt="" draggable={false} />;
   }
   return <canvas ref={canvas} data-empty={made ? undefined : ""} />;
 }
@@ -62,6 +65,7 @@ function Clip({ url }: { url: string }) {
       disablePictureInPicture
       tabIndex={-1}
       aria-hidden="true"
+      onError={reload}
     />
   );
 }

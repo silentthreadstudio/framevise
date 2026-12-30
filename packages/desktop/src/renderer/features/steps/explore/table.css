@@ -270,14 +270,52 @@ button.side-key {
   background: currentColor;
 }
 
+/* As many lines as there is room for over the pictures. */
 .quest-said {
   position: relative;
+  display: -webkit-box;
+  overflow: hidden;
   margin: 2px 16px 0;
   padding-left: 18px;
   overflow-wrap: anywhere;
   color: var(--agent);
   font-size: var(--type-label);
   line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+
+.quest-film {
+  overflow: hidden;
+  margin: 2px 16px 0;
+  font-weight: var(--weight-strong);
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.quest-said[data-mine] {
+  padding-left: 0;
+  color: var(--text-2);
+}
+
+.quest-said[data-mine]::before {
+  content: none;
+}
+
+.quest-said:has(+ .quest-all[aria-expanded="true"]) {
+  white-space: pre-line;
+}
+
+.quest .quest-all {
+  min-height: 24px;
+  margin: 2px 16px 0;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  line-height: 24px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
 }
 
 .quest-said::before {

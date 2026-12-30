@@ -10,6 +10,7 @@ import { flushSync } from "react-dom";
 import type { Draft, Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
+import { move, moved } from "../../../shared/ui/move.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
 import { onFinds, threadOf } from "../comments.ts";
 import type { Files } from "../files.ts";
@@ -31,7 +32,6 @@ import { Question } from "./Question.tsx";
 import { ALL, comesTo, placesOf, waits } from "./questions.ts";
 import { type Spot, Two } from "./Two.tsx";
 import { isThere, type Thing } from "./things.ts";
-import { still } from "./view.ts";
 import { Ways } from "./Ways.tsx";
 
 const COUNTS = ["", "the way", "the two ways", "the three ways"];
@@ -117,10 +117,14 @@ export function Explore(props: ExploreProps) {
     keep(film, { place: key });
   };
   const goSpot = (next: Spot) => {
-    left();
-    onOpened(undefined);
-    setSpot(next);
-    keep(film, { at: next });
+    const change = () => {
+      left();
+      onOpened(undefined);
+      setSpot(next);
+      keep(film, { at: next });
+    };
+    if (next === spot) change();
+    else move("spot", change, { way: next === "ways" ? 1 : -1 });
   };
 
   const grown = useMemo(() => new Set(answers.flatMap(({ from }) => from ?? [])), [answers]);
@@ -168,8 +172,10 @@ export function Explore(props: ExploreProps) {
       const one = things.find((thing) => thing.id === id);
       if (!one) return;
       flushSync(() => write({ at: { step, find: id }, on: one.title }));
-      const own = document.querySelectorAll(`.side li[data-find="${CSS.escape(id)}"]`);
-      [...own].at(-1)?.scrollIntoView({ block: "nearest" });
+      moved(() => {
+        const own = document.querySelectorAll(`.side li[data-find="${CSS.escape(id)}"]`);
+        [...own].at(-1)?.scrollIntoView({ block: "nearest" });
+      });
     });
 
   const source: Source = { client, film, revision: version, report: () => {}, loads: new Map() };
@@ -180,26 +186,15 @@ export function Explore(props: ExploreProps) {
   const face = (id: string, part: string) =>
     main.current?.querySelector<HTMLElement>(`[data-thing="${CSS.escape(id)}"] ${part}`);
   /** Grows out of its place, or goes back into it. */
-  const over = (id: string, change: () => void, done?: () => void) => {
-    const own = () => face(id, ":is(.card, .tile-face)");
-    if (still() || !document.startViewTransition) {
-      flushSync(change);
-      return done?.();
-    }
-    const before = own();
-    if (before) before.style.viewTransitionName = "opened";
-    const moved = document.startViewTransition(() => {
-      if (before) before.style.viewTransitionName = "";
-      flushSync(change);
-      done?.();
-      const after = own();
-      if (after && !document.querySelector(".open-thing, .explore > .sight")) {
-        after.style.viewTransitionName = "opened";
-      }
-    });
-    void moved.finished.finally(() => {
-      const last = own();
-      if (last) last.style.viewTransitionName = "";
+  const over = (id: string, change: () => void, way: 1 | -1) => {
+    const place = () => face(id, ":is(.card, .tile-face)");
+    const large = () =>
+      main.current?.querySelector(".explore > .sight :is(img, video)") ??
+      main.current?.querySelector(".explore > .sight, .open-thing");
+    move("thing", change, {
+      way,
+      from: () => (way > 0 ? place() : large()),
+      to: () => (way > 0 ? large() : place()),
     });
   };
   /** Where the page was scrolled to, so that he comes back to the same place. */
@@ -208,22 +203,19 @@ export function Explore(props: ExploreProps) {
   const open = (id: string) => {
     see(id);
     scrolled.current = room()?.scrollTop ?? 0;
-    over(id, () => onOpened(id));
+    over(id, () => onOpened(id), 1);
   };
   const goBack = useRef(() => {});
   goBack.current = () => {
     if (!opened) return;
-    over(
-      opened,
-      () => onOpened(undefined),
-      () => {
-        room()?.scrollTo(0, scrolled.current);
-        const from =
-          face(opened, ":is(.card-open, .tile-open)") ??
-          main.current?.querySelector<HTMLElement>(`button[data-thing="${CSS.escape(opened)}"]`);
-        (from ?? heading.current)?.focus({ preventScroll: true });
-      },
-    );
+    over(opened, () => onOpened(undefined), -1);
+    moved(() => {
+      room()?.scrollTo(0, scrolled.current);
+      const from =
+        face(opened, ":is(.card-open, .tile-open)") ??
+        main.current?.querySelector<HTMLElement>(`button[data-thing="${CSS.escape(opened)}"]`);
+      (from ?? heading.current)?.focus({ preventScroll: true });
+    });
   };
   const [leave] = useState(() => () => goBack.current());
 

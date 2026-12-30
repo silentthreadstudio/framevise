@@ -291,7 +291,6 @@ export function Panel(
             </p>
           </>
         )}
-        {back && <p className="box-quiet">Nothing changes here.</p>}
         <Keys keys={keys} />
         {/* One line that is always there, so that nothing moves as he begins to write. */}
         {bar && !back && (

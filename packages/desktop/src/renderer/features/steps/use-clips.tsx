@@ -21,6 +21,7 @@ import type { Player as Playing } from "../../shared/player/transport.ts";
 import { useStanding } from "../../shared/player/use-transport.ts";
 import { type About, type Mark, placesOf } from "../../shared/review/draft.ts";
 import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
+import { reload } from "../../shared/ui/loads.ts";
 import { Telling } from "../../shared/ui/Telling.tsx";
 import type { Marked } from "./Area.tsx";
 import { Frame } from "./Frame.tsx";
@@ -427,6 +428,7 @@ export function useClips(props: {
                 preload="auto"
                 tabIndex={-1}
                 aria-hidden="true"
+                onError={reload}
               />
             )}
           </>

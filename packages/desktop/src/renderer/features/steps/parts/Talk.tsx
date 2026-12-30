@@ -6,6 +6,8 @@ import type { CameAt, Idea, RoomFilmResponse, SheetAnswer } from "@framevise/spe
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Mark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
+import { reload } from "../../../shared/ui/loads.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { second } from "../../../shared/words.ts";
 import { type Comment, STATE_WORDS } from "../comments.ts";
 import type { Door } from "../compare/use-stage.tsx";
@@ -492,7 +494,7 @@ function IdeaPicture(props: {
         aria-label={`Show ${idea.title} large`}
         onClick={onOpen}
       >
-        <img src={url(idea.file)} crossOrigin="anonymous" alt="" />
+        <Picture src={url(idea.file)} alt="" />
         {large}
       </button>
     );
@@ -500,7 +502,7 @@ function IdeaPicture(props: {
   if (idea.seconds === undefined) {
     return (
       <span className="idea-picture">
-        <img src={url(idea.file)} crossOrigin="anonymous" alt={idea.title} />
+        <Picture src={url(idea.file)} alt={idea.title} />
       </span>
     );
   }
@@ -542,6 +544,7 @@ function IdeaPicture(props: {
         playsInline
         preload="auto"
         tabIndex={-1}
+        onError={reload}
       />
       {large}
       {!onOpen && idea.sound !== false && (

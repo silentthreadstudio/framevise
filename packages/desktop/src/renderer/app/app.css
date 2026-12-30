@@ -7,6 +7,7 @@
 @import "../shared/ui/field.css";
 @import "../shared/ui/well.css";
 @import "../shared/ui/parts.css";
+@import "../shared/ui/move.css";
 @import "./shell.css";
 @import "../shared/review/review.css";
 @import "../shared/player/player.css";

@@ -8,6 +8,8 @@ import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 
 import { FileMedia, type Source } from "../../shared/review/Files.tsx";
 import { shownAs } from "../../shared/review/model.ts";
 import { Button, Icon } from "../../shared/ui/index.ts";
+import { reload } from "../../shared/ui/loads.ts";
+import { Picture } from "../../shared/ui/Picture.tsx";
 import { clock } from "../../shared/words.ts";
 import { useSpace } from "./use-space.ts";
 
@@ -214,6 +216,7 @@ function Running(props: { file: RoomFile; url: string; name: string; now: boolea
       aria-label={name}
       data-now={now ? "" : undefined}
       onClick={toggle}
+      onError={reload}
     />
   );
 }
@@ -303,9 +306,12 @@ export function Sight({
       tabIndex={-1}
       aria-hidden="true"
       onLoadedData={done(true)}
-      onError={done(false)}
+      onError={(event) => {
+        reload(event);
+        onDone?.(false);
+      }}
     />
   ) : (
-    <img src={url} crossOrigin="anonymous" alt="" onLoad={done(true)} onError={done(false)} />
+    <Picture src={url} alt="" onLoad={done(true)} onFailed={done(false)} />
   );
 }

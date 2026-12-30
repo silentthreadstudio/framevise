@@ -68,16 +68,18 @@ export function Everything(props: {
     [things, questions, helpers],
   );
   const [opens, setOpens] = useState<ReadonlySet<string>>(() => new Set());
+  /** How high all of his idea is, while it stands open. */
+  const [read, setRead] = useState<number>();
   // Asked when he comes and when he opens a region: a like never moves the card under his hand.
   const [ranks, setRanks] = useState<Ranks>(() => ranksOf(things, grown));
   // Each region keeps the place it came to, from one visit to the next.
   const places = useRef<Places>(first?.places ?? {});
   const layout = useMemo(() => {
     if (shown) return layOutSome(shown === "like" ? "You like" : "You said no", some);
-    const next = layOut(regions, { places: places.current, ranks, open: opens });
+    const next = layOut(regions, { places: places.current, ranks, open: opens, read });
     places.current = next.places;
     return next;
-  }, [shown, some, regions, ranks, opens]);
+  }, [shown, some, regions, ranks, opens, read]);
   useEffect(() => {
     if (!shown) keep(film, { places: layout.places });
   }, [film, shown, layout]);
@@ -162,6 +164,8 @@ export function Everything(props: {
       <Canvas
         {...{ layout, eye, source, room, fresh }}
         onRegion={more}
+        read={read}
+        onRead={setRead}
         hidden={Boolean(props.opened)}
         sample={props.sample}
         comments={props.comments}

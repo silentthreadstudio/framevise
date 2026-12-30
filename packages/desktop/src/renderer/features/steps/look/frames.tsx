@@ -1,5 +1,7 @@
 /** A look as one still picture. */
 import type { Source } from "../../../shared/review/Files.tsx";
+import { reload } from "../../../shared/ui/loads.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { type Item, isClip } from "../use-clips.tsx";
 
 /** One picture of a video, at its second; a look that is a picture is that picture. */
@@ -13,8 +15,9 @@ export function Still({ item, source, second }: { item: Item; source: Source; se
       preload="metadata"
       tabIndex={-1}
       aria-hidden="true"
+      onError={reload}
     />
   ) : (
-    <img src={url} crossOrigin="anonymous" alt="" />
+    <Picture src={url} alt="" />
   );
 }

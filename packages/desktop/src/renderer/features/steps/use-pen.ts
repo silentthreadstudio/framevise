@@ -11,14 +11,7 @@ import {
   type StepId,
   type Verdict,
 } from "@framevise/spec";
-import {
-  type RefObject,
-  useEffect,
-  useReducer,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
 import {
   type About,
@@ -41,6 +34,8 @@ import {
   withPlaces,
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
+import { useMatch } from "../../shared/ui/match.ts";
+import { move } from "../../shared/ui/move.ts";
 import { type Flying, nextNumber, numbersIn, roundNow, threadOf } from "./comments.ts";
 import { withNames } from "./compare/sets.ts";
 import { inOrder, isWatched, pickOf, type Standing, standing, stepOf } from "./model.ts";
@@ -120,19 +115,8 @@ const PRESSED: Record<FindMark, string> = {
 /** The panel stays as he left it, until his yes takes him to the next page. */
 const kept = new Map<string, boolean>();
 
+/** The window has the width for the page and the panel beside each other. */
 const WIDE = "(min-width: 900px)";
-const hearWide = (changed: () => void) => {
-  const query = matchMedia(WIDE);
-  query.addEventListener("change", changed);
-  return () => query.removeEventListener("change", changed);
-};
-/** Whether the window has the width for the page and the panel beside each other. */
-const useWide = () =>
-  useSyncExternalStore(
-    hearWide,
-    () => matchMedia(WIDE).matches,
-    () => false,
-  );
 
 /** So long after a press he still has his hands on the page. */
 const HANDS_MS = 6_000;
@@ -204,7 +188,7 @@ export function usePen(props: {
   const detail = held_.current;
   const at = holds ? was : now;
   // What is watched has its talk beside it. A window that gets narrow has the page alone again.
-  const wide = useWide();
+  const wide = useMatch(WIDE);
   // Once the film is done its page is about the files, until he wants to say something.
   const talks =
     wide &&
@@ -213,8 +197,12 @@ export function usePen(props: {
     at?.turn !== "change";
   const open = kept.get(film) ?? talks;
   const setOpen = (next: boolean) => {
-    kept.set(film, next);
-    redraw();
+    const change = () => {
+      kept.set(film, next);
+      redraw();
+    };
+    if (next === open) change();
+    else move("side", change);
   };
 
   // With nobody to write to there is no bar, and the draft of the screen's own step stays as it is.

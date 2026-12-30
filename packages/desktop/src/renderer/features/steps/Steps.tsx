@@ -17,6 +17,7 @@ import { firstTable, Markdown } from "../../shared/review/Markdown.tsx";
 import { filmOf } from "../../shared/review/model.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Paper } from "../../shared/ui/index.ts";
+import { askAgain } from "../../shared/ui/loads.ts";
 import { formatName, words } from "../../shared/words.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "./Around.tsx";
 import { Choices } from "./Choices.tsx";
@@ -74,6 +75,10 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
   );
   // A file that is saved tells nobody: while the team makes something, it is looked for.
   const { reload } = detail;
+  // A file was saved: what did not load is there now, perhaps.
+  const saved = detail.data?.work?.files.reduce((last, { at }) => (at > last ? at : last), "");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as soon as one was saved
+  useEffect(askAgain, [saved]);
   const waits =
     detail.data?.stage === step &&
     (step === "intent" ||

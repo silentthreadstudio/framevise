@@ -109,7 +109,13 @@ function Card(props: {
     "data-tall": face && face.ratio < 1 ? "" : undefined,
   };
   return gateId ? (
-    <button type="button" {...shape} className="bare film" onClick={() => onOpen(gateId)}>
+    <button
+      type="button"
+      {...shape}
+      className="bare film"
+      data-gate={gateId}
+      onClick={() => onOpen(gateId)}
+    >
       {inside}
     </button>
   ) : (

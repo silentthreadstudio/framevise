@@ -1,6 +1,7 @@
 /** A clip in a small place, playing along with the large one: without sound, and nothing to press. */
 import { useEffect, useRef } from "react";
 import type { Group } from "../../../shared/player/group.ts";
+import { reload } from "../../../shared/ui/loads.ts";
 
 /** Further off than this, in seconds, it jumps to where the large one is. */
 const FAR = 0.25;
@@ -41,6 +42,7 @@ export function StripClip({ src, group, at = 0 }: { src: string; group: Group; a
       preload="auto"
       tabIndex={-1}
       aria-hidden="true"
+      onError={reload}
     />
   );
 }

@@ -9,6 +9,8 @@ import { useStanding } from "../../../shared/player/use-transport.ts";
 import { type Draft, isWhole, says, type Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Icon } from "../../../shared/ui/index.ts";
+import { reload } from "../../../shared/ui/loads.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { second } from "../../../shared/words.ts";
 import type { Main, Selected } from "../parts/StepBar.tsx";
 import { type Said, takenOf } from "../talk.ts";
@@ -332,7 +334,10 @@ export function useStage(props: {
             onClick={() => pick({ number, idea })}
           >
             {idea.seconds === undefined ? (
-              <img src={source.client.mediaUrl(source.film, idea.file, source.revision)} alt="" />
+              <Picture
+                src={source.client.mediaUrl(source.film, idea.file, source.revision)}
+                alt=""
+              />
             ) : (
               <video
                 ref={together.element(idea.id)}
@@ -342,6 +347,7 @@ export function useStage(props: {
                 playsInline
                 preload="auto"
                 tabIndex={-1}
+                onError={reload}
               />
             )}
           </button>

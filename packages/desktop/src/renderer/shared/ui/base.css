@@ -187,3 +187,16 @@ input::placeholder {
   border-width: 3px;
   background-color: var(--edge);
 }
+
+/* One that is late comes softly, and not all at once. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-telling] {
+    transition: opacity var(--time-page) ease-out;
+  }
+}
+
+/* A picture that is still written: its quiet place, without the browser's sign for a broken one. */
+img[data-waits] {
+  content-visibility: hidden;
+  background: var(--key);
+}

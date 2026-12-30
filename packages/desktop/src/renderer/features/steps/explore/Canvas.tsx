@@ -37,6 +37,9 @@ export interface CanvasProps {
   onComment?: ((id: string) => void) | undefined;
   /** "N more", and back. */
   onRegion(key: string): void;
+  /** How high all of his idea is, while he reads it there; undefined when two lines are enough. */
+  read: number | undefined;
+  onRead(high: number | undefined): void;
   onSay?: ((id: string, says: "like" | "no" | undefined) => void) | undefined;
   onAnswer?: ((id: string, mark: "again" | "leave") => void) | undefined;
   /** Something lies over all of it. */
@@ -233,7 +236,7 @@ export function Canvas(props: CanvasProps) {
 function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
   const { laid, at, source, sample, fresh, comments, onComment } = props;
   const { onOpen, onRegion, onSay, onAnswer } = props;
-  const { region, x, y, w, h, list, more, open, next } = laid;
+  const { region, x, y, w, h, lines, list, more, open, next } = laid;
   const { key, title, said, things, helpers } = region;
   const [helper] = helpers;
   const news = things.filter(({ id }) => fresh.has(id) && !at.has(id)).length;
@@ -271,10 +274,19 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
           </span>
         )}
       </header>
-      {said && (
-        <p className="quest-said" data-his={region.his ? "" : undefined} dir="auto">
-          {said}
-        </p>
+      {said && region.kind === "yours" ? (
+        <Idea {...props} said={said} />
+      ) : (
+        said && (
+          <p
+            className="quest-said"
+            data-his={region.his ? "" : undefined}
+            style={{ "--lines": lines.said } as CSSProperties}
+            dir="auto"
+          >
+            {said}
+          </p>
+        )
       )}
       {things.map((thing) => {
         const box = at.get(thing.id);
@@ -299,6 +311,43 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
       )}
       {things.length === 0 && !helper && !region.his && <p className="quest-none">Nothing yet</p>}
     </section>
+  );
+}
+
+/** The name of his film and two lines of his idea; all of it opens there, and what is under it moves. */
+function Idea(props: CanvasProps & { laid: Laid; said: string }) {
+  const { laid, said, sample, read, onRead } = props;
+  const words = useRef<HTMLParagraphElement>(null);
+  const all = read !== undefined;
+  // Measured before it is drawn: the pictures under it have moved by then.
+  useLayoutEffect(() => {
+    if (all && words.current) onRead(words.current.offsetHeight);
+  }, [all, onRead]);
+  return (
+    <>
+      <p className="quest-film" dir="auto">
+        {sample}
+      </p>
+      <p
+        ref={words}
+        className="quest-said"
+        data-mine=""
+        style={{ "--lines": all ? "none" : laid.lines.said } as CSSProperties}
+        dir="auto"
+      >
+        {said}
+      </p>
+      {laid.long && (
+        <button
+          type="button"
+          className="bare quest-all"
+          aria-expanded={all}
+          onClick={() => onRead(all ? undefined : 0)}
+        >
+          {all ? "Read less" : "Read it all"}
+        </button>
+      )}
+    </>
   );
 }
 

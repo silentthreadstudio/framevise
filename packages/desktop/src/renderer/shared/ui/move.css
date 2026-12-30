@@ -1,0 +1,469 @@
+/*
+ * How the movements look (move.ts). What has a name moves by itself; the rest of the window is the
+ * new page at once. Pictures change their size, words never do: they only change their place.
+ */
+:root {
+  --time-move: 0.36s;
+  --ease-move: cubic-bezier(0.22, 0.8, 0.2, 1);
+}
+
+::view-transition {
+  background: var(--panel);
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--time-move);
+  animation-timing-function: var(--ease-move);
+}
+
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 0.2s;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+/* Here all there is has a name, and between it lies the ground of the page. */
+html:is([data-move="step"], [data-move="film"], [data-move="side"]) {
+  & .bar {
+    view-transition-name: top;
+  }
+
+  &::view-transition-new(root) {
+    display: none;
+  }
+}
+
+/*
+ * What comes in by itself does not do so twice. It is there from its first moment, and its time runs
+ * on unseen: without an animation it would begin one when the movement ends.
+ */
+html[data-move] :is(.page-picture, .crew-stage, .see-card, .talk > li) {
+  animation-duration: 0s;
+  transition: none;
+}
+
+html[data-move] [data-telling] {
+  transition: none;
+}
+
+/* The picture of a tab, a film or a card grows into the picture of the page. */
+::view-transition-group(shot) {
+  z-index: 3;
+  overflow: clip;
+  border-radius: var(--radius-card);
+}
+
+::view-transition-old(shot),
+::view-transition-new(shot) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+::view-transition-image-pair(shot) {
+  isolation: auto;
+}
+
+::view-transition-old(shot) {
+  animation: none;
+}
+
+::view-transition-new(shot) {
+  animation: move-in 0.07s linear both;
+  mix-blend-mode: normal;
+}
+
+/* Without another one to become it goes and comes with its page. */
+::view-transition-old(shot):only-child {
+  animation: move-off 0.12s ease-in both;
+}
+
+::view-transition-new(shot):only-child {
+  animation: move-on 0.29s 0.11s var(--ease-move) both;
+}
+
+/* The same thing at both ends is one picture, cut as the small one is. */
+html[data-same] {
+  &::view-transition-old(shot),
+  &::view-transition-new(shot) {
+    animation: none;
+    object-position: var(--cut);
+  }
+}
+
+html[data-same="new"]::view-transition-old(shot),
+html[data-same="old"]::view-transition-new(shot) {
+  display: none;
+}
+
+/* From page to page */
+
+html:is([data-move="step"], [data-move="film"]) {
+  & .step {
+    view-transition-name: page;
+  }
+
+  & #side {
+    view-transition-name: side;
+  }
+}
+
+/* The film that is done has no strip at its foot. */
+html:is([data-move="step"], [data-move="film"], [data-move="side"])
+  .step:not(:has(> .page[data-done]))
+  > .step-dock {
+  view-transition-name: foot;
+}
+
+/* All films have no steps, and so no frame to come from. */
+html[data-move="step"] .step-ring {
+  view-transition-name: ring;
+}
+
+html[data-move="spot"] .explore-page,
+html[data-move="thing"] .explore-page {
+  view-transition-name: page;
+}
+
+::view-transition-old(top),
+::view-transition-new(top),
+::view-transition-old(spots),
+::view-transition-new(spots),
+::view-transition-old(page),
+::view-transition-new(page),
+::view-transition-old(foot),
+::view-transition-new(foot),
+::view-transition-old(side),
+::view-transition-new(side) {
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+  mix-blend-mode: normal;
+}
+
+/* The ground stays while what lies on it changes. */
+::view-transition-group(page),
+::view-transition-group(spots) {
+  background: var(--panel);
+}
+
+::view-transition-old(page) {
+  animation: move-off 0.12s ease-in both;
+}
+
+::view-transition-new(page) {
+  animation: move-on 0.29s 0.11s var(--ease-move) both;
+}
+
+/* The strips, and a foot or a panel that both pages have, stay: only what is on them changes. */
+::view-transition-group(top),
+html[data-stays~="foot"]::view-transition-group(foot),
+html[data-stays~="side"]::view-transition-group(side) {
+  background: var(--dock);
+}
+
+::view-transition-old(top),
+::view-transition-old(foot),
+::view-transition-old(side) {
+  animation: move-out 0.1s ease-in both;
+}
+
+::view-transition-new(top),
+::view-transition-new(foot),
+::view-transition-new(side) {
+  animation: move-in 0.2s 0.09s ease-out both;
+}
+
+/* The tabs themselves are the same ones. */
+html[data-move="step"] {
+  &::view-transition-old(top) {
+    animation: none;
+  }
+
+  &::view-transition-new(top) {
+    animation: move-in 0.2s ease-out both;
+  }
+}
+
+/* Where only one of the pages has the panel, it slides. */
+::view-transition-old(side):only-child {
+  animation: move-right 0.26s ease-in both;
+}
+
+::view-transition-new(side):only-child {
+  animation: move-from-right 0.34s 0.06s var(--ease-move) both;
+}
+
+:root:has(.steps-strip li[data-here][data-state="now"]) {
+  --ring-here: var(--state-yours);
+}
+
+:root:has(.steps-strip li[data-here][data-state="theirs"]) {
+  --ring-here: var(--state-team);
+}
+
+:root:has(.steps-strip li[data-here][data-rests]) {
+  --ring-here: var(--state-idle);
+}
+
+/* The frame is drawn by the group itself, so that its line stays as thin at every size. */
+::view-transition-group(ring) {
+  z-index: 4;
+  border-radius: var(--radius-card);
+  box-shadow: 0 0 0 3px var(--ring-here, var(--state-note));
+}
+
+::view-transition-old(ring),
+::view-transition-new(ring) {
+  display: none;
+}
+
+/* A thing that opens stands still but for the picture that grows. */
+html[data-move="thing"] {
+  &::view-transition-old(page) {
+    animation: move-out 0.1s linear both;
+  }
+
+  &::view-transition-new(page) {
+    animation: move-in 0.2s 0.08s linear both;
+  }
+}
+
+html[data-move="thing"] .sight-key {
+  view-transition-name: match-element;
+  view-transition-class: keys;
+}
+
+::view-transition-group(*.keys) {
+  z-index: 4;
+}
+
+::view-transition-new(*.keys) {
+  animation: move-in 0.2s 0.2s ease-out both;
+}
+
+::view-transition-old(*.keys) {
+  animation-duration: 0.08s;
+}
+
+/* The bar and the panel: one grows out of the other, and the page gives way with it. */
+
+/* What runs on below goes out as softly as it does when nothing moves. */
+html[data-move="side"]:has(.spot) {
+  --move-edge: linear-gradient(to bottom, var(--dock) calc(100% - 28px), transparent);
+}
+
+html[data-move="side"] {
+  & :is(.box, #side) {
+    view-transition-name: talk;
+  }
+
+  & .step > :not(.step-dock, .spots-bar) {
+    view-transition-name: page;
+    view-transition-group: contain;
+  }
+
+  & .spots-bar {
+    view-transition-name: spots;
+  }
+
+  & :is(.tile .tile-face, .page-picture, .see-card, .crew-stage > ul) {
+    view-transition-name: match-element;
+    view-transition-class: seen;
+  }
+
+  & :is(.topic, .tile > :not(.tile-face), .tile .tile-face button:not(.tile-open), .parts-strip) {
+    view-transition-name: match-element;
+    view-transition-class: words;
+  }
+
+  /* With the panel there it stands somewhere else: it goes here and comes there, and never crosses. */
+  & .ways-side {
+    view-transition-name: aside;
+  }
+
+  &:has(#side) .ways-side {
+    view-transition-name: aside-narrow;
+  }
+
+  & :is(.page-words, .way-name, .done-play) {
+    view-transition-name: match-element;
+    view-transition-class: column;
+  }
+
+  &::view-transition-old(top),
+  &::view-transition-old(page),
+  &::view-transition-old(foot),
+  &::view-transition-old(spots) {
+    display: none;
+  }
+
+  &::view-transition-new(top),
+  &::view-transition-new(page),
+  &::view-transition-new(foot),
+  &::view-transition-new(spots) {
+    animation: none;
+  }
+
+  /* The film that is done gets its table back with the panel, and that comes softly. */
+  &:not([data-stays~="foot"])::view-transition-new(page),
+  &:not([data-stays~="foot"])::view-transition-new(foot) {
+    animation: move-in 0.24s 0.04s ease-out both;
+  }
+
+  &:not([data-stays~="foot"])::view-transition-old(page),
+  &:not([data-stays~="foot"])::view-transition-old(foot) {
+    display: block;
+    animation: move-out 0.16s ease-in both;
+  }
+
+  /* biome-ignore lint/correctness/noUnknownPseudoElement: newer than the linter */
+  /* biome-ignore lint/correctness/noUnknownTypeSelector: the name of the group */
+  &[data-stays~="foot"]::view-transition-group-children(page) {
+    overflow: clip;
+    mask-image: var(--move-edge);
+  }
+}
+
+::view-transition-old(*.seen),
+::view-transition-new(*.seen) {
+  width: 100%;
+  height: 100%;
+}
+
+::view-transition-old(*.words),
+::view-transition-new(*.words),
+::view-transition-old(*.column),
+::view-transition-new(*.column) {
+  animation-duration: 0.12s;
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+}
+
+/* Words that go along stay the same ones: what breaks its line anew does so once, as they set off. */
+::view-transition-old(*.words) {
+  display: none;
+}
+
+::view-transition-new(*.words) {
+  animation: none;
+}
+
+::view-transition-old(*.words):only-child {
+  display: block;
+}
+
+::view-transition-new(*.words):only-child {
+  animation: move-in 0.12s ease-out both;
+}
+
+/* A column that breaks its lines anew goes before it comes back: two of them cannot be read. */
+::view-transition-old(*.column) {
+  animation-duration: 0.07s;
+}
+
+::view-transition-new(*.column) {
+  animation: move-in 0.16s 0.06s ease-out both;
+}
+
+::view-transition-old(aside),
+::view-transition-old(aside-narrow) {
+  animation: move-out 0.1s ease-in both;
+}
+
+::view-transition-new(aside),
+::view-transition-new(aside-narrow) {
+  animation: move-in 0.2s 0.16s ease-out both;
+}
+
+/* Beside the film that is done they come once the film has made room for them. */
+html[data-move="side"]:not([data-stays~="foot"])::view-transition-new(*.column) {
+  animation-delay: 0.15s;
+}
+
+::view-transition-group(talk) {
+  z-index: 5;
+}
+
+::view-transition-image-pair(talk) {
+  isolation: auto;
+  overflow: clip;
+  background: var(--dock);
+  box-shadow: 0 0 0 1px var(--lit);
+  animation: move-corner var(--time-move) var(--ease-move) both;
+}
+
+/* Both keep their foot where the box stood: the field he presses becomes the field he writes in. */
+::view-transition-old(talk),
+::view-transition-new(talk) {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: auto;
+  height: auto;
+  object-fit: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(talk) {
+  animation: move-out 0.08s linear both;
+}
+
+::view-transition-new(talk) {
+  animation: move-in 0.18s 0.05s linear both;
+}
+
+@keyframes move-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes move-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes move-off {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--way, 1) * -36px));
+  }
+}
+
+@keyframes move-on {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--way, 1) * 36px));
+  }
+}
+
+@keyframes move-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes move-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes move-corner {
+  from {
+    border-radius: var(--radius-float);
+  }
+}

@@ -18,6 +18,8 @@ export interface Laid extends Box {
   region: Region;
   /** How many lines its question and its answer take. */
   lines: { title: number; said: number };
+  /** His idea is longer than the two lines of it that stand there. */
+  long: boolean;
   /** Cards one under the other: it has nothing to look at but words and sounds. */
   list: boolean;
   /** One picture alone takes all of the region. */
@@ -62,22 +64,36 @@ const MOST_LINES = 8;
 const linesOf = (text: string, letter: number, w: number) =>
   Math.min(MOST_LINES, Math.max(1, Math.ceil((text.length * letter) / w)));
 
-function headOf({ title, said, things }: Region, w: number) {
+/** Of his idea so many lines stand there, under the name of the film; the rest when he asks. */
+const IDEA_LINES = 2;
+/** The name over the idea, and the key under it that opens the rest. */
+const NAME = 22;
+const READ_ALL = 30;
+
+/** `read` is how high all of his idea is, once he opened it. */
+function headOf({ title, said, things, kind }: Region, w: number, read?: number) {
   const beside = things.length > w / TILE.w ? KEY : 0;
   const lines = {
     title: linesOf(title, 10.4, w - 2 * PAD - beside),
     said: said ? linesOf(said, 7.1, w - 2 * PAD - 18) : 0,
   };
-  return { lines, h: high(lines) };
+  if (kind !== "yours" || !said) return { lines, h: high(lines), long: false };
+  const long = lines.said > IDEA_LINES || said.trim().includes("\n");
+  lines.said = Math.min(IDEA_LINES, lines.said);
+  const more = read === undefined ? 0 : read - lines.said * 20;
+  return { lines, h: high(lines) + NAME + (long ? READ_ALL : 0) + more, long };
 }
 const high = ({ title, said }: Laid["lines"]) => 14 + title * 26 + (said ? 2 + said * 20 : 0) + 12;
 
 /** The most that stands over the cards: the answer may become longer. */
-const headMost = (region: Region, w: number) =>
-  high({
-    title: headOf(region, w).lines.title,
-    said: region.kind && !region.said ? 0 : Math.max(2, headOf(region, w).lines.said),
+const headMost = (region: Region, w: number) => {
+  const { lines, h } = headOf(region, w);
+  if (region.kind === "yours") return h;
+  return high({
+    title: lines.title,
+    said: region.kind && !region.said ? 0 : Math.max(2, lines.said),
   });
+};
 
 const isList = ({ things }: Region) =>
   things.length > 0 && things.every((one) => looksOf(one).length === 0 && !fontOf(one));
@@ -109,11 +125,12 @@ function fill(
   place: Box,
   ranks: Ranks,
   open: boolean,
+  read?: number,
 ): { laid: Laid; at: [string, Box][] } {
   const { things, helpers } = region;
   const { x, y, w } = place;
-  const head = headOf(region, w);
-  const room = open ? Number.POSITIVE_INFINITY : place.h - head.h - PAD;
+  const head = headOf(region, w, read);
+  const room = open ? Number.POSITIVE_INFINITY : place.h - headOf(region, w).h - PAD;
   const list = isList(region);
   const busy = helpers.length > 0;
   const alone = !list && things.length === 1 && !busy;
@@ -166,7 +183,15 @@ function fill(
   return {
     laid: {
       ...{ region, x, y, w, h: end + PAD - y },
-      ...{ lines: head.lines, list, alone, more: things.length - at.length, open, next },
+      ...{
+        lines: head.lines,
+        long: head.long,
+        list,
+        alone,
+        more: things.length - at.length,
+        open,
+        next,
+      },
     },
     at,
   };
@@ -204,10 +229,12 @@ export interface How {
   ranks?: Ranks | undefined;
   /** Those he opened. */
   open?: ReadonlySet<string> | undefined;
+  /** How high all of his idea is, while he reads it there. */
+  read?: number | undefined;
 }
 
 export function layOut(regions: readonly Region[], how: How = {}): Layout {
-  const { places: before = {}, ranks = new Map(), open = new Set() } = how;
+  const { places: before = {}, ranks = new Map(), open = new Set(), read } = how;
   // What he brought is no question, and takes no room from them.
   const few = regions.filter(({ kind }) => kind !== "yours").length <= FEW;
   const places: Record<string, Box> = {};
@@ -236,7 +263,13 @@ export function layOut(regions: readonly Region[], how: How = {}): Layout {
     // What lies under one that he opened goes down with its end, and comes back when he closes it.
     const over = down.filter(({ was }) => beside(was, place) && was.y < place.y);
     const y = Math.max(place.y, ...over.map(({ end }) => end + APART));
-    const { laid, at: cards } = fill(region, { ...place, y }, ranks, open.has(region.key));
+    const { laid, at: cards } = fill(
+      region,
+      { ...place, y },
+      ranks,
+      open.has(region.key),
+      region.kind === "yours" ? read : undefined,
+    );
     for (const [id, box] of cards) at.set(id, box);
     down.push({ was: place, now: laid, end: Math.max(y + place.h, y + laid.h) });
   }

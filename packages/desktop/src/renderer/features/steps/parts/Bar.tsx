@@ -4,6 +4,7 @@
  */
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Icon } from "../../../shared/ui/index.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { type Action, Actions } from "./Menu.tsx";
 
 export interface Selected {
@@ -75,7 +76,7 @@ export function Bar(props: {
           {selected.picture ? (
             selected.picture
           ) : selected.src ? (
-            <img src={selected.src} crossOrigin="anonymous" alt="" />
+            <Picture src={selected.src} alt="" />
           ) : (
             selected.icon && (
               <span className="bar-sign">
