@@ -311,6 +311,17 @@ const make: Record<string, () => Promise<unknown>> = {
     const asked = [{ time: 8.1, what: "Warmer, less white", done: true }];
     await film("whole").show("cut", cut({ say: "The light is warmer.", asked, credit: CREDIT }));
   },
+  // A film on its first round, with one thing he asked for; each `next` is one more round of it.
+  "next-first": async () => {
+    const one = await upright("next", "Thirty Hours", 1280, 720);
+    await one.decide("looks", { verdict: "approve", pick: "warm" });
+    one.clip("film/film.mp4", { ...FILM, w: 1920, h: 1080, light: [8, 0] });
+    await one.show("cut", cut());
+  },
+  "next-note": () =>
+    film("next").note({ text: "Softer light here.", at: { step: "cut" }, time: 8.1 }),
+  "next-back": () => film("next").decide("cut", { verdict: "changes", note: "Slower, please." }),
+  next: () => film("next").show("cut", cut({ say: `Shown again at ${new Date().toISOString()}.` })),
   // A film whose pictures are still being drawn, slowly, by a real page.
   wait: async () => {
     const one = await upright("wait", "Bread", 720, 1280);
