@@ -1,7 +1,7 @@
 /**
  * Check mode, for the native checks in test/native. `FRAMEVISE_CHECK_DIR` turns it on: the app appends one JSON
  * line per event to `<dir>/events.jsonl` and captures the sRGB pattern to `<dir>/srgb-<pid>.png`.
- * `FRAMEVISE_CHECK_MANUAL=1` also enables the tray badge and posts a notification, for the checks a person does.
+ * `FRAMEVISE_CHECK_MANUAL=1` also posts a notification, for the checks a person does.
  */
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,9 +38,8 @@ export async function runCheck(win: BrowserWindow, native: NativeAdapter, check:
   writeFileSync(file, await capture(win));
   check.log("capture", { file });
   if (check.manual) {
-    native.setBadge("3");
-    native.notifyGate("7", "Gate 7 is waiting", "Click to open it.");
-    check.log("manual", { badge: "3", notification: "7" });
+    native.tellTurn({ gateId: "7", title: "Gate 7 is waiting", body: "Click to open it." });
+    check.log("manual", { notification: "7" });
   }
 }
 

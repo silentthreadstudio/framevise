@@ -13,6 +13,7 @@ import {
   type MenuCommand,
   ROOM_CHANNEL,
   START_CHANNEL,
+  TURN_CHANNEL,
 } from "./bridge.ts";
 
 /** Hands the page one value per message, never the message's event. */
@@ -29,6 +30,7 @@ const bridge: FrameviseBridge = {
   onGate: (listener) => listen<string>(GATE_CHANNEL, listener),
   onCommand: (listener) => listen<MenuCommand>(COMMAND_CHANNEL, listener),
   setMenu: ({ allFilms, nextWaiting }) => ipcRenderer.send(MENU_CHANNEL, { allFilms, nextWaiting }),
+  tellTurn: (turn) => ipcRenderer.send(TURN_CHANNEL, turn),
   export: ({ film, act, as }) => ipcRenderer.invoke(EXPORT_CHANNEL, { film, act, as }),
   onExport: (listener) => listen<ExportState>(EXPORTED_CHANNEL, listener),
   startEngine: () => ipcRenderer.invoke(START_CHANNEL),

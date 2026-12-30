@@ -12,13 +12,14 @@ import {
   MENU_CHANNEL,
   ROOM_CHANNEL,
   START_CHANNEL,
+  TURN_CHANNEL,
 } from "../preload/bridge.ts";
 import { takeOwnData } from "./app-data.ts";
 import { createExporter, exportHandler } from "./export.ts";
 import { checkFromEnv, runCheck } from "./native/check.ts";
 import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
-import { createNativeAdapter } from "./native/index.ts";
+import { createNativeAdapter, turnHandler } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 import { onceStarted, readRoom, roomHandler } from "./room/handover.ts";
 import { MOVE_FIRST, mustMove } from "./room/place.ts";
@@ -38,7 +39,6 @@ takeOwnData(app);
 
 const check = checkFromEnv(process.env);
 const native = createNativeAdapter({
-  trayBadge: check?.manual ?? false,
   onRoute: (gateId, via) => check?.log("route", { gateId, via }),
 });
 
@@ -164,6 +164,7 @@ function start() {
   );
   Menu.setApplicationMenu(menu);
   ipcMain.on(MENU_CHANNEL, menuStateHandler(win.webContents, menu));
+  ipcMain.on(TURN_CHANNEL, turnHandler(win.webContents, native.tellTurn));
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.

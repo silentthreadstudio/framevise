@@ -11,6 +11,10 @@ const note = (...call: unknown[]) => void calls.push(call);
 const mainFrame = {};
 let handler: ((event: { senderFrame: unknown }) => unknown) | undefined;
 let starter: typeof handler;
+let turned: ((event: { senderFrame: unknown }, turn: unknown) => void) | undefined;
+/** What a press on the last notification does. */
+let pressed: () => void = () => {};
+let loaded: () => void = () => {};
 
 type Item = { label?: string; role?: string; click?: () => void; submenu?: Item[] };
 let menu: Item[] = [];
@@ -23,9 +27,15 @@ class BrowserWindow {
   setWindowButtonPosition(position: unknown) {
     note("buttons", position);
   }
+  isMinimized = () => true;
+  restore = () => note("restore");
+  show() {}
+  focus() {}
   webContents = {
     mainFrame,
-    on() {},
+    on(event: string, listener: () => void) {
+      if (event === "did-finish-load") loaded = listener;
+    },
     setWindowOpenHandler() {},
     send: (...sent: unknown[]) => note("send", ...sent),
     getZoomFactor: () => zoomed,
@@ -42,6 +52,7 @@ class BrowserWindow {
 mock.module("electron", () => ({
   app: {
     on() {},
+    focus: () => note("front"),
     requestSingleInstanceLock: () => true,
     whenReady: () => Promise.resolve().then(() => note("ready")),
     getAppPath: () => "/app",
@@ -61,7 +72,10 @@ mock.module("electron", () => ({
     },
   },
   ipcMain: {
-    on: (channel: string) => note("on", channel),
+    on: (channel: string, fn: typeof turned) => {
+      note("on", channel);
+      if (channel === "fv:turn") turned = fn;
+    },
     handle: (channel: string, fn: typeof handler) => {
       note("handle", channel);
       if (channel === "fv:room") handler = fn;
@@ -72,8 +86,18 @@ mock.module("electron", () => ({
     registerSchemesAsPrivileged: (schemes: unknown) => note("privileged", schemes),
     handle: (scheme: string) => note("protocol", scheme),
   },
-  Notification: class {},
-  Tray: class {},
+  Notification: class {
+    static isSupported = () => true;
+    constructor(options: unknown) {
+      note("notification", options);
+    }
+    on(event: string, listener: () => void) {
+      if (event === "click") pressed = listener;
+    }
+    show() {
+      note("shown");
+    }
+  },
   nativeImage: {},
 }));
 
@@ -158,5 +182,28 @@ describe("main", () => {
     item("View", "Actual Size")?.click?.();
     expect(zoomed).toBe(1);
     expect(calls).toContainEqual(["buttons", { x: 14, y: 28 }]);
+  });
+
+  test("shows only what the window's own page tells, and a press goes to its gate", async () => {
+    const before = calls.length;
+    const turn = { gateId: "tide.looks", title: "Tide", body: "The Look is ready." };
+    turned?.({ senderFrame: {} }, turn);
+    // Asking whether it may shows nothing, and an address is no gate.
+    turned?.({ senderFrame: mainFrame }, null);
+    turned?.({ senderFrame: mainFrame }, { ...turn, gateId: "../tide" });
+    turned?.({ senderFrame: mainFrame }, { ...turn, title: 1 });
+    turned?.({ senderFrame: mainFrame }, undefined);
+    expect(calls.slice(before)).toEqual([]);
+
+    turned?.({ senderFrame: mainFrame }, turn);
+    expect(calls.slice(before)).toEqual([
+      ["notification", { title: "Tide", body: "The Look is ready." }],
+      ["shown"],
+    ]);
+    pressed();
+    loaded();
+    expect(calls).toContainEqual(["send", "fv:gate", "tide.looks"]);
+    expect(calls).toContainEqual(["restore"]);
+    expect(calls).toContainEqual(["front"]);
   });
 });

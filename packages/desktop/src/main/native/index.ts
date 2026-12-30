@@ -1,17 +1,21 @@
 /**
- * The native adapter (seam S7, main side): deep links, the window's focus, notifications and the tray badge.
+ * The native adapter (seam S7, main side): deep links, the window's focus and the notification.
  * Everything that reaches the renderer goes through the preload bridge.
  */
-import { app, type BrowserWindow, Notification, nativeImage, Tray } from "electron";
-import { GATE_CHANNEL } from "../../preload/bridge.ts";
+import {
+  app,
+  type BrowserWindow,
+  type IpcMainEvent,
+  Notification,
+  type WebContents,
+} from "electron";
+import { GATE_CHANNEL, type Turn } from "../../preload/bridge.ts";
 import { deepLinksIn, gateIdFromUrl, gateUrl } from "./deep-link.ts";
 
 /** How a gate id reached the app. */
 export type RouteVia = "open-url" | "argv" | "second-instance" | "notification";
 
 export interface NativeOptions {
-  /** Shows a menu-bar title badge. Off by default (D13). */
-  trayBadge?: boolean;
   /** Called whenever a gate id reaches the window. */
   onRoute?: (gateId: string, via: RouteVia) => void;
 }
@@ -27,10 +31,11 @@ export interface NativeAdapter {
   attach(win: BrowserWindow): void;
   /** Brings the window to the front. */
   focus(): void;
-  /** Posts a system notification; clicking it routes to the gate. */
-  notifyGate(gateId: string, title: string, body: string): void;
-  /** Sets the menu-bar title badge ("" removes it). Does nothing unless the badge is enabled. */
-  setBadge(text: string): void;
+  /**
+   * Shows a notification of the Mac; a press on it routes to the gate. With null it only has macOS
+   * ask the person whether the app may show any. Where it may not, nothing happens.
+   */
+  tellTurn(turn: Turn | null): void;
 }
 
 export function createNativeAdapter(options: NativeOptions = {}): NativeAdapter {
@@ -39,7 +44,6 @@ export function createNativeAdapter(options: NativeOptions = {}): NativeAdapter 
   const queued: Array<[string, RouteVia]> = [];
   // A notification that is garbage-collected loses its click handler, so each is held until it closes.
   const live = new Set<Notification>();
-  let tray: Tray | undefined;
 
   const focus = () => {
     if (!win) return;
@@ -78,23 +82,33 @@ export function createNativeAdapter(options: NativeOptions = {}): NativeAdapter 
       });
     },
     focus,
-    notifyGate(gateId, title, body) {
-      if (!Notification.isSupported()) return;
-      const note = new Notification({ title, body });
+    tellTurn(turn) {
+      // Asked for the first time, this has macOS ask the person.
+      if (!Notification.isSupported() || !turn) return;
+      const note = new Notification({ title: turn.title, body: turn.body });
       live.add(note);
-      note.on("click", () => route(gateId, "notification"));
-      note.on("close", () => live.delete(note));
+      const drop = () => live.delete(note);
+      note.on("click", () => {
+        drop();
+        route(turn.gateId, "notification");
+      });
+      note.on("close", drop);
+      note.on("failed", drop);
       note.show();
     },
-    setBadge(text) {
-      if (!options.trayBadge) return;
-      if (!text) {
-        tray?.destroy();
-        tray = undefined;
-        return;
-      }
-      tray ??= new Tray(nativeImage.createEmpty());
-      tray.setTitle(text);
-    },
+  };
+}
+
+/** Answers the turn channel: only the window's own main frame tells anything. */
+export function turnHandler(
+  contents: Pick<WebContents, "mainFrame">,
+  tell: NativeAdapter["tellTurn"],
+) {
+  return (event: Pick<IpcMainEvent, "senderFrame">, turn: unknown) => {
+    if (event.senderFrame !== contents.mainFrame) return;
+    if (turn === null) return tell(null);
+    const { gateId, title, body } = (turn ?? {}) as Record<string, unknown>;
+    if (typeof gateId !== "string" || gateIdFromUrl(gateUrl(gateId)) === undefined) return;
+    if (typeof title === "string" && typeof body === "string") tell({ gateId, title, body });
   };
 }

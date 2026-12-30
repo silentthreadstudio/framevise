@@ -372,6 +372,19 @@ const make: Record<string, () => Promise<unknown>> = {
     const main = { session: "walk", who: "main" as const, cwd: film("post").dir };
     await engine.host({ ...main, kind: "ended", who: "helper", helper: "h1" });
   },
+  // What the user is told of outside the window: rounds, and a question among what is only said.
+  "turn-first": async () => {
+    await film("turn").begin();
+    await film("turn").invent("intent");
+  },
+  "turn-same": () => film("turn").invent("intent"),
+  "turn-second": () => film("turn").invent("intent", { say: "The same, with fewer words." }),
+  "turn-says": () => engine.stepAnswer({ film: film("turn").dir, words: "I look for its song." }),
+  "turn-asks": () => engine.stepAnswer({ film: film("turn").dir, words: "Who will see it?" }),
+  "turn-other": async () => {
+    await film("other").begin();
+    await film("other").invent("intent", { title: "The other one" });
+  },
   "second-version": () => film("post-2").begin("post"),
 };
 await make[what]?.();

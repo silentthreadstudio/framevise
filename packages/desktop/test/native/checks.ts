@@ -500,10 +500,9 @@ Checks for a person (the app is open in check mode; if it stayed behind, click i
 1. Notification: a new bundle's first launch shows macOS's permission prompt instead of the notification. Press Allow,
    quit the app (⌘Q) and reopen it: open -a "${app}"
    Then "Gate 7 is waiting" appears. Click it: the window shows "Gate: 7".
-2. Tray badge: the menu bar shows the title "3" (enabled here; off by default, D13).
-3. Finder drop: drag a file from Finder onto the window. "Dropped" shows its full path; compare with Finder's ⌥⌘C.
-4. Press Enter here when done: the script closes the app and prints what main recorded.
-5. Report each check as pass or fail, with what you saw.
+2. Finder drop: drag a file from Finder onto the window. "Dropped" shows its full path; compare with Finder's ⌥⌘C.
+3. Press Enter here when done: the script closes the app and prints what main recorded.
+4. Report each check as pass or fail, with what you saw.
 `;
 
 async function manual(out: string) {

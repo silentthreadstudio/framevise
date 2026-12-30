@@ -32,7 +32,8 @@ class Hidden extends electron.BrowserWindow {
   focus() {}
   restore() {}
 }
-const shim = new Proxy({}, { get: (_, key) => (key === "BrowserWindow" ? Hidden : electron[key]) });
+const own = { BrowserWindow: Hidden, Notification: require("../kept-notes.cjs") };
+const shim = new Proxy({}, { get: (_, key) => own[key] ?? electron[key] });
 const load = Module._load;
 Module._load = function (request, ...rest) {
   return request === "electron" ? shim : load.call(this, request, ...rest);

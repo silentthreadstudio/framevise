@@ -33,6 +33,17 @@ export interface MenuState {
   nextWaiting: boolean;
 }
 
+/** The page tells main on this channel that a film waits for him, or that one may. */
+export const TURN_CHANNEL = "fv:turn";
+
+/** What the Mac's notification says; a press on it opens the gate. */
+export interface Turn {
+  gateId: string;
+  /** The film's name. */
+  title: string;
+  body: string;
+}
+
 /** The page asks main on this channel to export a film; main tells how it goes on the other. */
 export const EXPORT_CHANNEL = "fv:export";
 export const EXPORTED_CHANNEL = "fv:exported";
@@ -76,6 +87,11 @@ export interface FrameviseBridge {
   onCommand(listener: (command: MenuCommand) => void): () => void;
   /** Turns the menu's two choices on or off. */
   setMenu(state: MenuState): void;
+  /**
+   * Shows a notification of the Mac, also while the app is in front. With null none is shown: macOS
+   * asks him whether the app may, so that the first one is not lost to that question.
+   */
+  tellTurn(turn: Turn | null): void;
   /** Exports a finished film. It answers how the film's export stands; null before there is one. */
   export(ask: ExportAsk): Promise<ExportState | null>;
   /** Calls `listener` whenever an export goes on; returns the unsubscribe. */
