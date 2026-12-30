@@ -20,6 +20,8 @@ export interface Adds {
   /** The last choice did not reach the engine. */
   lost: boolean;
   choose(adds: Partial<ExportAdds>): void;
+  /** Asks again: an export has made a file that was not there. */
+  read(): void;
 }
 
 export const carries = ({ watermark, outro }: ExportAdds): boolean => watermark !== "none" || outro;
@@ -86,7 +88,7 @@ export function useAdds(props: {
   }, [on, ask, version]);
 
   return {
-    ...{ page, looks, lost },
+    ...{ page, looks, lost, read: ask },
     making: page && "state" in page.looks ? page.looks : undefined,
     choose: (adds) => {
       // The switch turns under his hand; what the engine says of it comes after.

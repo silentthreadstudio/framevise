@@ -50,6 +50,11 @@ export function useDone(props: {
   const adds = useAdds({ ...{ client, film }, on: on && finished !== undefined, version });
   const now = adds.page;
   const chosen = as === "original" ? undefined : now?.chosen;
+  const { read } = adds;
+  const exported = state?.state === "done";
+  useEffect(() => {
+    if (exported) read();
+  }, [exported, read]);
 
   const transport = useMemo(() => createTransport(30), []);
   const player = useMemo(() => join(clips.group, transport), [clips.group, transport]);
