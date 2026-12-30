@@ -112,7 +112,7 @@ export {
   unregisterFilm,
   writeRegistry,
 } from "./registry.ts";
-export { audioTools, BUILT, SHIPPED } from "./shipped.ts";
+export { audioTools, BUILT, SHIPPED, VERSION } from "./shipped.ts";
 
 /**
  * What `bun` takes before a script so that the folder it is run in gives it nothing: no `.env`, no

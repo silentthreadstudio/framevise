@@ -13,7 +13,7 @@ import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { ownCode } from "../client/code.ts";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
-import { audioTools } from "../client/shipped.ts";
+import { audioTools, VERSION } from "../client/shipped.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
@@ -35,7 +35,7 @@ import { createWork, type Work, type WorkOptions } from "./work.ts";
 
 export { JournalBusyError, SocketPathError };
 
-export const ENGINE_VERSION = "0.0.0";
+export const ENGINE_VERSION = VERSION;
 
 /** The largest request body each listener takes: a decision form, and an API request. */
 export const PAGE_MAX_BODY = 64 * 1024;

@@ -16,6 +16,9 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The version of the command, the engine and the app: said here and nowhere else. */
+export const VERSION = "0.1.0";
+
 /** Whether this is the compiled program: Bun keeps the code of one under this name. */
 export const BUILT = import.meta.url.includes("/$bunfs/");
 
