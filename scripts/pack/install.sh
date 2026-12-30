@@ -159,7 +159,9 @@ main() {
   fetch_app
   place_app
   now="$(version)"
-  if [ -n "$had" ]; then
+  if [ "$had" = "$now" ]; then
+    say "Framevise $now was there, and is installed anew."
+  elif [ -n "$had" ]; then
     say "Framevise was $had and is $now now."
   else
     say "Framevise $now is installed."

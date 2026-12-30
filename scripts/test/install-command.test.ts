@@ -226,6 +226,12 @@ onMac("a script that arrived in part does nothing", async () => {
   expect(left()).toEqual([[], []]);
 });
 
+onMac("at the end it opens the app it put in place", async () => {
+  fake("open", `echo "opened $1"`);
+  const run = await install(SCRIPT, { FRAMEVISE_OPEN: "" });
+  expect(run.said).toContain(`opened ${apps}/Framevise.app`);
+});
+
 onMac("another program of that name stays, and is named", async () => {
   mkdirSync(join(home, ".local/bin"), { recursive: true });
   put(join(home, "own"), "his own");
