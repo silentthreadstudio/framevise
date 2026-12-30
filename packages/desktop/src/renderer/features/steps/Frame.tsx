@@ -107,6 +107,8 @@ export function Frame(props: {
           className="bare frame-asks"
           aria-label="Mark a part of the picture. Return puts a box in the middle, the arrow keys then move it."
           onClick={() => {
+            // On the second he sees, as a press by hand is.
+            onHold();
             onPlace({
               ...{ x: Math.round(size.w * 0.35), y: Math.round(size.h * 0.35) },
               ...{ w: Math.round(size.w * 0.3), h: Math.round(size.h * 0.3) },
