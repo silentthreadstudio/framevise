@@ -1,0 +1,537 @@
+---
+import Footer from "../components/Footer.astro";
+import { WALL } from "../data/films.ts";
+import { SHEETS } from "../data/wanted.ts";
+import Page from "../layouts/Page.astro";
+import { address, shown } from "../lib/films.ts";
+import { STEPS } from "../site.ts";
+
+const addresses = (end: string) => ({
+  wall: Object.fromEntries(
+    WALL.map(({ id }) => [
+      id,
+      { clip: address(id, `home/${id}${end}.mp4`), still: address(id, `home/${id}${end}.webp`) },
+    ]),
+  ),
+  sun: {
+    clip: address("circle", `home/sun${end}.mp4`),
+    picture: address("circle", `home/sun${end}.webp`),
+    still: address("circle", `home/still${end}.webp`),
+  },
+  scenes: Array.from({ length: SHEETS }, (_, i) =>
+    address("circle", `home/scenes-${i + 1}${end}.webp`),
+  ),
+  words: address("circle", "home/words.webp"),
+  takes: address("circle", "home/takes.webp"),
+});
+const films = JSON.stringify({ large: addresses(""), small: addresses("-small") });
+const anyFilm = WALL.some(({ id }) => shown(id));
+---
+
+<Page
+  title="framevise. Directed, not generated."
+  description="A film studio's process for your coding agent. framevise runs the steps with Claude Code or OpenCode. You are the director."
+  footer={false}
+  skip={{ href: "#end", words: "Skip the film" }}
+>
+  <Fragment slot="head">
+    <script is:inline>
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        document.documentElement.classList.add("film");
+    </script>
+  </Fragment>
+  <script is:inline type="application/json" id="films-all" set:html={films} />
+  <div id="stage">
+    <canvas id="paper" aria-hidden="true"></canvas>
+    <canvas id="flat" aria-hidden="true"></canvas>
+    <canvas id="wall" aria-hidden="true"></canvas>
+
+    <section id="hero">
+      <h1>Directed,<br />not generated<i class="dot"></i></h1>
+      <p class="promise">A film studio's process for your coding agent.</p>
+      <p>framevise runs the steps. You are the director.</p>
+      {
+        anyFilm && (
+          <p class="fine">
+            Lío and Bricks were made with framevise. The other films you see here were not.
+          </p>
+        )
+      }
+    </section>
+
+    <section class="say right" id="say-1">
+      <h2>The agent makes it. You approve it<i class="dot"></i></h2>
+      <ol>{STEPS.map((step) => <li>{step}</li>)}</ol>
+      <div class="press">
+        <span class="key go" id="yes-key" aria-hidden="true">Yes, go on</span>
+        <p>Each step waits for your yes.</p>
+      </div>
+    </section>
+    <section class="say low" id="say-2">
+      <h2>Sound is planned with the picture<i class="dot"></i></h2>
+      <p>The song and the voice are there from the Film Plan on. You hear them under the first sketches.</p>
+    </section>
+    <section class="say left" id="say-3">
+      <h2>You see the whole film early<i class="dot"></i></h2>
+      <p>The Film Plan plays it in grey sketches, with its real seconds and its song, before anyone paints a frame.</p>
+    </section>
+    <section class="say right" id="say-4">
+      <h2>You bring a raw idea<i class="dot"></i></h2>
+      <p>No templates. Explore brings two or three films it could be, and you choose one.</p>
+    </section>
+    <section class="say left" id="say-5">
+      <h2>You give notes. It redoes that part<i class="dot"></i></h2>
+      <p>Write on a frame, a scene or a sound, and say what bothers you.</p>
+    </section>
+    <p class="note" id="note-1">
+      <small><b>1</b>on the circle</small>A circle basically is a polygon without corners.<em>Done: Now the circle is round.</em>
+    </p>
+    <p class="note" id="note-2">
+      <small><b>2</b>on the scenes</small>Every change must have a reason.<em>Done: Three scenes are cut. Each no is a step.</em>
+    </p>
+    <p class="note" id="note-3">
+      <small><b>3</b>at 0:42</small>No hover anywhere.<em>Done: It falls, lands and takes its colour.</em>
+    </p>
+    <p id="stamp" aria-hidden="true">APPROVED</p>
+    <section class="say right" id="say-6">
+      <h2>Films on any subject<i class="dot"></i></h2>
+      <p>Motion graphics, films with a voice, and films that explain something true.</p>
+      {anyFilm && <p class="fine">The three films you see here were not made with framevise.</p>}
+    </section>
+    <section class="say left" id="say-7">
+      <h2>The agent can't say yes for you<i class="dot"></i></h2>
+      <p>framevise opens the next step only on words that you really wrote.</p>
+    </section>
+    <section class="say right" id="say-8">
+      <h2>For Claude Code and OpenCode, on your Mac<i class="dot"></i></h2>
+      <p>Keep the agent you already code with. framevise gives it the process, and a render engine of its own.</p>
+    </section>
+
+    <section id="end">
+      <h2>Directed,<br />not generated<i class="dot"></i></h2>
+      <div class="go-on">
+        <a class="key go" href="/install">Install framevise</a>
+        <a class="key" href="/recipes">Pick a recipe</a>
+        <p>0.1 beta. For a Mac with an Apple chip.</p>
+      </div>
+    </section>
+    <div id="foot">
+      <Footer>One circle, the film behind these words, was not made with framevise.</Footer>
+    </div>
+  </div>
+  <div id="space"></div>
+</Page>
+
+<script is:inline>
+  // A phone gets smaller copies of the same films.
+  {
+    const all = JSON.parse(document.getElementById("films-all").textContent);
+    const mine = document.createElement("script");
+    Object.assign(mine, { type: "application/json", id: "films" });
+    mine.textContent = JSON.stringify(Math.min(innerWidth, innerHeight) < 600 ? all.small : all.large);
+    document.body.append(mine);
+  }
+</script>
+<script>
+  import "../scripts/home/main.ts";
+</script>
+
+<style is:global>
+  /* Without motion or without scripts: the words in a column, a still picture before each. */
+  #stage canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 4px;
+  }
+  html:not(.film) #stage > canvas:not([aria-hidden]),
+  html:not(.film) #paper,
+  html:not(.film) #flat,
+  html:not(.film) #wall,
+  html:not(.film) #stamp {
+    display: none;
+  }
+  html:not(.film) #stage {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 80px 20px 0;
+  }
+  html:not(.film) :is(#hero, .say, #end) {
+    margin: 28px 0 84px;
+  }
+  html:not(.film) .note {
+    margin: 0 0 16px;
+    max-width: 480px;
+  }
+  html:not(.film) #foot {
+    margin: 0 calc(50% - 50vw);
+  }
+
+  html.film header {
+    position: fixed;
+    text-shadow: 0 1px 8px rgb(0 0 0 / 0.7);
+  }
+  html.film nav {
+    color: var(--text);
+  }
+  html.film #space {
+    height: 2800vh;
+  }
+  html.film #stage {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 100vh;
+    height: 100lvh;
+    overflow: hidden;
+  }
+  html.film #stage canvas {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  #stage :is(h2, .promise) {
+    text-wrap: balance;
+  }
+  html.film #hero {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 24px;
+    text-align: center;
+    pointer-events: none;
+  }
+  #hero h1 {
+    font-size: clamp(40px, 9vw, 142px);
+  }
+  html.film #hero h1 {
+    text-shadow: 0 4px 40px rgb(0 0 0 / 0.8);
+  }
+  #hero .promise {
+    margin-top: 34px;
+    max-width: 24em;
+    font-weight: 500;
+    font-size: clamp(20px, 2.1vw, 32px);
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+  }
+  #hero p {
+    margin-top: 14px;
+    font-size: clamp(18px, 1.55vw, 24px);
+    text-wrap: balance;
+  }
+  .fine {
+    font-size: 18px !important;
+    color: var(--text-2);
+  }
+  html.film #hero .fine {
+    position: absolute;
+    left: 20px;
+    bottom: 14px;
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: 4px;
+    background: rgb(12 11 11 / 0.86);
+    text-align: left;
+  }
+
+  .say h2 {
+    font-size: clamp(34px, 4.6vw, 72px);
+  }
+  .say p {
+    margin-top: 20px;
+    max-width: 30em;
+    font-size: clamp(20px, 1.55vw, 24px);
+    color: var(--text-2);
+  }
+  html.film .say {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 38vw;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+  }
+  html.film .left {
+    left: 6vw;
+  }
+  html.film .right {
+    left: 56vw;
+  }
+  html.film .low {
+    left: 6vw;
+    width: 88vw;
+    top: auto;
+    bottom: 4.5vh;
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 4vw;
+    align-items: end;
+  }
+  .low h2 {
+    font-size: clamp(28px, 3.2vw, 52px);
+  }
+  html.film .low p {
+    margin: 0;
+  }
+
+  /* The app's own row of steps: light where the yes is given, yellow where it waits for you. */
+  .say ol {
+    margin-top: 24px;
+    font-weight: 500;
+    font-size: clamp(16px, 1.55vw, 22px);
+    line-height: 1;
+  }
+  .say li {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 8px 0;
+    color: var(--text);
+  }
+  .say li::before {
+    content: "";
+    flex: none;
+    width: 44px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--text-2);
+  }
+  html.film .say li {
+    color: var(--text-3);
+  }
+  html.film .say li::before {
+    background: var(--lit);
+  }
+  html.film .say li.ok {
+    color: var(--text);
+  }
+  html.film .say li.ok::before {
+    background: var(--text-2);
+  }
+  html.film .say li.now {
+    color: var(--owner);
+  }
+  html.film .say li.now::before {
+    background: var(--owner);
+  }
+  .press {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    margin-top: 22px;
+  }
+  .press p {
+    margin: 0;
+  }
+  .press .down {
+    transform: translateY(1px);
+    background: #d65835;
+    box-shadow:
+      inset 0 2px 5px rgb(60 10 0 / 0.55),
+      0 0 0 1px #6d2616;
+  }
+
+  .note {
+    position: relative;
+    padding: 14px 18px 15px;
+    border-radius: 6px;
+    background: var(--panel);
+    font-weight: 500;
+    font-size: clamp(17px, 1.5vw, 22px);
+    line-height: 1.28;
+    box-shadow:
+      inset 4px 0 0 var(--owner),
+      inset 0 1px 0 var(--lip),
+      0 0 0 1px var(--deck),
+      0 16px 44px rgb(0 0 0 / 0.6);
+  }
+  html.film .note {
+    position: absolute;
+    opacity: 0;
+  }
+  .note small {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    margin-bottom: 7px;
+    font: 500 18px "Geist Mono", monospace;
+    color: var(--text-2);
+  }
+  .note b {
+    display: inline-grid;
+    place-items: center;
+    min-width: 26px;
+    height: 25px;
+    border-radius: 4px;
+    background: var(--owner);
+    color: var(--on-owner);
+    font-weight: 500;
+  }
+  .note em {
+    display: block;
+    margin-top: 10px;
+    padding: 7px 10px;
+    border-radius: 4px;
+    background: var(--raise);
+    font-style: normal;
+    font-size: 18px;
+    color: var(--agent);
+  }
+  #stamp {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    translate: -50% -50%;
+    rotate: -10deg;
+    padding: 10px 28px 12px;
+    border: 7px solid #b8391f;
+    border-radius: 10px;
+    background: var(--paper);
+    color: #b8391f;
+    font: 500 clamp(42px, 7vw, 104px) / 1 "Geist Mono", monospace;
+    box-shadow: 0 20px 60px rgb(0 0 0 / 0.4);
+    opacity: 0;
+  }
+
+  html.film #end {
+    position: absolute;
+    left: 6vw;
+    top: 11vh;
+    width: 88vw;
+  }
+  html.film :is(#end, #foot):not(.there) {
+    pointer-events: none;
+    opacity: 0;
+  }
+  #end h2 {
+    font-size: clamp(56px, 10.6vw, 190px);
+    line-height: 0.92;
+    letter-spacing: -0.045em;
+  }
+  html.film #end h2 {
+    text-shadow: 0 2px 30px rgb(0 0 0 / 0.35);
+  }
+  .go-on {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    align-items: center;
+    margin-top: 30px;
+  }
+  .go-on .key {
+    min-height: 54px;
+    padding: 0 28px;
+    font-size: clamp(18px, 1.4vw, 21px);
+  }
+  .go-on p {
+    font-size: 20px;
+  }
+  html.film #foot {
+    position: absolute;
+    inset: auto 0 0;
+  }
+
+  /* Upright: the picture above, the words below. */
+  @media (max-aspect-ratio: 1/1) {
+    html.film #stage {
+      height: 100vh;
+      height: 100svh;
+    }
+    html.film #hero h1 {
+      font-size: 12.2vw;
+    }
+    #hero .promise {
+      margin-top: 20px;
+      font-size: clamp(20px, 5.3vw, 30px);
+    }
+    #hero p {
+      font-size: clamp(18px, 4.7vw, 26px);
+    }
+    .fine {
+      font-size: 15px !important;
+    }
+    html.film #hero .fine {
+      left: 16px;
+      right: 16px;
+      bottom: 12px;
+    }
+    html.film .say {
+      left: 20px;
+      top: auto;
+      bottom: 18px;
+      width: calc(100vw - 40px);
+      display: block;
+    }
+    .say h2,
+    .low h2 {
+      font-size: clamp(30px, 8.2vw, 56px);
+    }
+    .say p,
+    html.film .low p {
+      margin-top: 10px;
+      font-size: clamp(18px, 4.7vw, 24px);
+      line-height: 1.36;
+    }
+    .say ol {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 16px;
+      margin-top: 10px;
+      font-size: clamp(16px, 4.2vw, 22px);
+    }
+    .say li {
+      gap: 7px;
+      padding: 5px 0;
+    }
+    .say li::before {
+      width: 14px;
+    }
+    .press {
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .press .key {
+      min-height: 44px;
+      padding: 0 16px;
+      font-size: 17px;
+    }
+    .press p {
+      margin: 0;
+    }
+    .note {
+      padding: 8px 12px 9px 16px;
+      font-size: clamp(17px, 4.4vw, 24px);
+    }
+    .note small,
+    .note em {
+      font-size: 15px;
+      margin-bottom: 3px;
+    }
+    .note em {
+      margin-top: 6px;
+      padding: 4px 8px;
+    }
+    html.film #end {
+      left: 20px;
+      width: calc(100vw - 40px);
+    }
+    #end h2 {
+      font-size: clamp(44px, 13vw, 150px);
+    }
+    .go-on {
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .go-on p {
+      font-size: 17px;
+    }
+  }
+</style>
