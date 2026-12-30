@@ -15,6 +15,10 @@ module.exports = async ({ app, win }) => {
   await h.click(`${screen}.querySelector('button')`);
   await h.until(`${screen}?.textContent.includes('can take a minute')`, "said what happens");
   await h.expect(`!${screen}.querySelector('button')`, "with nothing to press");
+  await h.expect(
+    "document.querySelector('.bar').textContent.includes('framevise is starting')",
+    "the bar says the same",
+  );
   await h.shot("itself-starting");
   await h.until(
     `!${screen} && document.body.innerText.includes('What do you want to make')`,

@@ -6,8 +6,11 @@ import { stepTitle } from "../shared/words.ts";
 /** Each approval's name, as the bar says it. */
 export { stepName as approvalName } from "../shared/words.ts";
 
-/** The connection's state, or `silent`: framevise is there and does not answer. */
-export type Status = ConnectionState["status"] | "silent";
+/**
+ * The connection's state, or `silent`: framevise is there and does not answer, or `starting`: it is
+ * not there yet.
+ */
+export type Status = ConnectionState["status"] | "silent" | "starting";
 
 /** The gate's own id in `<film>.<gate>`. */
 const gateOf = (gateId: string) => gateId.slice(gateId.indexOf(".") + 1);
@@ -49,6 +52,7 @@ export function agentLine(
   films: readonly RoomFilmSummary[],
 ): AgentLine | undefined {
   if (status === "looking") return { words: "Connecting", tone: "still" };
+  if (status === "starting") return { words: "framevise is starting", tone: "still" };
   if (status === "offline") return { words: "framevise is not running", tone: "still" };
   if (status === "silent") return { words: "framevise is not answering", tone: "still" };
   const jobs = films.flatMap((film) => film.job ?? []);

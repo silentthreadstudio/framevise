@@ -41,7 +41,7 @@ export function Bar({
     );
   }
   // With no engine there is no film to speak of: the screen under the bar says why.
-  const gone = status === "offline" || status === "silent";
+  const gone = status === "offline" || status === "silent" || status === "starting";
   const slug = gone || gateId === null ? undefined : gateId.split(".")[0];
   const film = films?.find((f) => f.film === slug);
   const onScreen = film ? [film] : [];

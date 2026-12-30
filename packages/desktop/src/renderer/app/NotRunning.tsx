@@ -8,24 +8,21 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Button, Icon } from "../shared/ui/index.ts";
-import type { Start } from "./use-start.ts";
+import { isStarting, type Start, startsItself } from "./use-start.ts";
 
 /** What to run by hand: any command in a film's folder starts the engine. */
 export const START_BY_HAND = "framevise status";
 
-/**
- * What main says on the page's address: `itself` for a built app, which starts its engine unasked, and
- * `none` when this app has no engine it could start.
- */
-const appStarts = () => new URLSearchParams(globalThis.location?.search).get("start");
+/** Main says `none` on the page's address when this app has no engine it could start. */
+const appCanStart = () => new URLSearchParams(globalThis.location?.search).get("start") !== "none";
 
 export function NotRunning({
   stopped,
   silent = false,
   asked,
   onStart,
-  canStart = appStarts() !== "none",
-  itself = appStarts() === "itself",
+  canStart = appCanStart(),
+  itself = startsItself(),
 }: {
   /** It ran while this window was open, and stopped. */
   stopped: boolean;
@@ -53,15 +50,14 @@ export function NotRunning({
     };
   }, []);
 
-  // Main is already starting it, and this waits for the same start. One that ran and stopped may
-  // have been stopped on purpose.
-  const unasked = itself && !stopped && !silent && asked === "no";
+  const starting = isStarting(asked, stopped, itself && !silent);
+  // Main is already starting it, and this waits for the same start.
+  const unasked = starting && asked === "no";
   const first = useRef({ unasked, onStart });
   useEffect(() => {
     if (first.current.unasked) first.current.onStart();
   }, []);
 
-  const starting = asked === "starting" || asked === "answered" || unasked;
   const failed = typeof asked === "object";
   // After a press its end is said aloud; on arrival the heading says it.
   const refused = asked === "silent" && silent;

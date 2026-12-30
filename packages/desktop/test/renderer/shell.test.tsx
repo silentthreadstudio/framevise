@@ -59,11 +59,11 @@ describe("the app shell", () => {
   });
 
   test("names the screen in the window's title", () => {
-    expect(titleOf(null)).toBe("Films · framevise");
+    expect(titleOf(null)).toBe("Films · Framevise");
     expect(titleOf("tide-clock.styleframes")).toBe(
-      "Approve the style frames · Tide clock · framevise",
+      "Approve the style frames · Tide clock · Framevise",
     );
-    expect(titleOf("tide-clock.animatic", "Tide")).toBe("Approve the animatic · Tide · framevise");
+    expect(titleOf("tide-clock.animatic", "Tide")).toBe("Approve the animatic · Tide · Framevise");
   });
 
   test("tells subscribers about each routed gate until they leave", () => {

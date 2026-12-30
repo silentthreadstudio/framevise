@@ -30,6 +30,17 @@ export function useSilent(status: ConnectionState["status"]): boolean {
  */
 export type Start = "no" | "starting" | StartResult;
 
+/** Whether a built app starts its engine, which main says on the page's address. */
+export const startsItself = () =>
+  new URLSearchParams(globalThis.location?.search).get("start") === "itself";
+
+/**
+ * Whether framevise is being started: by the button, or unasked when a built app opens. One that ran
+ * and stopped may have been stopped on purpose.
+ */
+export const isStarting = (asked: Start, stopped: boolean, itself = startsItself()) =>
+  asked === "starting" || asked === "answered" || (itself && !stopped && asked === "no");
+
 /** Its end where main has no reason to give: an engine did answer. */
 const LOST: StartResult = { failed: "It started, and closed again or could not be reached." };
 

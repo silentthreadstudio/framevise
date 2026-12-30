@@ -17,7 +17,7 @@ import { stepTitle, words } from "../shared/words.ts";
 import { Bar } from "./Bar.tsx";
 import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
-import { useSilent, useStart } from "./use-start.ts";
+import { isStarting, useSilent, useStart } from "./use-start.ts";
 import { nextWaiting } from "./words.ts";
 
 /** The address of the tools, which no gate has: a gate's has a dot. */
@@ -56,6 +56,9 @@ export function App({
   const late = useSilent(state.status);
   const silent = state.status !== "online" && (late || start.held);
   const offline = state.status === "offline" || silent;
+  /** It ran while this window was open, and stopped. */
+  const stopped = state.status === "offline" && state.client !== undefined;
+  const starting = state.status === "offline" && !silent && isStarting(start.state, stopped);
   // The menu offers only what would do something.
   const allFilms = !offline && gateId !== null;
   const next = !offline && nextWaiting(films ?? [], gateId) !== undefined;
@@ -117,7 +120,7 @@ export function App({
   return (
     <div className="shell">
       <Bar
-        status={silent ? "silent" : state.status}
+        status={silent ? "silent" : starting ? "starting" : state.status}
         films={films}
         gateId={gateId}
         detail={detail}
@@ -152,12 +155,7 @@ export function App({
         )}
       </div>
       {offline && (
-        <NotRunning
-          stopped={state.status === "offline" && state.client !== undefined}
-          silent={silent}
-          asked={start.state}
-          onStart={start.ask}
-        />
+        <NotRunning stopped={stopped} silent={silent} asked={start.state} onStart={start.ask} />
       )}
     </div>
   );
@@ -165,8 +163,8 @@ export function App({
 
 /** Which screen is up, for the window and for who switches between windows. */
 export function titleOf(gateId: string | null, filmTitle?: string): string {
-  if (gateId === null) return "Films · framevise";
-  if (gateId === TOOLS) return "Tools · framevise";
+  if (gateId === null) return "Films · Framevise";
+  if (gateId === TOOLS) return "Tools · Framevise";
   const [film = "", ...stage] = gateId.split(".");
-  return `${stepTitle(stage.join("."))} · ${filmTitle ?? words(film)} · framevise`;
+  return `${stepTitle(stage.join("."))} · ${filmTitle ?? words(film)} · Framevise`;
 }

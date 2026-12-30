@@ -104,6 +104,7 @@ describe("the bar's words", () => {
     );
     expect(agentLine("online", [film("a", 6)])).toBeUndefined();
     expect(agentLine("offline", [film("a", 1)])?.words).toBe("framevise is not running");
+    expect(agentLine("starting", [film("a", 1)])?.words).toBe("framevise is starting");
   });
 
   test("open the next waiting film, round to the first", () => {

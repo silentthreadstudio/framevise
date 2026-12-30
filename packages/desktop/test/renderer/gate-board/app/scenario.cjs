@@ -109,7 +109,7 @@ module.exports = async ({ electron, app, win }) => {
   if (last.pick !== "ledger" || last.note) throw new Error(JSON.stringify(last));
 
   await until("document.activeElement.id === 'verdict'", "focus on the verdict");
-  await expect("document.title === 'Choose the storyboard · Two beats · framevise'", "the title");
+  await expect("document.title === 'Choose the storyboard · Two beats · Framevise'", "the title");
 
   // The next gate waiting is offered and opens only when asked for.
   await until("document.querySelector('.next-up button')", "offered what comes next");
@@ -120,7 +120,7 @@ module.exports = async ({ electron, app, win }) => {
   // Focus is never left on the page's body.
   await click(button("All films"));
   await until("document.activeElement.textContent === 'Your films'", "focus on the films heading");
-  await expect("document.title === 'Films · framevise'", "the films title");
+  await expect("document.title === 'Films · Framevise'", "the films title");
   app.emit("open-url", { preventDefault() {} }, "framevise://gate/nobody.research");
   await until(
     "document.activeElement.textContent === 'Nothing to review here'",
