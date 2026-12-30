@@ -48,7 +48,8 @@ mock.module("electron", () => ({
     getPath: () => home,
     // A folder that was asked for, so main moves nothing.
     commandLine: { hasSwitch: () => true },
-    setAsDefaultProtocolClient: () => true,
+    isInApplicationsFolder: () => false,
+    setAsDefaultProtocolClient: (...claimed: unknown[]) => note("claim", ...claimed),
   },
   BrowserWindow,
   Menu: {
@@ -121,6 +122,9 @@ describe("main", () => {
     expect(calls).toContainEqual(["handle", "fv:start"]);
     expect(await starter?.({ senderFrame: {} })).toHaveProperty("failed");
     expect(calls).toContainEqual(["on", "fv:menu"]);
+
+    // Only a copy in Applications may take the links.
+    expect(names).not.toContain("claim");
 
     const window = calls.find(([name]) => name === "window")?.[1];
     expect(window).toMatchObject({

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onceStarted } from "../../src/main/room/handover.ts";
 import { loginShellPath } from "../../src/main/room/login-path.ts";
+import { mustMove } from "../../src/main/room/place.ts";
 import {
   engineFor,
   engineStarter,
@@ -257,6 +258,25 @@ describe("the room while the app starts its engine", () => {
     end();
     await started;
     expect(await held(asked)).toEqual({ origin: "o", token: "t" });
+  });
+});
+
+describe("where the app lies", () => {
+  const at = "/Volumes/Framevise 0.1.0-arm64/Framevise.app/Contents/MacOS/Framevise";
+  const refusing = (code: string) => (path: unknown) => {
+    expect(path).toBe("/Volumes/Framevise 0.1.0-arm64/Framevise.app");
+    throw Object.assign(new Error(code), { code });
+  };
+
+  test("is no place to stay on a disk image or in macOS's hidden copy", () => {
+    expect(mustMove(at, refusing("EROFS"))).toBe(true);
+    const hidden = "/private/var/folders/a/b/T/AppTranslocation/C/d/Framevise.app";
+    expect(mustMove(`${hidden}/Contents/MacOS/Framevise`, () => {})).toBe(true);
+  });
+
+  test("is one on a disk that stays, whoever may write there", () => {
+    expect(mustMove(at, () => {})).toBe(false);
+    expect(mustMove(at, refusing("EACCES"))).toBe(false);
   });
 });
 

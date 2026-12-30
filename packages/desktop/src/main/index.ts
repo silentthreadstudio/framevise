@@ -21,6 +21,7 @@ import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 import { onceStarted, readRoom, roomHandler } from "./room/handover.ts";
+import { MOVE_FIRST, mustMove } from "./room/place.ts";
 import { engineFor, engineStarter, ownProgram, startHandler } from "./room/start.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 import {
@@ -71,6 +72,15 @@ function start() {
     electron: process.versions.electron,
   });
 
+  if (mustMove(process.execPath)) {
+    // An engine started from here would lose its program when the image is ejected, and so would links.
+    check?.log("must-move");
+    void dialog
+      .showMessageBox({ message: MOVE_FIRST, buttons: ["Quit"] })
+      .finally(() => app.quit());
+    return;
+  }
+
   const relaunch = srgbRelaunchArgs(args, native.pendingUrls(), process.env);
   if (relaunch) {
     check?.log("relaunch", { args: relaunch });
@@ -85,7 +95,8 @@ function start() {
 
   if (process.defaultApp && process.argv[1]) {
     app.setAsDefaultProtocolClient(SCHEME, process.execPath, [resolve(process.argv[1])]);
-  } else {
+  } else if (app.isInApplicationsFolder()) {
+    // A copy lying anywhere else may be a second one, and must not take the links from the first.
     app.setAsDefaultProtocolClient(SCHEME);
   }
 
