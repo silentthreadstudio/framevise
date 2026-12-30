@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RoomFinished } from "@framevise/spec";
+import type { ExportAdds, RoomExportRequest, RoomFinished } from "@framevise/spec";
 import { createExporter, type ExportOptions, exportHandler } from "../../src/main/export.ts";
 import type { ExportState } from "../../src/preload/bridge.ts";
 
@@ -25,13 +25,17 @@ let told: ExportState[] = [];
 let turns: (Partial<RoomFinished> | undefined)[] = [];
 let media: () => Response | Promise<Response> = () => new Response(FILM);
 let asked: string[] = [];
+/** What is on, and what the room was asked to make or stop. */
+let chosen: ExportAdds = { watermark: "none", corner: "auto", outro: false };
+let posted: RoomExportRequest[] = [];
 let shown: string[] = [];
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "fv-export-"));
   out = join(dir, "out");
   mkdirSync(out);
-  [told, turns, asked, shown] = [[], [{}], [], []];
+  [told, turns, asked, shown, posted] = [[], [{}], [], [], []];
+  chosen = { watermark: "none", corner: "auto", outro: false };
   media = () => new Response(FILM);
 });
 afterEach(() => {
@@ -51,17 +55,25 @@ const exporter = (more: Partial<ExportOptions> = {}) =>
     tell: (state) => told.push(state),
     reveal: (file) => shown.push(file),
     lookMs: 1,
-    fetch: (async (url: string) => {
+    fetch: (async (url: string, { body }: { body?: string } = {}) => {
       if (url.includes("/media/")) return media();
-      const now = turns.length > 1 ? turns.shift() : turns[0];
       const files = { folder: "~/films/lio/finished", original, publish, send: publish };
-      return Response.json({ finished: now && { ...files, ...now } });
+      if (url.includes("/export?")) {
+        if (body) posted.push(JSON.parse(body));
+        // Before the save window only what is on is asked for.
+        const now = body && turns.length > 1 ? turns.shift() : turns[0];
+        const { publish, send } = { ...files, ...now };
+        const looks = { state: "waiting" };
+        const all = { watermarks: ["moving"], corners: ["auto"] };
+        return Response.json({ ...all, ...{ chosen, looks, publish, send } });
+      }
+      return Response.json({ finished: turns[0] && { ...files, ...turns[0] } });
     }) as unknown as typeof fetch,
     ...more,
   });
 
 test("it waits until the file is made, writes it where he said, and shows it", async () => {
-  turns = [{}, { publish: { state: "making", done: 0.4 } }, {}];
+  turns = [{ publish: { state: "making", done: 0.4 } }, {}];
   const one = exporter();
   const file = join(out, "Lio.mp4");
   const done = await one.asked({ film: "lio", act: "start", as: "publish" });
@@ -77,6 +89,43 @@ test("it waits until the file is made, writes it where he said, and shows it", a
   rmSync(file);
   expect((await one.asked({ film: "lio", act: "show" }))?.why).toMatch(/not where you put it/);
   expect(await one.asked({ film: "lio", act: "again" })).toBeNull();
+});
+
+test("one with the watermark is asked for as it was when he pressed, and says how far it is", async () => {
+  chosen = { watermark: "moving", corner: "auto", outro: true };
+  const of = chosen;
+  turns = [{ publish: { state: "waiting" } }, { publish: { state: "making", done: 0.4 } }, {}];
+  const choose = async (suggested: string) => {
+    // What he switches after that is of the next one.
+    chosen = { ...of, watermark: "none" };
+    return suggested;
+  };
+  const done = await exporter({ choose }).asked({ film: "lio", act: "start", as: "publish" });
+  expect(done?.state).toBe("done");
+  expect(posted).toEqual([{ of, make: "publish" }, { of }, { of }]);
+  expect(told.flatMap(({ state, done }) => (state === "waiting" ? [done] : []))).toEqual([
+    undefined,
+    0.4,
+  ]);
+});
+
+test("stopped while it is made, the making is stopped too", async () => {
+  chosen = { watermark: "mark", corner: "top-left", outro: false };
+  turns = [{ publish: { state: "making", done: 0.1 } }];
+  const one = exporter();
+  const running = one.asked({ film: "lio", act: "start", as: "publish" });
+  while (told.at(-1)?.state !== "waiting") await new Promise((go) => setTimeout(go, 1));
+  await one.asked({ film: "lio", act: "stop" });
+  expect((await running)?.state).toBe("cancelled");
+  expect(posted.at(-1)).toEqual({ of: chosen, stop: "publish" });
+  expect(readdirSync(out)).toEqual([]);
+});
+
+test("the original carries nothing, whatever is on", async () => {
+  chosen = { watermark: "moving", corner: "auto", outro: true };
+  await exporter().asked({ film: "lio", act: "start", as: "original" });
+  expect(told.at(-1)?.state).toBe("done");
+  expect(posted).toEqual([]);
 });
 
 test("a window closed without a place exports nothing", async () => {
@@ -129,7 +178,9 @@ test("what goes wrong has one plain sentence, and leaves nothing behind", async 
   turns = [undefined];
   expect(await why()).toMatch(/being changed again/);
   turns = [{ publish: { state: "failed" } }];
-  expect(await why()).toMatch(/could not be made/);
+  expect(await why()).toMatch(/^This file could not be made/);
+  chosen = { watermark: "moving", corner: "auto", outro: true };
+  expect(await why()).toMatch(/^The film with these on could not be made/);
 });
 
 test("only the window's own frame is answered, and only what it may ask", async () => {

@@ -63,7 +63,7 @@ export interface ExportState {
   state: "waiting" | "copying" | "done" | "cancelled" | "failed";
   /** Where it goes. */
   file?: string;
-  /** Of `copying`, from 0 to 1. */
+  /** Of `waiting` and `copying`, from 0 to 1. */
   done?: number;
   /** Of `failed`: one sentence. */
   why?: string;

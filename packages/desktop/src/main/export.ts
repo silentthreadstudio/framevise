@@ -1,15 +1,22 @@
 /**
- * Exports a finished film: asks where with the system's save window, waits until the chosen file is
- * made, and writes it there. The app writes it, not the engine: macOS gives the place that was
- * chosen in the window to this app alone. The file is read over the room, as the page reads it. It
- * goes on when the page goes to another film, and each film has one export at a time.
+ * Exports a finished film: asks where with the system's save window, has the chosen file made with
+ * the watermark and the outro that are on, waits for it, and writes it there. The app writes it, not
+ * the engine: macOS gives the place that was chosen in the window to this app alone. The file is
+ * read over the room, as the page reads it. It goes on when the page goes to another film, and each
+ * film has one export at a time.
  */
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { open, statfs } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { exportName } from "@framevise/engine/client";
-import { ExportAs, RoomFinished } from "@framevise/spec";
+import {
+  type ExportAdds,
+  ExportAs,
+  RoomExport,
+  type RoomExportRequest,
+  RoomFinished,
+} from "@framevise/spec";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import type { ExportAsk, ExportState, RoomHandover } from "../preload/bridge.ts";
 
@@ -35,6 +42,8 @@ class Trouble extends Error {}
 /** The number stays with its unit at the end of a line. */
 const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))}\u00a0MB`;
 const CHANGED = "The film is being changed again, so nothing was exported.";
+const NOT_MADE = "This file could not be made. Export the original instead.";
+const UNMADE = "The film with these on could not be made. Export again, or switch them off.";
 const GONE = "The file is not there any more. Open the film again, and it is made anew.";
 const SILENT = "framevise stopped before the file was there. Start it, and export again.";
 /** The page is told no more often than it can draw. */
@@ -65,12 +74,21 @@ export function createExporter(options: ExportOptions) {
     return first;
   };
 
-  const ask = async (path: string, signal?: AbortSignal): Promise<Response> => {
+  const ask = async (path: string, signal?: AbortSignal, body?: unknown): Promise<Response> => {
     const at = room();
     if (!at) throw new Trouble(SILENT);
     const url = `${at.origin}/room/v0/${path}?token=${encodeURIComponent(at.token)}`;
     try {
-      return await get(url, signal ? { signal } : {});
+      return await get(url, {
+        ...(signal ? { signal } : {}),
+        ...(body === undefined
+          ? {}
+          : {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }),
+      });
     } catch (e) {
       if (signal?.aborted) throw e;
       throw new Trouble(SILENT);
@@ -84,17 +102,35 @@ export function createExporter(options: ExportOptions) {
     return RoomFinished.parse(finished);
   };
 
-  /** The chosen file once it is made. */
-  const ready = async (film: string, as: ExportAs, at: string, signal: AbortSignal) => {
-    for (;;) {
-      const file = (await filesOf(film, signal))[as];
-      if ("path" in file) return file;
-      if (file.state === "failed") {
-        throw new Trouble("This file could not be made. Export the original instead.");
+  const exportOf = async (film: string, body?: RoomExportRequest, signal?: AbortSignal) => {
+    const reply = await ask(`films/${encodeURIComponent(film)}/export`, signal, body);
+    if (!reply.ok) throw new Trouble(CHANGED);
+    return RoomExport.parse(await reply.json());
+  };
+
+  /** The chosen file once it is made. What it carries is what was on when he pressed Export. */
+  const ready = async (
+    { film, as, of }: { film: string; as: ExportAs; of: ExportAdds | undefined },
+    at: string,
+    signal: AbortSignal,
+  ) => {
+    if (as === "original" || !of) return (await filesOf(film, signal)).original;
+    const carries = of.watermark !== "none" || of.outro;
+    let file = (await exportOf(film, { of, make: as }, signal))[as];
+    try {
+      for (;;) {
+        if ("path" in file) return file;
+        if (file.state === "failed") throw new Trouble(carries ? UNMADE : NOT_MADE);
+        const { done } = file;
+        say({ film, as, state: "waiting", file: at, ...(done === undefined ? {} : { done }) });
+        await new Promise((next) => setTimeout(next, options.lookMs ?? 500));
+        signal.throwIfAborted();
+        file = (await exportOf(film, { of }, signal))[as];
       }
-      if (states.get(film)?.state !== "waiting") say({ film, as, state: "waiting", file: at });
-      await new Promise((done) => setTimeout(done, options.lookMs ?? 500));
-      signal.throwIfAborted();
+    } catch (e) {
+      // The plain files are made anyway.
+      if (signal.aborted && carries) await exportOf(film, { of, stop: as }).catch(() => {});
+      throw e;
     }
   };
 
@@ -143,6 +179,8 @@ export function createExporter(options: ExportOptions) {
     let at: string | undefined;
     try {
       const files = await filesOf(film, stop.signal);
+      const of =
+        as === "original" ? undefined : (await exportOf(film, undefined, stop.signal)).chosen;
       const folder = lastFolder();
       at = await choose(join(folder, exportName(files, as, folder)));
       if (!at) return say({ film, as, state: "cancelled" });
@@ -150,7 +188,7 @@ export function createExporter(options: ExportOptions) {
       if (real(dirname(at)) === real(files.folder.replace(/^~(?=\/)/, homedir()))) {
         throw new Trouble("This is the film's own folder. Choose another one.");
       }
-      const file = await ready(film, as, at, stop.signal);
+      const file = await ready({ film, as, of }, at, stop.signal);
       await write({ film, as }, file, at, stop.signal);
       // The next one is offered beside it.
       try {
