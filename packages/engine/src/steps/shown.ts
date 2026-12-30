@@ -15,10 +15,14 @@ import {
 import { basename, dirname, extname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
+  type Idea,
+  type IdeaWritten,
+  inSeconds,
   type Miss,
   type Sheet,
   type Shown,
   type ShownMedia,
+  SoundPart,
   STEP_NAMES,
   type StepId,
 } from "@framevise/spec";
@@ -73,6 +77,8 @@ interface Piece {
 }
 
 const LATE = { late: true } as const;
+
+const PARTS = SoundPart.options;
 
 /** Every file of the sheet, with what it has to be in this step. */
 function pieces(sheet: Sheet, step: StepId): Piece[] {
@@ -144,7 +150,57 @@ function pieces(sheet: Sheet, step: StepId): Piece[] {
     ...(sheet.file
       ? [{ file: sheet.file, as: "film", kinds: ["clip"] as const, of: "The film" }]
       : []),
+    ...PARTS.flatMap((part) => {
+      const file = sheet.sounds?.[part];
+      return file ? [{ file, as: part, kinds: ["sound"] as const, of: `The ${part} alone` }] : [];
+    }),
+    ...(sheet.takes ?? []).map(({ id, file, title }) => ({
+      ...{ file, as: `take-${id}`, kinds: ["sound"] as const, of: `"${title}"` },
+    })),
   ];
+}
+
+/** By how many seconds a sound may be longer or shorter than the film it belongs to. */
+const APART = 0.2;
+const tenths = (seconds: number) => Math.round(seconds * 10) / 10;
+
+/** What of a sheet's sounds, scenes and takes does not fit the seconds of its files. */
+function unfit(
+  { file, answers = [], sounds, scenes = [], takes = [] }: Sheet,
+  secondsOf: (file: string) => number | undefined,
+): { misses: Miss[]; notes: string[] } {
+  const clips = [...(file ? [file] : []), ...answers.flatMap((a) => a.file ?? [])];
+  const lengths = clips.flatMap((clip) => secondsOf(clip) ?? []);
+  const notes = PARTS.flatMap((part) => {
+    const own = sounds?.[part];
+    const long = own ? secondsOf(own) : undefined;
+    if (!own || long === undefined) return [];
+    const off = lengths.find((length) => Math.abs(length - long) > APART);
+    return off === undefined
+      ? []
+      : [
+          `${own} lasts ${inSeconds(tenths(long))} and the film ${inSeconds(tenths(off))}: a part of the sound is as long as the film, with silence where it has none. Have it made so.`,
+        ];
+  });
+  for (const { title, file: own, lines = [] } of takes) {
+    const long = secondsOf(own);
+    const last = lines.at(-1)?.to ?? 0;
+    if (long === undefined || last <= long + APART) continue;
+    notes.push(
+      `"${title}": its last sentence ends at second ${last}, and ${own} lasts ${inSeconds(tenths(long))}.`,
+    );
+  }
+  const end = Math.max(...lengths, 0);
+  const late = scenes.findIndex(({ to }) => to > end + APART);
+  const misses =
+    late < 0 || end === 0
+      ? []
+      : [
+          {
+            message: `In "scenes", number ${late + 1} ends at second ${scenes[late]?.to}, and the film at ${tenths(end)}. Write the seconds of this film.`,
+          },
+        ];
+  return { misses, notes };
 }
 
 /** The size an SVG says it has; undefined where it is none. */
@@ -218,6 +274,76 @@ async function measured(
   return { ...size, ...seconds, sound: !silent };
 }
 
+/** What came of copying one piece: its copy, what is wrong with it, or that it is not there yet. */
+type Copied = { path: string } & (
+  | { found: ShownMedia; to: string; kind: Kind }
+  | { miss: string }
+  | { absent: true }
+);
+
+/** Copies `piece` into `folder` and measures the copy; `tell` hears what refuses nothing. */
+async function copyPiece(
+  dir: string,
+  folder: string,
+  { file, as, kinds, of }: Piece,
+  tell: (line: string) => void,
+): Promise<Copied> {
+  const ending = extname(file).toLowerCase();
+  const path = `${folder}/${as}${ending}`;
+  const kind = KINDS[ending];
+  if (!kind || !kinds.includes(kind)) {
+    const wanted =
+      kinds.length > 3 ? "" : `: it has to be ${kinds.map((k) => ENDINGS[k]).join(" or ")}`;
+    return { path, miss: `${of}: ${file} cannot be shown here${wanted}.` };
+  }
+  const from = filmPath(dir, file);
+  if (!statSync(from, { throwIfNoEntry: false })?.isFile()) return { path, absent: true };
+  const to = filmPath(dir, path);
+  mkdirSync(dirname(to), { recursive: true });
+  copyFileSync(from, to, constants.COPYFILE_FICLONE);
+  const found = await measured(path, to, kind, (line) => tell(`${file}: ${line}`));
+  if (typeof found === "string") return { path, miss: `${of}: ${file} ${found}. Make it again.` };
+  chmodSync(to, 0o444);
+  return { path, found, to, kind };
+}
+
+const notThere = ({ file, of }: Piece) => ({
+  message: `${of}: ${file} is not there. Make it, or write its right name.`,
+});
+
+/** Copies the ideas of the answer `id` into a folder of their own; a refusal leaves no copy. */
+export async function copyIdeas(
+  dir: string,
+  step: StepId,
+  id: string,
+  ideas: readonly IdeaWritten[],
+): Promise<Idea[]> {
+  const folder = `shown/${step}/${id}`;
+  const misses: Miss[] = [];
+  const kept: Idea[] = [];
+  try {
+    for (const [i, idea] of ideas.entries()) {
+      const { file, title } = idea;
+      const piece: Piece = {
+        ...{ file, as: idea.id, kinds: ["picture", "clip"] },
+        of: `The idea ${i + 1}, "${title}"`,
+      };
+      const copy = await copyPiece(dir, folder, piece, () => {});
+      if ("miss" in copy) misses.push({ message: copy.miss });
+      else if ("absent" in copy) misses.push(notThere(piece));
+      else {
+        const { path, again: _, ...measures } = copy.found;
+        kept.push({ ...idea, ...measures, id: `${id}-${idea.id}`, file: path });
+      }
+    }
+    if (misses.length === 0) return kept;
+    throw new RefusalError({ error: "validation", message: "Nothing was sent yet.", misses });
+  } catch (e) {
+    rmSync(filmPath(dir, folder), { recursive: true, force: true });
+    throw e;
+  }
+}
+
 /** Copies and measures the files of `sheet` for its `round`, with what is worth telling of them; a refusal leaves no copy. */
 export async function copyShown(
   dir: string,
@@ -236,47 +362,37 @@ export async function copyShown(
   rmSync(filmPath(dir, folder), { recursive: true, force: true });
   try {
     for (const piece of pieces(sheet, step)) {
-      const { file, as, kinds, of } = piece;
-      const ending = extname(file).toLowerCase();
-      const kind = KINDS[ending];
-      if (!kind || !kinds.includes(kind)) {
-        const wanted =
-          kinds.length > 3 ? "" : `: it has to be ${kinds.map((k) => ENDINGS[k]).join(" or ")}`;
-        misses.push({ message: `${of}: ${file} cannot be shown here${wanted}.` });
+      const { file } = piece;
+      const copy = await copyPiece(dir, folder, piece, (line) => notes.push(line));
+      const { path } = copy;
+      if ("miss" in copy) {
+        misses.push({ message: copy.miss });
         continue;
       }
-      const from = filmPath(dir, file);
-      const path = `${folder}/${as}${ending}`;
-      if (!statSync(from, { throwIfNoEntry: false })?.isFile()) {
+      if ("absent" in copy) {
         if (piece.late) {
           copies.set(file, path);
           late.push({ file, path });
-        } else {
-          misses.push({
-            message: `${of}: ${file} is not there. Make it, or write its right name.`,
-          });
-        }
+        } else misses.push(notThere(piece));
         continue;
       }
       if (step === "intent" && !options.brought) late.push({ file, path });
-      const to = filmPath(dir, path);
-      mkdirSync(dirname(to), { recursive: true });
-      copyFileSync(from, to, constants.COPYFILE_FICLONE);
-      const found = await measured(path, to, kind, (line) => notes.push(`${file}: ${line}`));
-      if (typeof found === "string") {
-        misses.push({ message: `${of}: ${file} ${found}. Make it again.` });
-        continue;
-      }
+      const { found, to, kind } = copy;
       if (step === "moment" && found.sound === false)
         notes.push(`${file}: there is nothing to hear`);
       if (kind === "page") {
         const text = readFileSync(to, "utf8");
         if (!/\S/.test(text)) misses.push({ message: `${file} is empty. Write it first.` });
       }
-      chmodSync(to, 0o444);
       copies.set(file, path);
       media.push(found);
     }
+    const fits = unfit(
+      sheet,
+      (file) => media.find(({ path }) => path === copies.get(file))?.seconds,
+    );
+    misses.push(...fits.misses);
+    notes.push(...fits.notes);
     if (misses.length > 0) {
       throw new RefusalError({
         error: "validation",
@@ -330,6 +446,17 @@ function named(sheet: Sheet, copies: ReadonlyMap<string, string>): Sheet {
         }
       : {}),
     ...(sheet.page ? { page: copies.get(sheet.page) ?? sheet.page } : {}),
+    ...(sheet.takes ? { takes: sheet.takes.map(copied) } : {}),
+    ...(sheet.sounds
+      ? {
+          sounds: Object.fromEntries(
+            PARTS.flatMap((part) => {
+              const file = sheet.sounds?.[part];
+              return file ? [[part, copies.get(file) ?? file]] : [];
+            }),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -362,16 +489,17 @@ function isNewer(file: string, copy: string): boolean {
 /**
  * The files of the round on screen that were made since, each beside the copy it goes in for: `take`
  * puts them there and gives the round with them, `leave` forgets them. One that does not open is told
- * and changes nothing: it may still be on its way.
+ * and changes nothing: it may still be on its way. `places` are those looked at, all of them by itself.
  */
 export async function madeSince(
   dir: string,
   last: Shown,
+  places: NonNullable<Shown["late"]> = last.late ?? [],
 ): Promise<{ take(): Shown; leave(): void; notes: string[] } | undefined> {
   const media: ShownMedia[] = [];
   const notes: string[] = [];
   const beside = (path: string) => filmPath(dir, `${dirname(path)}/next-${basename(path)}`);
-  for (const { file, path } of last.late ?? []) {
+  for (const { file, path } of places) {
     const kind = KINDS[extname(path)];
     const from = filmPath(dir, file);
     if (!kind || !isNewer(from, filmPath(dir, path))) continue;
