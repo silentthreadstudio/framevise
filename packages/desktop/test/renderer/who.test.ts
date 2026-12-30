@@ -1,7 +1,7 @@
 /** The two short lines at the top right: who works on a film, and never more than is known. */
 import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomHelper, RoomWork } from "@framevise/spec";
-import { whoLines, whoOf } from "../../src/renderer/app/who.ts";
+import { whoLines, whoOf } from "../../src/renderer/features/steps/who.ts";
 
 const NOW = Date.parse("2026-12-20T20:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();

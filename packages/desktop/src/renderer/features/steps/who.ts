@@ -9,7 +9,7 @@ import {
   type RoomWork,
   StepId,
 } from "@framevise/spec";
-import { atWork, teamName } from "../features/steps/explore/things.ts";
+import { atWork, teamName } from "./explore/things.ts";
 
 /** What the engine tells: who works, or who waits for whom, since when. */
 export interface Told {

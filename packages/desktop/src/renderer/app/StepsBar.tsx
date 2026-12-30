@@ -5,11 +5,11 @@
  */
 import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec";
 import { useEffect, useState } from "react";
+import { type Lines, whoLines } from "../features/steps/who.ts";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
-import { type Face, facesOf } from "./faces.ts";
 import { Telling } from "./Telling.tsx";
-import { type Lines, whoLines } from "./who.ts";
+import { type Face, facesOf } from "./faces.ts";
 import { approvalName } from "./words.ts";
 
 /** How often the minutes are counted again. */

@@ -4,10 +4,10 @@
  */
 import type { RoomFilmResponse, StepId } from "@framevise/spec";
 import { type RefObject, useEffect, useState } from "react";
-import { whoLines } from "../../../app/who.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { type State, teamHas } from "../comments.ts";
 import type { BarState } from "../use-pen.ts";
+import { whoLines } from "../who.ts";
 import { Keys } from "./Keys.tsx";
 import type { Main } from "./StepBar.tsx";
 
