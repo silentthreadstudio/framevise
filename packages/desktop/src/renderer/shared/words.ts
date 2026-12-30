@@ -85,6 +85,10 @@ export function clock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+/** `0:17`, and `0:17.5` where he stands between two seconds. */
+export const second = (seconds: number): string =>
+  Math.abs(seconds - Math.round(seconds)) < 0.05 ? clock(Math.round(seconds)) : moment(seconds, 1);
+
 /** `0:17.00`: minutes and seconds, to `digits` of a second. Never rounded up into the next one. */
 export function moment(seconds: number, digits = 2): string {
   const unit = 10 ** digits;

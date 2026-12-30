@@ -4,6 +4,7 @@
  * a comment says only how far it got.
  */
 import {
+  type Box,
   type CameAt,
   type Note,
   type NoteAt,
@@ -11,10 +12,11 @@ import {
   type RoomSubmission,
   type Sheet,
   type SheetAsked,
+  type SoundLane,
   StepId,
 } from "@framevise/spec";
 import { type Draft, isWhole, type Mark } from "../../shared/review/draft.ts";
-import { clock } from "../../shared/words.ts";
+import { second } from "../../shared/words.ts";
 import { inOrder, placeOf } from "./model.ts";
 import { onNow } from "./plan/order.ts";
 
@@ -37,9 +39,9 @@ export const STATE_WORDS: Record<State, string> = {
   unsent: "Not sent yet",
   sending: "Sending",
   sent: "Sent",
-  onit: "On it",
+  onit: "The Director has it",
   went: "It went on",
-  answered: "The Director answered",
+  answered: "Answered",
   done: "Done",
   notdone: "Not done",
 };
@@ -73,7 +75,7 @@ export interface Comment {
   /** Written about a version that is gone. */
   before?: boolean | undefined;
   /** What it is on, for its picture. */
-  on?: { at: NoteAt; time?: number | undefined } | undefined;
+  on?: (Place & { at: NoteAt; region?: Box | undefined }) | undefined;
 }
 
 export interface Round {
@@ -117,14 +119,36 @@ export function roundNow(detail: RoomFilmResponse, step: StepId): number {
 
 const lower = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
+interface Place {
+  at?: NoteAt | undefined;
+  time?: number | undefined;
+  range?: readonly [number, number] | undefined;
+  part?: SoundLane | undefined;
+}
+
+/** The parts of the sound, as they are called on the line of time. */
+export const LANES: Record<SoundLane, string> = {
+  voice: "Voice",
+  music: "Music",
+  effects: "Effects",
+  sound: "Sound",
+};
+
+/** "0:20.5 to 0:22". */
+function from([a, b]: readonly [number, number]): string {
+  return `${second(a)} to ${second(b)}`;
+}
+
 /** Where a comment is, in a few words. */
 export function where(
   {
     at,
     time,
+    range,
+    part,
     region,
     on,
-  }: { at?: NoteAt | undefined; time?: number | undefined } & {
+  }: Place & {
     region?: unknown;
     on?: string | undefined;
   },
@@ -132,8 +156,9 @@ export function where(
 ): string {
   const named = on ?? (at ? placeOf(at, sheet, []) : undefined);
   const parts = [
-    ...(time === undefined ? [] : [`at ${clock(time)}`]),
-    ...(named && named !== clock(time ?? -1) ? [`on ${named}`] : []),
+    ...(range ? [`${from(range)}${part && part !== "sound" ? `, ${LANES[part]}` : ""}`] : []),
+    ...(time === undefined ? [] : [`at ${second(time)}`]),
+    ...(named && named !== second(time ?? -1) ? [`on ${named}`] : []),
     ...(region ? ["on one area"] : []),
   ];
   return parts.join(", ") || "on all of it";
@@ -141,6 +166,8 @@ export function where(
 
 /** Where a comment of his that waits is. */
 export function markWhere(mark: Mark, sheet: Sheet, order?: Draft["order"]): string {
+  if (mark.at.idea || mark.at.take) return `${mark.at.use ? "use" : "on"} “${mark.on ?? "this"}”`;
+  if (mark.range) return where({ range: mark.range, part: mark.part, region: mark.region }, sheet);
   if (isWhole(mark)) return mark.on ? `to “${mark.on}”` : "on all of it";
   // Its second may be another by now: he moved it, or one before it.
   if (mark.at.moment !== undefined && order && sheet.moments) {
@@ -219,12 +246,12 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
     const sheet = sheetOf(round);
     const own = notes.filter((note) => roundOf(note) === round);
     for (const note of own) {
-      const { at, time, region } = note.where;
+      const { at, time, range, part, region } = note.where;
       put(round, {
         key: note.id,
-        where: where({ at, time, region }, sheet),
+        where: where({ at, time, range, part, region }, sheet),
         text: note.text,
-        on: at && { at, time },
+        on: at && { at, time, range, part, region },
         ...stateOf(note),
       });
     }

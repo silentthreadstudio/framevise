@@ -208,7 +208,7 @@ function Seen(
           {...{ detail, online }}
           selected={{ name: "all of it" }}
           actions={[]}
-          asks="Write a comment"
+          asks="Ask, or say what to change"
           onOpen={props.onOpen}
         />
       </div>

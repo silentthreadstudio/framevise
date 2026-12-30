@@ -1,8 +1,8 @@
 /**
- * The panel of comments, at the right and full height: round by round what he wrote, on what, and
- * what came of it, the newest at the foot beside the field. The page moves over for it.
+ * You and the team, at the right and full height: the talk, the newest at the foot beside the one
+ * field and the one Send, and beside that the yes of the step. The page moves over for it.
  */
-import { type CameAt, ROOM_TEXT_MAX, STEP_NAMES } from "@framevise/spec";
+import { ROOM_TEXT_MAX, STEP_NAMES } from "@framevise/spec";
 import {
   type ContextType,
   type KeyboardEvent,
@@ -14,21 +14,24 @@ import {
 import { createPortal } from "react-dom";
 import { type Mark, orderChanges, writeMark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
-import { clock } from "../../../shared/words.ts";
-import { markWhere, type Round, STATE_WORDS } from "../comments.ts";
-import { pickOf, question, struck } from "../model.ts";
+import { type Comment, markWhere } from "../comments.ts";
+import { areWays, isWatched, pickOf, struck } from "../model.ts";
 import { brief, orderOf, reorder, undo } from "../plan/order.ts";
 import { Thumb } from "../Thumb.tsx";
-import { Figure } from "../team/Figure.tsx";
-import { memberOf } from "../team/team.ts";
+import type { Said } from "../talk.ts";
+import { type Arrived, Arrives } from "./Box.tsx";
 import { Keys } from "./Keys.tsx";
 import { Over } from "./Over.tsx";
 import type { RoomContext } from "./room.ts";
 import type { Main, StepBarProps, Suggestion } from "./StepBar.tsx";
+import { AtIt, Talk } from "./Talk.tsx";
 
 export function Panel(
   props: StepBarProps & {
-    rounds: readonly Round[];
+    said: readonly Said[];
+    /** How many of his messages are still open. */
+    open: number;
+    arrived: Arrived | undefined;
     keys: readonly Main[];
     room: NonNullable<ContextType<typeof RoomContext>>;
     field: RefObject<HTMLTextAreaElement | null>;
@@ -36,13 +39,13 @@ export function Panel(
     /** It came by itself: the keyboard stays where it is. */
     quiet: boolean;
     trouble: string | undefined;
-    alert: boolean;
     suggestions: { items: readonly Suggestion[]; at: number } | undefined;
     close(): void;
     onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void;
   },
 ) {
-  const { bar, back, detail, rounds, keys, room, field, suggestions, selected, actions } = props;
+  const { bar, back, detail, said, open, keys, room, field, suggestions, selected, actions } =
+    props;
   const { step, client, version } = room;
   const thread = useRef<HTMLDivElement>(null);
   const url = (path: string) => client.mediaUrl(detail.film, path, version);
@@ -52,16 +55,35 @@ export function Panel(
   const sheet = row?.submission?.shown?.sheet ?? { say: "" };
   const asksNow = row?.gate.status === "pending" && !back && bar?.at.turn === "answer";
 
-  // The newest is beside the field: a new one is in view, and so is what came of one.
-  const length = rounds.flatMap(({ comments }) => comments.map(({ state }) => state)).join();
+  // The newest is beside the field. Who has gone up to read stays where he reads.
+  const length = said
+    .map((one) =>
+      one.kind === "mine" ? one.comment.state : one.kind === "answer" ? one.promised?.state : "",
+    )
+    .join();
+  const low = useRef(true);
+  const mineNow = said.filter(({ kind }) => kind === "mine").length;
+  const had = useRef(mineNow);
   // biome-ignore lint/correctness/useExhaustiveDependencies: when one comes or gets further
   useLayoutEffect(() => {
     const at = thread.current;
     if (!at) return;
-    at.scrollTop = at.scrollHeight;
-    // The one he has just kept is seen whole, also where something stands after it.
-    [...at.querySelectorAll("li[data-state=unsent]")].at(-1)?.scrollIntoView({ block: "nearest" });
+    // What he has just written himself is always seen.
+    if (low.current || mineNow > had.current) at.scrollTop = at.scrollHeight;
+    had.current = mineNow;
   }, [length]);
+  // It grows by a picture that has come, or by who is at work: the foot stays at the foot.
+  useEffect(() => {
+    const at = thread.current;
+    const inside = at?.firstElementChild;
+    if (!at || !inside) return;
+    const size = new ResizeObserver(() => {
+      if (low.current) at.scrollTop = at.scrollHeight;
+    });
+    size.observe(inside);
+    size.observe(at);
+    return () => size.disconnect();
+  }, []);
   // With no field of its own the keyboard comes to the panel.
   const head = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens
@@ -77,49 +99,28 @@ export function Panel(
   const changes = sheet.moments && draft ? orderChanges(draft) : [];
   const rows = (draft?.marks ?? []).filter(({ was }) => was !== undefined);
   const drop = (mark: Mark) => bar?.update((d) => writeMark(d, { ...mark, text: "" }));
-  const empty = rounds.length === 0 && changes.length === 0 && rows.length === 0;
   const ask = sheet.ask && sheet.answers ? sheet.answers : undefined;
-
-  /** The Director's question and doubt came with the round on screen: what he says to it is after. */
-  const director = (ask || sheet.weak) && !back && (
-    <section className="side-director" aria-label="From the Director">
-      {ask && draft && (
-        <>
-          <By says="asks" />
-          <p dir="auto">{question(step, sheet)}</p>
-          <div className="side-answers">
-            {ask.map(({ id, title }) => (
-              <button
-                key={id}
-                type="button"
-                className="bare"
-                aria-pressed={pickOf(step, sheet, draft) === id}
-                disabled={!asksNow}
-                onClick={() => bar?.update((d) => ({ ...d, pick: id }))}
-              >
-                {pickOf(step, sheet, draft) === id && <Icon name="done" />}
-                <span dir="auto">{title}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      {sheet.weak && (
-        <>
-          <By says="is not sure" />
-          <p dir="auto">{sheet.weak}</p>
-        </>
-      )}
-    </section>
-  );
-  const last = row?.submission?.shown?.round ?? 0;
-  const says = rounds.find(({ round }) => round >= last)?.round;
+  /** What is chosen by its picture is chosen on the page. */
+  const asks =
+    ask && draft && !back && !isWatched(step) && !areWays(sheet)
+      ? {
+          of: ask,
+          pick: pickOf(step, sheet, draft),
+          ...(asksNow ? { onPick: (id: string) => bar?.update((d) => ({ ...d, pick: id })) } : {}),
+        }
+      : undefined;
+  const onDrop = (one: Comment) => {
+    if (one.mark) drop(one.mark);
+    else bar?.update((d) => ({ ...d, earlier: d.earlier.filter(({ key }) => key !== one.key) }));
+    field.current?.focus({ preventScroll: true });
+  };
+  const reads = said.some((one) => one.kind === "mine" && one.comment.state === "onit");
 
   const panel = (
-    <aside id="side" className="side" aria-label="Your comments">
+    <aside id="side" className="side" aria-label="You and the team">
       <header className="side-head">
         <h2 ref={head} tabIndex={-1}>
-          {back ? `Your comments on ${STEP_NAMES[step]}` : "Your comments"}
+          {back ? `You and the team, ${STEP_NAMES[step]}` : "You and the team"}
         </h2>
         <button type="button" className="bare side-close" onClick={props.close}>
           Close
@@ -127,127 +128,28 @@ export function Panel(
         </button>
       </header>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard reaches it */}
-      <section ref={thread} className="side-thread" tabIndex={0} aria-label="The rounds">
-        <div className="side-rounds">
-          {empty && !ask && !sheet.weak && (
+      <section
+        ref={thread}
+        className="side-thread"
+        tabIndex={0}
+        aria-label="What was said"
+        onScroll={({ currentTarget: at }) => {
+          low.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
+        }}
+      >
+        <div className="side-rounds" aria-live="polite">
+          {said.length === 0 && (
             <p className="side-empty">
               {back
-                ? "You wrote no comment on this step."
+                ? "You wrote nothing on this step."
                 : "Write below, or press a thing on the page to write about it."}
             </p>
           )}
-          {rounds.map((round) => (
-            <section key={round.round} className="side-round" aria-label={`Round ${round.round}`}>
-              {(rounds.length > 1 || round.round > 1) && (
-                <h3>
-                  Round {round.round}
-                  {round.when && `, ${time(round.when)}`}
-                </h3>
-              )}
-              {round.asked.length > 0 && (
-                <div className="side-asked">
-                  <By />
-                  <h4>What came of it</h4>
-                  <ul>
-                    {round.asked.map((one) => (
-                      <li
-                        key={one.number}
-                        className="theirs"
-                        data-state={one.done ? "done" : "notdone"}
-                      >
-                        <p className="theirs-state">
-                          {one.done && <Icon name="done" />}
-                          {one.number}, {one.done ? "done" : "not done"}
-                        </p>
-                        <p dir="auto">{one.what}</p>
-                        {one.why && <p dir="auto">{one.why}</p>}
-                        <See at={one.time === undefined ? undefined : one} see={props.see} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {round.own.length > 0 && (
-                <div className="side-own">
-                  <h4>I also changed</h4>
-                  {round.own.map((one) => (
-                    <p key={one} dir="auto">
-                      {one}
-                    </p>
-                  ))}
-                </div>
-              )}
-              {round.round === says && director}
-              <ul>
-                {round.comments.map((one) => (
-                  <li key={one.key} data-find={one.on?.at.find} data-state={one.state}>
-                    <div className="mine">
-                      <p className="mine-where">
-                        {one.on && <Thumb mark={one.on} detail={detail} url={url} />}
-                        <b dir="auto">
-                          {one.number}, {one.where}
-                        </b>
-                      </p>
-                      <p className="mine-text" dir="auto">
-                        {one.text}
-                      </p>
-                      <p className="mine-state">
-                        {one.state === "done" || one.state === "notdone" ? null : (
-                          <>
-                            <span className="state-dot" aria-hidden="true" />
-                            {one.went ?? STATE_WORDS[one.state]}
-                            {one.before && ", from an earlier round"}
-                          </>
-                        )}
-                        {one.state === "unsent" && bar && (
-                          <span className="mine-keys">
-                            {one.mark && (
-                              <button
-                                type="button"
-                                className="bare"
-                                aria-label={`Change comment ${one.number}`}
-                                onClick={() => bar.edit(one.mark as Mark)}
-                              >
-                                Change
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              className="bare"
-                              aria-label={`Delete comment ${one.number}`}
-                              onClick={() => {
-                                if (one.mark) drop(one.mark);
-                                else
-                                  bar.update((d) => ({
-                                    ...d,
-                                    earlier: d.earlier.filter(({ key }) => key !== one.key),
-                                  }));
-                                field.current?.focus({ preventScroll: true });
-                              }}
-                            >
-                              Delete
-                            </button>
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    {(one.what || one.state === "done" || one.state === "notdone") && (
-                      <div className="theirs" data-state={one.state}>
-                        <By />
-                        <p className="theirs-state">
-                          {one.state === "done" && <Icon name="done" />}
-                          {STATE_WORDS[one.state]}
-                        </p>
-                        {one.what && <p dir="auto">{one.what}</p>}
-                        {one.why && <p dir="auto">{one.why}</p>}
-                        <See at={one.at} see={props.see} />
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <Talk
+            {...{ said, detail, url, asks, onDrop }}
+            bar={back ? undefined : bar}
+            see={props.see}
+          />
           {draft && bar && (changes.length > 0 || rows.length > 0) && (
             <section className="side-changes" aria-label="Changes you made">
               <h3>Changes you made, not sent yet</h3>
@@ -299,15 +201,16 @@ export function Panel(
               </ul>
             </section>
           )}
-          {says === undefined && director}
+          {!back && <AtIt detail={detail} open={props.open} reads={reads} />}
         </div>
       </section>
       <div className="side-foot">
         {props.trouble && (
-          <p className="box-trouble" role={props.alert ? "alert" : "status"}>
+          <p className="box-trouble" role="alert">
             {props.trouble}
           </p>
         )}
+        <Arrives of={props.arrived} />
         {bar && !back && (
           <>
             {suggestions && (
@@ -364,9 +267,15 @@ export function Panel(
         )}
         {back && <p className="box-quiet">Nothing changes here.</p>}
         <Keys keys={keys} />
+        {/* One line that is always there, so that nothing moves as he begins to write. */}
         {bar && !back && (
-          <p id="side-hint" className="side-hint" data-shown={props.writing ? "" : undefined}>
-            Enter keeps it here, so you can write another one first.
+          <p className="side-hint" data-open={!props.writing && open > 0 ? "" : undefined}>
+            <span id="side-hint">Enter keeps it for later, Send sends all</span>
+            {!props.writing && open > 0 && (
+              <span className="side-open">
+                {open === 1 ? "1 message is still open" : `${open} messages are still open`}
+              </span>
+            )}
           </p>
         )}
       </div>
@@ -375,28 +284,3 @@ export function Panel(
   // It stands beside the page, outside of it; where there is no document it is read in place.
   return typeof document === "undefined" ? panel : createPortal(panel, document.body);
 }
-
-/** Whose words these are: nothing tells of an answer who else made it, so the Director speaks. */
-function By({ says }: { says?: string }) {
-  const { id, name } = memberOf(undefined);
-  const Name = says ? "h3" : "p";
-  return (
-    <Name className="side-by">
-      <Figure who={id} />
-      {says ? `The ${name} ${says}` : name}
-    </Name>
-  );
-}
-
-function See(props: { at: CameAt | undefined; see: ((at: CameAt) => void) | undefined }) {
-  const { at, see } = props;
-  if (!at || !see) return null;
-  return (
-    <button type="button" className="bare see-it" onClick={() => see(at)}>
-      {at.time === undefined ? "See it" : `See it at ${clock(at.time)}`}
-    </button>
-  );
-}
-
-const time = (at: string) =>
-  new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

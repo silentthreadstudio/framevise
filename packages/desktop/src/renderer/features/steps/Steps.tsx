@@ -10,7 +10,7 @@ import {
   useConnection,
   useResource,
 } from "../../shared/engine/index.ts";
-import type { Draft, Update } from "../../shared/review/draft.ts";
+import { type Draft, says, type Update } from "../../shared/review/draft.ts";
 import { type Source, SubmittedFile, useText } from "../../shared/review/Files.tsx";
 import { useLoads } from "../../shared/review/loads.ts";
 import { firstTable, Markdown } from "../../shared/review/Markdown.tsx";
@@ -154,11 +154,8 @@ export function StepView(props: StepViewProps) {
   const pen: Pen = back
     ? { ...held.pen, write: undefined, marks: [], numbers: new Map(), open: undefined }
     : held.pen;
-  const answered = props.detail.gates.some(
-    ({ gate }) => gate.gate_id === gateId && gate.status === "decided",
-  );
-  // An open panel holds him; once he has answered here, only words that are still in it do.
-  const writing = bar?.open === true && (!answered || Boolean(draft.writing?.text.trim()));
+  // Only words that are still in the field hold him: the talk is there on every page.
+  const writing = bar?.open === true && draft.writing !== undefined && says(draft.writing);
   useOnward({ gateId, step, detail: props.detail, writing, onOpen });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
@@ -277,7 +274,7 @@ export function StepView(props: StepViewProps) {
           bar={bar}
           {...{ detail, online }}
           selected={{ name: "all of it" }}
-          asks="Write a comment"
+          asks="Ask, or say what to change"
           actions={[]}
           back={goOn}
           onOpen={onOpen}

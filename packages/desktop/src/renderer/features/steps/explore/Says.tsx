@@ -55,7 +55,7 @@ export function Says({ thing: { title, mark }, comments, onSay, onComment }: Say
           aria-label={
             comments > 0 ? `${count} on ${title}. Write one` : `Write a comment on ${title}`
           }
-          title={comments > 0 ? count : "Write a comment"}
+          title={comments > 0 ? count : "Ask, or say what to change"}
           onClick={onComment}
         >
           <Icon name="comment" />

@@ -1,6 +1,6 @@
 /* Video or Frames, and the frames of a clip through the depth of the stage. */
 
-fieldset.ways {
+fieldset.stage-ways {
   display: flex;
   gap: 2px;
   min-width: 0;
@@ -12,7 +12,7 @@ fieldset.ways {
   pointer-events: auto;
 }
 
-.ways button.bare {
+.stage-ways button.bare {
   min-height: 34px;
   padding: 0 16px;
   border-radius: var(--radius-small);
@@ -24,20 +24,44 @@ fieldset.ways {
     color 0.16s ease-out;
 }
 
-.ways button.bare:hover {
+.stage-ways button.bare:hover {
   color: var(--on-dock);
 }
 
-.ways button.bare[aria-pressed="true"] {
+.stage-ways button.bare[aria-pressed="true"] {
   background: var(--play-top);
   color: var(--deck);
 }
 
-.page-see > .ways {
+/* What he sees, at the left, and which round of it, at the right. */
+.see-over {
   position: absolute;
   z-index: 3;
   top: 24px;
+  right: var(--side);
   left: var(--side);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.see-over > * {
+  pointer-events: auto;
+}
+
+/* A wide picture stands under them, an upright one between them. */
+.page-see:has(> .see-over) .see-card:not([data-tall]) {
+  --room: calc(100cqh - 94px);
+  top: 78px;
+}
+
+@container (max-width: 780px) {
+  .page-see:has(> .see-over > .rounds) .see-card[data-tall] {
+    --room: calc(100cqh - 94px);
+    top: 78px;
+  }
 }
 
 .fan {
@@ -150,7 +174,7 @@ fieldset.ways {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ways button.bare,
+  .stage-ways button.bare,
   .page-see .see-one {
     transition: none;
   }

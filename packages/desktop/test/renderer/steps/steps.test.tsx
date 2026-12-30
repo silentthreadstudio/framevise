@@ -95,7 +95,7 @@ describe("a step on screen", () => {
     expect(read(html)).toContain("Only crumbs are left Suggested");
     expect(read(html)).toContain("Yes, go on");
     // Closed, the box has no field: one press opens the panel with it.
-    expect(read(html)).toContain("Write a comment");
+    expect(read(html)).toContain("Ask, or say what to change");
     expect(html.match(/<textarea|<input/g)).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe("a step on screen", () => {
     expect(wait).toContain("A video about why good bread takes thirty hours.</h1>");
     expect(read(wait)).toContain("The Director is reading it. One to three minutes.");
     expect(read(wait)).toContain("The Director works on your idea");
-    expect(read(wait)).toContain("Write a comment");
+    expect(read(wait)).toContain("Ask, or say what to change");
     const drawn = page("begun-drawn.intent");
     expect(drawn.match(/aria-current|media\/begun-drawn\/tried/g)?.length).toBeGreaterThan(2);
     // The one that came first stays first.
@@ -142,7 +142,7 @@ describe("a step on screen", () => {
     expect(back).toContain("You look back at Intent");
     expect(back).toContain("You chose The dough Your pick");
     // The panel of the step stands beside, with his words and where they were.
-    expect(back).toContain("Your comments on Intent");
+    expect(back).toContain("You and the team, Intent");
     expect(back).toContain("on all of it The dough. But let the baker have the last word.");
     expect(back).toContain("Nothing changes here.");
     expect(back).toContain("Back to Film Plan");
@@ -233,7 +233,7 @@ describe("a step on screen", () => {
     const html = read(page("ways.plan"));
     expect(html).toContain("Film Plan is not here yet");
     // Another step waits, so the bar leads there and takes no yes here.
-    expect(html).toContain("Write a comment Go to Explore");
+    expect(html).toContain("Ask, or say what to change Go to Explore");
   });
 
   test("no word of the trade is on any of them", () => {
@@ -271,7 +271,7 @@ describe("the rules", () => {
     const ways = { ...three, answers: three.answers?.map((one) => ({ ...one, file: "a.svg" })) };
     expect(yesWords("intent", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     // The film ends with a yes, and words from before go along with it.
-    expect(yesWords("cut", { say: "", file: "film.mp4" }, draft())).toBe("Yes, it is done");
+    expect(yesWords("cut", { say: "", file: "film.mp4" }, draft())).toBe("The film is done");
     expect(yesWords("looks", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     const changed = { ...whole("Tall"), was: "Wide" };
     expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
@@ -503,9 +503,9 @@ describe("what is watched", () => {
     );
     const html = page("plan.looks", watched("looks", { say: "Two.", answers: told }));
     expect(read(html)).toContain("Look A of two Suggested At once Dark, and then light.");
-    expect(read(html)).toContain("Yes, A");
+    expect(read(html)).toContain("This look, A");
     // Mixing is one of the panel's actions; the closed box has the comment and the yes.
-    expect(read(html)).toContain("Write a comment Yes, A");
+    expect(read(html)).toContain("Ask, or say what to change This look, A");
     expect(html).toContain('aria-label="Play both videos"');
     expect(html).toContain('aria-label="B, Like a sunrise.');
     expect(html).not.toContain("mix-colours");
@@ -574,7 +574,7 @@ describe("what is watched", () => {
     expect(html).toContain("Round 1 Round 2 Both");
     // What came of it is said on the box, and each one is in the panel.
     expect(html).toContain("1 comment is done, 1 not See it");
-    expect(html).toContain("Yes, it is done");
+    expect(html).toContain("The film is done");
     expect(html).not.toMatch(trade);
     expect(read(page("plan.cut", watched("cut", sheet)))).not.toContain("Round 1");
   });
@@ -588,7 +588,7 @@ describe("what is watched", () => {
     };
     const html = making({ making: { seconds: 26, of: 42 } });
     expect(html).toContain("Your film is being made 26 of 42 seconds ready Go to another film");
-    expect(making({})).toContain("Write a comment");
+    expect(making({})).toContain("Ask, or say what to change");
     expect(making({ making: { seconds: 26, of: 42, left: 890 } })).toContain(
       "ready About 15 minutes left",
     );
@@ -622,7 +622,7 @@ describe("what is watched", () => {
     expect(html).toContain('title="~/Movies/bread/finished/Bread.mp4"');
     expect(read(html)).toContain("Small copy for the phone 8 MB, easy to send Show in Finder");
     expect(read(html)).toContain("You said yes in the app");
-    expect(read(html)).toContain("Write a comment");
+    expect(read(html)).toContain("Ask, or say what to change");
     expect(html).not.toContain("key-yes");
   });
 });

@@ -382,7 +382,7 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
             ...(large ? { src: large.src } : { icon: "picture" as const }),
           }}
           actions={[]}
-          asks="Write a comment"
+          asks="Ask, or say what to change"
           onOpen={props.onOpen}
         />
       </div>

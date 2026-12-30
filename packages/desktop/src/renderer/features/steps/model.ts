@@ -15,11 +15,12 @@ import {
   isWhole,
   type Mark,
   orderChanges,
+  says,
   stampOf,
 } from "../../shared/review/draft.ts";
 import { safeAddress } from "../../shared/review/Markdown.tsx";
 import { count } from "../../shared/review/model.ts";
-import { clock, moment } from "../../shared/words.ts";
+import { moment, second } from "../../shared/words.ts";
 import { mixWords } from "./mix.ts";
 
 /** The step of a new film that a gate id names; none for a film of the older steps. */
@@ -123,7 +124,7 @@ export function standing(detail: RoomFilmResponse, gateId: string): Standing | u
 export const waiting = ({ marks = [], writing, order }: Draft) =>
   marks.filter(({ key }) => key !== writing?.key).length +
   orderChanges({ order }).length +
-  (writing?.text.trim() ? 1 : 0);
+  (writing && says(writing) ? 1 : 0);
 
 const written = ({ marks = [], writing }: Draft) =>
   [...marks.filter(({ was }) => was === undefined), ...(writing ? [writing] : [])].filter((mark) =>
@@ -195,7 +196,7 @@ export const wrote = (draft: Draft) => along(draft).notes > 0;
 
 /** The words on the yes: which one, and what goes with it. */
 export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
-  if (step === "cut") return "Yes, it is done";
+  if (step === "cut") return "The film is done";
   const { notes, words } = along(draft);
   // What he mixed is said, also where notes go along.
   const mixed = step === "looks" && mixWords(sheet.answers ?? [], draft.pick, draft.mix);
@@ -233,7 +234,7 @@ export function backTo(
 
 /** What a note is on, for the bar: its thing, its second, or both. */
 export const nameOf = (title: string | undefined, time: number | undefined) =>
-  [title, time === undefined ? undefined : clock(time)].filter(Boolean).join(", ") || undefined;
+  [title, time === undefined ? undefined : second(time)].filter(Boolean).join(", ") || undefined;
 
 /** The next wider thing: a second's clip, and after that all of the step. */
 export function wider({ at, time, region }: About, sheet: Sheet): About {

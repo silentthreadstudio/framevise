@@ -150,8 +150,9 @@ button.box-see {
   gap: 8px;
 }
 
+/* The yes stands beside Send, and Send at the hand that writes. */
 .keys[data-two] {
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
 }
 
 button.key {
@@ -264,35 +265,6 @@ button.side-close:hover {
   min-height: 100%;
 }
 
-.side-round,
-.side-round ul {
-  display: grid;
-  gap: 14px;
-}
-
-.side-round li {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.side-round h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-2);
-  font-size: var(--type-label);
-  font-weight: var(--weight-plain);
-}
-
-.side-round h3::before,
-.side-round h3::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--lit);
-}
-
 .side-empty {
   color: var(--text-2);
 }
@@ -318,9 +290,7 @@ button.side-close:hover {
 }
 
 .mine-text,
-.theirs p,
-.side-own p,
-.side-director p {
+.talk :is(p, b) {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -352,8 +322,9 @@ li[data-state="went"] .mine-state {
   color: var(--text-2);
 }
 
-li[data-state="answered"] .mine-state {
-  display: none;
+/* It has its answer below: nothing of it calls for him any more. */
+li:is([data-state="answered"], [data-state="done"], [data-state="notdone"]) .mine-state {
+  color: var(--text-2);
 }
 
 .mine-keys {
@@ -372,72 +343,14 @@ li[data-state="answered"] .mine-state {
   font-weight: var(--weight-strong);
 }
 
-.theirs {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.side .side-by {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: var(--weight-strong);
-}
-
-.side .side-by::before,
-.side .side-by::after {
-  content: none;
-}
-
-.side-by .crew {
-  width: 26px;
-}
-
-.theirs-state {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--state-team);
-  font-weight: var(--weight-strong);
-}
-
-.theirs[data-state="done"] .theirs-state {
-  color: var(--state-done);
-}
-
-.theirs[data-state="notdone"] .theirs-state {
-  color: var(--text-2);
-}
-
-button.see-it {
-  min-height: 44px;
-  margin-top: 4px;
-  padding: 0 16px;
-  border-radius: var(--radius-key);
-  background: var(--lit);
-  color: var(--text);
-  font-weight: var(--weight-strong);
-}
-
-.side-round h4,
-.side-changes h3,
-.side-director h3 {
+.side-changes h3 {
   color: var(--state-note);
   font-size: var(--type-body);
   font-weight: var(--weight-strong);
 }
 
-.side-director h3 {
-  color: var(--state-yours);
-}
-
-.side-director,
 .side-changes,
-.side-changes ul,
-.side-own,
-.side-asked {
+.side-changes ul {
   display: grid;
   gap: 8px;
 }
@@ -468,6 +381,364 @@ button.see-it {
 
 .side-answers button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--state-note);
+}
+
+/* The talk */
+
+ol.talk {
+  display: grid;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk > li {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* What comes while he looks grows in from below; nothing beside it moves. */
+.talk > li[data-comes] {
+  animation: said 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+@keyframes said {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+p.talk-by {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+
+.talk-by b {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.talk-by span {
+  font-size: var(--type-label);
+}
+
+.talk-by .crew {
+  width: 26px;
+}
+
+.talk :is(.talk-quiet, .talk-weak) {
+  color: var(--text-2);
+}
+
+.talk-weak b {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+/* The one question of a round: what he is asked stands out of all that is said. */
+.talk-ask {
+  color: var(--text);
+  font-size: var(--type-lead);
+  font-weight: var(--weight-strong);
+  line-height: 1.35;
+}
+
+.talk-shown[data-last] .talk-ask {
+  font-size: var(--type-heading);
+}
+
+.talk-shown:not([data-last]) .talk-ask {
+  color: var(--text-2);
+}
+
+.talk-came {
+  display: grid;
+  gap: 10px;
+}
+
+.talk-result {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+p.talk-result {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--state-team);
+  font-weight: var(--weight-strong);
+}
+
+p.talk-result[data-state="waits"] {
+  color: var(--text-2);
+}
+
+p.talk-result[data-state="now"] .state-dot {
+  animation: at-it 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes at-it {
+  to {
+    opacity: 0.35;
+  }
+}
+
+.talk-result b {
+  font-weight: var(--weight-strong);
+}
+
+.talk-result b .icon {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+/* What the page said of the film beside it is in the talk. */
+html[data-side] .page[data-wide] .about {
+  display: none;
+}
+
+.talk-result[data-state="done"] b {
+  color: var(--state-done);
+}
+
+.talk-tells {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+button.see-it {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px 0 12px;
+  border-radius: var(--radius-key);
+  background: var(--lit);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+button.see-it:hover {
+  filter: brightness(1.15);
+}
+
+/* Ideas: they move, and one press takes one */
+
+.side ul.ideas {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.ideas > li {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ideas > li[data-left]:not(:hover, :focus-within) .idea-picture {
+  opacity: 0.4;
+}
+
+.ideas > li[data-left] b {
+  color: var(--text-2);
+}
+
+.ideas > li[data-left] button.idea-use {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.idea-picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  aspect-ratio: var(--ratio);
+  border-radius: var(--radius-card);
+  background: var(--well);
+  transition: opacity 0.2s ease-out;
+}
+
+.ideas > li[data-taken] .idea-picture {
+  box-shadow: 0 0 0 3px var(--owner);
+}
+
+.idea-picture > :is(video, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.idea-sound {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-key);
+  background: var(--dock);
+}
+
+.idea-sound .icon.icon {
+  width: 16px;
+  height: 16px;
+}
+
+.idea-picture:hover .idea-sound {
+  background: var(--lit);
+}
+
+.idea-words {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.idea-words b {
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+}
+
+.idea-would {
+  color: var(--state-team);
+  font-size: var(--type-label);
+  line-height: 1.3;
+}
+
+.idea-keys {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.idea-keys button {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: var(--radius-key);
+  font-weight: var(--weight-strong);
+  text-align: center;
+}
+
+button.idea-use {
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+button.idea-use:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button.idea-but {
+  color: var(--text-2);
+}
+
+button.idea-but:hover {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.idea-yours {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  color: var(--state-note);
+  font-weight: var(--weight-strong);
+}
+
+/* Beside each other they lie in one line of pictures, words and keys. */
+.ideas:not([data-wide]) > li {
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+}
+
+.ideas:not([data-wide]) .idea-words {
+  display: contents;
+}
+
+/* None of the three has one: no room is kept for it. */
+.idea-would:empty {
+  margin-bottom: -8px;
+}
+
+/* A wide picture has its words at its side. */
+.side ul.ideas[data-wide] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.ideas[data-wide] > li {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+/* Who is at it now, at the foot of the talk */
+
+.side ul.at-it {
+  display: grid;
+  gap: 10px;
+}
+
+.at-it li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--state-team);
+}
+
+.at-it .crew {
+  flex: none;
+  width: 34px;
+}
+
+.at-it b {
+  font-weight: var(--weight-strong);
+}
+
+.at-it li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-waits {
+  color: var(--text-2);
+}
+
+.box-arrived {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 6px 4px 14px;
+  border-radius: var(--radius-key);
+  background: var(--tint-team);
+  color: var(--state-team);
+}
+
+.box-arrived strong {
+  font-weight: var(--weight-strong);
+}
+
+.box-arrived button.box-see {
+  background: var(--play-top);
+  color: var(--deck);
 }
 
 .side-foot {
@@ -523,18 +794,19 @@ button.see-it {
   color: var(--text-2);
 }
 
-/* Said to all who read the screen; shown once there are words to send. */
-.side-hint:not([data-shown]) {
+/* One line of a fixed height: how it works, and how much of his is still open. */
+.side-hint {
+  min-height: 21px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.side-hint[data-open] > #side-hint {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-
-.side-hint {
-  color: var(--text-2);
-  font-size: var(--type-label);
 }
 
 .side-foot .understood {
@@ -575,6 +847,11 @@ button.see-it {
   min-width: 0;
   color: var(--state-note);
   white-space: nowrap;
+}
+
+/* The second is written while it runs: its room is kept from the start. */
+.over-place[data-live] {
+  min-width: 78px;
 }
 
 .over-place b {
@@ -821,7 +1098,7 @@ html[data-side]
 }
 
 /* The way to the words about the film has its own place: the film does not lie under it. */
-.step[data-film] .page[data-wide]:has(> .page-words > .about) .page-see {
+html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .about) .page-see {
   right: calc(var(--side) + 84px);
   left: calc(var(--side) + 84px);
   padding-inline: 0;
@@ -836,6 +1113,13 @@ html[data-side]
     grid-column: 1;
     grid-row: auto;
     width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talk > li[data-comes],
+  .talk-result .state-dot {
+    animation: none;
   }
 }
 

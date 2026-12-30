@@ -11,6 +11,25 @@ import type { BarState } from "../use-pen.ts";
 import { Keys } from "./Keys.tsx";
 import type { Main } from "./StepBar.tsx";
 
+export interface Arrived {
+  words: string;
+  see(): void;
+}
+
+/** Something new is here, and nothing moved under his hands: he brings it. */
+export function Arrives({ of }: { of: Arrived | undefined }) {
+  if (!of) return null;
+  return (
+    <p className="box-arrived" role="status">
+      <Icon name="film" />
+      <strong>{of.words}</strong>
+      <button type="button" className="bare box-see" onClick={of.see}>
+        See it
+      </button>
+    </p>
+  );
+}
+
 export function Box(props: {
   bar: BarState | undefined;
   detail: RoomFilmResponse;
@@ -20,8 +39,9 @@ export function Box(props: {
   /** What came of his comments, not yet looked at. */
   news: string | undefined;
   sent: { state: State; words: string } | undefined;
+  /** A new round that waits until he looks. */
+  arrived: Arrived | undefined;
   trouble: string | undefined;
-  alert: boolean;
   /** He looks back: nothing to write. */
   back: boolean;
   /** How many comments are only here. */
@@ -34,12 +54,13 @@ export function Box(props: {
 }) {
   const { bar, detail, step, keys, opener, news, sent, trouble, back, unsent, written } = props;
   return (
-    <section className="box" aria-label="Your comments and your answer">
+    <section className="box" aria-label="You and the team">
       {trouble && (
-        <p className="box-trouble" role={props.alert ? "alert" : "status"}>
+        <p className="box-trouble" role="alert">
           {trouble}
         </p>
       )}
+      <Arrives of={props.arrived} />
       {teamHas(detail, step) && !back && (
         <div className="box-crew">
           <CrewLines detail={detail} />
@@ -86,13 +107,13 @@ export function Box(props: {
           onClick={bar.start}
         >
           <Icon name="pencil" />
-          <span dir="auto">{written || "Write a comment"}</span>
+          <span dir="auto">{written || "Ask, or say what to change"}</span>
         </button>
       )}
       {back && props.held > 0 && (
         <button type="button" ref={opener} className="bare box-write" onClick={props.look}>
           <Icon name="pencil" />
-          <span>See your comments</span>
+          <span>What you and the team said</span>
         </button>
       )}
       {back && <p className="box-quiet">Nothing changes here.</p>}

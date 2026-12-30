@@ -212,30 +212,6 @@
 }
 
 /* Which round he sees */
-.rounds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 0 20px;
-  padding: 4px;
-  border: 0;
-  border-radius: var(--radius-key);
-  background: var(--key);
-}
-
-.page .rounds button {
-  min-height: 40px;
-  padding: 0 12px;
-  white-space: nowrap;
-  border-radius: var(--radius-thumb);
-  font-weight: var(--weight-strong);
-}
-
-.page .rounds button[aria-pressed="true"] {
-  background: var(--play-top);
-  color: var(--deck);
-}
-
 /* The versions of the big moment, and what he asked for: each a soft line to press. */
 .page :is(.versions-list, .asked-for ul) {
   display: grid;

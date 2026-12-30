@@ -56,7 +56,7 @@ export function Over(props: {
 
   return (
     <div ref={row} className="over">
-      <p className="over-place" title={live ? undefined : said}>
+      <p className="over-place" data-live={live ? "" : undefined} title={live ? undefined : said}>
         {thumb}
         <b dir="auto">
           {said}

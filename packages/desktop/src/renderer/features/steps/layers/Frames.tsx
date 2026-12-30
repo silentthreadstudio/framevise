@@ -303,7 +303,7 @@ export function useStill(): boolean {
 /** Video or Frames, at the top left of what is seen. */
 export function Ways(props: { way: Way; onWay(way: Way): void; disabled?: boolean }) {
   return (
-    <fieldset className="ways">
+    <fieldset className="stage-ways">
       <legend className="sr-only">What you see</legend>
       {(["video", "frames"] as const).map((one) => (
         <button

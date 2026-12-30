@@ -430,7 +430,8 @@ export function Plan(
       )
     : tile;
   const selected = { name: about_ ? about_.now.title : "all of it" };
-  const asksFor = draft.writing?.fresh !== undefined ? "What do we see?" : "Write a comment";
+  const asksFor =
+    draft.writing?.fresh !== undefined ? "What do we see?" : "Ask, or say what to change";
 
   /** Words that are one of these actions; the same ones as the menu's, on the same parts. */
   const read = (text: string): Doing | undefined => {

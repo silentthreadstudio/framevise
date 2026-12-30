@@ -12,8 +12,10 @@ import {
   momentChanges,
   type NoteAt,
   type RoomFilmResponse,
+  type RoomMessageNote,
   type RoomNoteRequest,
   type SheetMoment,
+  type SoundLane,
 } from "@framevise/spec";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setAside } from "./model.ts";
@@ -48,6 +50,10 @@ export interface Mark {
   on?: string | undefined;
   /** Seconds of the clip. */
   time?: number | undefined;
+  /** From one second to another, in place of one. */
+  range?: readonly [number, number] | undefined;
+  /** Of a range: the part of the sound that he marked. */
+  part?: SoundLane | undefined;
   /** In the picture's own pixels. */
   region?: Box | undefined;
   text: string;
@@ -63,7 +69,7 @@ const SEE_MAX = 300;
 export type About = Omit<Mark, "key" | "text" | "was">;
 
 /** On nothing in particular: words about the whole of it. */
-export const isWhole = ({ at, time, region, fresh }: About) =>
+export const isWhole = ({ at, time, range, region, fresh }: About) =>
   fresh === undefined &&
   !at.answer &&
   !at.row &&
@@ -72,8 +78,15 @@ export const isWhole = ({ at, time, region, fresh }: About) =>
   !at.ask &&
   !at.file &&
   !at.find &&
+  !at.idea &&
+  !at.take &&
   time === undefined &&
+  !range &&
   !region;
+
+/** There is something to send: words, or a version that he takes without any. */
+export const says = ({ text, at }: Pick<Mark, "text" | "at">) =>
+  text.trim() !== "" || at.use === true;
 
 /** His words as they go out: a question that he answers has no place of its own, so they name it. */
 export const spoken = (mark: Pick<Mark, "text"> & About): string =>
@@ -231,7 +244,7 @@ export function putBack(draft: Draft, key: string, time?: number): Draft {
 /** Puts a mark as it is now in place of itself. No words take it away. */
 export function writeMark(draft: Draft, mark: Mark): Draft {
   const marks = draft.marks ?? [];
-  if (!mark.text) return { ...draft, marks: marks.filter(({ key }) => key !== mark.key) };
+  if (!says(mark)) return { ...draft, marks: marks.filter(({ key }) => key !== mark.key) };
   const known = marks.some(({ key }) => key === mark.key);
   return {
     ...draft,
@@ -259,7 +272,7 @@ export function addNote({ writing, ...draft }: Draft): Draft {
  */
 export function begin(draft: Draft, about: About, adds: boolean): Draft {
   const { writing } = draft;
-  const done = adds && writing?.text.trim() && !isWhole(writing);
+  const done = adds && writing && says(writing) && !isWhole(writing);
   const fresh = freshIn(draft, about.fresh);
   const { key, text } = (!done && writing) || {
     key: `mark-${crypto.randomUUID()}`,
@@ -277,17 +290,32 @@ export function bringBack(draft: Draft, key: string): Draft {
   return writeMark({ ...draft, earlier }, { key, at: { step }, text: named(word) });
 }
 
+const placeOf = ({ at, time, range, part, region }: About, round: number | undefined) => ({
+  ...(range
+    ? { range: [...range] as [number, number], ...(part ? { part } : {}) }
+    : time === undefined
+      ? {}
+      : { time }),
+  ...(region ? { region } : {}),
+  at: round === undefined ? at : { ...at, round },
+});
+
 /** What a mark is sent as, about the round he saw. */
-export function markRequest(film: string, mark: Mark, round: number | undefined): RoomNoteRequest {
-  const { at, time, region } = mark;
-  return {
-    film,
-    text: spoken(mark),
-    ...(time === undefined ? {} : { time }),
-    ...(region ? { region } : {}),
-    at: round === undefined ? at : { ...at, round },
-  };
-}
+export const markRequest = (
+  film: string,
+  mark: Mark,
+  round: number | undefined,
+): RoomNoteRequest => ({ film, text: spoken(mark), ...placeOf(mark, round) });
+
+/** The same as one of the notes of a message, which may be without words where he takes a version. */
+export const messageNote = (mark: Mark, round: number | undefined): RoomMessageNote => ({
+  ...(mark.text.trim() ? { text: spoken(mark) } : {}),
+  ...placeOf(mark, round),
+});
+
+/** What he changed in the film plan, as words to the team. */
+export const changesSaid = (draft: Pick<Draft, "order">): string[] =>
+  orderChanges(draft).map(sentence);
 
 export function noteRequest(film: string, draft: DraftNote): RoomNoteRequest {
   const { moment, format, time, region, text } = draft;

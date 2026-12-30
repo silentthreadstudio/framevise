@@ -14,8 +14,10 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { type Draft, says } from "../../../shared/review/draft.ts";
 import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
 import { lacksPick, onYes, waiting, yesWords } from "../model.ts";
+import { openOf, type Said, talkOf } from "../talk.ts";
 import type { BarState } from "../use-pen.ts";
 import { Box } from "./Box.tsx";
 import type { Action } from "./Menu.tsx";
@@ -87,6 +89,9 @@ export interface StepBarProps {
   onOpen(gateId: string): void;
 }
 
+/** His pick alone: what goes along with it is said after it. */
+const bare = ({ writing: _, order: __, ...draft }: Draft): Draft => ({ ...draft, marks: [] });
+
 /** What came of a round, once he has seen it, is not said again. */
 const SEEN = "fv-seen:";
 
@@ -125,6 +130,7 @@ export function StepBar(props: StepBarProps) {
   return (
     <Both
       {...{ ...props, step, open, rounds, room }}
+      said={talkOf({ detail, step, rounds })}
       // One that is there by itself takes the keyboard from nothing.
       quiet={Boolean(back) && readBack === undefined}
       readBack={note}
@@ -138,18 +144,19 @@ function Both(
     step: StepId;
     open: boolean;
     rounds: ReturnType<typeof threadOf>;
+    said: readonly Said[];
     numbers: ReadonlyMap<string, number>;
     room: NonNullable<React.ContextType<typeof RoomContext>>;
     quiet: boolean;
     readBack(open: boolean): void;
   },
 ) {
-  const { bar, back, detail, online, read, onOpen, step, open, rounds, room } = props;
+  const { bar, back, detail, online, read, onOpen, step, open, rounds, room, said } = props;
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const draft = bar?.draft;
   const text = draft?.writing?.text ?? "";
-  const writing = text.trim() !== "";
+  const writing = draft?.writing !== undefined && says(draft.writing);
   const turn = bar?.at.turn;
   const off = !online || Boolean(bar?.sending);
 
@@ -253,6 +260,8 @@ function Both(
       (writing ? 1 : 0)
     : 0;
   const note = comments === 1 ? "my note" : "my notes";
+  /** His messages that nobody has answered, or whose change has not come. */
+  const waits = openOf(said);
 
   const keys: Main[] = [];
   if (back) {
@@ -270,47 +279,41 @@ function Both(
       onPress: () => onOpen(bar.at.gateId),
       tone: "go",
     });
-  } else if (bar && owed > 0 && turn === "team") {
-    keys.push({
-      label: bar.sending ? "Sending" : "Send to the team",
-      onPress: bar.tell,
-      tone: "go",
-      disabled: off,
-      className: "key-send",
-    });
-  } else if (bar && owed > 0) {
-    if (props.onward) keys.push(props.onward);
-    else if (turn === "answer" && shown) {
+  } else {
+    // While something of his is open or not sent the yes is there, and calls for nothing.
+    const calm = owed > 0 || waits > 0;
+    if (props.onward) keys.push({ ...props.onward, tone: calm ? "plain" : props.onward.tone });
+    else if (bar && turn === "answer" && shown && taken) {
       const changes = owed - comments;
-      const along = comments > 0 ? note : `${changes} ${changes === 1 ? "change" : "changes"}`;
+      const along =
+        step === "cut" || owed === 0
+          ? ""
+          : `, with ${comments > 0 ? note : `${changes} ${changes === 1 ? "change" : "changes"}`}`;
+      const yes = props.yes ?? yesWords(step, shown.sheet, bare(taken));
+      const unsent = step === "cut" && owed > 0;
       keys.push({
-        label: bar.sending ? "Sending" : (lacks ?? `${props.yes ?? "Yes"}, with ${along}`),
+        label: lacks ?? `${yes}${along}`,
         onPress: () => bar.answer("approve", props.pick),
-        tone: "go",
-        disabled: off || lacks !== undefined,
-        title: lacks ? undefined : onYes(step, shown.sheet),
+        tone: calm ? "plain" : "go",
+        disabled: off || lacks !== undefined || unsent,
+        title: unsent
+          ? "Send or delete your comments first"
+          : lacks
+            ? undefined
+            : onYes(step, shown.sheet),
         className: "key-yes",
       });
     }
-    keys.push({
-      label: "Another round",
-      onPress: () => bar.answer("changes"),
-      tone: "plain",
-      disabled: off,
-      title: "Send this and see it again before you say yes",
-      className: "key-again",
-    });
-  } else if (props.onward) {
-    keys.push(props.onward);
-  } else if (bar && turn === "answer" && shown && taken) {
-    keys.push({
-      label: bar.sending ? "Sending" : (lacks ?? props.yes ?? yesWords(step, shown.sheet, taken)),
-      onPress: () => bar.answer("approve", props.pick),
-      tone: "go",
-      disabled: off || lacks !== undefined,
-      title: lacks ? undefined : onYes(step, shown.sheet),
-      className: "key-yes",
-    });
+    if (bar) {
+      keys.push({
+        label: bar.sending ? "Sending" : "Send",
+        onPress: bar.tell,
+        tone: owed > 0 ? "go" : "plain",
+        disabled: off || owed === 0,
+        title: "Your team reads it now. It approves nothing.",
+        className: "key-send",
+      });
+    }
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -333,19 +336,26 @@ function Both(
     bar.add();
   };
 
-  const trouble = bar?.error
-    ? bar.error
-    : bar?.held
-      ? `${STEP_NAMES[bar.held]} is ready. No hurry, finish your comment.`
-      : undefined;
+  /** What became ready under his hands: it says so, and comes when he wants it. */
+  const fresh = bar?.held && {
+    words:
+      bar.held.step !== step
+        ? `${STEP_NAMES[bar.held.step]} is ready. No hurry.`
+        : bar.held.round > 1
+          ? `Round ${bar.held.round} is here.`
+          : `${STEP_NAMES[step]} is here.`,
+    see: bar.see,
+  };
 
   return (
     <>
       {open ? (
         <Panel
-          {...{ ...props, rounds, keys, close, field, onKeyDown, trouble, room, writing }}
+          {...{ ...props, keys, close, field, onKeyDown, room, writing }}
+          arrived={fresh}
+          open={waits}
+          trouble={bar?.error}
           quiet={props.quiet}
-          alert={Boolean(bar?.error)}
           suggestions={
             understood && bar
               ? {
@@ -360,8 +370,10 @@ function Both(
         />
       ) : (
         <Box
-          {...{ bar, detail, step, keys, opener, news, sent, trouble, look }}
-          alert={Boolean(bar?.error)}
+          {...{ bar, detail, step, opener, news, sent, look }}
+          keys={keys.filter(({ className, disabled }) => className !== "key-send" || !disabled)}
+          arrived={fresh}
+          trouble={bar?.error}
           back={Boolean(back)}
           unsent={comments}
           written={text.trim()}

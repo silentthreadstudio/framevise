@@ -122,9 +122,7 @@ export function Watch(props: PageProps) {
   const arrival = useArrival();
   const heading = useHeading(round);
   const title = sheet.title ?? question(step, sheet);
-  const beside = Boolean(
-    tall || several || asked || finished || decision || of.asked || before || back,
-  );
+  const beside = several || finished || Boolean(decision) || Boolean(back);
 
   // The bar: the second he stands on, or the one his words are on.
   const writing = draft.writing;
@@ -229,6 +227,7 @@ export function Watch(props: PageProps) {
           <>
             <div
               className="see-card"
+              data-tall={shape < 0.8 ? "" : undefined}
               {...arrival}
               data-both={film && view === "both" && before ? "" : undefined}
               style={
@@ -253,7 +252,10 @@ export function Watch(props: PageProps) {
               />
             )}
             {clips.moving && (
-              <Ways way={canFrame ? way : "video"} onWay={setWay} disabled={!canFrame} />
+              <div className="see-over">
+                <Ways way={canFrame ? way : "video"} onWay={setWay} disabled={!canFrame} />
+                {before && now && <Rounds {...{ before, now, view, show }} />}
+              </div>
             )}
           </>
         }
@@ -270,7 +272,6 @@ export function Watch(props: PageProps) {
                 <h1 ref={heading} tabIndex={-1} className="see-title" dir="auto">
                   {several ? parted(title)[0] : title}
                 </h1>
-                {before && now && <Rounds {...{ before, now, view, show }} />}
                 {versions}
                 {told}
               </>
@@ -300,7 +301,7 @@ export function Watch(props: PageProps) {
           bar={back ? undefined : bar}
           {...{ detail, selected, actions, back }}
           online={props.online}
-          asks={finished ? "Ask for one more change" : "Write a comment"}
+          asks={finished ? "Ask for one more change" : "Ask, or say what to change"}
           see={({ answer, time }) => {
             if (answer !== undefined) see(answer);
             if (time === undefined) return;
@@ -379,7 +380,7 @@ function Rounds(props: { before: Item; now: Item; view: View; show(view: View): 
     ["both", "Both"],
   ] as const;
   return (
-    <fieldset className="rounds">
+    <fieldset className="stage-ways rounds">
       <legend className="sr-only">Round</legend>
       {ways.map(([one, title]) => (
         <button

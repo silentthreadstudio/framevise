@@ -442,7 +442,7 @@ export function Explore(props: ExploreProps) {
             onWider: writing?.at.find || writing?.at.answer ? () => widen(update, step) : undefined,
           }}
           actions={[]}
-          asks={reply && !thing ? "Write your answer" : "Write a comment"}
+          asks={reply && !thing ? "Write your answer" : "Ask, or say what to change"}
           {...(way && pending
             ? { pick: way.id, ...(several ? { yes: `Yes, ${letterOf(wayAt)}` } : {}) }
             : {})}

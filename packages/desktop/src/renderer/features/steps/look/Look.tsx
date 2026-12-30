@@ -188,7 +188,11 @@ export function Look(props: PageProps) {
                 onShut={() => setWay("video")}
               />
             )}
-            {shown && isClip(shown) && <Ways way={way} onWay={setWay} disabled={!canFrame} />}
+            {shown && isClip(shown) && (
+              <div className="see-over">
+                <Ways way={way} onWay={setWay} disabled={!canFrame} />
+              </div>
+            )}
           </>
         }
       >
@@ -352,11 +356,9 @@ export function Look(props: PageProps) {
           asks={
             several
               ? `Write a comment, or: take the movement of ${letter === "B" ? "A" : "B"}`
-              : "Write a comment"
+              : "Ask, or say what to change"
           }
-          {...(several && shown
-            ? { pick: shown.key, yes: mixed ? `Yes, ${mixed}` : `Yes, ${letter}` }
-            : {})}
+          {...(several && shown ? { pick: shown.key, yes: `This look, ${mixed ?? letter}` } : {})}
           see={({ answer }) => {
             if (answer !== undefined) choose(answer);
           }}
