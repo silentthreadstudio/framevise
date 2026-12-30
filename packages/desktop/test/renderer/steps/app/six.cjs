@@ -3,21 +3,22 @@
  * Director is this script: it runs the same commands, draws with the same makers and hears each
  * answer from `framevise wait`. The user is the hand in the app.
  */
-const { execFile, execFileSync } = require("node:child_process");
-const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { execFile } = require("node:child_process");
+const { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { dirname, join } = require("node:path");
+const { promisify } = require("node:util");
 const lib = require("../../screening/app/lib.cjs");
 const hand = require("./hand.cjs");
 
 const { ROOT, DESKTOP, BUN } = process.env;
 const WORK = join(ROOT, "work");
 const DIR = join(WORK, "rain");
-const probed = (path, entries, more = []) =>
-  execFileSync(
-    "ffprobe",
-    ["-v", "error", ...more, "-show_entries", entries, "-of", "csv=p=0", path],
-    { encoding: "utf8" },
-  ).trim();
+/** Awaited: this script runs in the app's main process, which draws nothing while it waits. */
+const run = promisify(execFile);
+const probed = async (path, entries, more = []) => {
+  const args = ["-v", "error", ...more, "-show_entries", entries, "-of", "csv=p=0", path];
+  return (await run("ffprobe", args)).stdout.trim();
+};
 
 module.exports = async ({ app, win }) => {
   const { js, until, expect, go, shot, pause } = lib({ app, win });
@@ -229,7 +230,7 @@ module.exports = async ({ app, win }) => {
     );
   }
   mkdirSync(dirname(tone), { recursive: true });
-  execFileSync("ffmpeg", [
+  await run("ffmpeg", [
     ...["-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=3", "-ar", "48000", tone],
   ]);
   await led("plan", "Draws the film plan");
@@ -409,9 +410,17 @@ module.exports = async ({ app, win }) => {
   await press(".side-close");
   await yes();
   same(await heard(), ["Film: yes, in the app."], "the last yes");
+  await until("document.querySelector('.export-go')", "the page of his files");
+  const names = ["One Drop.mp4", "One Drop, to publish.mp4", "One Drop, small.mp4"];
+  const files = names.map((name) => join(DIR, "finished", name));
+  for (let i = 0; !files.every((file) => existsSync(file)); i++) {
+    if (i > 240) throw new Error(`the three files: ${readdirSync(dirname(files[0]))}`);
+    await pause(500);
+  }
+  // The first time both are on, and nothing has to be chosen.
   await until(
-    "document.querySelector('.export-go') && !document.querySelector('.export-line')",
-    "the three files",
+    "document.querySelectorAll('.adds-switch[aria-checked=true]').length === 2 && document.querySelector('.worn-still[data-on]')",
+    "his film with the watermark",
   );
   await pause(300);
   await shot("six-done", ...size);
@@ -436,27 +445,30 @@ module.exports = async ({ app, win }) => {
   }
 
   // The files themselves.
-  const names = ["One Drop.mp4", "One Drop, to publish.mp4", "One Drop, small.mp4"];
-  const [film, publish, small] = names.map((name) => join(DIR, "finished", name));
+  const [film, publish, small] = files;
   const video = ["-select_streams", "v"];
   same(
-    probed(film, "stream=codec_name,width,height", video),
+    await probed(film, "stream=codec_name,width,height", video),
     "h264,1920,1080",
     "the finished film",
   );
   same(
-    probed(publish, "stream=codec_name,width,height", video),
+    await probed(publish, "stream=codec_name,width,height", video),
     "h264,1920,1080",
     "the file to publish",
   );
   same(
-    probed(small, "stream=codec_name,profile,width,height,pix_fmt", video),
+    await probed(small, "stream=codec_name,profile,width,height,pix_fmt", video),
     "h264,Main,1280,720,yuv420p",
     "the file to send",
   );
   for (const file of [film, publish, small]) {
-    const seconds = Number(probed(file, "format=duration"));
+    const seconds = Number(await probed(file, "format=duration"));
     if (Math.abs(seconds - 3) > 0.1) throw new Error(`${file} is ${seconds} s long`);
-    same(probed(file, "stream=codec_type", ["-select_streams", "a"]), "audio", `${file} is heard`);
+    same(
+      await probed(file, "stream=codec_type", ["-select_streams", "a"]),
+      "audio",
+      `${file} is heard`,
+    );
   }
 };
