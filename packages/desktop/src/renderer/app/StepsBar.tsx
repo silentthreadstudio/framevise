@@ -10,6 +10,7 @@ import { SHOWN } from "../features/steps/team/team.ts";
 import { type Lines, whoLines, whoOf } from "../features/steps/who.ts";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
+import { useMatch } from "../shared/ui/match.ts";
 import { Telling } from "../shared/ui/Telling.tsx";
 import { type Face, facesOf } from "./faces.ts";
 import { approvalName } from "./words.ts";
@@ -17,8 +18,8 @@ import { approvalName } from "./words.ts";
 /** How often the minutes are counted again. */
 const COUNT_MS = 20_000;
 
-/** Where what is seen takes the whole page, the strip is small: the picture beside the name. */
-const SMALL = new Set(["explore"]);
+/** Too low or too narrow for the strip: the picture stands beside the name. */
+const LITTLE = "(max-height: 619px), (max-width: 759px)";
 
 export function StepsBar(props: {
   film: RoomFilmSummary;
@@ -35,6 +36,7 @@ export function StepsBar(props: {
 }) {
   const { film, detail, client, here, online, waiting, onFilms, onOpen } = props;
   const { now, steps, done, of } = film.approvals;
+  const little = useMatch(LITTLE);
   const own = detail?.film === film.film ? detail : undefined;
   const who = online ? whoOf(film, own?.work) : undefined;
   const crew = who?.workers.slice(0, SHOWN) ?? [];
@@ -50,7 +52,7 @@ export function StepsBar(props: {
       className="bar"
       data-part="bar"
       data-steps=""
-      data-strip={SMALL.has(here) ? "small" : "big"}
+      data-strip={little ? "small" : "big"}
       data-engine={online ? "online" : "looking"}
     >
       <ol className="steps-strip" aria-label={`Steps, ${done} of ${of} done`}>
