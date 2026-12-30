@@ -19,6 +19,7 @@ import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
+import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Say } from "../Say.tsx";
 import { talkOf } from "../talk.ts";
@@ -321,6 +322,10 @@ export function Watch(props: PageProps) {
           name={film ? "The film" : "The big moment"}
           pins={pinsOf({ own: clips.pins, came: finished ? [] : came, said })}
           selected={clips.selected}
+          onPins={(pins) => {
+            bar?.look();
+            pointOut(pins.map(({ note }) => note.id));
+          }}
           stretches={stretchesOf(said, round, open)}
           onStretch={marks ? onStretch : undefined}
           onPlayStretch={({ from, to }) => clips.around(from, to)}

@@ -2,8 +2,8 @@
  * The wait for the next thing to judge, and for the film: while there is nothing of it to see, those
  * who make it have its place; a film he saw before stays there. He can still write to the team.
  */
-import { type RoomWork, STEP_IDS, type StepId } from "@framevise/spec";
-import { type CSSProperties, useState } from "react";
+import { type RoomWork, type SheetScene, STEP_IDS, type StepId } from "@framevise/spec";
+import { type CSSProperties, useMemo, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useLoads } from "../../../shared/review/loads.ts";
 import { Telling } from "../../../shared/ui/Telling.tsx";
@@ -12,13 +12,15 @@ import { chosenIn } from "../chosen.ts";
 import { YouWrote } from "../LookedBack.tsx";
 import { Head } from "../page/Words.tsx";
 import { Page } from "../parts/Page.tsx";
+import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Said } from "../Said.tsx";
 import { CrewStage } from "../team/Crew.tsx";
 import { type Item, isClip, ratioOf, useClips } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { GO_ON, LATER } from "../who.ts";
-import { TimeLine } from "./TimeLine.tsx";
+import { Player, scenesFrom } from "./Player.tsx";
+import { useLanes } from "./use-lanes.ts";
 import { filmItem } from "./Watch.tsx";
 
 type Waiting = "plan" | "looks" | "moment";
@@ -98,7 +100,14 @@ export function BeingMade(props: Props) {
   );
   const idle = work?.away === true;
   return (
-    <Seen {...props} item={seen} of={step} notes={last ? notes : []} name="the film">
+    <Seen
+      {...props}
+      item={seen}
+      of={step}
+      notes={last ? notes : []}
+      scenes={before?.scenes}
+      name="the film"
+    >
       {(heading) => (
         <>
           <h1 ref={heading} tabIndex={-1} className="see-title">
@@ -155,6 +164,7 @@ function Seen(
     item: Item | undefined;
     of: StepId;
     notes: Parameters<typeof useClips>[0]["notes"];
+    scenes?: readonly SheetScene[] | undefined;
     name: string;
     children(heading: ReturnType<typeof useHeading>): React.ReactNode;
   },
@@ -163,13 +173,15 @@ function Seen(
   const revision = `${version}.${item?.round ?? 0}`;
   const [loads, report] = useLoads(revision);
   const source: Source = { client, film: detail.film, revision, report, loads };
+  const scenes = useMemo(() => scenesFrom(props.scenes), [props.scenes]);
   const clips = useClips({
     ...{ step: props.of, round: item?.round ?? 1, items: item ? [item] : [], source, pen },
-    ...{ notes: props.notes, inView: () => true, chosen: undefined },
+    ...{ notes: props.notes, inView: () => true, chosen: undefined, scenes },
   });
   const heading = useHeading(undefined);
   const ratio = ratioOf(item);
   const moves = item !== undefined && isClip(item);
+  const { lanes, pictures } = useLanes(source, item);
   return (
     <>
       <Page
@@ -189,7 +201,17 @@ function Seen(
       </Page>
       <div className="step-dock">
         {moves ? (
-          <TimeLine clips={clips} name={props.name} />
+          <Player
+            {...{ clips, item, scenes, lanes, pictures }}
+            name={props.name}
+            pins={clips.pins}
+            selected={clips.selected}
+            onPin={clips.onPin}
+            onPins={(pins) => {
+              bar?.look();
+              pointOut(pins.map(({ note }) => note.id));
+            }}
+          />
         ) : (
           <div
             className="parts-strip"

@@ -81,8 +81,8 @@ export function Timeline(props: {
   pins: readonly Pin[];
   selected: string | undefined;
   onPick(pin: Pin): void;
-  /** A pin that stands for several notes was pressed: the first of them. */
-  onPickMany(first: Pin): void;
+  /** A pin that stands for several notes was pressed: the first of them, and all. */
+  onPickMany(first: Pin, all: readonly Pin[]): void;
   /** What his notes and the fold are called here. */
   names?: { notes: string; lanes: string };
   /** Folded, the lanes are gone, not one line. */
@@ -465,7 +465,14 @@ export function Timeline(props: {
                   left: percent(from),
                   ...(to === undefined ? {} : { width: percent(to - from) }),
                 }}
-                onClick={() => (many ? props.onPickMany(pin) : props.onPick(pin))}
+                onClick={() =>
+                  many
+                    ? props.onPickMany(
+                        pin,
+                        group.map((one) => one.pin),
+                      )
+                    : props.onPick(pin)
+                }
               >
                 <span className="badge">{many ? `×${group.length}` : pin.number}</span>
               </button>

@@ -55,7 +55,7 @@ export function Controls(props: {
   usePaint(transport, ({ shown, wanted, frames }) => {
     const last = Math.max(frames - 1, 0);
     const out = readout.current;
-    if (!out || !said.current || !time.current || !count.current) return;
+    if (!out || !said.current || !time.current) return;
     out.dataset.frame = unnumbered ? "" : String(shown ?? "");
     out.dataset.wanted = String(wanted);
     out.dataset.frames = String(frames);
@@ -64,13 +64,12 @@ export function Controls(props: {
     if (room) {
       said.current.textContent = frames > 0 ? "" : why;
       time.current.textContent = frames > 0 ? moment(wanted / fps + offset, 1) : "";
-      count.current.textContent = frames > 0 && !unnumbered ? `frame ${wanted}` : "";
       return;
     }
     const known = !unnumbered && shown !== undefined;
     said.current.textContent = unnumbered ? why : known ? "" : "not yet on screen";
     time.current.textContent = known ? moment(shown / fps + offset) : "";
-    count.current.textContent = known ? `frame ${shown} / ${last}` : "";
+    if (count.current) count.current.textContent = known ? `frame ${shown} / ${last}` : "";
   });
 
   return (
@@ -79,7 +78,7 @@ export function Controls(props: {
         <p className="readout" ref={readout} data-frame="">
           <span className="muted why" ref={said} />
           <span className="timecode" ref={time} />
-          <span className="framecount" ref={count} />
+          {!room && <span className="framecount" ref={count} />}
         </p>
         <div className="steps">
           {room && room.scenes.length > 1 && (

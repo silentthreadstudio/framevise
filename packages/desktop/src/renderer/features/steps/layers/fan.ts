@@ -67,6 +67,11 @@ const KEPT = 84;
 const SHARPENS = 0.14;
 /** The picture under them is waited for no longer than this. */
 const LANDS_MS = 700;
+/**
+ * When he goes from one to the next this quickly there is no time to turn: the next one takes the
+ * place in front as it is, so that one of them always stands clearly before the others.
+ */
+const SWEEP_MS = [45, 150] as const;
 
 interface Kept {
   held: Held;
@@ -101,6 +106,7 @@ export function createFan(of: FanOf): FanView | undefined {
   let last = 0;
   let covers = false;
   let shutSince = 0;
+  let turnedAt = 0;
   let gone = false;
   let stage = { w: 0, h: 0 };
   let picture = of.rect();
@@ -359,7 +365,19 @@ export function createFan(of: FanOf): FanView | undefined {
         // The first one is the picture itself, to the point.
         if (seen && seen.readyState >= 2) take(next.focus, seen, true);
       }
-      if (state?.open && !next.open) shutSince = performance.now();
+      const now = performance.now();
+      if (state?.open && !next.open) shutSince = now;
+      if (!begins && state && next.focus !== state.focus) {
+        const [quick, slow] = SWEEP_MS;
+        const gives = within((slow - (now - turnedAt)) / (slow - quick), 0, 1);
+        turnedAt = now;
+        const front = facing.get(state.focus);
+        if (front && gives > 0) {
+          const own = facing.get(next.focus)?.now ?? 0;
+          facing.set(next.focus, { now: Math.max(own, front.now * gives), speed: 0 });
+          facing.set(state.focus, { now: front.now * (1 - 0.7 * gives), speed: 0 });
+        }
+      }
       state = next;
       wake();
     },

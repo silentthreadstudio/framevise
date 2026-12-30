@@ -16,6 +16,7 @@ import { StripClip } from "../page/StripClip.tsx";
 import { type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
 import { Page } from "../parts/Page.tsx";
+import { pointOut } from "../parts/point-out.ts";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
@@ -268,6 +269,10 @@ export function Look(props: PageProps) {
             scenes={NO_SCENES}
             pins={pinsOf({ own: clips.pins, came: [], said })}
             selected={clips.selected}
+            onPins={(pins) => {
+              bar?.look();
+              pointOut(pins.map(({ note }) => note.id));
+            }}
             stretches={stretchesOf(
               said.filter((one) => one.kind !== "mine" || one.comment.on?.at.answer === shown.key),
               round,

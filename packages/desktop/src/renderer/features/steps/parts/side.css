@@ -310,6 +310,15 @@ button.side-close:hover {
   display: none;
 }
 
+.mine {
+  transition: box-shadow 0.3s ease-out;
+}
+
+/* He asked for it on the line of time. */
+.talk-mine[data-lit] .mine.mine {
+  box-shadow: 0 0 0 3px var(--state-note);
+}
+
 li[data-state="unsent"] .mine {
   box-shadow: inset 0 0 0 2px var(--state-note);
 }
@@ -761,7 +770,30 @@ button.idea-but:hover {
 }
 
 .talk-waits {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
   color: var(--text-2);
+}
+
+button.copy-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px 0 10px;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+button.copy-key:hover {
+  background: var(--lit);
+}
+
+button.copy-key[data-done] {
+  color: var(--state-done);
 }
 
 .box-arrived {

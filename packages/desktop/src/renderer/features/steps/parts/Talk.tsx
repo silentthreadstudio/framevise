@@ -16,6 +16,7 @@ import { atWork, memberOf } from "../team/team.ts";
 import type { BarState } from "../use-pen.ts";
 import { aroundOf } from "../watch/yours.ts";
 import { GO_ON } from "../who.ts";
+import { CopyKey } from "./CopyKey.tsx";
 
 export function Talk(props: {
   said: readonly Said[];
@@ -136,6 +137,7 @@ function Mine(props: {
   return (
     <li
       className="talk-mine"
+      data-note={one.key}
       data-state={state}
       data-find={one.on?.at.find}
       data-comes={state === "unsent" || state === "sending" ? "" : undefined}
@@ -466,9 +468,10 @@ export function AtIt(props: { detail: RoomFilmResponse; open: number; reads: boo
   if (lines.length === 0) {
     if (open === 0 || work?.director !== "away") return null;
     return (
-      <p className="talk-waits" role="status">
-        Nobody reads this now. {GO_ON}, and your team has it.
-      </p>
+      <div className="talk-waits">
+        <p role="status">Nobody reads this now. {GO_ON}, and your team has it.</p>
+        <CopyKey text="go on" />
+      </div>
     );
   }
   return (

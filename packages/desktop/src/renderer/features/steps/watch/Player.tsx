@@ -56,6 +56,8 @@ export function Player(props: {
   pins?: readonly Pin[];
   selected?: string | undefined;
   onPin?: (pin: Pin) => void;
+  /** Several of his comments lie on one second: he wants to read them. */
+  onPins?: ((pins: readonly Pin[]) => void) | undefined;
   stretches?: readonly Stretch[];
   /** He marks a part of the sound; absent where he cannot write. */
   onStretch?: ((part: SoundLane, range: readonly [number, number]) => void) | undefined;
@@ -107,7 +109,10 @@ export function Player(props: {
         names={NAMES}
         selected={props.selected}
         onPick={pin}
-        onPickMany={(first) => group.go(Math.floor(first.from * rate + 1e-3))}
+        onPickMany={(first, all) => {
+          group.go(Math.floor(first.from * rate + 1e-3));
+          props.onPins?.(all);
+        }}
         onStretch={
           props.onStretch &&
           ((lane, from, to) => props.onStretch?.(lane as SoundLane, [exact(from), exact(to)]))

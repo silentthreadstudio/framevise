@@ -50,10 +50,6 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   font-weight: var(--weight-strong);
 }
 
-.player .framecount {
-  color: var(--text-2);
-}
-
 .player :is(.steps, .transport-end) {
   gap: 6px;
 }
@@ -360,9 +356,6 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
 
 /* Without the room for all of it, the frame count goes first, then the scenes' keys. */
 @container (max-width: 760px) {
-  .player .framecount {
-    display: none;
-  }
 }
 
 /* Nor is there room for names under the scenes: their pictures take it, and the box says them. */
