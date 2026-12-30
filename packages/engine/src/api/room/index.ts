@@ -25,7 +25,6 @@ import {
   RoomMessageRequest,
   type RoomMessageResponse,
   RoomNoteRequest,
-  RoomRevealRequest,
   type RoomSubmission,
   type RoomUnopenedFilm,
   type RoomWho,
@@ -302,13 +301,6 @@ export function createRoom(options: RoomOptions): Handler {
         if (body === undefined) return tooLarge(maxBody);
         parseRecord(ToolPress, parseJson(body), "request");
         return json(200, await tools[press](decoded(id)));
-      }
-      if (head === "films" && rest.length === 2 && rest[1] === "reveal" && finished) {
-        const body = await readBody(request, maxBody);
-        if (body === undefined) return tooLarge(maxBody);
-        const { what } = parseRecord(RoomRevealRequest, parseJson(body), "request");
-        await finished.reveal(bySlug(decoded(rest[0])), what);
-        return json(200, {});
       }
       if (head === "gates" && rest.length === 2 && rest[1] === "decide") {
         const body = await readBody(request, maxBody);

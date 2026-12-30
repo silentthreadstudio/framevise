@@ -446,26 +446,47 @@ export type RoomSpot = z.infer<typeof RoomSpot>;
 export const RoomPair = z.strictObject({ note: Slug, before: RoomSpot, after: RoomSpot });
 export type RoomPair = z.infer<typeof RoomPair>;
 
+/** What a finished film is taken as: as it was made, smaller for a post, or small for a chat. */
+export const ExportAs = z.enum(["original", "publish", "send"]);
+export type ExportAs = z.infer<typeof ExportAs>;
+
+/** A smaller file made from the finished film: there, or how far it is. */
+export const RoomCopy = z.union([
+  z.strictObject({ path: FilePath, bytes: z.int().positive() }),
+  z.strictObject({
+    /** `waiting`: the computer is busy, or another job is before it. */
+    state: z.enum(["waiting", "making", "failed"]),
+    /** From 0 to 1. */
+    done: z.number().min(0).max(1).optional(),
+    /** What it will weigh, from a few short pieces made in the same way. */
+    about: z.int().positive().optional(),
+  }),
+]);
+export type RoomCopy = z.infer<typeof RoomCopy>;
+
 /** The files of a new film that has its last yes. */
 export const RoomFinished = z.strictObject({
   /** Their folder as a person reads it: `~/Movies/lio/finished`. */
   folder: z.string().min(1),
-  film: z.strictObject({
+  /** The film as it was made. No other file is made from anything but this. */
+  original: z.strictObject({
     path: FilePath,
     bytes: z.int().positive(),
     seconds: z.number().positive().optional(),
   }),
-  /** The small copy for the phone. */
-  phone: z.union([
-    z.strictObject({ path: FilePath, bytes: z.int().positive() }),
-    z.enum(["making", "failed"]),
-  ]),
+  /**
+   * As large and as smooth as the original, and much smaller. As many bytes as the original: it
+   * came out no smaller to speak of, so it is the original once more.
+   */
+  publish: RoomCopy,
+  /** A smaller picture, for the phone. */
+  send: RoomCopy,
 });
 export type RoomFinished = z.infer<typeof RoomFinished>;
 
-/** `POST /room/v0/films/<id>/reveal`: shows one of a finished film's files in the Finder. */
-export const RoomRevealRequest = z.strictObject({ what: z.enum(["film", "phone"]) });
-export type RoomRevealRequest = z.infer<typeof RoomRevealRequest>;
+/** `finished`: the files of a film that has its last yes, for the command that exports one. */
+export const FinishedRequest = z.strictObject({ film: z.string().min(1) });
+export type FinishedRequest = z.infer<typeof FinishedRequest>;
 
 /** `GET /room/v0/films/<id>`, where the id is the film's slug. */
 export const RoomFilmResponse = z.strictObject({

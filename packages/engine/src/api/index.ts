@@ -61,8 +61,6 @@ export interface ServeOptions {
   watch?: WatchOptions;
   /** How programs are looked for and installed; a test stands in for them. */
   tools?: Partial<ToolsOptions>;
-  /** Shows a finished film in the Finder; a test stands in for it. */
-  reveal?: (file: string) => Promise<void>;
   /** Reads the picture that a page shows of itself; the real page when absent. */
   pictureOf?: PictureOf;
   /**
@@ -239,10 +237,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       changed: (film) => events.publish({ type: "work", film, seq: journal.lastSeq(film) }),
     });
     who = workers;
-    const finished = openFinished({
-      ...{ journal, log, reveal: options.reveal },
-      scheduler: () => work?.scheduler,
-    });
+    const finished = openFinished({ journal, log, scheduler: () => work?.scheduler });
     finish = (slug) => finished.make(films.byGate(`${slug}.cut`));
     const spawn = writtenDown(options.work?.spawn ?? runtimeSpawn, running);
     tools = createTools({ spawn, home: paths.home, audio: AUDIO_WORKER, ...options.tools });
@@ -292,6 +287,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       host: openHost({ journal, films, home: paths.home, memory, changed: workers.look }),
       team: memory.team,
       who: workers,
+      finished,
       earlierFilms: options.earlierFilms,
       page: { origin: `http://127.0.0.1:${pagePort}`, token },
       log,

@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe } from "node:test";
-import type { Job } from "@framevise/spec";
+import type { Job, RoomFinished } from "@framevise/spec";
+import {
+  type CopySizes,
+  copyRunner,
+  PUBLISH_KIND,
+  SIZES_KIND,
+  sizesRunner,
+} from "../../src/jobs/film-copy.ts";
+import { createScheduler } from "../../src/jobs/scheduler.ts";
+import { openJournal } from "../../src/journal/index.ts";
 import { openMaking } from "../../src/steps/making.ts";
 import { test } from "../helpers/spawning.ts";
 import { refusal, rig } from "./rig.ts";
@@ -32,12 +42,7 @@ describe("the whole film while it is made", () => {
 });
 
 test("the film judged round by round, and its files once it has its yes", async () => {
-  const shown: string[] = [];
-  const r = await rig("lio", {
-    reveal: async (file) => {
-      shown.push(file);
-    },
-  });
+  const r = await rig();
   try {
     await r.begin();
     for (const step of ["intent", "explore", "plan", "looks", "moment"] as const) {
@@ -51,39 +56,30 @@ test("the film judged round by round, and its files once it has its yes", async 
     assert.match(await refusal(r.show("cut", { asked, came })), /"why" is missing/);
     const why = [{ ...asked[0], why: "It is the joke." }];
     await r.show("cut", { asked: why, came, credit: "A song" });
-    const film = async () => (await r.app("films/lio")).body as { finished?: unknown };
+    const film = async () => (await r.app("films/lio")).body as { finished?: RoomFinished };
     assert.equal((await film()).finished, undefined);
-    assert.equal((await r.app("films/lio/reveal", { what: "film" })).status, 404);
+    assert.match(await refusal(r.client.finished({ film: r.dir })), /lio is not done yet/);
 
     await r.decide("cut", { verdict: "approve" });
-    type Files = { film: { path: string }; phone: { path: string; bytes: number } | string };
-    let finished: Files | undefined;
-    for (let i = 0; i < 200 && typeof finished?.phone !== "object"; i++) {
-      finished = (await film()).finished as Files;
-      if (typeof finished?.phone !== "object") await new Promise((done) => setTimeout(done, 50));
-    }
-    assert.equal(finished?.film.path, "finished/Lío.mp4");
-    assert.ok(typeof finished.phone === "object");
-    const { path } = finished.phone;
-    const entries = "stream=codec_name,profile,pix_fmt,width,height";
-    const probed = execFileSync(
-      "ffprobe",
-      ["-v", "error", "-select_streams", "v", "-show_entries", entries, "-of", "json"].concat(
-        join(r.dir, path),
-      ),
-    );
-    const [video] = (JSON.parse(probed.toString()) as { streams: Record<string, unknown>[] })
-      .streams;
-    assert.deepEqual(
-      [video?.codec_name, video?.profile, video?.pix_fmt],
-      ["h264", "Main", "yuv420p"],
-    );
+    const files = await made(async () => (await film()).finished);
+    assert.equal(files.original.path, "finished/Lío.mp4");
+    assert.deepEqual(await r.client.finished({ film: r.dir }), files);
+    const send = await stream(join(r.dir, files.send.path));
+    assert.deepEqual([send.codec_name, send.profile, send.pix_fmt], ["h264", "Main", "yuv420p"]);
     // The index stands before the pictures.
-    const bytes = readFileSync(join(r.dir, path)).toString("latin1");
+    const bytes = readFileSync(join(r.dir, files.send.path)).toString("latin1");
     assert.ok(bytes.indexOf("moov") < bytes.indexOf("mdat"));
+    // One plain colour is as small as it gets, so the file to publish is the film once more.
+    assert.equal(files.publish.bytes, files.original.bytes);
+    assert.deepEqual(
+      readFileSync(join(r.dir, files.publish.path)),
+      readFileSync(join(r.dir, files.original.path)),
+    );
+    // One that he threw away is made anew.
+    rmSync(join(r.dir, files.send.path));
+    await film();
+    assert.ok((await made(async () => (await film()).finished)).send.bytes > 0);
 
-    assert.equal((await r.app("films/lio/reveal", { what: "phone" })).status, 200);
-    assert.deepEqual(shown, [join(r.dir, path)]);
     // A change opens it again, and the files are of the film no more.
     await r.decide("cut", { verdict: "changes", note: "One more thing." });
     assert.equal((await film()).finished, undefined);
@@ -91,3 +87,66 @@ test("the film judged round by round, and its files once it has its yes", async 
     await r.close();
   }
 });
+
+test("the file to publish is as large, as smooth and as it sounded, and much smaller", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "fv-copies-")));
+  const journal = openJournal(join(dir, "journal.sqlite"));
+  const scheduler = createScheduler({
+    ...{ journal, log: () => {}, machine: { memBudgetGb: 4, gpuSlots: 1 } },
+    runners: [sizesRunner(), copyRunner(PUBLISH_KIND)],
+  });
+  try {
+    const noise = "testsrc2=s=320x568:r=60:d=3,noise=alls=12:allf=t";
+    const sound = ["-f", "lavfi", "-i", "sine=d=3"];
+    const encode = ["-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", "-c:a", "aac"];
+    const from = join(dir, "film.mp4");
+    const argv = ["-v", "error", "-f", "lavfi", "-i", noise, ...sound, ...encode, from];
+    execFileSync("ffmpeg", argv);
+    const input = { dir, from: "film.mp4", path: "finished/Film, to publish.mp4", at: 1_000 };
+    const about = await scheduler.submit({ film: "lio", kind: SIZES_KIND, input }).done;
+    const { job } = await scheduler.submit({ film: "lio", kind: PUBLISH_KIND, input }).done;
+    assert.equal(job.status, "done", job.reason);
+    const made = statSync(join(dir, input.path));
+    assert.equal(made.mtimeMs, 1_000_000);
+    assert.ok(made.size < statSync(from).size * 0.85);
+    // A few pieces tell the whole within a quarter, also of so short a film.
+    const { publish } = about.output as CopySizes;
+    assert.ok(Math.abs(publish / made.size - 1) < 0.25, `${publish} of ${made.size}`);
+    const [before, after] = [await stream(from), await stream(join(dir, input.path))];
+    assert.deepEqual(
+      [after.width, after.height, after.r_frame_rate, after.nb_frames],
+      [before.width, before.height, before.r_frame_rate, before.nb_frames],
+    );
+    assert.deepEqual([after.profile, after.pix_fmt], ["High", "yuv420p"]);
+    assert.equal(heard(join(dir, input.path)), heard(from));
+    assert.deepEqual(readdirSync(join(dir, "finished")), ["Film, to publish.mp4"]);
+  } finally {
+    await scheduler.close();
+    journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+type There = Extract<RoomFinished["publish"], { path: string }>;
+
+/** The files once both copies are there. */
+async function made(files: () => Promise<RoomFinished | undefined>) {
+  for (let i = 0; i < 400; i++) {
+    const now = await files();
+    if (now && "path" in now.publish && "path" in now.send) {
+      return { ...now, publish: now.publish as There, send: now.send as There };
+    }
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw new Error("the copies were not made");
+}
+
+async function stream(file: string): Promise<Record<string, unknown>> {
+  const argv = ["-v", "error", "-select_streams", "v", "-show_streams", "-of", "json", file];
+  const { streams } = JSON.parse(execFileSync("ffprobe", argv).toString());
+  return streams[0];
+}
+
+/** What its sound decodes to. */
+const heard = (file: string) =>
+  execFileSync("ffmpeg", ["-v", "error", "-i", file, "-map", "0:a", "-f", "md5", "-"]).toString();

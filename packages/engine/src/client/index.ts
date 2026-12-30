@@ -20,6 +20,7 @@ import {
   type CuesBuildRequest,
   CuesBuildResponse,
   EngineInfo,
+  type FinishedRequest,
   type GateDecideRequest,
   GateDecideResponse,
   type GateLinkRequest,
@@ -50,6 +51,7 @@ import {
   PROTOCOL,
   type RenderRequest,
   RenderResponse,
+  RoomFinished,
   type SayRequest,
   type StatusRequest,
   StatusResponse,
@@ -85,6 +87,7 @@ import { EngineUnavailableError, send } from "./http.ts";
 import { type EnginePaths, enginePaths } from "./paths.ts";
 import { registeredDirs } from "./registry.ts";
 
+export { exportName } from "./export.ts";
 export { EngineUnavailableError } from "./http.ts";
 export {
   dropKept,
@@ -202,6 +205,8 @@ export interface EngineClient {
   stepAnswer(request: TeamAnswerRequest): Promise<TeamAnswered>;
   /** The new film meant in a folder. */
   stepWhich(request: StepWhichRequest): Promise<StepWhichResponse>;
+  /** The files of a film that has its last yes; those that are not there yet are being made. */
+  finished(request: FinishedRequest): Promise<RoomFinished>;
   /** Starts a picture or a strip of a page. */
   makePicture(request: PictureRequest): Promise<MakeStarted>;
   /** Starts a clip of a page, or its whole film. */
@@ -427,6 +432,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     stepWait: async (request) => StepWaitResponse.parse(await added("steps/wait", request)),
     stepAnswer: async (request) => TeamAnswered.parse(await added("steps/answer", request)),
     stepWhich: async (request) => StepWhichResponse.parse(await added("steps/which", request)),
+    finished: async (request) => RoomFinished.parse(await added("finished", request)),
     makePicture: async (request) => MakeStarted.parse(await added("make/picture", request)),
     makeClip: async (request) => MakeStarted.parse(await added("make/clip", request)),
     makeSay: async (request) => MakeStarted.parse(await added("make/say", request)),

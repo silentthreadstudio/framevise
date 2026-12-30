@@ -11,6 +11,7 @@ import {
   CuesBuildRequest,
   type CuesBuildResponse,
   type EngineInfo,
+  FinishedRequest,
   GateDecideRequest,
   GateLinkRequest,
   type GateLinkResponse,
@@ -33,6 +34,7 @@ import {
   NoteReadyRequest,
   PictureRequest,
   RenderRequest,
+  type RoomFinished,
   SayRequest,
   StatusRequest,
   type StatusResponse,
@@ -53,6 +55,7 @@ import { measureTakes } from "../film/read.ts";
 import type { LocalVoiceOptions } from "../jobs/local-voice.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import type { Finished } from "../steps/finished.ts";
 import type { Host } from "../steps/host.ts";
 import type { Making } from "../steps/making.ts";
 import type { Team } from "../steps/team.ts";
@@ -98,6 +101,8 @@ export interface ApiOptions {
   team?: Team;
   /** Hears of the commands, which show that somebody works where no host tells it. */
   who?: Who;
+  /** The files of a film that has its last yes. */
+  finished?: Finished;
   /** New films go through the order before the six steps (`NewFilmOptions`). */
   earlierFilms?: boolean | undefined;
 }
@@ -111,7 +116,7 @@ const NOTES_BY_HAND =
 
 export function createApi(options: ApiOptions): Handler {
   const { info, journal, films, work, voice, making, home, page, log, host, team, who } = options;
-  const { earlierFilms, tools } = options;
+  const { earlierFilms, tools, finished } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
@@ -324,6 +329,26 @@ export function createApi(options: ApiOptions): Handler {
       throw new RefusalError({
         error: "not_found",
         message: `there is no film in ${folder}. Start one: framevise new <name>`,
+      });
+    };
+  }
+
+  if (finished) {
+    routes.finished = (body): RoomFinished => {
+      const { film: dir } = parseRecord(FinishedRequest, body, "request");
+      const film = films.byDir(dir);
+      if (stepsOf(dir).now().state !== "done") {
+        throw new RefusalError({
+          error: "out_of_order",
+          message: `${film.slug} is not done yet: it is exported once its last step has the user's yes.`,
+        });
+      }
+      finished.make(film);
+      const files = finished.of(film);
+      if (files) return files;
+      throw new RefusalError({
+        error: "not_found",
+        message: `The video of ${film.slug} that got the yes is not in its folder any more. Render it again and show it.`,
       });
     };
   }

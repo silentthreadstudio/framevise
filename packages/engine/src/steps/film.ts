@@ -224,7 +224,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   /** The two ways on from a film that has its last yes. */
   const finished = () => [
-    `Video ${slug}. Every step has its yes: the film is done. framevise puts it into finished/, with a small copy for the phone.`,
+    `Video ${slug}. Every step has its yes: the film is done. framevise puts it into finished/, with a smaller file to publish and one to send.`,
+    "The user exports it in the app. If they ask you for it: framevise export --to <folder>",
     "If the user wants it to look, move or sound different, it opens again with their exact words: " +
       "framevise change cut '<their words>'",
     `If the video should say something else, that is a new version, at Intent: ${newVersion()}`,

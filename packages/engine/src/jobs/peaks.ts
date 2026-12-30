@@ -43,6 +43,20 @@ export const PEAKS = {
       "settings (libx264 medium, crf 15) on 8 cores (2026-12-22); declared at 1 GB for longer " +
       "films and larger formats",
   },
+  "publish-copy": {
+    memGb: 1,
+    gpu: "none",
+    source:
+      "0.83 GB, ffmpeg's peak footprint encoding a whole film of 60 s at 1080x1920 and 60 pictures " +
+      "a second (libx264 slow, crf 22) on 8 cores (2026-12-30), and 0.81 GB at 1920x1080",
+  },
+  "copy-sizes": {
+    memGb: 1.25,
+    gpu: "none",
+    source:
+      "1.1 GB, ffmpeg's most memory while it encoded 2 s of that upright film into both of its " +
+      "copies at once (2026-12-30)",
+  },
   mix: {
     memGb: 0.3,
     gpu: "none",
