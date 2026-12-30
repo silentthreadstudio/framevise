@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { focusAt, onScreen } from "../../../src/renderer/app/focus.ts";
+import { focusAt, onScreen } from "../../../src/renderer/shared/ui/focus.ts";
 
 /** A tall 9:16 picture of one grey, with a checked patch over the rows `from` to `to`. */
 function tall(from: number, to: number) {

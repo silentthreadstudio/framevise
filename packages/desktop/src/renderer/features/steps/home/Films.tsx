@@ -5,12 +5,12 @@
 import { type RefObject, useState } from "react";
 import type { Connection } from "../../../shared/engine/index.ts";
 import { Icon } from "../../../shared/ui/index.ts";
+import { Telling } from "../../../shared/ui/Telling.tsx";
 import { Figure, memberFor } from "./Crew.tsx";
 import { type Face, useFaces } from "./face.ts";
 import { HOSTS, NEXT, readHost } from "./host.ts";
 import { found, type Listed, says, waitsFor } from "./listed.ts";
 import { Snippet } from "./Snippet.tsx";
-import { Still } from "./Still.tsx";
 
 /** With more films than this there is a field to find one. */
 const SEEN_AT_ONCE = 8;
@@ -135,7 +135,7 @@ function Picture({ one, face }: { one: Listed; face: Face | undefined }) {
   return (
     <span className="film-picture">
       {face?.src && !none ? (
-        <Still face={face} onNone={() => setNone(true)} />
+        <Telling src={face.src} clip={face.clip ? {} : undefined} onNothing={() => setNone(true)} />
       ) : (
         // Not before it is known that there is none.
         (face || !one.film) &&

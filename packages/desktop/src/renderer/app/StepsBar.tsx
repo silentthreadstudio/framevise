@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { type Lines, whoLines } from "../features/steps/who.ts";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
-import { Telling } from "./Telling.tsx";
+import { Telling } from "../shared/ui/Telling.tsx";
 import { type Face, facesOf } from "./faces.ts";
 import { approvalName } from "./words.ts";
 

@@ -6,7 +6,6 @@ import { memberFor } from "../../../src/renderer/features/steps/home/Crew.tsx";
 import { faceOf } from "../../../src/renderer/features/steps/home/face.ts";
 import { installLine } from "../../../src/renderer/features/steps/home/host.ts";
 import { found, listed, says, waitsFor } from "../../../src/renderer/features/steps/home/listed.ts";
-import { shows } from "../../../src/renderer/features/steps/home/Still.tsx";
 import {
   missingNeeded,
   partName,
@@ -99,11 +98,6 @@ describe("all films", () => {
     expect(memberFor("fv-director", "looks")).toBe("director");
     expect(memberFor(undefined, "explore")).toBe("scout");
     expect(memberFor("somebody", "concept")).toBe("director");
-  });
-
-  test("a frame of one colour shows nothing", () => {
-    expect(shows([12, 12, 14, 13])).toBe(false);
-    expect(shows([12, 200, 14, 13])).toBe(true);
   });
 
   test("a film's face is the newest thing shown that is there", () => {

@@ -3,8 +3,8 @@
  * with its sound. One plays at a time.
  */
 import { useEffect, useRef, useState } from "react";
-import { Telling } from "../../../app/Telling.tsx";
 import { Icon } from "../../../shared/ui/index.ts";
+import { Telling } from "../../../shared/ui/Telling.tsx";
 
 /** The picture alone, with the sign that it moves. */
 export function ClipStill(props: { url: string; seconds?: number | undefined; sign?: boolean }) {

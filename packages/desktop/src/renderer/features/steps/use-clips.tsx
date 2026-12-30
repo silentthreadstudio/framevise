@@ -4,7 +4,6 @@
  */
 import type { Box, Note, SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Telling } from "../../app/Telling.tsx";
 import { type Clip, createGroup, type Group } from "../../shared/player/group.ts";
 import { command } from "../../shared/player/keys.ts";
 import { Screen, type Seen } from "../../shared/player/Screen.tsx";
@@ -12,6 +11,7 @@ import type { Pin } from "../../shared/player/Timeline.tsx";
 import { useStanding } from "../../shared/player/use-transport.ts";
 import type { About, Mark } from "../../shared/review/draft.ts";
 import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
+import { Telling } from "../../shared/ui/Telling.tsx";
 import { Frame, type Marked } from "./Frame.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { nameOf } from "./model.ts";
