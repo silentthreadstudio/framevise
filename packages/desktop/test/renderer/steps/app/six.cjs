@@ -392,12 +392,7 @@ module.exports = async ({ app, win }) => {
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];
   await show("cut", { say: "The sky is lighter.", ...cut, asked });
-  // It never comes under his hands: the keyboard is in the field, so he brings it.
-  await until(
-    "document.querySelector('.box-arrived')?.textContent.startsWith('Round 2 is here')",
-    "round 2 is said",
-  );
-  await press(".box-arrived .box-see");
+  // It comes by itself: nothing of his is in the field, and his hands are off the page.
   // His comment has its answer under it, in the panel and in words.
   await until(
     "document.querySelector('.talk-result[data-state=done]')?.textContent.includes('The sky is lighter now.')",

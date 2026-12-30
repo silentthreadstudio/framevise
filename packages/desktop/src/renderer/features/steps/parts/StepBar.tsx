@@ -383,7 +383,7 @@ function Both(
       bar.held.step !== step
         ? `${STEP_NAMES[bar.held.step]} is ready. No hurry.`
         : bar.held.round > 1
-          ? `Round ${bar.held.round} is here.`
+          ? "The new version is here."
           : `${STEP_NAMES[step]} is here.`,
     see: bar.see,
   };

@@ -1,6 +1,6 @@
 /**
  * What his notes are written with, on every step: which note is open, which ones wait, and where they
- * go. While he writes, a step that becomes ready is held back: nothing moves under his hands.
+ * go. While he writes or plays, what becomes ready is held back: nothing moves under his hands.
  */
 import {
   type Box,
@@ -118,7 +118,7 @@ const kept = new Map<string, boolean>();
 /** The window has the width for the page and the panel beside each other. */
 const WIDE = "(min-width: 900px)";
 
-/** So long after a press he still has his hands on the page. */
+/** So long after a press, or after it played, he still has his hands on the page. */
 const HANDS_MS = 6_000;
 let touched = 0;
 if (typeof addEventListener !== "undefined") {
@@ -132,11 +132,22 @@ if (typeof addEventListener !== "undefined") {
     );
   }
 }
-/** He plays it, goes through its frames, or has just pressed something. */
-const busyHands = () =>
-  Date.now() - touched < HANDS_MS ||
-  document.documentElement.dataset.playing !== undefined ||
-  document.querySelector("[data-frames]") !== null;
+/**
+ * What he has opened over the picture, or made as large as the screen. The frames are named with
+ * their page: the readout of every player has a `data-frames` too, which counts them.
+ */
+const LOOKS_INTO = ".page-see[data-frames], .compare, :root[data-full]";
+/** He plays it, looks into it, or did a moment ago. */
+const busyHands = () => {
+  const now =
+    document.documentElement.dataset.playing !== undefined ||
+    document.querySelector(LOOKS_INTO) !== null;
+  // The end of the film is no press: he still has the time after it.
+  if (now) touched = Date.now();
+  return Date.now() - touched < HANDS_MS;
+};
+/** How often it is looked whether he is done, once something waits for that. */
+const DONE_MS = 500;
 
 /** The round that a step shows; 0 while it shows none. */
 const roundOf = ({ gates }: RoomFilmResponse, at: Standing | undefined): number =>
@@ -174,17 +185,20 @@ export function usePen(props: {
   /** There are words in the field: nothing moves under his hands. */
   const words = useRef(false);
   const fresh = ready && (now.stamp !== was?.stamp || now.gateId !== was.gateId);
-  /** The version that waits until he looks, and the one he has asked for. */
-  const waits = useRef<string>(undefined);
+  /** The version he has asked for. */
   const looked = useRef<string>(undefined);
   const key = now && `${now.gateId} ${now.stamp}`;
   const same = now?.gateId === was?.gateId && roundOf(held_.current, now) > 0;
-  const holds =
-    fresh &&
-    looked.current !== key &&
-    (words.current || (same && (waits.current === key || busyHands())));
-  waits.current = holds ? key : undefined;
+  const holds = fresh && looked.current !== key && (words.current || (same && busyHands()));
   if (!holds) held_.current = props.detail;
+  // That he is done with what he had in his hands tells nobody: then what waited comes by itself.
+  useEffect(() => {
+    if (!holds) return;
+    const timer = setInterval(() => {
+      if (!words.current && !busyHands()) redraw();
+    }, DONE_MS);
+    return () => clearInterval(timer);
+  }, [holds]);
   const detail = held_.current;
   const at = holds ? was : now;
   // What is watched has its talk beside it. A window that gets narrow has the page alone again.

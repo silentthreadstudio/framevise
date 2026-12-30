@@ -358,11 +358,11 @@ module.exports = async ({ app, win }) => {
 
     // The third round has its yes: its three files stand beside the film, each with its size.
     await make("film-last");
-    // It comes when he brings it: until then there is no yes to the one before.
-    await until("document.querySelector('.box-arrived')?.textContent.includes('Round 3')", "said");
-    await expect("document.querySelector('.key-yes').disabled", "no yes to an older round");
-    await press(".box-arrived .box-see");
-    await until("document.querySelector('.key-yes:not(:disabled)')", "round 3");
+    // It comes by itself once his hands are off the page.
+    await until(
+      "[...document.querySelectorAll('.rounds button')].some((b) => b.textContent === 'Round 3') && document.querySelector('.key-yes:not(:disabled)')",
+      "round 3",
+    );
     await send("yes");
     const files =
       "document.querySelectorAll('.export-file').length === 3 && !document.querySelector('.export-line') && document.querySelector('.export-credit')";
