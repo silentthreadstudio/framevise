@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { enginePaths, writeRegistry } from "@framevise/engine/client";
 import { PROTOCOL } from "@framevise/spec";
 import { test } from "../spawning.ts";
-import { framevise, SLUG, toy, withRig } from "./helpers.ts";
+import { framevise, SLUG, STARTING, toy, withRig } from "./helpers.ts";
 
 const lockOf = (home: string) =>
   JSON.parse(readFileSync(enginePaths(home).lock, "utf8")) as { pid: number; code: string };
@@ -25,7 +25,7 @@ const lives = (pid: number) => {
 test("commands that find an engine of other code start the right one, once, on their home", () =>
   withRig(async ({ film, home }) => {
     const status = () => framevise(["status", "--json"], film, home);
-    assert.equal((await status()).stderr, "");
+    assert.equal((await status()).stderr.replace(STARTING, ""), "");
     const first = lockOf(home);
     assert.equal((await status()).stderr, "");
     assert.deepEqual(lockOf(home), first);

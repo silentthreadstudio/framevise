@@ -20,7 +20,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { COMPILE_FLAGS, connect, RUN_FLAGS } from "@framevise/engine/client";
 import { script, withRig as withInstallRig } from "../install/helpers.ts";
-import { type Rig, withRig } from "./helpers.ts";
+import { type Rig, STARTING, withRig } from "./helpers.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const MAIN = join(SRC, "main.ts");
@@ -85,7 +85,8 @@ function owner({ root, home }: Rig): Record<string, string> {
 
 function call(command: string[], cwd: string, env: Record<string, string>) {
   const [program = "", ...args] = command;
-  return spawnSync(program, args, { cwd, env, encoding: "utf8", timeout: 30_000 });
+  const run = spawnSync(program, args, { cwd, env, encoding: "utf8", timeout: 30_000 });
+  return { ...run, stderr: run.stderr.replace(STARTING, "") };
 }
 
 const STATUS = ["status", "--json"];

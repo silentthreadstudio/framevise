@@ -80,6 +80,9 @@ import {
   dropDotenv,
   EngineExitedError,
   engineCommand,
+  nameStart,
+  START_MS,
+  STOP_MS,
   startEngine,
 } from "./autostart.ts";
 import { codeOf } from "./code.ts";
@@ -88,6 +91,7 @@ import { type EnginePaths, enginePaths } from "./paths.ts";
 import { registeredDirs } from "./registry.ts";
 import { BUILT } from "./shipped.ts";
 
+export { START_MS } from "./autostart.ts";
 export { exportName } from "./export.ts";
 export {
   audioFault,
@@ -165,7 +169,8 @@ function start(engine: readonly string[] | undefined, paths: EnginePaths): Promi
   const shut = folderShut();
   const [program = "", ...args] = engine ?? engineCommand(process.env, shut);
   const source = program === process.execPath && process.versions.bun && !BUILT;
-  return startEngine([program, ...(source ? RUN_FLAGS : []), ...args], paths, shut);
+  const command = [program, ...(source ? RUN_FLAGS : []), ...args];
+  return startEngine(command, paths, shut, (pid) => nameStart(paths, pid));
 }
 
 /** The engine refused or failed a request; `body` is its `ApiError`, `status` the HTTP status. */
@@ -188,8 +193,10 @@ export interface ConnectOptions {
   autostart?: boolean;
   /** The command that starts the engine; defaults to `engineCommand()`. */
   engine?: readonly string[];
-  /** How long to wait for a started engine to answer (default 10 s). */
+  /** How long to wait for a started engine to answer (default `START_MS`). */
   startTimeoutMs?: number;
+  /** Called once when an engine is still starting after `SLOW_MS`. */
+  onSlow?: () => void;
   /**
    * Takes an engine that runs other code than `engine` would for an old one: it is stopped and the
    * right one started, unless it is making something. Hears what is done about it, in one line.
@@ -261,6 +268,8 @@ export interface EngineClient {
 }
 
 const POLL_MS = 50;
+/** So long a start is not worth a word. */
+const SLOW_MS = 2_000;
 
 /**
  * Connects to the engine in `home`. When none answers and `autostart` allows, starts one (unless
@@ -269,11 +278,15 @@ const POLL_MS = 50;
 export async function connect(options: ConnectOptions = {}): Promise<EngineClient> {
   const paths = enginePaths(options.home);
   const client = clientOn(paths);
-  const timeout = options.startTimeoutMs ?? 10_000;
+  const timeout = options.startTimeoutMs ?? START_MS;
   let deadline = Date.now() + timeout;
   let started: Promise<never> | undefined;
   let claimed = false;
+  /** Our wait is over, and the engine we started still starts: the others wait on for it. */
+  let left = false;
   const { onOther } = options;
+  const slow = Date.now() + SLOW_MS;
+  let { onSlow } = options;
   try {
     for (;;) {
       try {
@@ -292,10 +305,10 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
           return client;
         }
         // Only one command stops it, and starts the right one below. The others wait for that.
-        claimed = claimStart(paths, timeout);
+        claimed ||= claimStart(paths, pid);
         if (claimed) {
           onOther("framevise was updated: its engine is started anew.");
-          await end(pid, deadline);
+          await end(pid, Date.now() + STOP_MS);
           deadline = Date.now() + timeout;
         } else {
           await new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -306,12 +319,21 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
         if (e instanceof EngineExitedError) return await answering(client, e, paths);
         if (!(e instanceof EngineUnavailableError) || options.autostart === false) throw e;
         if (Date.now() >= deadline) {
+          left = started !== undefined;
           throw new EngineUnavailableError(
             `the engine did not answer on ${paths.socket} in time; see ${paths.log}`,
           );
         }
+        if (!claimed) {
+          claimed = claimStart(paths);
+          // Another client's engine may have answered just before its claim was free: ask again.
+          if (claimed) continue;
+        }
       }
-      claimed ||= !started && claimStart(paths, timeout);
+      if (onSlow && Date.now() >= slow) {
+        onSlow();
+        onSlow = undefined;
+      }
       if (!started && claimed) {
         started = start(options.engine, paths);
         started.catch(() => {}); // raced above; an error after the engine answered is moot
@@ -319,7 +341,7 @@ export async function connect(options: ConnectOptions = {}): Promise<EngineClien
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
   } finally {
-    if (claimed) rmSync(paths.starting, { force: true });
+    if (claimed && !left) rmSync(paths.starting, { force: true });
   }
 }
 

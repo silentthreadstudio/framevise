@@ -4,13 +4,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { START_MS } from "@framevise/engine/client";
 import { onceStarted } from "../../src/main/room/handover.ts";
 import { loginShellPath } from "../../src/main/room/login-path.ts";
 import { mustMove } from "../../src/main/room/place.ts";
 import {
   engineFor,
   engineStarter,
-  OWN_LIMITS,
+  LIMITS,
   startHandler,
   whyFailed,
 } from "../../src/main/room/start.ts";
@@ -94,7 +95,7 @@ describe("starting", () => {
     while (asked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
     answer();
     expect(await both).toEqual(["answered", "answered"]);
-    expect(asked).toEqual([{ home: "/h", engine: ["/opt/fv", "serve"], startTimeoutMs: 15_000 }]);
+    expect(asked).toEqual([{ home: "/h", engine: ["/opt/fv", "serve"], startTimeoutMs: START_MS }]);
   });
 
   test("starts nothing when there is nothing to run, and says when it failed", async () => {
@@ -107,7 +108,7 @@ describe("starting", () => {
       },
     );
     expect(await start()).toHaveProperty("failed");
-    expect(asked).toEqual([{ home: "/h", autostart: false, startTimeoutMs: 15_000 }]);
+    expect(asked).toEqual([{ home: "/h", autostart: false, startTimeoutMs: START_MS }]);
     expect(await start()).toHaveProperty("failed");
     expect(asked).toHaveLength(2);
   });
@@ -189,9 +190,9 @@ describe("an app that holds its program", () => {
         asked = { ...options };
         return undefined as never;
       })();
-      expect(asked.startTimeoutMs).toBe(OWN_LIMITS.engine);
-      expect(OWN_LIMITS.engine).toBeGreaterThan(61_000);
-      expect(OWN_LIMITS.start).toBeGreaterThan(OWN_LIMITS.request + OWN_LIMITS.engine);
+      expect(asked.startTimeoutMs).toBe(LIMITS.engine);
+      expect(LIMITS.engine).toBe(START_MS);
+      expect(LIMITS.start).toBeGreaterThan(LIMITS.request + LIMITS.engine);
       expect(asked.onOther).toBeFunction();
     } finally {
       rmSync(root, { recursive: true, force: true });

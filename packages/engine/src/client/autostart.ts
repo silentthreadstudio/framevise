@@ -2,8 +2,8 @@
  * Autostart (ADR 001): when no engine answers, the client starts the engine's `serve` detached in
  * the engine home, its output going to `engine.log` there, and waits until it answers. Of
  * clients starting at once, only the one that creates `engine.starting` starts an engine; the
- * others wait for it. Should two engines start anyway, the journal takes one writer and the
- * second exits.
+ * others wait for it, also once that client is gone: the file names the engine it started. Should
+ * two engines start anyway, the journal takes one writer and the second exits.
  *
  * `ps eww` shows a process's start-up environment to every program of the same user, a film's own
  * code included, so the engine is started without the secrets; it reads them from `secrets.env`.
@@ -13,11 +13,30 @@
  * Bun loaded no `.env` into says the folder is shut, and then the environment is the user's own.
  */
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EnginePaths } from "./paths.ts";
 import { BUILT } from "./shipped.ts";
+
+/**
+ * How long a started engine has to answer, for the command and the app alike. macOS reads all of a
+ * new program before its first run, which took 15 s on a busy Mac and once 61 s.
+ */
+export const START_MS = 120_000;
+/** How long an engine that is replaced has to stop. */
+export const STOP_MS = 15_000;
+/** The longest one client can be busy with a start: a claim older than this counts no more. */
+const CLAIM_MS = STOP_MS + START_MS;
 
 export const ELEVENLABS_KEY = "ELEVENLABS_API_KEY";
 export const ELEVENLABS_VOICE = "ELEVENLABS_VOICE_ID";
@@ -170,26 +189,45 @@ export function engineCommand(env: NodeJS.ProcessEnv = process.env, folderShut =
 
 /**
  * Claims the right to start the engine by creating `engine.starting`; false when another client
- * holds it. A claim older than `staleMs` belongs to a client that died while starting, and is
- * taken over. The claimer removes the file once its engine answers or its wait ends.
+ * holds it. The file names who is starting: the client, then the engine it started (`nameStart`).
+ * A claim whose process is gone is taken over, and so is one that is too old or that names `over`,
+ * an engine known to be there already. The claimer removes the file once its engine answers.
  */
-export function claimStart(paths: EnginePaths, staleMs: number): boolean {
+export function claimStart(paths: EnginePaths, over?: number): boolean {
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      closeSync(openSync(paths.starting, "wx", 0o600));
+      writeFileSync(paths.starting, `${process.pid}`, { flag: "wx", mode: 0o600 });
       return true;
     } catch (e) {
       if ((e as { code?: unknown }).code !== "EEXIST") throw e;
     }
     try {
-      if (Date.now() - statSync(paths.starting).mtimeMs < staleMs) return false;
+      const pid = Number(readFileSync(paths.starting, "utf8"));
+      const young = Date.now() - statSync(paths.starting).mtimeMs < CLAIM_MS;
+      if (young && pid !== over && !gone(pid)) return false;
       rmSync(paths.starting, { force: true });
     } catch {
       // Removed meanwhile by its claimer: try to claim it again.
     }
   }
   return false;
+}
+
+/** Writes into the claim that the engine `pid` is what is starting. */
+export function nameStart(paths: EnginePaths, pid: number): void {
+  writeFileSync(paths.starting, `${pid}`, { mode: 0o600 });
+}
+
+/** Whether no process has the number; false of a claim that names none (yet, or an older client's). */
+function gone(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ESRCH";
+  }
 }
 
 /** The spawned child's events; with two @types/node versions installed, ChildProcess loses them. */
@@ -209,12 +247,13 @@ export class EngineExitedError extends Error {
  * engine that answers keeps running, so the caller stops listening by then. The engine gets this
  * process's environment without `SECRET_NAMES` and, unless the folder is shut (`folderShut`),
  * without what `dropDotenv` takes, and starts in the engine home, so it loads no film's `.env` or
- * `bunfig.toml`. What was dropped is said in `engine.log`.
+ * `bunfig.toml`. What was dropped is said in `engine.log`. `started` hears its process.
  */
 export function startEngine(
   argv: readonly string[],
   paths: EnginePaths,
   folderShut = false,
+  started?: (pid: number) => void,
 ): Promise<never> {
   const [program = "", ...args] = argv;
   // A relative path means this folder, not the engine home the engine starts in.
@@ -256,6 +295,7 @@ export function startEngine(
       );
     });
     child.unref();
+    if (child.pid !== undefined) started?.(child.pid);
     return failed;
   } finally {
     closeSync(log);

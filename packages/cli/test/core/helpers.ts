@@ -83,6 +83,9 @@ export function framevise(args: string[], cwd: string, home: string, input = "")
   });
 }
 
+/** What a command says of an engine that takes over two seconds to start, on a busy machine too. */
+export const STARTING = "framevise is starting. The first time can take a minute.\n";
+
 /**
  * Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 5 s). The
  * number in the lock is signalled only while it is an engine of `home`: it may be stale.

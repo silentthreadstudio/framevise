@@ -11,7 +11,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import { connect, engineHome, enginePaths, RUN_FLAGS } from "@framevise/engine/client";
+import { connect, engineHome, enginePaths, RUN_FLAGS, START_MS } from "@framevise/engine/client";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import type { StartResult } from "../../preload/bridge.ts";
 import { loginShellPath } from "./login-path.ts";
@@ -64,15 +64,10 @@ export function engineFor(
 }
 
 /**
- * How long one request has, how long a started engine has to answer, and how long the whole start
- * has. A slow engine is within them.
+ * How long one request has, how long a started engine has to answer, as for the command, and how
+ * long the whole start has.
  */
-export const LIMITS = { request: 15_000, engine: 15_000, start: 20_000 };
-/**
- * The same for the program the app holds: macOS reads all of it before its first run, which took
- * 15 s on a busy Mac and once 61 s.
- */
-export const OWN_LIMITS = { request: 15_000, engine: 120_000, start: 140_000 };
+export const LIMITS = { request: 15_000, engine: START_MS, start: START_MS + 40_000 };
 
 const LATE = "It did not answer in the time it had.";
 
@@ -129,7 +124,7 @@ async function within(answer: Promise<StartResult>, limitMs: number): Promise<St
 export function engineStarter(
   sources: EngineSources,
   connected: typeof connect = connect,
-  limits = ownProgram(sources) ? OWN_LIMITS : LIMITS,
+  limits = LIMITS,
 ): () => Promise<StartResult> {
   let pending: Promise<StartResult> | undefined;
   /** The answer of the first asking, also when there was none. */

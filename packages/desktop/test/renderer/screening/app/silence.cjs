@@ -7,7 +7,7 @@ const { join } = require("node:path");
 
 const { ROOT } = process.env;
 /** The limits in main/room/start.ts and renderer/app/use-start.ts, and what they become here. */
-const SHORT = { 15000: 1500, 20000: 3000 };
+const SHORT = { 15000: 1500, 20000: 3000, 160000: 3000 };
 
 const lock = join(ROOT, "home", "engine.lock");
 const running = () => JSON.parse(readFileSync(lock, "utf8")).pid;

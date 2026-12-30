@@ -131,16 +131,25 @@ function noFilm(cwd: string): UsageError {
   });
 }
 
+const STARTING = "framevise is starting. The first time can take a minute.\n";
+
+/** How long a host's hook waits for an engine: a tool of the conversation waits as long. */
+export const HOOK_WAIT_MS = 10_000;
+
 /**
  * A client of the engine in this process's engine home (`FRAMEVISE_HOME`), started when none
  * answers: `FRAMEVISE_ENGINE` when set, else the engine's `main.ts` on this runtime. With
- * `autostart` false it starts none, and refuses.
+ * `autostart` false it starts none, and refuses. `waitMs`: for a caller that nobody watches and
+ * that others wait on, how long an engine has to answer; it goes on starting after that.
  */
-export async function linkEngine(autostart = true): Promise<EngineClient> {
+export async function linkEngine(autostart = true, waitMs?: number): Promise<EngineClient> {
   try {
     return await connect({
       home: enginePaths(engineHome()).home,
       autostart,
+      ...(waitMs === undefined
+        ? { onSlow: () => void process.stderr.write(STARTING) }
+        : { startTimeoutMs: waitMs }),
       onOther: (line) => void process.stderr.write(`${line}\n`),
     });
   } catch (e) {

@@ -10,7 +10,7 @@ import { existsSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { EngineUnavailableError } from "@framevise/engine/client";
 import { type HostAnswer, HostEvent } from "@framevise/spec";
-import { linkEngine } from "../../engine-link/index.ts";
+import { HOOK_WAIT_MS, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { hostProcess } from "./host-process.ts";
 
@@ -138,7 +138,7 @@ const TELLS = new Set<HostEvent["kind"]>(["called", "used", "ended", "rested"]);
 
 async function ask(event: HostEvent): Promise<HostAnswer> {
   try {
-    const engine = await linkEngine(!TELLS.has(event.kind));
+    const engine = await linkEngine(!TELLS.has(event.kind), HOOK_WAIT_MS);
     return await engine.host(event);
   } catch (e) {
     if (!plainlyAFilms(event)) return {};

@@ -13,7 +13,7 @@
 
 import { type EngineClient, EngineError } from "@framevise/engine/client";
 import type { Gate } from "@framevise/spec";
-import { findFilm, linkEngine } from "../../engine-link/index.ts";
+import { findFilm, HOOK_WAIT_MS, linkEngine } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import type { Outcome } from "../../output/index.ts";
 import { guard } from "./guard.ts";
@@ -55,7 +55,7 @@ async function told(engine: EngineClient, gate: Gate): Promise<string> {
 async function pendingWork(film: string | undefined): Promise<string[]> {
   try {
     const dir = findFilm(film);
-    const engine = await linkEngine();
+    const engine = await linkEngine(true, HOOK_WAIT_MS);
     const { gates } = await engine.status({ film: dir });
     const pending = gates.filter((gate) => gate.status === "pending");
     // Gates held back by one step are told with its one sentence.
