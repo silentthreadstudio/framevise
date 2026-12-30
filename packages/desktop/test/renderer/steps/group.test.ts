@@ -144,3 +144,22 @@ test("another clip beside them keeps the second", () => {
   c.show(0);
   expect(c.did.at(-1)).toBe("at 37");
 });
+
+test("while he looks at the frames the place moves and no clip follows, until Play", () => {
+  const { a, b, group } = pair();
+  group.look(true);
+  const before = a.did.length;
+  group.go(90);
+  group.step(2);
+  expect(group.current()).toMatchObject({ wanted: 92, shown: 92, playing: false });
+  expect(group.seconds("a")).toBeCloseTo(46 / 30, 2);
+  expect(a.did).toHaveLength(before);
+  // Whatever a clip still says of itself moves nothing.
+  a.show(3);
+  expect(group.current().wanted).toBe(92);
+  group.toggle();
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["at 46", "at 92"]);
+  a.show(46);
+  b.show(92);
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["play", "play"]);
+});

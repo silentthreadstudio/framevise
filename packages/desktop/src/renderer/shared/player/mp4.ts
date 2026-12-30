@@ -24,11 +24,11 @@ interface Box {
   body: Uint8Array;
 }
 
-const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+export const view = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const name = (b: Uint8Array, at: number) => String.fromCharCode(...b.subarray(at, at + 4));
 
 /** The boxes laid end to end in `b`. */
-function boxes(b: Uint8Array): Box[] {
+export function boxes(b: Uint8Array): Box[] {
   const found: Box[] = [];
   for (let at = 0; at + 8 <= b.length; ) {
     const length = view(b).getUint32(at);
@@ -39,7 +39,7 @@ function boxes(b: Uint8Array): Box[] {
   return found;
 }
 
-const child = (b: Uint8Array | undefined, ...path: string[]): Uint8Array | undefined =>
+export const child = (b: Uint8Array | undefined, ...path: string[]): Uint8Array | undefined =>
   path.reduce<Uint8Array | undefined>(
     (at, type) => at && boxes(at).find((box) => box.type === type)?.body,
     b,
@@ -49,7 +49,7 @@ const child = (b: Uint8Array | undefined, ...path: string[]): Uint8Array | undef
 const timescaleOf = (header: Uint8Array) => view(header).getUint32(header[0] === 1 ? 20 : 12);
 
 /** A table of runs: how many frames, and the number they share. A shift may be negative. */
-function runs(box: Uint8Array): [number, number][] {
+export function runs(box: Uint8Array): [number, number][] {
   const table = view(box);
   const found: [number, number][] = [];
   for (let i = 0, at = 8; i < table.getUint32(4) && at + 8 <= box.length; i++, at += 8) {
@@ -112,7 +112,7 @@ function startsAtZero(
 }
 
 /** The top-level index, read box header by box header so the picture data is never fetched. */
-async function moov(read: ReadRange, size: number): Promise<Uint8Array | undefined> {
+export async function moov(read: ReadRange, size: number): Promise<Uint8Array | undefined> {
   for (let at = 0; at + 8 <= size; ) {
     const head = await read(at, Math.min(at + 16, size));
     let length = view(head).getUint32(0);

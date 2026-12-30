@@ -11,6 +11,7 @@ import { clock } from "../../../shared/words.ts";
 import { useHeading } from "../Around.tsx";
 import { type AnswerAt, answersAt, threadOf } from "../comments.ts";
 import { Done } from "../Done.tsx";
+import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
 import { toggleArea, widen } from "../page/area.ts";
 import { StripClip } from "../page/StripClip.tsx";
@@ -25,6 +26,7 @@ import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-cli
 import { beside } from "./beside.ts";
 import { Now } from "./Selected.tsx";
 import { TimeLine } from "./TimeLine.tsx";
+import { useLanes } from "./use-lanes.ts";
 
 /** Below this the clip is tall, and words have room beside it. */
 const TALL = 1.2;
@@ -114,6 +116,9 @@ export function Watch(props: PageProps) {
   const item = film ? (view === "before" ? before : now) : large;
   const shape = ratioOf(item);
   const tall = shape < TALL;
+  const [way, setWay] = useState<Way>("video");
+  const { pictures } = useLanes(source, item);
+  const canFrame = item !== undefined && view !== "both" && clips.clipOf(item) !== undefined;
   const arrival = useArrival();
   const heading = useHeading(round);
   const title = sheet.title ?? question(step, sheet);
@@ -221,19 +226,36 @@ export function Watch(props: PageProps) {
       <Page
         wide={!beside}
         see={
-          <div
-            className="see-card"
-            {...arrival}
-            data-both={film && view === "both" && before ? "" : undefined}
-            style={{ "--ratio": shape, "--n": view === "both" && before ? 2 : 1 } as CSSProperties}
-          >
-            {items.map((one) => (
-              <div key={one.key} className="see-one" data-on={inView(one) ? "" : undefined}>
-                {clips.picture(one)}
-                {view === "both" && before && <span className="see-name">{one.title}</span>}
-              </div>
-            ))}
-          </div>
+          <>
+            <div
+              className="see-card"
+              {...arrival}
+              data-both={film && view === "both" && before ? "" : undefined}
+              style={
+                { "--ratio": shape, "--n": view === "both" && before ? 2 : 1 } as CSSProperties
+              }
+            >
+              {items.map((one) => (
+                <div key={one.key} className="see-one" data-on={inView(one) ? "" : undefined}>
+                  {clips.picture(one)}
+                  {view === "both" && before && <span className="see-name">{one.title}</span>}
+                </div>
+              ))}
+            </div>
+            {item && clips.moving && (
+              <Frames
+                key={item.key}
+                {...{ clips, item, source, pictures }}
+                open={way === "frames" && canFrame}
+                picked={open?.time === undefined ? [] : [open.time]}
+                onPick={marks ? () => pen.write?.(clips.about(item)) : undefined}
+                onShut={() => setWay("video")}
+              />
+            )}
+            {clips.moving && (
+              <Ways way={canFrame ? way : "video"} onWay={setWay} disabled={!canFrame} />
+            )}
+          </>
         }
       >
         {beside ? (

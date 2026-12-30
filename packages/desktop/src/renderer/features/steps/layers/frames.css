@@ -1,0 +1,157 @@
+/* Video or Frames, and the frames of a clip through the depth of the stage. */
+
+fieldset.ways {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-key);
+  background: var(--on-dock-raise);
+  pointer-events: auto;
+}
+
+.ways button.bare {
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: var(--radius-small);
+  color: var(--on-dock-2);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  transition:
+    background 0.16s ease-out,
+    color 0.16s ease-out;
+}
+
+.ways button.bare:hover {
+  color: var(--on-dock);
+}
+
+.ways button.bare[aria-pressed="true"] {
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+.page-see > .ways {
+  position: absolute;
+  z-index: 3;
+  top: 24px;
+  left: var(--side);
+}
+
+.fan {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  pointer-events: none;
+}
+
+.fan[data-open] {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.fan > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* The second of the one that faces him, on its lower edge. */
+.fan-second {
+  position: absolute;
+  z-index: 1;
+  top: -14px;
+  left: -40px;
+  width: 80px;
+  padding: 4px 0;
+  border-radius: var(--radius-key);
+  background: var(--play-top);
+  color: var(--deck);
+  font: var(--weight-strong) var(--type-label) / 20px var(--font);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fan:focus-visible .fan-second {
+  box-shadow:
+    0 0 0 2px var(--deck),
+    0 0 0 4px var(--focus);
+}
+
+/* The frames cover the picture they came out of; its shadow goes with it. */
+.page-see .see-one {
+  transition: box-shadow 0.3s ease-out;
+}
+
+.page-see[data-frames] .see-one {
+  box-shadow: none;
+}
+
+.page-see[data-frames] .see-one > * {
+  opacity: 0;
+}
+
+.frames-grid {
+  position: absolute;
+  z-index: 2;
+  inset: 74px var(--side) 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  align-content: start;
+  gap: 12px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  pointer-events: auto;
+}
+
+.frames-grid button.bare {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-card);
+}
+
+.frames-grid canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--ratio);
+  border-radius: var(--radius-card);
+  background: var(--well);
+}
+
+.frames-grid small {
+  display: block;
+  padding-top: 4px;
+  color: var(--on-dock-2);
+  font-size: var(--type-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.frames-grid [aria-current="true"] canvas {
+  box-shadow: 0 0 0 3px var(--play-top);
+}
+
+.frames-grid [aria-current="true"] small {
+  color: var(--on-dock);
+}
+
+.frames-grid [data-picked] canvas {
+  box-shadow: 0 0 0 4px var(--owner);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ways button.bare,
+  .page-see .see-one {
+    transition: none;
+  }
+}

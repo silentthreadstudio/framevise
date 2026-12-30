@@ -78,6 +78,8 @@ export interface Clips {
    * he has, and none for what is no clip.
    */
   rest(item: Item | undefined): string | undefined;
+  /** The clip that plays for it, once it can. */
+  clipOf(item: Item): Clip | undefined;
   /** He is about to mark the picture: the clip shows the second that is written. */
   wake(): void;
 }
@@ -374,6 +376,7 @@ export function useClips(props: {
 
   return {
     ...{ group, checking, numbered, rate, heard, picture, pins, selected: openKey, rest, wake },
+    clipOf: ({ key }) => ready.get(key),
     moving: clips.length > 0,
     ready: ready.size > 0,
     onHear: ({ key }) => {

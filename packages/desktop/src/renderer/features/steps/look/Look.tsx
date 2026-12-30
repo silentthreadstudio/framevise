@@ -9,6 +9,7 @@ import { useStanding } from "../../../shared/player/use-transport.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
+import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { goesInto, letterOf, mixSays, mixWords } from "../mix.ts";
 import { question } from "../model.ts";
 import { toggleArea, widen } from "../page/area.ts";
@@ -21,6 +22,7 @@ import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
 import { useArrival } from "../use-arrival.ts";
 import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
+import { useLanes } from "../watch/use-lanes.ts";
 import { usePlayingStrip } from "../watch/use-playing.ts";
 import { Still, secondsOf } from "./frames.tsx";
 import { Mix } from "./Mix.tsx";
@@ -121,56 +123,73 @@ export function Look(props: PageProps) {
   const mixed = mixWords(answers, pick ?? shown?.key, mix);
   const frames = shown && isClip(shown) ? shown.media?.seconds : undefined;
   const marks = pen.write && !decision && !back && shown;
+  const [way, setWay] = useState<Way>("video");
+  const { pictures } = useLanes(source, shown);
+  const canFrame = shown !== undefined && clips.clipOf(shown) !== undefined;
 
   return (
     <>
       <Page
         see={
-          <div
-            ref={stage}
-            className="see-card"
-            {...arrival}
-            style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}
-          >
-            {items.map((item) => (
-              <div key={item.key} className="see-one" data-on={item === shown ? "" : undefined}>
-                {clips.picture(item)}
-              </div>
-            ))}
+          <>
+            <div
+              ref={stage}
+              className="see-card"
+              {...arrival}
+              style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}
+            >
+              {items.map((item) => (
+                <div key={item.key} className="see-one" data-on={item === shown ? "" : undefined}>
+                  {clips.picture(item)}
+                </div>
+              ))}
+              {shown && isClip(shown) && (
+                <button
+                  type="button"
+                  className="bare look-play"
+                  data-playing={playing ? "" : undefined}
+                  aria-label={
+                    playing
+                      ? "Stop"
+                      : several
+                        ? answers.length === 2
+                          ? "Play both videos"
+                          : "Play all videos"
+                        : "Play the video"
+                  }
+                  title={playing ? "Stop (Space)" : "Play (Space)"}
+                  disabled={!clips.ready}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => clips.group.toggle()}
+                >
+                  <Icon name={playing ? "pause" : "play"} />
+                </button>
+              )}
+              {marks && (
+                <button
+                  type="button"
+                  className="bare area-key"
+                  aria-pressed={Boolean(writing?.region)}
+                  onClick={() => toggleArea({ clips, item: shown, draft, update, pen })}
+                >
+                  Mark an area
+                </button>
+              )}
+              {given && <span className="look-given">{given}</span>}
+            </div>
             {shown && isClip(shown) && (
-              <button
-                type="button"
-                className="bare look-play"
-                data-playing={playing ? "" : undefined}
-                aria-label={
-                  playing
-                    ? "Stop"
-                    : several
-                      ? answers.length === 2
-                        ? "Play both videos"
-                        : "Play all videos"
-                      : "Play the video"
-                }
-                title={playing ? "Stop (Space)" : "Play (Space)"}
-                disabled={!clips.ready}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => clips.group.toggle()}
-              >
-                <Icon name={playing ? "pause" : "play"} />
-              </button>
+              <Frames
+                key={shown.key}
+                {...{ clips, source, pictures }}
+                item={shown}
+                open={way === "frames" && canFrame}
+                picked={writing?.time === undefined ? [] : [writing.time]}
+                onPick={marks ? () => pen.write?.(clips.about(shown)) : undefined}
+                onShut={() => setWay("video")}
+              />
             )}
-            {marks && (
-              <button
-                type="button"
-                className="bare area-key"
-                aria-pressed={Boolean(writing?.region)}
-                onClick={() => toggleArea({ clips, item: shown, draft, update, pen })}
-              >
-                Mark an area
-              </button>
-            )}
-            {given && <span className="look-given">{given}</span>}
-          </div>
+            {shown && isClip(shown) && <Ways way={way} onWay={setWay} disabled={!canFrame} />}
+          </>
         }
       >
         <Head page={props} of={of}>

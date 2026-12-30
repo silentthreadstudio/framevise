@@ -23,6 +23,11 @@ export interface Group extends Player {
   /** The clip that is heard: the others are held to it, never it to them. */
   lead(id: string | undefined): void;
   pause(): void;
+  /**
+   * While he goes through the frames beside the clips, the place moves and no clip follows. Turned
+   * off, and by Play, they go to where he is.
+   */
+  look(on: boolean): void;
   /** Frames a second of the group. */
   rate(): number;
   /** Where the picture that a clip shows now begins, in seconds of that clip. */
@@ -51,6 +56,7 @@ export function createGroup(): Group {
   /** Asked to play and not all in place yet: ends the waiting. */
   let starting: (() => void) | undefined;
   let running = false;
+  let looking = false;
   let undo: (() => void)[] = [];
   const listeners = new Set<() => void>();
 
@@ -106,6 +112,7 @@ export function createGroup(): Group {
   };
 
   const moved = () => {
+    if (looking) return;
     if (!running) hold();
     if (starting) {
       if (arrived()) start();
@@ -130,6 +137,8 @@ export function createGroup(): Group {
   /** Every clip on its picture of one frame, and still. */
   const land = (frame: number) => {
     const wanted = clamp(frame);
+    // What he looks at is on screen, though by none of them.
+    if (looking) return set({ wanted, shown: wanted, playing: false });
     set({ wanted, playing: false });
     for (const m of all()) {
       m.video.playbackRate = 1;
@@ -151,6 +160,13 @@ export function createGroup(): Group {
     starting?.();
     starting = undefined;
     running = false;
+    land(position.wanted);
+  };
+
+  const look = (on: boolean) => {
+    if (on === looking) return;
+    if (on && (running || starting)) pause();
+    looking = on;
     land(position.wanted);
   };
 
@@ -216,8 +232,10 @@ export function createGroup(): Group {
     go,
     step: (by) => go(position.wanted + by),
     pause,
+    look,
     toggle() {
       if (members.size === 0) return;
+      look(false);
       if (position.playing) return pause();
       // From the last picture, Play begins again.
       if (position.wanted >= position.frames - 1) land(0);

@@ -20,6 +20,7 @@
 @import "../features/steps/intent/intent.css";
 @import "../features/steps/page/sentence.css";
 @import "../features/steps/watch/watch.css";
+@import "../features/steps/layers/frames.css";
 @import "../features/steps/plan/plan.css";
 @import "../features/steps/last.css";
 @import "../features/steps/look/look.css";
