@@ -20,6 +20,7 @@ import { type StepViewProps, useHeading } from "../Around.tsx";
 import { fileOf } from "../files.ts";
 import { areWays, question } from "../model.ts";
 import { widen } from "../page/area.ts";
+import { Decided } from "../page/Decided.tsx";
 import { Sentence } from "../page/Sentence.tsx";
 import { type PageProps, parted, ratioOfFormat, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -205,12 +206,7 @@ export function Intent(props: PageProps) {
             {tight < 3 && asked}
           </div>
         </Head>
-        {back && (
-          <Sentence
-            {...{ step, sheet, before, pen }}
-            heard={(path) => (there(path) ? url(path) : undefined)}
-          />
-        )}
+        {back && <Decided {...{ sheet, before }} />}
       </Page>
       <div className="step-dock">
         <Strip

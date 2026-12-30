@@ -4,8 +4,8 @@
  */
 import { type Note, type RoomFilmResponse, STEP_NAMES, type StepId } from "@framevise/spec";
 import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
-import { Line, Tag } from "../../shared/ui/index.ts";
-import { spotOf } from "./model.ts";
+import { Icon, Line, Tag } from "../../shared/ui/index.ts";
+import { question, spotOf } from "./model.ts";
 
 const Slot = createContext<ReactNode>(undefined);
 export const LookedBackSlot = Slot.Provider;
@@ -24,7 +24,6 @@ export function LookedBack({ step, detail }: { step: StepId; detail: RoomFilmRes
       <h1 ref={heading} tabIndex={-1}>
         You look back at {STEP_NAMES[step]}
       </h1>
-      <p>This is what you chose. You can look at all of it, and nothing changes.</p>
       <h2 className="pane-name">You chose</h2>
       <Line chosen name={shortName(title ?? shown?.sheet.title ?? STEP_NAMES[step])}>
         <Tag tone="owner" icon="done">
@@ -32,6 +31,27 @@ export function LookedBack({ step, detail }: { step: StepId; detail: RoomFilmRes
         </Tag>
       </Line>
     </>
+  );
+}
+
+/** What the Director asked in a step, and his answer to it; nothing where he gave none. */
+export function Answered({ step, detail }: { step: StepId; detail: RoomFilmResponse }) {
+  const row = detail.gates.find(({ gate }) => gate.stage === step);
+  const decision = row?.gate.status === "decided" ? row.gate.decision : undefined;
+  const sheet = row?.submission?.shown?.sheet;
+  const own = sheet?.answers?.find(({ id }) => id === decision?.pick);
+  if (!sheet || !own) return null;
+  return (
+    <section className="answered">
+      <p dir="auto">{question(step, sheet)}</p>
+      <p className="answered-own" dir="auto">
+        <Icon name="done" />
+        <span>
+          <span className="sr-only">You answered: </span>
+          {own.title}
+        </span>
+      </p>
+    </section>
   );
 }
 

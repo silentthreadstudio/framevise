@@ -27,7 +27,7 @@ import type { Source } from "../../../shared/review/Files.tsx";
 import { count } from "../../../shared/review/model.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
 import { Ask } from "../intent/Ask.tsx";
-import { YouWrote } from "../LookedBack.tsx";
+import { Answered, YouWrote } from "../LookedBack.tsx";
 import { askedFor } from "../model.ts";
 import { Sentence } from "../page/Sentence.tsx";
 import { ratioOfFormat } from "../page/shown.ts";
@@ -590,7 +590,8 @@ export function Plan(
             })}
           </p>
         )}
-        {answers.length > 0 && (
+        {back && <Answered step={step} detail={detail} />}
+        {answers.length > 0 && !back && (
           <Ask
             {...{ step, sheet, answers, draft, update, pen }}
             picked={decision?.pick}

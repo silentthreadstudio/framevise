@@ -55,3 +55,74 @@
 .page .page-words > :is(.you-wrote) {
   margin-top: 18px;
 }
+
+/* Looking back: what was decided, and what he answered. */
+.page .answered {
+  margin-top: 20px;
+}
+
+.page .answered p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-body);
+}
+
+.page .answered .answered-own {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--text);
+  font-size: var(--type-lead);
+  font-weight: var(--weight-strong);
+}
+
+.answered-own .icon {
+  flex: none;
+  margin-top: 4px;
+  color: var(--state-done);
+}
+
+.page .decided {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  width: 100%;
+  margin-top: 18px;
+}
+
+.page .decided-line {
+  margin: 0;
+  font-size: var(--type-say);
+  font-weight: var(--weight-strong);
+}
+
+.page .decided dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.page .decided dt {
+  color: var(--text-2);
+  font-size: var(--type-body);
+}
+
+.page .decided dd {
+  margin: 0;
+  font-size: var(--type-lead);
+}
+
+.page button.decided-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  font-weight: var(--weight-strong);
+}
+
+.page button.decided-all:hover {
+  background: var(--lit);
+}
