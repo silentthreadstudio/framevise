@@ -131,6 +131,8 @@ module.exports = async ({ electron, app, win }) => {
   const stills = `document.querySelectorAll('.still img').length === 2 && ${loaded}`;
   await go("still-film.styleframes", stills);
   await until(`!${approve}.disabled`, "approvable");
+  // The page still moves in from the films, and what moves cannot be drawn on (move.ts).
+  await until("!document.documentElement.matches(':active-view-transition')", "the page at rest");
   // A drag lands in source pixels, fitted to the window or at true pixels.
   const mouse = (type, x, y) =>
     win().webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
