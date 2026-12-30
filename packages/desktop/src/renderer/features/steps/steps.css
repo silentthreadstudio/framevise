@@ -873,3 +873,14 @@ button.pencil-said:is(:hover, :active):not(:disabled) {
     transition: background-color var(--time);
   }
 }
+
+/* What is loading says so only once it takes a while. */
+.step-soon {
+  animation: step-soon 0.2s 0.5s both;
+}
+
+@keyframes step-soon {
+  from {
+    opacity: 0;
+  }
+}

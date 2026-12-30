@@ -95,7 +95,7 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
     const trying = tries > 0 && !detail.error;
     const silent = trying || detail.error === NO_ANSWER;
     const gone = Boolean(detail.error) && !silent;
-    return (
+    const card = (
       <Waiting
         film={title}
         title={gone ? "Nothing to see here" : STEP_NAMES[step]}
@@ -114,6 +114,8 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
         </p>
       </Waiting>
     );
+    // What is here in a moment is not announced first: it would flash before the page.
+    return gone || silent ? card : <div className="step-soon">{card}</div>;
   }
   return (
     <StepView
