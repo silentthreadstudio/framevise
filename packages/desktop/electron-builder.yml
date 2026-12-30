@@ -1,4 +1,4 @@
-# The macOS desktop app: an unsigned DMG and zip (D21). `bun run package` builds the shell, then this.
+# The macOS desktop app: an unsigned DMG and zip (D21). `bun run package` builds the shell and the program, then this.
 # No Developer ID and no notarisation: the bundle gets an ad-hoc signature only, which Apple Silicon needs
 # to run it at all and which lets Gatekeeper offer "Open Anyway" (docs/install.md).
 appId: com.silentthreadstudio.framevise
@@ -12,8 +12,12 @@ files:
   - dist/renderer/**
   - package.json
   - "!node_modules/**"
+# The program with the files it needs beside it, whole, as `bun run pack` makes it. Nothing is written there
+# after the app is signed: that would break the signature.
 # The fonts are bundled into dist/renderer; their licence travels beside the app.
 extraResources:
+  - from: ../../out/framevise
+    to: framevise
   - from: src/renderer/shared/ui/fonts/OFL.txt
     to: fonts/OFL.txt
 npmRebuild: false

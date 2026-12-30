@@ -22,7 +22,7 @@ function harness(hash = "") {
     room: async () => null,
     onCommand: () => () => {},
     setMenu: () => {},
-    startEngine: async () => "failed" as const,
+    startEngine: async () => ({ failed: "No." }),
     export: async () => null,
     onExport: () => () => {},
   };

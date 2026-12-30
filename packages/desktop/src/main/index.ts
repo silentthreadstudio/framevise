@@ -20,8 +20,8 @@ import { shellPage } from "./native/check-page.ts";
 import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
-import { readRoom, roomHandler } from "./room/handover.ts";
-import { engineFor, engineStarter, startHandler } from "./room/start.ts";
+import { onceStarted, readRoom, roomHandler } from "./room/handover.ts";
+import { engineFor, engineStarter, ownProgram, startHandler } from "./room/start.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 import {
   ROOM_PAGE,
@@ -89,6 +89,12 @@ function start() {
     app.setAsDefaultProtocolClient(SCHEME);
   }
 
+  const sources = { appPath: app.getAppPath(), resources: process.resourcesPath };
+  const start = engineStarter(sources);
+  // Only an app that holds its program starts it unasked; from a checkout the button does.
+  const itself = !check && ownProgram(sources) !== undefined;
+  const opened = itself ? start() : Promise.resolve();
+
   protocol.handle(ROOM_SCHEME, roomProtocolHandler(join(app.getAppPath(), "dist/renderer")));
 
   // Wide enough for a 1920 px still at true pixels on a 2x screen beside the decision.
@@ -106,7 +112,8 @@ function start() {
   });
   confineWindow(win.webContents, (url) => void shell.openExternal(url));
   keepButtonsInTheBar(win);
-  ipcMain.handle(ROOM_CHANNEL, roomHandler(win.webContents, enginePaths()));
+  const room = roomHandler(win.webContents, enginePaths());
+  ipcMain.handle(ROOM_CHANNEL, itself ? onceStarted(room, opened) : room);
   const exporter = createExporter({
     room: () => readRoom(enginePaths()),
     choose: async (defaultPath) => {
@@ -123,10 +130,8 @@ function start() {
   });
   ipcMain.handle(EXPORT_CHANNEL, exportHandler(win.webContents, exporter.asked));
   app.on("will-quit", exporter.close);
-  const sources = { appPath: app.getAppPath(), resources: process.resourcesPath };
-  // A built app holds no engine yet: the page then offers no button that could not work.
-  const page = engineFor(sources) ? ROOM_PAGE : `${ROOM_PAGE}?start=none`;
-  const start = engineStarter(sources);
+  // The page says that the app starts by itself, and offers no button that could not work.
+  const how = itself ? "?start=itself" : engineFor(sources) ? "" : "?start=none";
   ipcMain.handle(START_CHANNEL, startHandler(win.webContents, start));
   const menu = Menu.buildFromTemplate(
     menuTemplate({
@@ -139,7 +144,9 @@ function start() {
   native.attach(win);
   native.openArgv(process.argv, "argv");
   // Check mode draws the sRGB test pattern the native checks capture; otherwise the room loads.
-  const load = check ? win.loadURL(shellPage({ pattern: true })) : win.loadURL(page);
+  const load = check
+    ? win.loadURL(shellPage({ pattern: true }))
+    : win.loadURL(`${ROOM_PAGE}${how}`);
   load
     .then(() => check && runCheck(win, native, check))
     .catch((error: unknown) => check?.log("error", { message: String(error) }));

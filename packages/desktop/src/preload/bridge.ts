@@ -16,10 +16,10 @@ export const COMMAND_CHANNEL = "fv:command";
 export const START_CHANNEL = "fv:start";
 
 /**
- * How a start ended: an engine answered, none did, or one is there and does not answer, so
- * nothing was started.
+ * How a start ended: an engine answered, one is there and does not answer, so nothing was started,
+ * or none did, with one sentence for the person that says why.
  */
-export type StartResult = "answered" | "failed" | "silent";
+export type StartResult = "answered" | "silent" | { failed: string };
 
 /** What the menu can ask of the page. */
 export const COMMANDS = ["all-films", "next-waiting"] as const;
@@ -80,6 +80,6 @@ export interface FrameviseBridge {
   export(ask: ExportAsk): Promise<ExportState | null>;
   /** Calls `listener` whenever an export goes on; returns the unsubscribe. */
   onExport(listener: (state: ExportState) => void): () => void;
-  /** Starts the engine as the command does, unless one already answers; false when it did not start. */
+  /** Starts the engine as the command does, unless one already answers. */
   startEngine(): Promise<StartResult>;
 }

@@ -14,6 +14,9 @@ app.setPath("appData", process.env.APP_DATA);
 // written in small letters so that the app takes it for one that was asked for.
 if (process.env.OLD) app.setPath("userData", `${process.env.APP_DATA}/framevise`);
 app.getAppPath = () => process.env.DESKTOP;
+if (process.env.RESOURCES) {
+  Object.defineProperty(process, "resourcesPath", { value: process.env.RESOURCES });
+}
 app.focus = () => {};
 app.setAsDefaultProtocolClient = () => true;
 app.relaunch = () => {};

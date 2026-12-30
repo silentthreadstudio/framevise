@@ -1,13 +1,13 @@
 /**
- * Starts the engine for the page's one button, the way the command does it: the engine client's
- * `connect`, which first asks whether one answers, lets only one client start one, and starts it
- * detached, in its home, without the secrets in its environment. So there is never a second engine.
- * The page says nothing about what to run.
+ * Starts the engine when a built app opens and for the page's one button, the way the command does
+ * it: the engine client's `connect`, which first asks whether one answers, lets only one client
+ * start one, and starts it detached, in its home, without the secrets in its environment. So there
+ * is never a second engine. The page says nothing about what to run.
  *
  * A start always ends. A framevise that takes the connection and never answers is left as it is:
  * nothing is started beside it and nothing is stopped.
  */
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -22,16 +22,25 @@ const MORE_PATH = ["/opt/homebrew/bin", "/usr/local/bin"];
 export interface EngineSources {
   /** The app's folder: in a source checkout the engine is its neighbour. */
   appPath: string;
-  /** The bundle's resources, where a built engine would be. */
+  /** The bundle's resources, where a built app holds its program. */
   resources: string | undefined;
   env?: NodeJS.ProcessEnv;
   /** The PATH of the user's login shell; asked once. */
   loginPath?: (env: NodeJS.ProcessEnv) => Promise<string | undefined>;
 }
 
+/** The program a built app holds, in the folder `bun run pack` makes; undefined from a checkout. */
+export function ownProgram(
+  { resources }: Pick<EngineSources, "resources">,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  const program = resources && join(resources, "framevise/bin/framevise");
+  return program && exists(program) ? program : undefined;
+}
+
 /**
- * The command that starts the engine: `FRAMEVISE_ENGINE` as for the command itself, else an engine
- * built into the app, else, from a source checkout, its `main.ts` on Bun. Undefined when there is
+ * The command that starts the engine: `FRAMEVISE_ENGINE` as for the command itself, else the program
+ * the app holds, else, from a source checkout, its `main.ts` on Bun. Undefined when there is
  * none to run.
  */
 export function engineFor(
@@ -40,8 +49,8 @@ export function engineFor(
 ): string[] | undefined {
   const named = env.FRAMEVISE_ENGINE;
   if (named) return isAbsolute(named) ? [named, "serve"] : undefined;
-  const built = resources && join(resources, "framevise-engine");
-  if (built && exists(built)) return [built, "serve"];
+  const own = ownProgram({ resources }, exists);
+  if (own) return [own, "serve"];
   const main = join(appPath, "../engine/src/main.ts");
   if (!exists(main)) return undefined;
   const bun = [
@@ -54,8 +63,33 @@ export function engineFor(
   return bun ? [bun, ...RUN_FLAGS, main, "serve"] : undefined;
 }
 
-/** How long one request has, and how long the whole start has. A slow engine is within both. */
-export const LIMITS = { request: 15_000, start: 20_000 };
+/**
+ * How long one request has, how long a started engine has to answer, and how long the whole start
+ * has. A slow engine is within them.
+ */
+export const LIMITS = { request: 15_000, engine: 15_000, start: 20_000 };
+/**
+ * The same for the program the app holds: macOS reads all of it before its first run, which took
+ * 15 s on a busy Mac and once 61 s.
+ */
+export const OWN_LIMITS = { request: 15_000, engine: 120_000, start: 140_000 };
+
+const LATE = "It did not answer in the time it had.";
+
+/** Why a start failed, in one sentence for the person. The error itself goes to the log. */
+export function whyFailed(error: unknown): string {
+  const { name, message, code } = error as NodeJS.ErrnoException;
+  if (code === "ENOSPC") return "Your disk is full.";
+  if (code === "EACCES" || code === "EPERM" || code === "EROFS")
+    return "Your Mac did not let it write to the folder where it keeps its files.";
+  if (code === "ENOTDIR" || code === "EEXIST")
+    return "Something else lies where its folder belongs.";
+  if (name === "SocketPathError") return "The folder where it keeps its files has too long a path.";
+  if (/could not start the engine/.test(message)) return "Your Mac did not open its program.";
+  if (/before it answered/.test(message)) return "Its program closed again as soon as it opened.";
+  if (/does not stop/.test(message)) return "The version that ran before does not stop.";
+  return LATE;
+}
 
 /**
  * What is on the engine's socket: an answer, nobody, or one that took the connection and said
@@ -78,11 +112,11 @@ function heard(socket: string, limitMs: number): Promise<"answer" | "nobody" | "
   });
 }
 
-/** `answer`, or "failed" once the limit is over. What was still being asked is left unanswered. */
+/** `answer`, or that it failed once the limit is over. What was still being asked is left unanswered. */
 async function within(answer: Promise<StartResult>, limitMs: number): Promise<StartResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<StartResult>((resolve) => {
-    timer = setTimeout(() => resolve("failed"), limitMs);
+    timer = setTimeout(() => resolve({ failed: LATE }), limitMs);
   });
   try {
     return await Promise.race([answer, late]);
@@ -95,7 +129,7 @@ async function within(answer: Promise<StartResult>, limitMs: number): Promise<St
 export function engineStarter(
   sources: EngineSources,
   connected: typeof connect = connect,
-  limits = LIMITS,
+  limits = ownProgram(sources) ? OWN_LIMITS : LIMITS,
 ): () => Promise<StartResult> {
   let pending: Promise<StartResult> | undefined;
   /** The answer of the first asking, also when there was none. */
@@ -110,22 +144,31 @@ export function engineStarter(
     env.PATH = [...new Set(path.filter(Boolean))].join(delimiter);
     const engine = engineFor(sources);
     const home = engineHome(env);
+    const paths = enginePaths(home);
+    /** An app opened from the Finder has nowhere else to say it. */
+    const log = (line: string) => {
+      console.error(`framevise: ${line}`);
+      try {
+        appendFileSync(paths.log, `framevise app: ${line}\n`, { mode: 0o600 });
+      } catch {}
+    };
+    // One from a checkout or a script may differ from what runs without being newer.
+    const own = engine !== undefined && engine[0] === ownProgram(sources);
     try {
-      if ((await heard(enginePaths(home).socket, limits.request)) === "silent") {
-        console.error("framevise: the engine does not answer; nothing was started");
+      if ((await heard(paths.socket, limits.request)) === "silent") {
+        log("the engine does not answer; nothing was started");
         return "silent";
       }
       await connected({
         home,
         ...(engine ? { engine } : { autostart: false }),
-        startTimeoutMs: 15_000,
+        startTimeoutMs: limits.engine,
+        ...(own ? { onOther: log } : {}),
       });
       return "answered";
     } catch (error) {
-      console.error(
-        `framevise: the engine did not start: ${error instanceof Error ? error.message : error}`,
-      );
-      return "failed";
+      log(`the engine did not start: ${error instanceof Error ? error.message : error}`);
+      return { failed: whyFailed(error) };
     }
   };
   return () => {
@@ -141,5 +184,8 @@ export function startHandler(
   contents: Pick<WebContents, "mainFrame">,
   start: () => Promise<StartResult>,
 ): (event: Pick<IpcMainInvokeEvent, "senderFrame">) => Promise<StartResult> {
-  return async (event) => (event.senderFrame === contents.mainFrame ? start() : "failed");
+  return async (event) =>
+    event.senderFrame === contents.mainFrame
+      ? start()
+      : { failed: "Only the window may start it." };
 }

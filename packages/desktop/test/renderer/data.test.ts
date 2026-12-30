@@ -28,7 +28,7 @@ const runnable = process.platform === "darwin" && spawnSync("ffmpeg", ["-version
 const root = mkdtempSync(join(tmpdir(), "fv-d-"));
 
 afterAll(() => {
-  for (const at of ["note", "first", "source"]) {
+  for (const at of ["note", "first", "source", "itself"]) {
     try {
       const lock = readFileSync(join(root, at, "s/framevise/engine.lock"), "utf8");
       process.kill((JSON.parse(lock) as { pid: number }).pid, "SIGTERM");
@@ -126,6 +126,22 @@ test.skipIf(!runnable)(
     const alone = join(where.at, "app/desktop");
     cpSync(join(DESKTOP, "dist"), join(alone, "dist"), { recursive: true });
     await passed(where, "first.cjs", { DESKTOP: alone });
+  },
+  180_000,
+);
+
+test.skipIf(!runnable)(
+  "a built app starts the program it holds by itself, and says why when that fails",
+  async () => {
+    build();
+    const where = place("itself");
+    const resources = join(where.at, "resources");
+    const program = join(resources, "framevise/bin/framevise");
+    mkdirSync(join(program, ".."), { recursive: true });
+    writeFileSync(program, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const main = join(DESKTOP, "../engine/src/main.ts");
+    const WORKING = `#!/bin/sh\nsleep 3\nexec "${process.execPath}" "${main}" serve\n`;
+    await passed(where, "itself.cjs", { RESOURCES: resources, PROGRAM: program, WORKING });
   },
   180_000,
 );

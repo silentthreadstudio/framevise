@@ -1,11 +1,18 @@
 /** The window's title bar and the one start: what main does for the bar and the not-running screen. */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { onceStarted } from "../../src/main/room/handover.ts";
 import { loginShellPath } from "../../src/main/room/login-path.ts";
-import { engineFor, engineStarter, startHandler } from "../../src/main/room/start.ts";
+import {
+  engineFor,
+  engineStarter,
+  OWN_LIMITS,
+  startHandler,
+  whyFailed,
+} from "../../src/main/room/start.ts";
 import { confineWindow } from "../../src/main/room/window.ts";
 import { menuStateHandler } from "../../src/main/window/menu.ts";
 import { buttonPosition, zoomStep } from "../../src/main/window/title-bar.ts";
@@ -44,8 +51,8 @@ describe("the engine the button starts", () => {
   });
 
   test("is else the one built into the app", () => {
-    expect(engineFor({ ...checkout, env: {} }, has("/res/framevise-engine"))).toEqual([
-      "/res/framevise-engine",
+    expect(engineFor({ ...checkout, env: {} }, has("/res/framevise/bin/framevise"))).toEqual([
+      "/res/framevise/bin/framevise",
       "serve",
     ]);
   });
@@ -98,9 +105,9 @@ describe("starting", () => {
         throw new Error("the engine did not answer");
       },
     );
-    expect(await start()).toBe("failed");
+    expect(await start()).toHaveProperty("failed");
     expect(asked).toEqual([{ home: "/h", autostart: false, startTimeoutMs: 15_000 }]);
-    expect(await start()).toBe("failed");
+    expect(await start()).toHaveProperty("failed");
     expect(asked).toHaveLength(2);
   });
 
@@ -111,8 +118,8 @@ describe("starting", () => {
       started++;
       return "answered";
     });
-    expect(await handle({ senderFrame: {} as never })).toBe("failed");
-    expect(await handle({ senderFrame: null })).toBe("failed");
+    expect(await handle({ senderFrame: {} as never })).toHaveProperty("failed");
+    expect(await handle({ senderFrame: null })).toHaveProperty("failed");
     expect(started).toBe(0);
     expect(await handle({ senderFrame: mainFrame })).toBe("answered");
     expect(started).toBe(1);
@@ -120,7 +127,7 @@ describe("starting", () => {
 });
 
 describe("a start always ends", () => {
-  const limits = { request: 150, start: 300 };
+  const limits = { request: 150, engine: 200, start: 300 };
 
   /** A start beside a socket that answers after `after` ms, or never. */
   async function besideSocket(after: number | undefined) {
@@ -157,8 +164,100 @@ describe("a start always ends", () => {
     const env = { FRAMEVISE_HOME: "/nowhere", FRAMEVISE_ENGINE: "/opt/fv" };
     const never = () => new Promise<never>(() => {});
     const start = engineStarter({ ...checkout, env }, never, limits);
-    expect(await start()).toBe("failed");
+    expect(await start()).toHaveProperty("failed");
   }, 3_000);
+});
+
+describe("an app that holds its program", () => {
+  /** An app whose program is this script, and an engine home. */
+  function app(script: string) {
+    const root = mkdtempSync(join(tmpdir(), "fv-o-"));
+    const bin = join(root, "framevise/bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "framevise"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    const home = join(root, "h");
+    const sources = { appPath: "/nowhere/app", resources: root, env: { FRAMEVISE_HOME: home } };
+    return { root, home, sources };
+  }
+
+  test("gives it the time of a first start, and takes an older engine for an old one", async () => {
+    const { root, sources } = app("exit 0");
+    let asked: Record<string, unknown> = {};
+    try {
+      await engineStarter(sources, async (options) => {
+        asked = { ...options };
+        return undefined as never;
+      })();
+      expect(asked.startTimeoutMs).toBe(OWN_LIMITS.engine);
+      expect(OWN_LIMITS.engine).toBeGreaterThan(61_000);
+      expect(OWN_LIMITS.start).toBeGreaterThan(OWN_LIMITS.request + OWN_LIMITS.engine);
+      expect(asked.onOther).toBeFunction();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("says in plain words that it closed again, and the rest in the log", async () => {
+    const { root, home, sources } = app("exit 3");
+    try {
+      const why = "Its program closed again as soon as it opened.";
+      expect(await engineStarter(sources)()).toEqual({ failed: why });
+      expect(readFileSync(join(home, "engine.log"), "utf8")).toContain("exited with code 3");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("says in plain words that it did not answer in time", async () => {
+    const { root, sources } = app("exec sleep 5");
+    try {
+      const limits = { request: 200, engine: 200, start: 4_000 };
+      const why = "It did not answer in the time it had.";
+      expect(await engineStarter(sources, undefined, limits)()).toEqual({ failed: why });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("never shows a path or an error's own text", () => {
+    const { message, name } = { message: "ENOSPC: no space, write '/a/b'", name: "Error" };
+    for (const error of [
+      { name, message, code: "ENOSPC" },
+      { name, message: "EACCES: '/a/b'", code: "EACCES" },
+      { name: "SocketPathError", message: "the engine socket path /a/b is too long" },
+      new Error("could not start the engine (/a/b serve): spawn ENOENT"),
+      new Error("/a/b: anything else"),
+    ]) {
+      expect(whyFailed(error)).toMatch(/^[A-Z][^/:]+\.$/);
+    }
+  });
+});
+
+describe("the room while the app starts its engine", () => {
+  const room = () => ({ origin: "o", token: "t" });
+  const asked = { senderFrame: null };
+
+  test("is answered once a quick start has ended", async () => {
+    let end = () => {};
+    const started = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const answer = onceStarted(room, started, 5_000)(asked);
+    end();
+    expect(await answer).toEqual({ origin: "o", token: "t" });
+  });
+
+  test("is none after a while, and again there after a start that took longer", async () => {
+    let end = () => {};
+    const started = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const held = onceStarted(room, started, 20);
+    expect(await held(asked)).toBeNull();
+    end();
+    await started;
+    expect(await held(asked)).toEqual({ origin: "o", token: "t" });
+  });
 });
 
 describe("the menu's two choices", () => {

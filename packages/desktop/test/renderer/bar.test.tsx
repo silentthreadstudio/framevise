@@ -4,6 +4,7 @@ import type { RoomFilmSummary } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bar } from "../../src/renderer/app/Bar.tsx";
 import { NotRunning } from "../../src/renderer/app/NotRunning.tsx";
+import type { Start } from "../../src/renderer/app/use-start.ts";
 import { agentLine, approvalName, filmLine, nextWaiting } from "../../src/renderer/app/words.ts";
 
 const GATES = ["research", "concept", "look", "styleframes", "beat", "film"];
@@ -213,6 +214,23 @@ describe("the not-running screen", () => {
     expect(html).toContain("framevise status");
     expect(render(true)).not.toContain("Start framevise");
     expect(render(true)).toContain("Restart your Mac. Then open Terminal");
+  });
+
+  test("in an app that starts it itself says what happens, then why it failed", () => {
+    const render = (asked: Start, stopped = false) =>
+      renderToStaticMarkup(<NotRunning {...{ stopped, asked }} itself onStart={() => {}} />);
+    for (const asked of ["no", "starting", "answered"] as const) {
+      expect(render(asked)).toContain("Starting framevise");
+      expect(render(asked)).toContain("can take a minute");
+      expect(render(asked)).not.toContain("<button");
+    }
+    const failed = render({ failed: "Your disk is full." });
+    expect(failed).toContain('<p role="alert">Your disk is full.</p>');
+    expect(failed.match(/<button/g)).toHaveLength(1);
+    expect(failed).toContain("Try again");
+    // It may have been stopped on purpose: it is started again only when asked.
+    expect(render("no", true)).toContain("framevise has stopped");
+    expect(render("no", true)).toContain("Start framevise");
   });
 
   test("keeps a title's own direction", () => {

@@ -30,6 +30,9 @@ export function useSilent(status: ConnectionState["status"]): boolean {
  */
 export type Start = "no" | "starting" | StartResult;
 
+/** Its end where main has no reason to give: an engine did answer. */
+const LOST: StartResult = { failed: "It started, and closed again or could not be reached." };
+
 /** How long an engine that answered has to be found by this window. */
 const FOUND_MS = 8_000;
 /** How long it has to stay before the start counts as done. */
@@ -54,9 +57,9 @@ export function useStart(online: boolean, start: () => Promise<StartResult>) {
       timer = setTimeout(() => setState("no"), STEADY_MS);
     } else if (found.current) {
       found.current = false;
-      setState("failed");
+      setState(LOST);
     } else if (state === "answered") {
-      timer = setTimeout(() => setState("failed"), FOUND_MS);
+      timer = setTimeout(() => setState(LOST), FOUND_MS);
     }
     return () => clearTimeout(timer);
   }, [state, online]);
@@ -64,7 +67,7 @@ export function useStart(online: boolean, start: () => Promise<StartResult>) {
   const ask = async () => {
     found.current = false;
     setState("starting");
-    const result = await start().catch((): StartResult => "failed");
+    const result = await start().catch((): StartResult => LOST);
     setHeld(result === "silent");
     setState((now) => (now === "starting" ? result : now));
   };

@@ -27,6 +27,36 @@ export function readRoom(paths: { lock: string; token: string }): RoomHandover |
 export function roomHandler(
   contents: Pick<WebContents, "mainFrame">,
   paths: { lock: string; token: string },
-): (event: Pick<IpcMainInvokeEvent, "senderFrame">) => RoomHandover | null {
+): RoomAsked {
   return (event) => (event.senderFrame === contents.mainFrame ? readRoom(paths) : null);
+}
+
+type RoomAsked = (event: Pick<IpcMainInvokeEvent, "senderFrame">) => RoomHandover | null;
+
+/** How long a start at opening goes on before the page is told that there is no engine yet. */
+export const QUIET_MS = 2_000;
+
+/**
+ * `room`, answered only once the start that goes with the app's opening has ended. A quick start is
+ * then never seen, nor an engine of an older version that is about to be stopped. After `quietMs`
+ * the page hears that none runs yet, and says what is happening.
+ */
+export function onceStarted(
+  room: RoomAsked,
+  started: Promise<unknown>,
+  quietMs = QUIET_MS,
+): (...asked: Parameters<RoomAsked>) => Promise<RoomHandover | null> {
+  let ended = false;
+  const end = started.then(
+    () => {},
+    () => {},
+  );
+  void end.then(() => {
+    ended = true;
+  });
+  const quiet = new Promise<void>((resolve) => setTimeout(resolve, quietMs));
+  return async (event) => {
+    await Promise.race([end, quiet]);
+    return ended ? room(event) : null;
+  };
 }

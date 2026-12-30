@@ -119,7 +119,7 @@ describe("main", () => {
 
     // A frame that is not the window's own starts nothing.
     expect(calls).toContainEqual(["handle", "fv:start"]);
-    expect(await starter?.({ senderFrame: {} })).toBe("failed");
+    expect(await starter?.({ senderFrame: {} })).toHaveProperty("failed");
     expect(calls).toContainEqual(["on", "fv:menu"]);
 
     const window = calls.find(([name]) => name === "window")?.[1];
