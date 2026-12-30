@@ -5,7 +5,9 @@
  */
 import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec";
 import { useEffect, useState } from "react";
-import { type Lines, whoLines } from "../features/steps/who.ts";
+import { Figure } from "../features/steps/team/Figure.tsx";
+import { SHOWN } from "../features/steps/team/team.ts";
+import { type Lines, whoLines, whoOf } from "../features/steps/who.ts";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
 import { Telling } from "../shared/ui/Telling.tsx";
@@ -34,6 +36,10 @@ export function StepsBar(props: {
   const { film, detail, client, here, online, waiting, onFilms, onOpen } = props;
   const { now, steps, done, of } = film.approvals;
   const own = detail?.film === film.film ? detail : undefined;
+  const who = online ? whoOf(film, own?.work) : undefined;
+  const crew = who?.workers.slice(0, SHOWN) ?? [];
+  /** The team has the step, and it is sure that nobody works on it. */
+  const rests = who?.state === "unheard";
   /** What the number on "All films" counts, in words. */
   const others =
     waiting > 0
@@ -52,14 +58,30 @@ export function StepsBar(props: {
           const current = id === now;
           const state = current ? (film.gate ? "now" : "theirs") : approved ? "given" : "later";
           const name = approvalName(id);
-          const turn = state === "now" ? "Your turn" : state === "theirs" ? "At work" : undefined;
+          const turn =
+            state === "now"
+              ? "Your turn"
+              : state !== "theirs"
+                ? undefined
+                : rests
+                  ? "Stopped"
+                  : "At work";
           const faces = own && client && state !== "later" ? facesOf(own, id as StepId) : [];
           const inside = (
             <>
               <span className="step-face" aria-hidden="true">
-                <span className="step-number">{i + 1}</span>
+                {(state !== "theirs" || faces.length > 0 || crew.length === 0) && (
+                  <span className="step-number">{i + 1}</span>
+                )}
                 {client && faces[0] && (
                   <Picture key={faces[0].path} faces={faces} film={film.film} client={client} />
+                )}
+                {state === "theirs" && crew.length > 0 && (
+                  <span className="step-crew" data-alone={faces.length > 0 ? undefined : ""}>
+                    {crew.map(({ key, who }, n) => (
+                      <Figure key={key} who={who} works at={n} />
+                    ))}
+                  </span>
                 )}
                 {approved && !current && (
                   <span className="step-tick">
@@ -89,7 +111,12 @@ export function StepsBar(props: {
           );
           const open = current || approved;
           return (
-            <li key={id} data-state={state} data-here={id === here ? "" : undefined}>
+            <li
+              key={id}
+              data-state={state}
+              data-here={id === here ? "" : undefined}
+              data-rests={current && rests ? "" : undefined}
+            >
               {open ? (
                 <button
                   type="button"

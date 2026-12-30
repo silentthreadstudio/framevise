@@ -374,6 +374,48 @@
   color: var(--on-done);
 }
 
+.step-crew {
+  position: absolute;
+  z-index: 1;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: var(--radius-thumb);
+  background: var(--tint-team);
+}
+
+.step-crew .crew {
+  width: 26px;
+}
+
+/* With no picture yet they are what there is to see of the step. */
+.step-crew[data-alone] {
+  position: static;
+  gap: 12px;
+  padding: 0;
+  background: none;
+}
+
+.step-crew[data-alone] .crew {
+  width: 38px;
+}
+
+.bar[data-strip="small"] .step-crew {
+  right: 2px;
+  bottom: 2px;
+  padding: 1px 2px;
+}
+
+.bar[data-strip="small"] .step-crew .crew {
+  width: 22px;
+}
+
+.bar[data-strip="small"] .step-crew .crew + .crew {
+  display: none;
+}
+
 .steps-strip .step-tick .icon {
   width: 14px;
   height: 14px;
@@ -398,6 +440,10 @@
 
 .steps-strip li[data-state="theirs"] {
   --state: var(--state-team);
+}
+
+.steps-strip li[data-rests] {
+  --state: var(--state-idle);
 }
 
 .steps-strip li:is([data-state="now"], [data-state="theirs"]) .step-face {

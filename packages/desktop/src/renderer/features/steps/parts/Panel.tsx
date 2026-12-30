@@ -19,6 +19,8 @@ import { markWhere, type Round, STATE_WORDS } from "../comments.ts";
 import { pickOf, question, struck } from "../model.ts";
 import { brief, orderOf, reorder, undo } from "../plan/order.ts";
 import { Thumb } from "../Thumb.tsx";
+import { Figure } from "../team/Figure.tsx";
+import { memberOf } from "../team/team.ts";
 import { Keys } from "./Keys.tsx";
 import { Over } from "./Over.tsx";
 import type { RoomContext } from "./room.ts";
@@ -83,7 +85,7 @@ export function Panel(
     <section className="side-director" aria-label="From the Director">
       {ask && draft && (
         <>
-          <h3>The Director asks</h3>
+          <By says="asks" />
           <p dir="auto">{question(step, sheet)}</p>
           <div className="side-answers">
             {ask.map(({ id, title }) => (
@@ -104,7 +106,7 @@ export function Panel(
       )}
       {sheet.weak && (
         <>
-          <h3>The Director is not sure</h3>
+          <By says="is not sure" />
           <p dir="auto">{sheet.weak}</p>
         </>
       )}
@@ -152,6 +154,7 @@ export function Panel(
                         className="theirs"
                         data-state={one.done ? "done" : "notdone"}
                       >
+                        <By />
                         <p className="theirs-state">
                           {one.done && <Icon name="done" />}
                           {one.number}, {one.done ? "done" : "not done"}
@@ -230,6 +233,7 @@ export function Panel(
                     </div>
                     {(one.what || one.state === "done" || one.state === "notdone") && (
                       <div className="theirs" data-state={one.state}>
+                        <By />
                         <p className="theirs-state">
                           {one.state === "done" && <Icon name="done" />}
                           {STATE_WORDS[one.state]}
@@ -370,6 +374,18 @@ export function Panel(
   );
   // It stands beside the page, outside of it; where there is no document it is read in place.
   return typeof document === "undefined" ? panel : createPortal(panel, document.body);
+}
+
+/** Whose words these are: nothing tells of an answer who else made it, so the Director speaks. */
+function By({ says }: { says?: string }) {
+  const { id, name } = memberOf(undefined);
+  const Name = says ? "h3" : "p";
+  return (
+    <Name className="side-by">
+      <Figure who={id} />
+      {says ? `The ${name} ${says}` : name}
+    </Name>
+  );
 }
 
 function See(props: { at: CameAt | undefined; see: ((at: CameAt) => void) | undefined }) {
