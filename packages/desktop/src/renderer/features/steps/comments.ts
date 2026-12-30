@@ -178,8 +178,6 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
   );
   const sheetOf = (round: number): Sheet =>
     shown.find((one) => one.round === round)?.sheet ?? shown.at(-1)?.sheet ?? { say: "" };
-  const work = detail.work;
-  const working = work?.director === "working" || (work?.helpers ?? []).some(isWorking);
   const notes = notesOn(detail, step);
 
   const stateOf = (note: Note, round: number): Pick<Comment, "state" | "what" | "why" | "at"> => {
@@ -188,14 +186,13 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
       const { done, what, why, at } = answer;
       return { state: done ? "done" : "notdone", what, why, at };
     }
-    if (note.reply) {
-      return { state: note.state === "open" ? "answered" : "done", what: note.reply };
-    }
+    // Answered with words and no word on whether it was done: the words say it.
+    if (note.reply) return { state: "answered", what: note.reply };
     // A later round was shown, or the film went on: it is with the Director and said no more of.
     const later = round < (shown.at(-1)?.round ?? 0) || detail.stage !== step;
-    if (note.to === "team") return { state: note.read ? "onit" : later ? "has" : "sent" };
     if (later) return { state: "has" };
-    return { state: working && teamHas(detail, step) ? "onit" : "sent" };
+    // Read by the Director: it is at it. Until then it has only arrived.
+    return { state: note.read ? "onit" : "sent" };
   };
 
   const all = new Map<number, Comment[]>();
@@ -221,13 +218,17 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
     }
     // Words on all of it that went as his answer's own.
     const words = decisions[round - 1]?.decision.note;
-    if (words) {
+    // The engine gives them back as a note of their own too: they are said once.
+    const given = notes.some(
+      (note) => note.id.startsWith("w-") && (note.where.at?.round ?? now) === round,
+    );
+    if (words && !given) {
       const later = round < (shown.at(-1)?.round ?? 0) || detail.stage !== step;
       put(round, {
         key: `answer-${round}`,
         where: "on all of it",
         text: words,
-        state: later ? "has" : working ? "onit" : "sent",
+        state: later ? "has" : "sent",
       });
     }
   }
@@ -288,8 +289,6 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
   });
 }
 
-const isWorking = ({ state }: { state: string }) => state === "working";
-
 /** The number of the note in the field: the next of its round. */
 export const nextNumber = (rounds: readonly Round[], now: number) =>
   (rounds.find(({ round }) => round === now)?.comments.length ?? 0) + 1;
@@ -301,26 +300,25 @@ export function numbersIn(rounds: readonly Round[], now: number): Map<string, nu
   );
 }
 
+const ANSWERED: ReadonlySet<State> = new Set(["done", "notdone", "answered"]);
+
 /** What came of his last comments, in one line for the closed box. */
 export function cameLine(rounds: readonly Round[]): string | undefined {
   const last = rounds.findLast(
-    ({ comments, asked }) =>
-      asked.length > 0 || comments.some(({ state }) => state === "done" || state === "notdone"),
+    ({ comments, asked }) => asked.length > 0 || comments.some(({ state }) => ANSWERED.has(state)),
   );
   if (!last) return undefined;
   const answers = [
-    ...last.comments.flatMap(({ state }) =>
-      state === "done" ? [true] : state === "notdone" ? [false] : [],
-    ),
-    ...last.asked.map(({ done }) => done),
+    ...last.comments.flatMap(({ state }) => (ANSWERED.has(state) ? [state] : [])),
+    ...last.asked.map(({ done }): State => (done ? "done" : "notdone")),
   ];
-  const done = answers.filter(Boolean).length;
-  const not = answers.length - done;
-  const said =
-    done === 0
-      ? `${not} ${not === 1 ? "comment is" : "comments are"} not done`
-      : `${done} ${done === 1 ? "comment is" : "comments are"} done`;
-  return done > 0 && not > 0 ? `${said}, ${not} not` : said;
+  const count = (state: State) => answers.filter((one) => one === state).length;
+  const [done, not, said] = [count("done"), count("notdone"), count("answered")];
+  const many = (n: number) => `${n} ${n === 1 ? "comment is" : "comments are"}`;
+  // With one of them answered in words alone, it is not known whether all of it was done.
+  if (said > 0) return `${many(answers.length)} answered`;
+  const first = done > 0 ? `${many(done)} done` : `${many(not)} not done`;
+  return done > 0 && not > 0 ? `${first}, ${not} not` : first;
 }
 
 /** How far the newest of his comments that are on their way got, in one line. */

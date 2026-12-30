@@ -158,11 +158,11 @@ describe("a step on screen", () => {
   });
 
   test("shown again, it says what was asked and what came of it", () => {
-    expect(read(page("again.plan"))).toContain("1 comment is done See it");
+    expect(read(page("again.plan"))).toContain("1 comment is answered See it");
     const [first] = threadOf({ detail: detailOf("again"), step: "plan" });
     expect(first?.comments[0]).toMatchObject({
       where: "on Row 7",
-      state: "done",
+      state: "answered",
       what: "Four seconds now, it was six.",
     });
   });
@@ -177,7 +177,20 @@ describe("a step on screen", () => {
     expect(rounds[0]?.comments[1]).toMatchObject({ state: "notdone", why: "It reads as one." });
     expect(rounds[0]?.comments[2]?.state).toBe("has");
     expect(rounds.at(-1)?.own).toEqual(["The oven is warmer."]);
-    expect(cameLine(rounds)).toBe("1 comment is done, 1 not");
+    expect(cameLine(rounds)).toBe("2 comments are answered");
+  });
+
+  test("words that went with his answer and came back as a note are said once", () => {
+    const detail = structuredClone(detailOf("again"));
+    const [first] = detail.notes;
+    if (!first) throw new Error("no note");
+    detail.notes.push({
+      ...first,
+      id: "w-1",
+      text: "The middle is slow. Get the child in earlier.",
+    });
+    const texts = threadOf({ detail, step: "plan" })[0]?.comments.map(({ text }) => text);
+    expect(texts?.filter((one) => one.startsWith("The middle"))).toHaveLength(1);
   });
 
   test("a step that is not there says so", () => {

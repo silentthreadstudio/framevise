@@ -14,6 +14,16 @@
 
 /* The top line */
 
+.bar[data-home] {
+  gap: 28px;
+  padding: 0 clamp(24px, 3.9vw, 56px) 0 max(clamp(24px, 3.9vw, 56px), env(titlebar-area-x, 0px));
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--text);
+  font-size: 15px;
+  --turn-dot: var(--stamp);
+}
+
 .bar[data-home] button.bare {
   display: flex;
   flex: none;

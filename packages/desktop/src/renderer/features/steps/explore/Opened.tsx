@@ -66,10 +66,12 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
         )}
         {failed && <p dir="auto">It did not open. {failed}</p>}
         {line && !inWords(thing) && <p dir="auto">{line}</p>}
-        {(by || (page && !thing.elsewhere)) && (
+        {(by || (page ? !thing.elsewhere : thing.source)) && (
           <>
             <h2 className="side-name">Where it is from</h2>
             {by && <p dir="auto">{by}</p>}
+            {/* A file of the film is no address: it is said, not linked. */}
+            {!page && thing.source && <p dir="auto">{thing.source}</p>}
             {page && !thing.elsewhere && (
               <p>
                 <a href={page.href} target="_blank" rel="noreferrer">

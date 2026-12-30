@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
 import { type Face, faceOf } from "./faces.ts";
+import { focusOf } from "./focus.ts";
 import { type Lines, whoLines } from "./who.ts";
 import { approvalName } from "./words.ts";
 
@@ -46,7 +47,7 @@ export function StepsBar(props: {
       data-strip={SMALL.has(here) ? "small" : "big"}
       data-engine={online ? "online" : "looking"}
     >
-      <ol className="film-strip" aria-label={`Steps, ${done} of ${of} done`}>
+      <ol className="steps-strip" aria-label={`Steps, ${done} of ${of} done`}>
         {steps.map(({ id, approved }, i) => {
           const current = id === now;
           const state = current ? (film.gate ? "now" : "theirs") : approved ? "given" : "later";
@@ -125,26 +126,59 @@ export function StepsBar(props: {
   );
 }
 
-/** A still, or the frame of a clip's middle; where it does not load, the number stays. */
+/** Where a clip's middle is of one colour, a fade or a pause, another moment of it stands. */
+const MOMENTS = [0.5, 0.34, 0.66, 0.15];
+
+/** A still or a frame of a clip, cut where it shows most; where it shows nothing, the number. */
 function Picture({ face, film, client }: { face: Face; film: string; client: RoomClient }) {
   const [gone, setGone] = useState(false);
+  const [at, setAt] = useState<string>();
+  const [moment, setMoment] = useState(0);
   if (gone) return null;
   const src = client.mediaUrl(film, face.path, face.revision);
+  /** Cuts what has arrived; false where there is nothing to see in it. */
+  const cut = (seen: HTMLImageElement | HTMLVideoElement): boolean => {
+    const frame = seen.parentElement;
+    const ratio = frame?.clientHeight ? frame.clientWidth / frame.clientHeight : 2;
+    const focus = focusOf(seen, ratio);
+    if (focus) setAt(`${focus.x}% ${focus.y}%`);
+    return focus !== undefined;
+  };
+  // Not shown before it is cut: it does not jump.
+  const style = at === undefined ? { opacity: 0 } : { objectPosition: at };
+  const seek = (video: HTMLVideoElement, which: number) => {
+    const seconds = face.clip?.seconds ?? video.duration;
+    if (Number.isFinite(seconds)) video.currentTime = seconds * (MOMENTS[which] ?? 0.5);
+  };
   return face.clip ? (
     <video
       src={src}
+      style={style}
       crossOrigin="anonymous"
       muted
       preload="auto"
       tabIndex={-1}
-      onLoadedMetadata={({ currentTarget: at }) => {
-        const seconds = face.clip?.seconds ?? at.duration;
-        if (Number.isFinite(seconds)) at.currentTime = seconds / 2;
+      onLoadedData={({ currentTarget }) => seek(currentTarget, 0)}
+      onSeeked={({ currentTarget }) => {
+        if (cut(currentTarget)) return;
+        if (moment + 1 >= MOMENTS.length) return setGone(true);
+        setMoment(moment + 1);
+        seek(currentTarget, moment + 1);
       }}
       onError={() => setGone(true)}
     />
   ) : (
-    <img src={src} crossOrigin="anonymous" alt="" draggable={false} onError={() => setGone(true)} />
+    <img
+      src={src}
+      style={style}
+      crossOrigin="anonymous"
+      alt=""
+      draggable={false}
+      onLoad={({ currentTarget }) => {
+        if (!cut(currentTarget)) setGone(true);
+      }}
+      onError={() => setGone(true)}
+    />
   );
 }
 

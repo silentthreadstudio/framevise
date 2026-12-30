@@ -269,6 +269,8 @@ export function Watch(props: PageProps) {
           see={({ answer, time }) => {
             if (answer !== undefined) see(answer);
             if (time === undefined) return;
+            // Where there is a round before, the two are seen side by side at that second.
+            if (before) show("both");
             wanted.current = time;
             begin.current();
           }}

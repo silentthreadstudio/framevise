@@ -340,7 +340,7 @@ export function Explore(props: ExploreProps) {
           key: FINDS as string,
           label: "What we found",
           name: "What we found",
-          sub: `${findsThere.length} finds`,
+          sub: findsThere.length === 1 ? "1 find" : `${findsThere.length} finds`,
           place: "",
           node: <Mosaic things={findsThere} source={source} />,
         },

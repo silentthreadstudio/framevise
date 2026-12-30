@@ -280,7 +280,7 @@
  * the whole of a screen, so that nothing under it moves. All of it drags the window; the buttons do
  * not, and it keeps clear of the Mac's own.
  */
-.bar[data-steps] {
+.bar[data-strip] {
   gap: 16px;
   padding: 0 clamp(16px, 1.95vw, 28px) 0 max(clamp(16px, 1.95vw, 28px), env(titlebar-area-x, 0px));
   background: var(--dock);
@@ -297,7 +297,7 @@
   --bar-height: 118px;
 }
 
-.film-strip {
+.steps-strip {
   display: flex;
   flex: 0 1 auto;
   gap: clamp(6px, 0.7vw, 10px);
@@ -307,18 +307,18 @@
   list-style: none;
 }
 
-.film-strip li {
+.steps-strip li {
   flex: 0 1 136px;
   width: 136px;
   min-width: 0;
 }
 
-.film-strip li:is([data-state="now"], [data-state="theirs"]) {
+.steps-strip li:is([data-state="now"], [data-state="theirs"]) {
   flex-basis: 190px;
   width: 190px;
 }
 
-.film-strip li > * {
+.steps-strip li > * {
   display: block;
   width: 100%;
   padding: 0;
@@ -328,11 +328,11 @@
   text-align: left;
 }
 
-.film-strip li:not([data-state="later"]) > * {
+.steps-strip li:not([data-state="later"]) > * {
   color: var(--text);
 }
 
-.film-strip button[aria-current] {
+.steps-strip button[aria-current] {
   cursor: default;
 }
 
@@ -374,7 +374,7 @@
   color: var(--on-done);
 }
 
-.film-strip .step-tick .icon {
+.steps-strip .step-tick .icon {
   width: 14px;
   height: 14px;
 }
@@ -392,40 +392,40 @@
   font-style: normal;
 }
 
-.film-strip li[data-state="now"] {
+.steps-strip li[data-state="now"] {
   --state: var(--state-yours);
 }
 
-.film-strip li[data-state="theirs"] {
+.steps-strip li[data-state="theirs"] {
   --state: var(--state-team);
 }
 
-.film-strip li:is([data-state="now"], [data-state="theirs"]) .step-face {
+.steps-strip li:is([data-state="now"], [data-state="theirs"]) .step-face {
   box-shadow: 0 0 0 3px var(--state);
 }
 
 /* A picture that is there covers the ring drawn inside; the ring of state lies round it. */
-.film-strip li:is([data-state="now"], [data-state="theirs"]) .step-turn {
+.steps-strip li:is([data-state="now"], [data-state="theirs"]) .step-turn {
   color: var(--state);
 }
 
 /* The one he looks back at is the selected one. */
-.film-strip li[data-here][data-state="given"] .step-face {
+.steps-strip li[data-here][data-state="given"] .step-face {
   box-shadow: 0 0 0 3px var(--state-note);
 }
 
-.film-strip button.bare:not([aria-current]):hover .step-name {
+.steps-strip button.bare:not([aria-current]):hover .step-name {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
-.film-strip button:focus-visible {
+.steps-strip button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
   border-radius: var(--radius-card);
 }
 
-.bar[data-strip="big"] .film-strip {
+.bar[data-strip="big"] .steps-strip {
   padding-top: 14px;
 }
 
@@ -465,14 +465,14 @@
 }
 
 /* Small: the picture beside the name. Also while a clip plays, inside the height it has. */
-.bar[data-strip="small"] .film-strip li,
-html[data-playing] .bar[data-strip="big"] .film-strip li {
+.bar[data-strip="small"] .steps-strip li,
+html[data-playing] .bar[data-strip="big"] .steps-strip li {
   flex: 0 1 auto;
   width: auto;
 }
 
-.bar[data-strip="small"] .film-strip li > *,
-html[data-playing] .bar[data-strip="big"] .film-strip li > * {
+.bar[data-strip="small"] .steps-strip li > *,
+html[data-playing] .bar[data-strip="big"] .steps-strip li > * {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -508,19 +508,19 @@ html[data-playing] .bar[data-strip="big"] .step-tick {
 
 /* Narrower: the pictures give way first, then only the step on screen keeps its name. */
 @media (max-width: 1180px) {
-  .film-strip li > *,
+  .steps-strip li > *,
   .bar[data-strip] .step-words {
     font-size: var(--type-label);
   }
 
-  .film-strip li:is([data-state="now"], [data-state="theirs"]) {
+  .steps-strip li:is([data-state="now"], [data-state="theirs"]) {
     flex-basis: 156px;
     width: 156px;
     flex-shrink: 0;
   }
 
-  .bar[data-strip="small"] .film-strip li:not([data-here]) .step-words,
-  html[data-playing] .bar[data-strip="big"] .film-strip li:not([data-here]) .step-words {
+  .bar[data-strip="small"] .steps-strip li:not([data-here]) .step-words,
+  html[data-playing] .bar[data-strip="big"] .steps-strip li:not([data-here]) .step-words {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -530,7 +530,7 @@ html[data-playing] .bar[data-strip="big"] .step-tick {
 }
 
 @media (max-width: 720px) {
-  .film-strip li:not([data-here]) .step-words {
+  .steps-strip li:not([data-here]) .step-words {
     position: absolute;
     width: 1px;
     height: 1px;

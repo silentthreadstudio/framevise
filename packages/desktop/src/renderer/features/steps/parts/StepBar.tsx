@@ -90,8 +90,11 @@ const SEEN = "fv-seen:";
 const wasSeen = (key: string) =>
   typeof localStorage !== "undefined" && localStorage.getItem(key) !== null;
 
-/** The panel of a step he looks back at, as he left it: there, its comments are half of the look. */
-let looking = true;
+/**
+ * The panel of a step he looks back at, as he left it. Until he says either way it is there where
+ * the step has comments of his.
+ */
+let looking: boolean | undefined;
 
 export function StepBar(props: StepBarProps) {
   const { bar, back, detail } = props;
@@ -99,7 +102,6 @@ export function StepBar(props: StepBarProps) {
   const [readBack, setReadBack] = useState(looking);
   if (!room) return null;
   const step = room.step;
-  const open = bar ? bar.open : Boolean(back) && readBack;
   const draft = bar?.draft;
   const here = bar && bar.at.step === step ? bar.draft : undefined;
   const rounds = threadOf({
@@ -109,6 +111,7 @@ export function StepBar(props: StepBarProps) {
     flying: bar?.flying,
     writing: draft?.writing?.key,
   });
+  const open = bar ? bar.open : Boolean(back) && (readBack ?? rounds.length > 0);
   const note = (next: boolean) => {
     looking = next;
     setReadBack(next);
@@ -116,6 +119,8 @@ export function StepBar(props: StepBarProps) {
   return (
     <Both
       {...{ ...props, step, open, rounds, room }}
+      // One that is there by itself takes the keyboard from nothing.
+      quiet={Boolean(back) && readBack === undefined}
       readBack={note}
       numbers={numbersIn(rounds, roundNow(detail, step))}
     />
@@ -129,6 +134,7 @@ function Both(
     rounds: ReturnType<typeof threadOf>;
     numbers: ReadonlyMap<string, number>;
     room: NonNullable<React.ContextType<typeof RoomContext>>;
+    quiet: boolean;
     readBack(open: boolean): void;
   },
 ) {
@@ -331,6 +337,7 @@ function Both(
       {open ? (
         <Panel
           {...{ ...props, rounds, keys, close, field, onKeyDown, trouble, room, writing }}
+          quiet={props.quiet}
           alert={Boolean(bar?.error)}
           suggestions={
             understood && bar

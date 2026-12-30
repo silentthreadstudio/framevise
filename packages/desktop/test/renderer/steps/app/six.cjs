@@ -102,7 +102,7 @@ module.exports = async ({ app, win }) => {
     await director("show", step);
     // Nobody leads him there: the page went on after his last yes, and fills in.
     if (step === "intent") await go("rain.intent", "document.querySelector('.step')");
-    await until(`${at(step)} && document.querySelector('.bar-yes')`, `${step} is ready`);
+    await until(`${at(step)} && document.querySelector('.key-yes')`, `${step} is ready`);
     await pause(500);
     await allInReach(step);
     await shot(`six-${step}`, ...size);
@@ -120,9 +120,11 @@ module.exports = async ({ app, win }) => {
     }));
   const pick = (n) => key(String(n), String(n));
   const yes = async () => {
-    await until("document.querySelector('.bar-yes:not(:disabled)')", "a yes can be given");
-    await press(".bar-yes");
+    await until("document.querySelector('.key-yes:not(:disabled)')", "a yes can be given");
+    await press(".key-yes");
   };
+  /** The words of both answers, as the box and the panel say them. */
+  const keys = () => js("[...document.querySelectorAll('.key')].map((k) => k.textContent)");
 
   mkdirSync(WORK, { recursive: true });
   await director("new", "rain");
@@ -165,8 +167,10 @@ module.exports = async ({ app, win }) => {
   await pause(600);
   await press(".thing-more");
   await until("document.querySelector('.thing-text').checkVisibility()", "the notes");
+  await press(".box-write");
   await press(".bar-act");
   await press(".bar-like");
+  await press(".side-close");
   await until("document.querySelector('[data-thing=\"lamp\"]')", "the table again");
   const grown = answers(["a", "b"]).map((one, i) => (i === 0 ? { ...one, from: ["lamp"] } : one));
   await show("explore", { say: "Two films.", answers: grown });
@@ -207,12 +211,12 @@ module.exports = async ({ app, win }) => {
   await led("plan", "Draws the film plan");
   await shot("six-plan-drawn", ...size);
   // He looks back at Explore; the plan becomes ready, and he is taken there.
-  await press(".steps-line button[title=Explore]");
+  await press(".steps-strip button[title=Explore]");
   await until(at("explore"), "back at Explore");
   await pause(1500);
   await expect(at("explore"), "he stays where he went by himself");
   await expect(
-    "document.querySelector('.bar-main').textContent === 'Back to Film Plan' && document.querySelector('.bar-text').placeholder === 'Nothing changes here'",
+    "document.querySelector('.key-back').textContent === 'Back to Film Plan' && document.body.textContent.includes('Nothing changes here')",
     "a look back, and the way on",
   );
   await shot("six-looked-back", ...size);
@@ -243,14 +247,9 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.strip-part').ariaLabel.includes('The street')", "moved");
   await pause(400);
   await shot("six-plan-moved", ...size);
-  // With a note waiting the changes come first; a yes all the same is among the actions.
-  same(
-    await js("document.querySelector('.bar-main').textContent.startsWith('Make ')"),
-    true,
-    "the changes first",
-  );
-  await press(".bar-waiting");
-  await press(".waits-later");
+  // With a comment waiting both answers are there, and either sends it.
+  same(await keys(), ["Yes, with my note", "Another round"], "the two answers");
+  await press(".key-yes");
   same(
     await heard(),
     [
@@ -311,9 +310,14 @@ module.exports = async ({ app, win }) => {
   await key("T", "T");
   await type("oo dark.");
   await key("Enter");
-  await expect("!document.querySelector('.bar-yes')", "no yes with a note");
-  await press(".bar-change");
-  await until("document.querySelector('#said')", "the change sent");
+  same(await keys(), ["Yes, with my note", "Another round"], "the two answers");
+  await shot("six-film-note", ...size);
+  await press(".key-again");
+  await until(
+    "document.querySelector('.side li[data-state=sent], .side li[data-state=onit]')",
+    "said to be sent",
+  );
+  await shot("six-film-sent", ...size);
   const changed = await heard();
   same(changed[0], "Film: change this, in the app.", "the change");
   if (!changed.join("\n").includes("Too dark.")) throw new Error(changed.join("\n"));
@@ -321,8 +325,9 @@ module.exports = async ({ app, win }) => {
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];
   await show("cut", { say: "The sky is lighter.", ...cut, asked });
-  await press(".asked-one");
+  await press(".see-it");
   await until("document.querySelectorAll('.see-card video').length === 2", "both rounds");
+  await press(".side-close");
   await yes();
   same(await heard(), ["Film: yes, in the app."], "the last yes");
   await until("document.querySelector('.phone-copy video')?.readyState >= 2", "the phone copy");
@@ -330,7 +335,7 @@ module.exports = async ({ app, win }) => {
   await shot("six-done", ...size);
 
   // The steps in the bar lead back, by the keyboard and by the mouse, in a narrow window too.
-  await tabTo(".steps-line button[title=Look]");
+  await tabTo(".steps-strip button[title=Look]");
   await key("Enter");
   await until("document.querySelector('.step').dataset.step === 'looks'", "Look again");
   for (const [width, height] of [
@@ -340,11 +345,11 @@ module.exports = async ({ app, win }) => {
   ]) {
     win().setContentSize(width, height);
     await until(`innerWidth === ${width}`, `${width} wide`);
-    await hover(".steps-line button[title=Explore]");
+    await hover(".steps-strip button[title=Explore]");
     await pause(250);
     await shot(`six-bar-${width}`, width, height);
     if (width !== 480) continue;
-    await press(".steps-line button[title=Explore]");
+    await press(".steps-strip button[title=Explore]");
     await until("document.querySelector('.step').dataset.step === 'explore'", "Explore again");
   }
 

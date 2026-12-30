@@ -31,6 +31,8 @@ export function Panel(
     room: NonNullable<ContextType<typeof RoomContext>>;
     field: RefObject<HTMLTextAreaElement | null>;
     writing: boolean;
+    /** It came by itself: the keyboard stays where it is. */
+    quiet: boolean;
     trouble: string | undefined;
     alert: boolean;
     suggestions: { items: readonly Suggestion[]; at: number } | undefined;
@@ -59,7 +61,7 @@ export function Panel(
   const head = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens
   useEffect(() => {
-    if (!field.current || !writing) head.current?.focus({ preventScroll: true });
+    if (!props.quiet && (!field.current || !writing)) head.current?.focus({ preventScroll: true });
   }, []);
   // What he sent with a button that is gone now leaves the keyboard in the field.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when one comes or gets further

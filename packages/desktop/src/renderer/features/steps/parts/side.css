@@ -55,7 +55,7 @@ html[data-side] .step {
   pointer-events: auto;
 }
 
-.box-write {
+button.box-write {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -70,17 +70,17 @@ html[data-side] .step {
   cursor: text;
 }
 
-.box-write:hover {
+button.box-write:hover {
   box-shadow: inset 0 0 0 2px var(--edge);
 }
 
 /* Half written: his words are shown, all of them, and wait in the yellow ring. */
-.box-write[data-written] {
+button.box-write[data-written] {
   box-shadow: inset 0 0 0 2px var(--state-note);
   color: var(--text);
 }
 
-.box-write span {
+button.box-write span {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -112,7 +112,7 @@ html[data-side] .step {
   color: var(--state-note);
 }
 
-.box-see {
+button.box-see {
   flex: none;
   min-height: 32px;
   margin-left: auto;
@@ -213,7 +213,7 @@ html[data-side] .step {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 }
 
-.key {
+button.key {
   min-width: 0;
   min-height: 52px;
   padding: 6px 12px;
@@ -227,26 +227,26 @@ html[data-side] .step {
   text-wrap: balance;
 }
 
-.key:hover:not(:disabled) {
+button.key:hover:not(:disabled) {
   filter: brightness(1.12);
 }
 
-.key[data-tone="go"] {
+button.key[data-tone="go"] {
   background: var(--state-yours);
   color: var(--on-stamp);
 }
 
-.key[data-tone="write"] {
+button.key[data-tone="write"] {
   background: var(--state-note);
   color: var(--deck);
 }
 
-.key[data-tone="light"] {
+button.key[data-tone="light"] {
   background: var(--play-top);
   color: var(--deck);
 }
 
-.key:disabled {
+button.key:disabled {
   background: var(--key);
   color: var(--text-2);
 }
@@ -275,12 +275,17 @@ html[data-side] .step {
   padding: 10px 12px 6px 20px;
 }
 
+/* It takes the keyboard only so that it is read; it is nothing to press. */
+.side-head h2:focus {
+  outline: none;
+}
+
 .side-head h2 {
   font-size: var(--type-lead);
   font-weight: var(--weight-strong);
 }
 
-.side-close {
+button.side-close {
   display: flex;
   flex: none;
   align-items: center;
@@ -292,7 +297,7 @@ html[data-side] .step {
   font-weight: var(--weight-strong);
 }
 
-.side-close:hover {
+button.side-close:hover {
   background: var(--raise);
   color: var(--text);
 }
@@ -451,7 +456,7 @@ li[data-state="answered"] .mine-state {
   color: var(--text-2);
 }
 
-.see-it {
+button.see-it {
   min-height: 44px;
   margin-top: 4px;
   padding: 0 16px;
@@ -547,7 +552,7 @@ li[data-state="answered"] .mine-state {
   outline: none;
 }
 
-.composer-wider {
+button.composer-wider {
   display: grid;
   flex: none;
   place-items: center;
@@ -558,7 +563,7 @@ li[data-state="answered"] .mine-state {
   color: var(--text-2);
 }
 
-.composer-wider:hover {
+button.composer-wider:hover {
   background: var(--lit);
   color: var(--text);
 }
@@ -678,13 +683,20 @@ li[data-state="answered"] .mine-state {
   object-fit: cover;
 }
 
-/* The box beside what a step shows at its foot, never over it. */
+/*
+ * The foot of a step is as low as what is in it, and the page has the rest. The box stands beside
+ * what the step shows there, never over it: one row, and over it a line where there is news.
+ */
 .step[data-film] .step-dock:has(> .box) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-content: end;
-  align-items: end;
+  align-items: center;
   column-gap: 20px;
+  /* The dock's own gap would count between the empty rows that the box spans. */
+  row-gap: 0;
+  min-height: 0;
+  padding-block: 14px;
 }
 
 .step[data-film] .step-dock:has(> .box) > :not(.box) {
@@ -692,14 +704,158 @@ li[data-state="answered"] .mine-state {
   min-width: 0;
 }
 
+.step[data-film] .step-dock:has(> .box) > :not(.box) ~ :not(.box) {
+  margin-top: 8px;
+}
+
 .step[data-film] .step-dock > .box {
   grid-column: 2;
   grid-row: 1 / span 4;
   align-self: end;
+  --box-width: clamp(340px, 32vw, 460px);
+}
+
+/* With the panel open the box is in it, and the foot keeps its height. */
+html[data-side] .step[data-film] .step-dock {
+  min-height: 100px;
+  padding-block: 14px;
+}
+
+.box {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  padding: 6px;
+}
+
+.box > * {
+  flex: 1 0 100%;
+}
+
+.box > button.box-write {
+  flex: 1 1 130px;
+  min-height: 56px;
+}
+
+.box > .keys {
+  flex: 1 1 130px;
+}
+
+.box > .keys:empty {
+  display: none;
+}
+
+.box > .box-quiet {
+  flex: 1 1 130px;
+  align-self: center;
+}
+
+.box .key {
+  min-height: 56px;
 }
 
 .step-foot .box {
   margin: 0 16px 16px auto;
+}
+
+/* The strip of a step's foot, lower than it was. */
+.step[data-film] .step-dock .timeline-strip,
+.step[data-film] .step-dock .parts-strip {
+  height: 72px;
+}
+
+.step[data-film] .step-dock .parts-strip:not([data-named]) .strip-part {
+  max-width: min(156px, 72px * var(--ratio));
+}
+
+.step[data-film] .explore-dock .parts-strip[data-named],
+.step-dock.explore-dock .parts-strip[data-named] {
+  height: auto;
+  min-height: 72px;
+}
+
+/* Answers with their names: pictures of the foot's height, and the names whole. */
+.step[data-film] .step-dock:not(.explore-dock) .parts-strip[data-named] {
+  gap: 20px;
+}
+
+.step[data-film]
+  .step-dock:not(.explore-dock)
+  .parts-strip[data-named]
+  .strip-part
+  > :is(img, video, .strip-blank) {
+  width: min(128px, 72px * var(--ratio));
+  height: 72px;
+}
+
+.step[data-film] .step-dock .strip-name {
+  overflow-wrap: break-word;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.step[data-film] .step-dock:not(.explore-dock) .strip-name {
+  font-size: var(--type-body);
+}
+
+/*
+ * With the panel open what is watched takes the width: its words stand over it in one row, the
+ * question, the rounds and the versions.
+ */
+html[data-side]
+  .step:is([data-step="cut"], [data-step="moment"])
+  .page:not([data-wide]):not(:has(.said-block)) {
+  display: flex;
+  flex-direction: column;
+
+  & > .page-words {
+    position: static;
+    flex: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    width: auto;
+    padding-block: 10px 0;
+    mask-image: none;
+  }
+
+  & > .page-words::before,
+  & > .page-words > :is(.see-n, .see-p:not(.seconds-ready), .see-quiet, .say, .about) {
+    display: none;
+  }
+
+  & > .page-words > :is(h1, .rounds, .versions-list, .seconds-ready) {
+    margin: 0;
+  }
+
+  & > .page-words > h1 {
+    font-size: var(--type-lead);
+  }
+
+  & > .page-words > .versions-list {
+    display: flex;
+    flex-wrap: wrap;
+    width: auto;
+  }
+
+  & > .page-words > .versions-list small {
+    display: none;
+  }
+
+  & > .page-see {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+/* The way to the words about the film has its own place: the film does not lie under it. */
+.step[data-film] .page[data-wide]:has(> .page-words > .about) .page-see {
+  right: calc(var(--side) + 84px);
+  left: calc(var(--side) + 84px);
+  padding-inline: 0;
 }
 
 @media (max-width: 620px) {
