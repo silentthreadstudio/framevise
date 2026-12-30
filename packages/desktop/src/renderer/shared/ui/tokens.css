@@ -67,6 +67,21 @@
   --ink: #24201a;
   --ink-2: #5c5448;
 
+  /*
+   * The state of a thing in the six steps, one colour each, and always beside a word or a sign:
+   * not started, the team works, his turn, selected or his note, done.
+   */
+  --state-idle: var(--text-3);
+  --state-team: var(--agent);
+  --state-yours: var(--stamp);
+  --state-note: var(--owner);
+  --state-done: #7fc98f;
+  --on-done: #10210f;
+  /* Their grounds, where a whole block says it. */
+  --tint-team: #1c2836;
+  --tint-note: #38331f;
+  --tint-done: #1c2a20;
+
   --focus: #ffffff;
   /* Keeps a mark drawn on a picture readable over any colour. */
   --mark-edge: #000000;
