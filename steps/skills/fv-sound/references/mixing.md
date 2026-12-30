@@ -3,6 +3,8 @@
 
 `framevise python scripts/mix.py mix.json out.wav` does all of this. Read on when it does not fit.
 
+**Keep the parts.** The script also writes `out-voice.wav`, `out-music.wav` and `out-effects.wav`: each alone, as long as the film, at its level in the mix. They go on the sheet of the film as `sounds`, so that the user can hear and mute them in the app. If you mix another way, make them too.
+
 ## Loudness
 - Level of a sound: compare it with the song at that second, above 315 Hz, because a phone plays little below. An important one 13 to 15 dB over the song there, a normal one 10, a small one 7.
 - The whole film: about -14 to -16 LUFS for a feed, peaks under -1.5 dB. Measure with `ebur128=peak=true`. One plain gain, then a limiter.
