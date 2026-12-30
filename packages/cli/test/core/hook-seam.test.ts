@@ -56,12 +56,16 @@ test("the installed Stop hook command, run through a shell, blocks only on a pen
     const installed = await sh("framevise install --host claude --stop-hook --json", film, env);
     assert.equal(installed.code, 0, installed.stdout);
     const settings = JSON.parse(readFileSync(join(film, ".claude/settings.json"), "utf8"));
-    const command: string = settings.hooks.Stop[0].hooks[0].command;
-    assert.equal(command, "framevise hook stop");
+    // Beside the guard that every folder with the six steps has.
+    const commands = (settings.hooks.Stop as { hooks: { command: string }[] }[]).flatMap((entry) =>
+      entry.hooks.map((one) => one.command),
+    );
+    const command = "framevise hook stop";
+    assert.ok(commands.includes(command), commands.join());
 
-    // The texts Claude Code gets: the director loads its skill, and the trust caveat is said.
+    // The texts Claude Code gets: the director holds its process, and the trust caveat is said.
     const director = readFileSync(join(film, ".claude/agents/fv-director.md"), "utf8");
-    assert.match(director, /Before you start, load `fv-directing` with the Skill tool\./);
+    assert.match(director, /# Your process \(`fv-directing`\)/);
     const rules = readFileSync(join(film, ".claude/rules/fv-loop.md"), "utf8");
     assert.match(rules, /allow rules until the owner trusts the folder/);
     const { notes } = JSON.parse(installed.stdout) as { notes: string[] };

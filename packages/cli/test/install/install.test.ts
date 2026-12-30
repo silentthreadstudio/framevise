@@ -585,4 +585,6 @@ test("the command takes --new for a folder, and not for a user's own settings", 
     const run = await framevise(rig, ["install", "--host", "claude", "--new", "--json"]);
     assert.equal(run.code, 0);
     assert.equal(settingsIn(rig.project).agent, "fv-director");
+    const plain = await framevise(rig, ["install", "--host", "claude", "--json"]);
+    assert.deepEqual(JSON.parse(plain.stdout).changes, [], "without --new it is the same set");
   }));
