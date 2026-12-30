@@ -1,9 +1,10 @@
 ---
+import Logo from "../assets/logo.svg";
 import { SITE } from "../site";
 ---
 
 <footer>
-  <p><b>{SITE.name}</b> by <a href={SITE.studio.url}>{SITE.studio.name}</a></p>
+  <p><Logo aria-hidden="true" /><span class="sr">{SITE.name}</span> by <a href={SITE.studio.url}>{SITE.studio.name}</a></p>
   <p>{SITE.version}, for a Mac with an Apple chip</p>
   <ul>
     <li><a href="/about">About</a></li>
@@ -25,9 +26,13 @@ import { SITE } from "../site";
     font-size: 16px;
     color: var(--text-2);
   }
-  b {
-    font-weight: 600;
-    color: var(--text);
+  /* The foot of its letters stands on the line of the words beside it. */
+  svg {
+    display: inline-block;
+    width: 116px;
+    height: auto;
+    margin-right: 0.2em;
+    vertical-align: -1.6px;
   }
   ul {
     display: flex;

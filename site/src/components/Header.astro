@@ -1,4 +1,5 @@
 ---
+import Logo from "../assets/logo.svg";
 import { SITE } from "../site";
 
 const links = [
@@ -10,7 +11,14 @@ const here = Astro.url.pathname.replace(/\.html$/, "");
 ---
 
 <header>
-  <a class="name" href="/" aria-current={here === "/" || here === "/index" ? "page" : undefined}>{SITE.name}</a>
+  <a
+    class="name"
+    href="/"
+    aria-label={SITE.name}
+    aria-current={here === "/" || here === "/index" ? "page" : undefined}
+  >
+    <Logo aria-hidden="true" />
+  </a>
   <nav aria-label="Pages">
     {
       links.map(({ name, href }) => (
@@ -44,8 +52,12 @@ const here = Astro.url.pathname.replace(/\.html$/, "");
     text-decoration: none;
   }
   .name {
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    flex: none;
+  }
+  .name svg {
+    display: block;
+    width: 146px;
+    height: auto;
   }
   nav {
     display: flex;
@@ -64,8 +76,21 @@ const here = Astro.url.pathname.replace(/\.html$/, "");
       padding: 4px 20px;
       font-size: 15px;
     }
+    .name svg {
+      width: 104px;
+    }
     nav {
-      gap: 16px;
+      gap: 14px;
+    }
+  }
+  /* No room for the word: the mark alone, cut from the same drawing. */
+  @media (max-width: 384px) {
+    .name {
+      width: 26px;
+      overflow: hidden;
+    }
+    .name svg {
+      width: 150px;
     }
   }
 </style>
