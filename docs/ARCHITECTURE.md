@@ -9,24 +9,33 @@ framevise is a Bun-workspaces monorepo: TypeScript packages under `packages/`, P
 - **`packages/engine`**: A separate process, and the only writer of the journal. It runs the stage graph, the gates and the jobs under a memory and GPU budget. `@framevise/engine/client` is how everything else talks to it.
 - **`packages/cli`**: The `framevise` command. Drives the process through the engine client and installs host adapters.
 - **`packages/hosts`**: Compiles framevise's agents and skills into each host's format (Claude Code, OpenCode).
-- **`packages/desktop`**: The director's room, an Electron app. It starts the compiled engine and talks to it as a client.
+- **`packages/desktop`**: The director's room, an Electron app. It holds the compiled program, starts it as the engine and talks to it as a client.
+- **`steps/`**: The Director, the other agents and the skills of the six steps, which `framevise install` writes into a folder.
+- **`scripts/pack`**: Makes what is shipped: the command and the engine as one program, the files it needs beside it, the install command and the release.
 - **`workers/audio`**: Python (uv): voice, alignment, mixing and stems.
-- **`workers/blender`**: Python (uv): headless Blender scenes. GPL-3.0-or-later.
+- **`workers/capture`**: Node: records a page and its code as a take. It is not shipped, and no command runs it yet.
+- **`workers/blender`**: The place of the Blender worker, which is not built yet. GPL-3.0-or-later.
 
-Later, data folders join them: `workflows/` (ComfyUI), `knowledge/`, `agents/`, `skills/` and `examples/`.
+`agents/` and `skills/` at the root are the set from before the six steps. No install writes them any more; tests still
+read them.
 
 ## How a film moves
 
-The host's agent asks the CLI what to do next. The CLI asks the engine, which reads the journal and answers
-with the next stage, or a refusal when a gate is still open. Work happens in jobs the engine schedules, one
-GPU-heavy job at a time on small machines. Outputs wait at a gate until the director decides in the room or
-with `framevise gate decide`. Every decision is written to the journal.
+A film goes through six steps: Intent, Explore, Film Plan, Look, Big moment and Film (`STEP_IDS` in the spec,
+`engine/src/steps`). Each ends at a gate, and the next opens only with the yes of the person who directs it.
 
-A submission can offer the director options at its stage's gate (`framevise submit <step> --option
-<id>=<line>`, repeated once per option): each an id and one line. The engine refuses options on a stage with
-no gate and a repeated id. The decision records the options offered and, when the director picks one
-(`framevise gate decide <gate_id> <verdict> --pick <id>`), the id picked; a pick the stage never offered is
-refused.
+The host's agent, the Director, asks the CLI what to do next. The CLI asks the engine, which reads the journal and
+answers with the open step, who may work in it and what is still closed. Work happens in jobs the engine schedules,
+one GPU-heavy job at a time on small machines. `framevise show` puts a step in front of the person. The answer comes
+from the room, or from the chat with `framevise yes`, which takes only words the person wrote after the step was shown.
+Every decision is written to the journal.
+
+**Films from before the six steps** keep the stages they began with, and `framevise new --pages hyperframes` still
+starts one. They go by `framevise submit` and `framevise gate`. There a submission can offer the director options at
+its stage's gate (`framevise submit <step> --option <id>=<line>`, repeated once per option): each an id and one line.
+The engine refuses options on a stage with no gate and a repeated id. The decision records the options offered and,
+when the director picks one (`framevise gate decide <gate_id> <verdict> --pick <id>`), the id picked; a pick the stage
+never offered is refused.
 
 ## Dependency rules
 
@@ -42,6 +51,8 @@ refused.
 8. GPL code lives only in `workers/blender`, run as a separate program.
 9. Bun-only APIs (`bun:sqlite`, `Bun.spawn`, `Bun.serve`) appear only in the engine's runtime adapters
    (`journal/db/`, `jobs/proc/`, `api/transport/`), each with a Node twin.
+10. `scripts/pack/main.ts`, the entry of the shipped program, imports the `main.ts` of the engine and of the command
+    and nothing else.
 
 ## Inside the director's room
 
@@ -81,8 +92,8 @@ A page of the second kind is plain HTML that sets:
 
 A sketch says its length by `data-duration` on an element.
 
-Its version names this contract and the browser that draws it: `1.0.0` is Chrome 158.0.8127.107, which
-`bunx hyperframes@0.10.52 browser ensure` downloads. The page is drawn on the graphics chip, twice, in two
+Its version names this contract and the browser that draws it: `1.0.0` is Chrome 158.0.8127.107, which the app
+or `framevise tools install browser` fetches from Google. The page is drawn on the graphics chip, twice, in two
 browsers; where the two pictures differ, the check says that it could not tell. It reads the files of its film
 and reaches no address, and a file it asks for that is not there stops it.
 
