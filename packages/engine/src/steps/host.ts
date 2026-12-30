@@ -27,7 +27,7 @@ import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
-import { fromTheUser, ideaIn } from "./words.ts";
+import { fromTheUser, ideaIn, withoutMarks } from "./words.ts";
 import { helpersIn, workOf } from "./work.ts";
 
 /** A film that goes through the six steps. */
@@ -94,7 +94,7 @@ export function workIn(
   return {
     director,
     ...(away ? { away: true } : {}),
-    ...(idea?.what === "idea" ? { idea: idea.text } : {}),
+    ...(idea?.what === "idea" ? { idea: withoutMarks(idea.text) } : {}),
     ...workOf(rows, step, film.dir, memory.seen),
     ...(making ? { making } : {}),
   };
