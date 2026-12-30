@@ -171,7 +171,7 @@ function Strip(props: StyleframesProps) {
                 />
               )}
             </span>
-            <span className="strip-name">
+            <span>
               Picture {i + 1}
               {time !== undefined && <span className="muted"> · {clock(time)}</span>}
             </span>
