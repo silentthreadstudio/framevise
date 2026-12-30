@@ -69,7 +69,7 @@ export async function make(
 }
 
 /** Says on stderr why the job waits, and each tenth of it that is done. */
-function progress() {
+export function progress() {
   let last = "";
   return ({
     progress = 0,

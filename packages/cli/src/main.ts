@@ -94,6 +94,10 @@ export const COMMANDS: Record<string, Listed> = {
     "write the time of every cue the beats name",
     () => import("./commands/cues/index.ts"),
   ),
+  export: command(
+    "take a film that has its last yes, in the size you need",
+    () => import("./commands/export/index.ts"),
+  ),
   gate: command(
     "open an approval, wait for it, or decide it",
     () => import("./commands/gate/index.ts"),
@@ -277,6 +281,9 @@ const OPTIONS: Record<string, string> = {
     "which English voice, such as af_heart, am_michael or bm_george; af_heart without it",
   "--as":
     "how a word sounds, in common English words, when the voice cannot say it; once for each such word: --as 'nginx=engine X'",
+  "export --as":
+    "which file: publish, much smaller and as good to the eye, the default; send, small, for a chat; original, as it was made",
+  "export --to": "the folder to copy it into; without it, only where the file lies is said",
   "--host": "the agent app: claude or opencode",
   "--scope": "project (this folder, the default) or user (your own config)",
   "--check": "write nothing; list what differs from a fresh install",
