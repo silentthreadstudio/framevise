@@ -8,6 +8,7 @@ import { usePaint, useStanding } from "../../../shared/player/use-transport.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { clock } from "../../../shared/words.ts";
 import type { Clips } from "../use-clips.tsx";
+import { usePlayingStrip } from "./use-playing.ts";
 
 export function TimeLine(props: {
   clips: Clips;
@@ -19,6 +20,7 @@ export function TimeLine(props: {
   const { clips, name, children } = props;
   const { group, rate, ready } = clips;
   const playing = useStanding(group, (p) => p.playing);
+  usePlayingStrip(playing);
   const all = useStanding(group, (p) => p.frames);
   const now = useRef<HTMLSpanElement>(null);
   const rail = useRef<HTMLDivElement>(null);

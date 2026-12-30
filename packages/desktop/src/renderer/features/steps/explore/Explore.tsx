@@ -3,20 +3,19 @@
  * the two or three films it could be. The page, the strip and the one bar, as in every step. What he
  * opens, likes or leaves is his; nothing moves by itself.
  */
-import type { FindMark, Note, RoomGate, Sheet } from "@framevise/spec";
+import type { FindMark, RoomGate, Sheet } from "@framevise/spec";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Draft, Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { FullName, Icon } from "../../../shared/ui/index.ts";
-import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
+import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
 import { type Files, fileOf } from "../files.ts";
 import { useLookedBack } from "../LookedBack.tsx";
 import { letterOf } from "../mix.ts";
-import { askedFor, placeOf } from "../model.ts";
 import { widen } from "../page/area.ts";
-import { Quote, SkipToAnswer } from "../page/Words.tsx";
+import { SkipToAnswer } from "../page/Words.tsx";
 import type { Action } from "../parts/Menu.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";
@@ -87,11 +86,6 @@ export function Explore(props: ExploreProps) {
   );
   const decision = gate?.status === "decided" ? gate.decision : undefined;
   const pending = gate?.status === "pending";
-  const asked = pending
-    ? askedFor(detail, gateId)
-    : decision?.verdict === "changes"
-      ? decision
-      : undefined;
   /** The films to choose from stand first, until he wants to look at what was found again. */
   const ready = answers.length > 0 && !working;
   const films = ready && aside !== round;
@@ -216,23 +210,7 @@ export function Explore(props: ExploreProps) {
       <Told stale={props.stale} failed={false} onRetry={props.onRetry} online={online} />
     </>
   );
-  const words = (
-    <>
-      {asked?.note && (
-        <Quote head="You asked">
-          <p dir="auto">{asked.note}</p>
-        </Quote>
-      )}
-      <ToTheTeam notes={detail.notes} step={step} />
-    </>
-  );
   const files: Files = { files: submission?.files ?? [], media: shown?.media ?? [] };
-  const mine = detail.notes.filter(
-    ({ where, to }) => where.at?.step === step && to !== "team" && !where.at.mark,
-  );
-  const placeOfNote = ({ where: { at } }: Note) =>
-    at?.find ? things.find(({ id }) => id === at.find)?.title : at && placeOf(at, sheet, []);
-
   const openThing = thing && (
     <Opened
       {...{ thing, source, above }}
@@ -272,23 +250,12 @@ export function Explore(props: ExploreProps) {
         above={above}
         looked={lookedBack || undefined}
         answered={
-          <>
-            {decision && !lookedBack && (
-              <Said
-                decision={decision}
-                picked={answers.find(({ id }) => id === pick)?.title}
-                notes={mine}
-                place={placeOfNote}
-              >
-                <Onward {...props} sheet={sheet} verdict={decision.verdict} />
-              </Said>
-            )}
-            {asked?.note && (
-              <Quote head="You asked">
-                <p dir="auto">{asked.note}</p>
-              </Quote>
-            )}
-          </>
+          decision &&
+          !lookedBack && (
+            <Said decision={decision} picked={answers.find(({ id }) => id === pick)?.title}>
+              <Onward {...props} sheet={sheet} verdict={decision.verdict} />
+            </Said>
+          )
         }
       />
     );
@@ -313,9 +280,7 @@ export function Explore(props: ExploreProps) {
             {lookedBack}
           </>
         }
-      >
-        {words}
-      </Question>
+      />
     );
   } else {
     page = (
@@ -328,9 +293,7 @@ export function Explore(props: ExploreProps) {
           onSeen={see}
           onOpen={open}
           back={ready ? () => onAside(undefined) : undefined}
-        >
-          {words}
-        </Everything>
+        />
       </main>
     );
   }
@@ -529,6 +492,9 @@ export function Explore(props: ExploreProps) {
               ? { label: "Choose the film", tone: "light", onPress: () => onAside(undefined) }
               : undefined
           }
+          see={({ answer }) => {
+            if (answer !== undefined) choose(answer);
+          }}
           onOpen={props.onOpen}
         />
       </div>

@@ -288,7 +288,7 @@
 }
 
 /* What was said before, and the Director's question, under the words. */
-.page .page-words > :is(.quote, .said-block, .ask, .to-team, .notices) {
+.page .page-words > :is(.quote, .said-block, .ask, .notices) {
   width: 100%;
   margin-top: 16px;
 }

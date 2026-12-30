@@ -9,6 +9,7 @@ import {
   type About,
   addNote,
   begin,
+  bringBack,
   changeDraft,
   type Draft,
   isWhole,
@@ -19,7 +20,8 @@ import {
   useDraft,
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
-import { inOrder, numbersOf, pickOf, type Standing, standing, stepOf } from "./model.ts";
+import { type Flying, nextNumber, numbersIn, roundNow, threadOf } from "./comments.ts";
+import { inOrder, pickOf, type Standing, standing, stepOf } from "./model.ts";
 
 /** What the things of a step need, to be written on. */
 export interface Pen {
@@ -29,7 +31,7 @@ export interface Pen {
   edit(mark: Mark): void;
   /** Those that wait to go with his answer. */
   marks: readonly Mark[];
-  /** Their numbers, by their keys: the same in the list and on the picture. */
+  /** Their numbers, by their keys: the same in the panel, on the picture and on the line of time. */
   numbers: ReadonlyMap<string, number>;
   /** The one in the bar while it is open. */
   open: Mark | undefined;
@@ -37,23 +39,25 @@ export interface Pen {
   chosen: RefObject<(() => About | undefined) | undefined>;
 }
 
-/** What became of what he sent last. */
-export type Sent = { notes: readonly string[] } | undefined;
-
 export interface BarState {
   at: Standing;
   draft: Draft;
   update: Update;
+  /** The panel of comments is open. */
   open: boolean;
   sending: boolean;
   error: string | undefined;
-  sent: Sent;
+  /** Comments on their way. */
+  flying: readonly Flying[];
   /** The step that became ready while he writes. */
   held: StepId | undefined;
   /** The step on screen became ready under his eyes. */
   news: boolean;
   numbers: ReadonlyMap<string, number>;
+  /** Opens the panel and takes up a comment. */
   start(): void;
+  /** Opens the panel to read, and writes nothing. */
+  look(): void;
   type(text: string): void;
   close(): void;
   add(): void;
@@ -74,6 +78,19 @@ const PRESSED: Record<FindMark, string> = {
   leave: "Leave it",
 };
 
+/** The panel stays as he left it, also where the page goes on to another step. */
+const kept = new Map<string, boolean>();
+
+/** Words about an earlier version wait like the rest: one press sends all that he wrote. */
+export function withEarlier(draft: Draft, step: StepId): Draft {
+  const here = draft.earlier.map((word) =>
+    word.at?.step ? { ...word, at: { ...word.at, step } } : word,
+  );
+  let all: Draft = { ...draft, earlier: here };
+  for (const { key } of here) all = bringBack(all, key);
+  return all;
+}
+
 export function usePen(props: {
   gateId: string;
   detail: RoomFilmResponse;
@@ -82,25 +99,32 @@ export function usePen(props: {
 }): { detail: RoomFilmResponse; draft: Draft; update: Update; pen: Pen; bar?: BarState } {
   const { gateId, client, onRetry } = props;
   const { film } = props.detail;
-  const [open, setOpen] = useState(false);
+  const [open, setPanel] = useState(() => kept.get(film) ?? false);
+  const setOpen = (next: boolean) => {
+    kept.set(film, next);
+    setPanel(next);
+  };
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
-  const [sent, setSent] = useState<Sent>();
+  const [flying, setFlying] = useState<readonly Flying[]>([]);
   const [news, setNews] = useState(false);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const busy = useRef(false);
 
   const now = standing(props.detail, gateId);
-  const kept = useRef(props.detail);
-  const was = standing(kept.current, gateId);
+  const held_ = useRef(props.detail);
+  const was = standing(held_.current, gateId);
   const ready = now?.turn === "answer" || now?.turn === "elsewhere";
-  const holds = open && ready && (now.stamp !== was?.stamp || now.gateId !== was.gateId);
-  if (!holds) kept.current = props.detail;
-  const detail = kept.current;
+  /** There are words in the field: nothing moves under his hands. */
+  const words = useRef(false);
+  const holds = words.current && ready && (now.stamp !== was?.stamp || now.gateId !== was.gateId);
+  if (!holds) held_.current = props.detail;
+  const detail = held_.current;
   const at = holds ? was : now;
 
   // With nobody to write to there is no bar, and the draft of the screen's own step stays as it is.
   const [draft, update] = useDraft(at?.gateId ?? gateId, at?.stamp ?? "");
+  words.current = open && Boolean(draft.writing?.text.trim());
   const chosen = useRef<() => About | undefined>(undefined);
 
   // The film went on while words waited on a step before: they come along, and are never lost.
@@ -134,10 +158,7 @@ export function usePen(props: {
     };
   }, [news]);
 
-  const show = () => {
-    setSent(undefined);
-    setOpen(true);
-  };
+  const show = () => setOpen(true);
   const write = (about: About) => {
     update((d) => begin(d, about, true));
     show();
@@ -171,6 +192,25 @@ export function usePen(props: {
     update(({ writing, ...d }) => (writing?.text.trim() ? { ...d, writing } : d));
   };
 
+  const look = () => show();
+  /** All that waits, as it goes: shown as on its way at once. */
+  const fly = (full: Draft, step: StepId) => {
+    const decisions = props.detail.decisions.filter(
+      ({ gate_id }) => gate_id === `${film}.${step}`,
+    ).length;
+    const going = inOrder(full.marks?.filter(({ was }) => was === undefined) ?? []);
+    setFlying((all) => [
+      ...all,
+      ...going.map((mark) => ({ key: mark.key, mark, step, arrived: false, decisions })),
+    ]);
+  };
+  const arrived = (key: string, id?: string) =>
+    setFlying((all) =>
+      all.map((one) => (one.key === key ? { ...one, arrived: true, ...(id ? { id } : {}) } : one)),
+    );
+  /** What did not arrive waits again where it was. */
+  const landed = () => setFlying((all) => all.filter((one) => one.arrived));
+
   const failed = (e: unknown) => {
     onRetry?.();
     const why = e instanceof Error ? e.message : String(e);
@@ -188,6 +228,7 @@ export function usePen(props: {
     try {
       await work();
     } catch (e) {
+      landed();
       failed(e);
     } finally {
       busy.current = false;
@@ -195,14 +236,14 @@ export function usePen(props: {
     }
   };
 
-  /** While the team works nothing is answered: his notes go to them one by one, all with one press. */
+  /** While the team works nothing is answered: his comments go to them, all with one press. */
   const tell = () =>
     void once(async () => {
       if (!at) return;
-      const { marks = [] } = addNote(draft);
-      update(addNote);
-      setOpen(false);
-      const notes: string[] = [];
+      const full = withEarlier(addNote(draft), at.step);
+      update(() => full);
+      fly(full, at.step);
+      const { marks = [] } = full;
       for (const mark of inOrder(marks)) {
         const { step } = mark.at;
         const last = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
@@ -212,7 +253,7 @@ export function usePen(props: {
         const { id } = await client.note(
           isWhole(mark) ? { film, text } : markRequest(film, mark, round),
         );
-        notes.push(id);
+        arrived(mark.key, id);
         // Sent once: a second try after a failure must not send it twice. The step may have been
         // shown by then, which moved the words aside.
         update((d) => ({
@@ -221,7 +262,6 @@ export function usePen(props: {
           earlier: d.earlier.filter(({ key }) => key !== mark.key),
         }));
       }
-      setSent({ notes });
     });
   /** One press, and no note of his: the bar stays as it is. */
   const mark = async (find: string, mark: FindMark) => {
@@ -240,7 +280,7 @@ export function usePen(props: {
     // To what is there now: he may have written while the step became ready.
     changeDraft(now.gateId, now.stamp, addNote);
     setError(undefined);
-    setOpen(false);
+    redraw();
   };
 
   const answer = (verdict: Verdict, named?: string) =>
@@ -249,8 +289,9 @@ export function usePen(props: {
       const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
       // A note alone picks nothing: what the button named goes only with the button's own answer.
       const pick = (shown && pickOf(at.step, shown.sheet, draft)) ?? named;
-      const full = { ...addNote(draft), ...(pick ? { pick } : {}) };
-      update(addNote);
+      const full = { ...withEarlier(addNote(draft), at.step), ...(pick ? { pick } : {}) };
+      update(() => ({ ...full, ...(draft.pick ? {} : { pick: undefined }) }) as Draft);
+      fly(full, at.step);
       const keys = new Set(full.marks?.map(({ key }) => key));
       const round = shown?.round;
       await send({
@@ -261,10 +302,12 @@ export function usePen(props: {
         draft: full,
         round,
         // Sent once: a second try after a failure must not send it twice.
-        sent: (key) =>
-          update((d) => ({ ...d, marks: d.marks?.filter((mark) => mark.key !== key) ?? [] })),
+        sent: (key, id) => {
+          arrived(key, id);
+          update((d) => ({ ...d, marks: d.marks?.filter((mark) => mark.key !== key) ?? [] }));
+        },
       });
-      setSent({ notes: [] });
+      for (const key of keys) arrived(key as string);
       // The step may already read as answered, which moved the words aside.
       update(({ pick: _, order: __, mix: ___, ...d }) => ({
         ...d,
@@ -273,7 +316,21 @@ export function usePen(props: {
       }));
     });
 
-  const numbers = numbersOf(draft);
+  // One numbering for the panel, the things and the line of time.
+  const step = at?.step ?? stepOf(gateId) ?? "intent";
+  const shownStep = stepOf(gateId) ?? step;
+  const rounds = threadOf({
+    detail,
+    step: shownStep,
+    draft: shownStep === step ? draft : undefined,
+    flying,
+    writing: draft.writing?.key,
+  });
+  const round = roundNow(detail, shownStep);
+  const numbers = numbersIn(rounds, round);
+  if (draft.writing && !numbers.has(draft.writing.key)) {
+    numbers.set(draft.writing.key, nextNumber(rounds, round));
+  }
   const pen: Pen = {
     write: !at || at.turn === "elsewhere" ? undefined : write,
     edit,
@@ -291,8 +348,8 @@ export function usePen(props: {
     ...(at
       ? {
           bar: {
-            ...{ at, draft, update, open, sending, error, sent, held, news, numbers },
-            ...{ start, type, close, add, edit, answer, tell, mark },
+            ...{ at, draft, update, open, sending, error, flying, held, news, numbers },
+            ...{ start, look, type, close, add, edit, answer, tell, mark },
           },
         }
       : {}),

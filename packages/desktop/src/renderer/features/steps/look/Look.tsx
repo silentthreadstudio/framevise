@@ -21,6 +21,7 @@ import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
 import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { Small } from "../watch/Selected.tsx";
+import { usePlayingStrip } from "../watch/use-playing.ts";
 import { Still, secondsOf } from "./frames.tsx";
 import { Mix } from "./Mix.tsx";
 
@@ -50,6 +51,7 @@ export function Look(props: PageProps) {
       update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d)),
   });
   const playing = useStanding(clips.group, (p) => p.playing);
+  usePlayingStrip(playing);
   const several = answers.length > 1;
   const choose = (id: string) => {
     setLooked(id);
@@ -339,6 +341,9 @@ export function Look(props: PageProps) {
           {...(several && shown
             ? { pick: shown.key, yes: mixed ? `Yes, ${mixed}` : `Yes, ${letter}` }
             : {})}
+          see={({ answer }) => {
+            if (answer !== undefined) choose(answer);
+          }}
           onOpen={props.onOpen}
         />
       </div>

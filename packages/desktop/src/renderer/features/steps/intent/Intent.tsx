@@ -16,7 +16,7 @@ import type { Draft } from "../../../shared/review/draft.ts";
 import { named } from "../../../shared/review/model.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { clock, fileTitle } from "../../../shared/words.ts";
-import { type StepViewProps, ToTheTeam, useHeading } from "../Around.tsx";
+import { type StepViewProps, useHeading } from "../Around.tsx";
 import { fileOf } from "../files.ts";
 import { areWays, question } from "../model.ts";
 import { widen } from "../page/area.ts";
@@ -235,6 +235,10 @@ export function Intent(props: PageProps) {
                 : undefined,
           }}
           actions={[]}
+          see={({ answer, picture: at }) => {
+            const key = answer ?? (at === undefined ? undefined : items[at - 1]?.key);
+            if (key !== undefined) choose(key);
+          }}
           asks={`Write what you would change, or another ${ways ? "idea" : "ending"}`}
           onOpen={props.onOpen}
         />
@@ -317,7 +321,7 @@ function cutTo(sheet: Sheet, at: number, draft: Draft, decision: Decision | unde
 /** While the Director works: his idea, what happens now, and each sketch as soon as it is saved. */
 export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefined }) {
   const { step, detail, client, online, version, bar } = props;
-  const { work, notes, film } = detail;
+  const { work, film } = detail;
   const heading = useHeading(undefined);
   const idea = work?.idea;
   const [looked, setLooked] = useState<string>();
@@ -356,7 +360,6 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
               ? "Nobody works on it now. Go on in the chat."
               : `The Director is ${sketches.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
           </p>
-          <ToTheTeam notes={notes} step={step} />
         </Head>
       </Page>
       <div className="step-dock">

@@ -224,7 +224,7 @@ export function Watch(props: PageProps) {
         }
       >
         {beside ? (
-          <Head page={props} of={of} asks={!asked} said={!finished}>
+          <Head page={props} of={of} said={!finished}>
             {finished && decision ? (
               <Done page={props} sheet={sheet} decision={decision} />
             ) : (
@@ -236,7 +236,6 @@ export function Watch(props: PageProps) {
                   {several ? parted(title)[0] : title}
                 </h1>
                 {before && now && <Rounds {...{ before, now, view, show }} />}
-                {asked && <AskedFor of={asked} chosen={chosen} onPlay={play} />}
                 {versions}
                 {told}
               </>
@@ -267,6 +266,12 @@ export function Watch(props: PageProps) {
           {...{ detail, selected, actions, back }}
           online={props.online}
           asks={finished ? "Ask for one more change" : "Write a note about this second"}
+          see={({ answer, time }) => {
+            if (answer !== undefined) see(answer);
+            if (time === undefined) return;
+            wanted.current = time;
+            begin.current();
+          }}
           onOpen={props.onOpen}
         />
       </div>
@@ -358,38 +363,7 @@ function Rounds(props: { before: Item; now: Item; view: View; show(view: View): 
 
 type Play = (index: number, time: number | undefined) => void;
 
-function AskedFor(props: { of: readonly SheetAsked[]; chosen: number | undefined; onPlay: Play }) {
-  const { of, chosen, onPlay } = props;
-  return (
-    <section className="asked-for" aria-label="You asked for">
-      <h2>You asked for</h2>
-      <ul>
-        {of.map(({ time, what, done, why }, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: the list of a round never changes
-          <li key={i}>
-            <button
-              type="button"
-              className="bare asked-one"
-              aria-pressed={chosen === i}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onPlay(i, time)}
-            >
-              <span className="asked-time">{time === undefined ? "" : clock(time)}</span>
-              <strong dir="auto">{what}</strong>
-              <em data-not={done ? undefined : ""}>
-                {done && <Icon name="done" />}
-                {done ? "Done" : "Not done"}
-              </em>
-              {why && <small dir="auto">{why}</small>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** What he asked for, on the line of time; the list says the same, so they are for the hand alone. */
+/** What he asked for, on the line of time; the panel says the same, so they are for the hand alone. */
 function Dots(props: {
   of: readonly SheetAsked[];
   length: number;

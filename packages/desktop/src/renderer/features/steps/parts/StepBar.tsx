@@ -1,24 +1,53 @@
 /**
- * The bar of a step, filled: the step says what is selected, what may be done to it and what words
- * in the field may mean, and this writes, holds and sends his notes, and gives the step's yes.
+ * His comments and his answer, on every step: a small box at the bottom right that opens into the
+ * panel at the right. The step says what is selected, what may be done to it and what words in the
+ * field may mean; this works out the buttons, and both the box and the panel show the same ones.
  */
-import { ROOM_TEXT_MAX, type RoomFilmResponse, STEP_NAMES, type StepId } from "@framevise/spec";
+import { type CameAt, type RoomFilmResponse, STEP_NAMES, type StepId } from "@framevise/spec";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { Icon } from "../../../shared/ui/index.ts";
-import { lacksPick, onYes, sendWords, waiting, yesWords } from "../model.ts";
-import { useSaid, WRITES } from "../NoteBar.tsx";
+import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
+import { lacksPick, onYes, waiting, yesWords } from "../model.ts";
 import type { BarState } from "../use-pen.ts";
-import { YourNotes } from "../YourNotes.tsx";
-import { Bar, type Main, type Selected, type Suggestion } from "./Bar.tsx";
+import { Box } from "./Box.tsx";
 import type { Action } from "./Menu.tsx";
+import { Panel } from "./Panel.tsx";
+import { RoomContext } from "./room.ts";
+
+export interface Selected {
+  name: string;
+  src?: string | undefined;
+  icon?: string | undefined;
+  /** A picture that the step draws itself, and a name that changes as it plays. */
+  picture?: ReactNode;
+  live?: ReactNode;
+  /** While he writes: makes the comment about more than this. */
+  onWider?: (() => void) | undefined;
+}
+
+export interface Main {
+  label: string;
+  onPress(): void;
+  /** `go` is the step's yes, `write` finishes what he writes, `light` leads back. */
+  tone: "go" | "plain" | "write" | "light";
+  disabled?: boolean | undefined;
+  title?: string | undefined;
+  className?: string;
+}
+
+export interface Suggestion {
+  icon: "earlier" | "later" | "plus" | "bin" | "length" | "mix" | "pencil";
+  label: string;
+  onPress(): void;
+}
 
 /** What words in the field ask to be done, as the step reads them. */
 export interface Doing {
@@ -32,13 +61,13 @@ export interface Doing {
   writes?: boolean | undefined;
 }
 
-export function StepBar(props: {
+export interface StepBarProps {
   /** None where there is nobody to write to, and while he looks back. */
   bar: BarState | undefined;
   detail: RoomFilmResponse;
   online: boolean;
   selected: Selected;
-  /** The empty field: what a note would be about. */
+  /** The empty field: what a comment would be about. */
   asks: string;
   actions: readonly Action[];
   read?: ((text: string) => Doing | undefined) | undefined;
@@ -50,55 +79,89 @@ export function StepBar(props: {
   onward?: Main | undefined;
   /** He looks back: nothing to write or to answer, and the one way on. */
   back?: { to: StepId; go(): void } | undefined;
+  /** Shows what an answer of the Director points at. */
+  see?: ((at: CameAt) => void) | undefined;
   onOpen(gateId: string): void;
-}) {
-  const { bar, back } = props;
-  if (!bar) {
-    return (
-      <Bar
-        selected={props.selected}
-        field={{
-          ref: { current: null },
-          value: "",
-          placeholder: back ? "Nothing changes here" : "",
-          label: "Your note",
-          disabled: true,
-          onText: () => {},
-          onKeyDown: () => {},
-        }}
-        actions={[]}
-        writing={false}
-        main={back && { label: `Back to ${STEP_NAMES[back.to]}`, onPress: back.go, tone: "light" }}
-      />
-    );
-  }
-  return <Writes {...props} bar={bar} />;
 }
 
-function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
-  const { bar, detail, online, selected, asks, actions, read, onOpen } = props;
-  const { at, draft, update, open, sending, error, held } = bar;
-  const { turn, step } = at;
+/** What came of a round, once he has seen it, is not said again. */
+const SEEN = "fv-seen:";
+
+const wasSeen = (key: string) =>
+  typeof localStorage !== "undefined" && localStorage.getItem(key) !== null;
+
+/** The panel of a step he looks back at, as he left it: there, its comments are half of the look. */
+let looking = true;
+
+export function StepBar(props: StepBarProps) {
+  const { bar, back, detail } = props;
+  const room = useContext(RoomContext);
+  const [readBack, setReadBack] = useState(looking);
+  if (!room) return null;
+  const step = room.step;
+  const open = bar ? bar.open : Boolean(back) && readBack;
+  const draft = bar?.draft;
+  const here = bar && bar.at.step === step ? bar.draft : undefined;
+  const rounds = threadOf({
+    detail,
+    step,
+    draft: here,
+    flying: bar?.flying,
+    writing: draft?.writing?.key,
+  });
+  const note = (next: boolean) => {
+    looking = next;
+    setReadBack(next);
+  };
+  return (
+    <Both
+      {...{ ...props, step, open, rounds, room }}
+      readBack={note}
+      numbers={numbersIn(rounds, roundNow(detail, step))}
+    />
+  );
+}
+
+function Both(
+  props: StepBarProps & {
+    step: StepId;
+    open: boolean;
+    rounds: ReturnType<typeof threadOf>;
+    numbers: ReadonlyMap<string, number>;
+    room: NonNullable<React.ContextType<typeof RoomContext>>;
+    readBack(open: boolean): void;
+  },
+) {
+  const { bar, back, detail, online, actions, read, onOpen, step, open, rounds, room } = props;
   const field = useRef<HTMLTextAreaElement>(null);
-  const text = draft.writing?.text ?? "";
+  const opener = useRef<HTMLButtonElement>(null);
+  const draft = bar?.draft;
+  const text = draft?.writing?.text ?? "";
   const writing = text.trim() !== "";
-  const off = !online || sending;
+  const turn = bar?.at.turn;
+  const off = !online || Boolean(bar?.sending);
 
   const doing = writing ? read?.(text) : undefined;
-  /** Which of the two is picked, or that he wants it as a note after all. */
+  /** Which of the two is picked, or that he wants it as a comment after all. */
   const [pick, setPick] = useState(0);
   const [asNote, setAsNote] = useState<string>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: other words are read anew
   useEffect(() => setPick(0), [text]);
   const understood = doing && asNote !== text ? doing : undefined;
 
-  const leave = () => field.current?.blur();
-  // The keyboard stays in the field after a note, as it always has.
-  const add = () => bar.add();
+  const close = () => {
+    if (bar) bar.close();
+    else props.readBack(false);
+    // The keyboard goes back to what opened it.
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  };
+  const look = () => {
+    if (bar) bar.look();
+    else props.readBack(true);
+  };
   const run = () => {
-    if (!understood) return;
-    update(({ writing: _, ...d }) => d);
-    bar.close();
+    if (!understood || !bar) return;
+    bar.update(({ writing: _, ...d }) => d);
     understood.run();
     // To the part it was done to, where the arrows and undo are.
     if (understood.writes) return;
@@ -109,53 +172,142 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
     );
   };
 
-  // A note that is taken up again takes the keyboard, after the words that are there.
-  const key = draft.writing?.key;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another note takes the keyboard again
+  // A comment that is taken up takes the keyboard, after the words that are there.
+  const key = draft?.writing?.key;
   useLayoutEffect(() => {
     const at = field.current;
-    if (!open || !at || document.activeElement === at) return;
+    if (!open || !key || !at || document.activeElement === at) return;
     at.focus({ preventScroll: true });
     at.setSelectionRange(at.value.length, at.value.length);
   }, [open, key]);
 
-  const latest = useRef(bar);
-  latest.current = bar;
+  // The page moves over for the panel: nothing is covered.
+  useLayoutEffect(() => {
+    if (!open) return;
+    document.documentElement.dataset.side = "open";
+    return () => {
+      delete document.documentElement.dataset.side;
+    };
+  }, [open]);
+
+  const latest = useRef({ bar, open, close });
+  latest.current = { bar, open, close };
   useEffect(() => {
-    // A letter anywhere begins a note.
-    const type = (event: globalThis.KeyboardEvent) => {
+    const press = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.repeat) return;
-      if (event.altKey && event.key !== "Dead") return;
+      const { bar, open, close } = latest.current;
       const on = event.target as HTMLElement;
-      if (!WRITES.test(event.key) || field.current?.closest("[inert]")) return;
+      // Something that is open over the page takes Escape first, and says so.
+      if (event.key === "Escape") {
+        if (!open || on.closest("[role=menu], .about, .open-thing")) return;
+        event.preventDefault();
+        return close();
+      }
+      // A letter anywhere begins a comment.
+      if (event.altKey && event.key !== "Dead") return;
+      if (!bar || !WRITES.test(event.key) || document.querySelector(".screens[inert]")) return;
       if (on.closest("textarea, input:not([type=range]), select, [role=menu]")) return;
-      flushSync(() => latest.current.start());
+      if (bar.open && bar.draft.writing) field.current?.focus({ preventScroll: true });
+      // Before the letter is written, so that it is the first one in the field.
+      else flushSync(() => bar.start());
       field.current?.focus({ preventScroll: true });
     };
-    // A press beside it all puts it away; he may play and look around with words in the field.
-    const press = (event: PointerEvent) => {
-      const on = event.target as Element;
-      if (!latest.current.open || on.closest(".one-bar")) return;
-      const uses = on.closest("button, a, input");
-      if (!uses || !latest.current.draft.writing?.text.trim()) latest.current.close();
-    };
-    addEventListener("keydown", type);
-    addEventListener("pointerdown", press);
-    return () => {
-      removeEventListener("keydown", type);
-      removeEventListener("pointerdown", press);
-    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
   }, []);
 
+  // What came of his comments is said on the box until he has opened the panel.
+  const came = cameLine(rounds);
+  const cameKey = `${SEEN}${detail.film}.${step}.${rounds.at(-1)?.round ?? 0}.${came}`;
+  const [seen, setSeen] = useState<string>();
+  useEffect(() => {
+    if (!open || !came) return;
+    localStorage.setItem(cameKey, "1");
+    setSeen(cameKey);
+  }, [open, came, cameKey]);
+  const news = came && seen !== cameKey && !wasSeen(cameKey) ? came : undefined;
+  const sent = sentLine(rounds);
+
+  const row = detail.gates.find(({ gate }) => gate.gate_id === bar?.at.gateId);
+  const shown = row?.submission?.shown;
+  const taken = draft && props.pick ? { ...draft, pick: draft.pick ?? props.pick } : draft;
+  const lacks = shown && taken ? lacksPick(step, shown.sheet, taken) : undefined;
+  /** All that goes with a press, the words still in the field with it. */
+  const owed = draft ? waiting(draft) + draft.earlier.length : 0;
+  const comments = draft
+    ? (draft.marks?.filter((m) => m.was === undefined && m.key !== draft.writing?.key).length ??
+        0) +
+      draft.earlier.length +
+      (writing ? 1 : 0)
+    : 0;
+  const note = comments === 1 ? "my note" : "my notes";
+
+  const keys: Main[] = [];
+  if (back) {
+    keys.push({
+      label: `Back to ${STEP_NAMES[back.to]}`,
+      onPress: back.go,
+      tone: "light",
+      className: "key-back",
+    });
+  } else if (bar && understood && pick === 0) {
+    keys.push({ label: understood.verb, onPress: run, tone: "write" });
+  } else if (bar && turn === "elsewhere") {
+    keys.push({
+      label: `Go to ${STEP_NAMES[bar.at.step]}`,
+      onPress: () => onOpen(bar.at.gateId),
+      tone: "go",
+    });
+  } else if (bar && owed > 0 && turn === "team") {
+    keys.push({
+      label: bar.sending ? "Sending" : "Send to the team",
+      onPress: bar.tell,
+      tone: "go",
+      disabled: off,
+      className: "key-send",
+    });
+  } else if (bar && owed > 0) {
+    if (turn === "answer" && shown) {
+      const changes = owed - comments;
+      const along = comments > 0 ? note : `${changes} ${changes === 1 ? "change" : "changes"}`;
+      keys.push({
+        label: bar.sending ? "Sending" : (lacks ?? `${props.yes ?? "Yes"}, with ${along}`),
+        onPress: () => bar.answer("approve", props.pick),
+        tone: "go",
+        disabled: off || lacks !== undefined,
+        title: lacks ? undefined : onYes(step, shown.sheet),
+        className: "key-yes",
+      });
+    }
+    keys.push({
+      label: "Another round",
+      onPress: () => bar.answer("changes"),
+      tone: "plain",
+      disabled: off,
+      title: "Send this and see it again before you say yes",
+      className: "key-again",
+    });
+  } else if (props.onward) {
+    keys.push(props.onward);
+  } else if (bar && turn === "answer" && shown && taken) {
+    keys.push({
+      label: bar.sending ? "Sending" : (lacks ?? props.yes ?? yesWords(step, shown.sheet, taken)),
+      onPress: () => bar.answer("approve", props.pick),
+      tone: "go",
+      disabled: off || lacks !== undefined,
+      title: lacks ? undefined : onYes(step, shown.sheet),
+      className: "key-yes",
+    });
+  }
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (!bar || event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      // First what was understood goes, and then the keyboard leaves the field.
+      // First what was understood goes, and then the panel.
       if (understood) return setAsNote(text);
-      bar.close();
-      return leave();
+      return close();
     }
     if (understood && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
@@ -165,114 +317,47 @@ function Writes(props: Parameters<typeof StepBar>[0] & { bar: BarState }) {
     event.preventDefault();
     if (!writing) return;
     if (understood && pick === 0) return run();
-    add();
+    bar.add();
   };
 
-  const row = detail.gates.find(({ gate }) => gate.gate_id === at.gateId);
-  const shown = row?.submission?.shown;
-  const taken = props.pick ? { ...draft, pick: draft.pick ?? props.pick } : draft;
-  const lacks = shown && lacksPick(step, shown.sheet, taken);
-  const owed = waiting(draft) - (writing ? 1 : 0);
-  const count = owed + draft.earlier.length;
-  const yes = turn === "answer" && shown !== undefined;
-  const changes = `Make ${owed === 1 ? "this 1 change" : `these ${owed} changes`}`;
-
-  const said = useSaid(bar, detail);
-  const main: Main | undefined =
-    understood && pick === 0
-      ? { label: understood.verb, onPress: run, tone: "write" }
-      : writing
-        ? { label: "Add note", onPress: add, tone: "write", className: "bar-send" }
-        : said
-          ? undefined
-          : turn === "elsewhere"
-            ? { label: "Go there", onPress: () => onOpen(at.gateId), tone: "go" }
-            : owed > 0 && (yes || turn === "team" || turn === "change")
-              ? {
-                  label: sending ? "Sending" : turn === "team" ? sendWords(draft) : changes,
-                  onPress: turn === "team" ? bar.tell : () => bar.answer("changes"),
-                  tone: "go",
-                  disabled: off,
-                  className: "bar-change",
-                }
-              : props.onward
-                ? props.onward
-                : yes
-                  ? {
-                      label: sending
-                        ? "Sending"
-                        : (lacks ?? props.yes ?? yesWords(step, shown.sheet, taken)),
-                      onPress: () => bar.answer("approve", props.pick),
-                      tone: "go",
-                      disabled: off || lacks !== undefined,
-                      title: lacks ? undefined : onYes(step, shown.sheet),
-                      className: "bar-yes",
-                    }
-                  : undefined;
-
-  // The film ends with a yes and no notes: there it is not offered.
-  const later =
-    owed > 0 && yes && step !== "cut"
-      ? {
-          label: props.yes ? `${props.yes}, and change it later` : "Go on, change it later",
-          disabled: off || lacks !== undefined,
-          onPress: () => bar.answer("approve", props.pick),
-        }
+  const trouble = bar?.error
+    ? bar.error
+    : bar?.held
+      ? `${STEP_NAMES[bar.held]} is ready. No hurry, finish your comment.`
       : undefined;
 
-  let strip: ReactNode;
-  if (error) {
-    strip = (
-      <p className="bar-note" role="alert">
-        {error}
-      </p>
-    );
-  } else if (held) {
-    strip = (
-      <p className="bar-note" role="status">
-        <strong>{STEP_NAMES[held]} is ready.</strong> No hurry, finish your note.
-      </p>
-    );
-  }
-
   return (
-    <Bar
-      selected={selected}
-      strip={strip}
-      writing={writing}
-      said={
-        said && (
-          <p data-heard={said.heard ? "" : undefined}>
-            <Icon name="done" />
-            {said.words}
-          </p>
-        )
-      }
-      field={{
-        ref: field,
-        value: text,
-        placeholder: asks,
-        label: asks,
-        hint: "Return adds it to your notes. Shift and Return start a new line.",
-        max: ROOM_TEXT_MAX,
-        onText: (next) => {
-          if (!open) bar.start();
-          bar.type(next);
-        },
-        onKeyDown,
-      }}
-      suggestions={
-        understood && {
-          at: pick,
-          items: [
-            { icon: understood.icon, label: understood.says, onPress: run },
-            { icon: "pencil", label: "Send it as a note", onPress: add },
-          ],
-        }
-      }
-      waiting={count > 0 ? { count, list: <YourNotes />, later } : undefined}
-      actions={writing ? actions.filter((one) => "whileWriting" in one) : actions}
-      main={main}
-    />
+    <>
+      {open ? (
+        <Panel
+          {...{ ...props, rounds, keys, close, field, onKeyDown, trouble, room, writing }}
+          alert={Boolean(bar?.error)}
+          suggestions={
+            understood && bar
+              ? {
+                  at: pick,
+                  items: [
+                    { icon: understood.icon, label: understood.says, onPress: run },
+                    { icon: "pencil", label: "Send it as a comment", onPress: bar.add },
+                  ],
+                }
+              : undefined
+          }
+          actions={writing ? actions.filter((one) => "whileWriting" in one) : actions}
+        />
+      ) : (
+        <Box
+          {...{ bar, detail, step, keys, opener, news, sent, trouble, look }}
+          alert={Boolean(bar?.error)}
+          back={Boolean(back)}
+          unsent={comments}
+          written={text.trim()}
+          held={rounds.reduce((sum, one) => sum + one.comments.length, 0)}
+        />
+      )}
+      <p className="sr-only" role="status">
+        {news ?? sent?.words ?? ""}
+      </p>
+    </>
   );
 }

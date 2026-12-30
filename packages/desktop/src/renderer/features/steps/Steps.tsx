@@ -2,7 +2,7 @@
  * One step of a new film: the question, what was made for it, and the owner's answer. What is on
  * screen is the engine's copy of what was shown, so it stays while the makers go on.
  */
-import { type Note, type RoomGate, STEP_NAMES } from "@framevise/spec";
+import { type RoomGate, STEP_NAMES } from "@framevise/spec";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type Connection,
@@ -18,29 +18,28 @@ import { filmOf } from "../../shared/review/model.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Paper } from "../../shared/ui/index.ts";
 import { formatName, words } from "../../shared/words.ts";
-import { Before, Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "./Around.tsx";
+import { Onward, type StepViewProps, Told, useHeading } from "./Around.tsx";
 import { Choices } from "./Choices.tsx";
 import { Explore } from "./explore/Explore.tsx";
 import { thingsOf } from "./explore/things.ts";
 import { useMarks } from "./explore/use-marks.ts";
 import { type Files, fileOf } from "./files.ts";
 import { Intent, Making } from "./intent/Intent.tsx";
-import { BackBar, LookedBack, LookedBackSlot, useLookedBack } from "./LookedBack.tsx";
+import { LookedBack, LookedBackSlot, useLookedBack } from "./LookedBack.tsx";
 import { Look } from "./look/Look.tsx";
 import {
   answered,
-  askedFor,
   asksNow,
   backTo,
   isPaned,
   isWatched,
   misses,
   question,
-  spotOf,
   stepOf,
 } from "./model.ts";
-import { NoteBar } from "./NoteBar.tsx";
 import { PlanPage } from "./PlanPage.tsx";
+import { RoomContext } from "./parts/room.ts";
+import { StepBar } from "./parts/StepBar.tsx";
 import { Plan } from "./plan/Plan.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
@@ -48,7 +47,6 @@ import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
 import { BeingMade, Coming, stays } from "./watch/Waits.tsx";
 import { Watch } from "./watch/Watch.tsx";
-import { NotesList, NotesSlot, YourNotes } from "./YourNotes.tsx";
 
 /** How often what the team saves is looked for. */
 const LOOK_MS = 3_000;
@@ -267,31 +265,27 @@ export function StepView(props: StepViewProps) {
               ? "Nobody works on it now. Go on in the chat."
               : "It is being made, and opens here by itself once there is something to see."}
           </p>
-          <ToTheTeam notes={detail.notes} step={step} />
-          <YourNotes />
         </Waiting>
       )}
       <div className="step-foot" ref={foot}>
-        {back && <BackBar to={back} onBack={() => onOpen(`${detail.film}.${back}`)} />}
-        {bar && (
-          <NoteBar
-            bar={bar}
-            detail={detail}
-            client={client}
-            revision={version}
-            online={online}
-            onOpen={onOpen}
-          />
-        )}
+        <StepBar
+          bar={bar}
+          {...{ detail, online }}
+          selected={{ name: STEP_NAMES[step] }}
+          asks="Write a comment"
+          actions={[]}
+          back={goOn}
+          onOpen={onOpen}
+        />
       </div>
     </div>
   );
   return (
-    <LookedBackSlot value={back && <LookedBack step={step} detail={detail} />}>
-      <NotesSlot value={bar && <NotesList {...{ bar, detail, client }} revision={version} />}>
+    <RoomContext value={{ step, client, version }}>
+      <LookedBackSlot value={back && <LookedBack step={step} detail={detail} />}>
         {page}
-      </NotesSlot>
-    </LookedBackSlot>
+      </LookedBackSlot>
+    </RoomContext>
   );
 }
 
@@ -303,7 +297,7 @@ function Step(
     pen: Pen;
   },
 ) {
-  const { gateId, step, detail, client, online, version, row, onRetry } = props;
+  const { step, detail, client, online, version, row, onRetry } = props;
   const { draft, update, pen } = props;
   const { film } = detail;
   const { gate, submission } = row;
@@ -318,7 +312,6 @@ function Step(
   const page = sheet.page === undefined ? undefined : fileOf(files, sheet.page);
   const read = useText(page, source);
   const table = read.text === undefined ? undefined : firstTable(read.text);
-  const rows = table?.rows ?? [];
 
   const round = shown?.round;
   // A new version of the step: its question is where reading starts again.
@@ -328,7 +321,6 @@ function Step(
   const mine = detail.notes.filter(({ where, to }) => where.at?.step === step && to !== "team");
   /** Those of the round on screen; a note that names no round is of the last one. */
   const now = mine.filter(({ where }) => (where.at?.round ?? round) === round);
-  const place = (where: Pick<Note["where"], "at" | "time">) => spotOf(where, sheet, rows);
   const { answers = [] } = sheet;
   const pick = pending ? draft.pick : decision?.pick;
   const picked = answers.find(({ id }) => id === pick)?.title;
@@ -336,8 +328,6 @@ function Step(
   // He just starts to write: on his pick, when he has one.
   pen.chosen.current = () =>
     pick && picked ? { at: { step, answer: pick }, on: picked } : undefined;
-  const asked = pending ? askedFor(detail, gateId) : undefined;
-  const before = mine.filter(({ where }) => (where.at?.round ?? round) === (round ?? 1) - 1);
   /** With no picture and no page, his words are what was made: they are read on paper. */
   const paper = !shown || (answers.length === 0 && !page && !sheet.file);
   const failed = [...loads.values()].some((load) => load !== "ready" && load !== "unchecked");
@@ -347,7 +337,7 @@ function Step(
       <button
         type="button"
         className="step-skip"
-        onClick={() => document.querySelector<HTMLElement>(".note-bar button")?.focus()}
+        onClick={() => document.querySelector<HTMLElement>(".box button, .side textarea")?.focus()}
       >
         Go to your answer
       </button>
@@ -360,19 +350,9 @@ function Step(
           </h1>
         )}
         {decision && !back && (
-          <Said decision={decision} picked={picked} notes={now} place={(note) => place(note.where)}>
+          <Said decision={decision} picked={picked}>
             <Onward {...props} sheet={sheet} verdict={decision.verdict} />
           </Said>
-        )}
-        {asked && (
-          <Before note={asked.note}>
-            {before.map((one) => (
-              <li key={one.id} dir="auto">
-                <span className="muted">{place(one.where) ?? "Note"}</span> {one.text}
-                {one.reply && <span className="reply-line"> The Director: {one.reply}</span>}
-              </li>
-            ))}
-          </Before>
         )}
         {shown && !paper && <Say key={round} text={sheet.say} />}
         {sheet.weak && (
@@ -415,7 +395,6 @@ function Step(
       {/* What he brought along was not shown: its page is here to be read. */}
       {!shown &&
         files.files.map((file) => <SubmittedFile key={file.path} file={file} source={source} />)}
-      <YourNotes />
     </main>
   );
 }

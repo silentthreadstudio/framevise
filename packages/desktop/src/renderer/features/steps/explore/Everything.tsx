@@ -37,7 +37,7 @@ export function Everything(props: {
   onMark?: ((id: string, mark: FindMark) => void) | undefined;
   /** The way to the films to choose from. */
   back?: (() => void) | undefined;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const { detail, working, things, grown, fresh, source, onMark } = props;
   const { film } = detail;

@@ -24,7 +24,7 @@ export function Pencil({ at, on, pen }: { at: NoteAt; on: string; pen: Pen }) {
   );
 }
 
-/** Those that wait are in his list (YourNotes.tsx). */
+/** Those that wait are in the panel of comments. */
 export function Notes(props: {
   at: NoteAt;
   /** Those the engine has. */

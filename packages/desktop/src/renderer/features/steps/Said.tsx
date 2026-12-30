@@ -1,5 +1,8 @@
-/** What he answered, word for word, over what he answered it about. */
-import type { Decision, Note } from "@framevise/spec";
+/**
+ * That he answered, where it was not by the app's own buttons or the film is done. His comments and
+ * what came of them are in the panel.
+ */
+import type { Decision } from "@framevise/spec";
 import type { ReactNode } from "react";
 import { Notice } from "../../shared/ui/index.ts";
 import { answered } from "./model.ts";
@@ -10,13 +13,14 @@ export function Said(props: {
   decision: Decision;
   /** The title of his pick. */
   picked: string | undefined;
-  notes: readonly Note[];
-  place(note: Note): string | undefined;
   /** What comes after it. */
   children?: ReactNode;
+  /** Also where the app's own buttons gave it: on a finished film. */
+  always?: boolean;
 }) {
-  const { decision, picked, notes, place } = props;
+  const { decision, picked, always } = props;
   const { note, at, from } = decision;
+  if (from === "app" && !always) return props.children;
   return (
     <Notice as="div" className="yours said-block" id={SAID_ID}>
       <p>
@@ -32,15 +36,6 @@ export function Said(props: {
         <blockquote className="said-note" dir="auto">
           {note}
         </blockquote>
-      )}
-      {notes.length > 0 && (
-        <ul className="said-notes" aria-label="Your notes">
-          {notes.map((one) => (
-            <li key={one.id} dir="auto">
-              <span className="muted">{place(one) ?? "Note"}:</span> {one.text}
-            </li>
-          ))}
-        </ul>
       )}
       {props.children}
     </Notice>

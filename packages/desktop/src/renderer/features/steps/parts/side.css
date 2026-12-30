@@ -1,0 +1,722 @@
+/*
+ * The box at the bottom right and the panel it opens into: where he writes, the buttons that send,
+ * and what came of it. Each state has its colour and is said in words.
+ */
+:root {
+  --side-width: clamp(336px, 29.2vw, 420px);
+  --box-width: clamp(300px, 27.8vw, 400px);
+}
+
+/* The page moves over for the panel: nothing is under it. */
+html[data-side] .screens {
+  margin-right: var(--side-width);
+}
+
+html[data-side] .step {
+  --side: clamp(16px, 2.4vw, 40px);
+  --words: clamp(230px, 20vw, 380px);
+}
+
+:is(.box, .side) {
+  color: var(--text);
+  font-size: var(--type-body);
+  line-height: 1.45;
+  text-align: left;
+}
+
+:is(.box, .side) :is(p, h2, h3, h4) {
+  margin: 0;
+}
+
+:is(.box, .side) ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:is(.box, .side) .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* The box */
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: var(--box-width);
+  min-width: 0;
+  padding: 8px;
+  border-radius: var(--radius-float);
+  background: var(--dock);
+  box-shadow: 0 0 0 1px var(--lit);
+  pointer-events: auto;
+}
+
+.box-write {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 16px;
+  border-radius: var(--radius-bar);
+  background: var(--raise);
+  box-shadow: inset 0 0 0 2px var(--lit);
+  color: var(--text-2);
+  text-align: left;
+  cursor: text;
+}
+
+.box-write:hover {
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+
+/* Half written: his words are shown, all of them, and wait in the yellow ring. */
+.box-write[data-written] {
+  box-shadow: inset 0 0 0 2px var(--state-note);
+  color: var(--text);
+}
+
+.box-write span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.box-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+}
+
+.box-line strong {
+  font-weight: var(--weight-strong);
+}
+
+.box-line[data-state="done"] {
+  color: var(--state-done);
+}
+
+.box-line:is([data-state="sent"], [data-state="onit"]) {
+  color: var(--state-team);
+}
+
+.box-line[data-state="unsent"] {
+  color: var(--state-note);
+}
+
+.box-see {
+  flex: none;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 0 14px;
+  border-radius: var(--radius-key);
+  background: var(--lit);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.state-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.box-work {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-bar);
+  background: var(--tint-team);
+  color: var(--state-team);
+}
+
+.box-work span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.box-work small {
+  color: var(--text);
+  font-size: var(--type-label);
+}
+
+.work-bars {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+
+.work-bars i {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  animation: at-work 1.2s ease-in-out infinite;
+}
+
+.work-bars i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.work-bars i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.box-work[data-still] i {
+  height: 6px;
+  animation: none;
+}
+
+@keyframes at-work {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.box-quiet {
+  padding: 0 10px;
+  color: var(--text-2);
+}
+
+.box-trouble {
+  padding: 8px 12px;
+  border-radius: var(--radius-key);
+  background: var(--raise);
+  box-shadow: 0 0 0 1px var(--state-yours);
+}
+
+/* The buttons that send and answer */
+
+.keys {
+  display: grid;
+  gap: 8px;
+}
+
+.keys[data-two] {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+.key {
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 12px;
+  border-radius: var(--radius-bar);
+  background: var(--lit);
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.key:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.key[data-tone="go"] {
+  background: var(--state-yours);
+  color: var(--on-stamp);
+}
+
+.key[data-tone="write"] {
+  background: var(--state-note);
+  color: var(--deck);
+}
+
+.key[data-tone="light"] {
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+.key:disabled {
+  background: var(--key);
+  color: var(--text-2);
+}
+
+/* The panel */
+
+.side {
+  position: fixed;
+  z-index: 4;
+  top: var(--bar-height);
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--side-width);
+  background: var(--dock);
+  box-shadow: -1px 0 0 var(--lit);
+}
+
+.side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 6px 20px;
+}
+
+.side-head h2 {
+  font-size: var(--type-lead);
+  font-weight: var(--weight-strong);
+}
+
+.side-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-key);
+  color: var(--text-2);
+  font-weight: var(--weight-strong);
+}
+
+.side-close:hover {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.side-thread {
+  flex: 1;
+  min-height: 60px;
+  overflow-y: auto;
+  padding: 4px 20px 12px;
+}
+
+.side-thread:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* The newest is at the foot, beside the field. */
+.side-rounds {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 18px;
+  min-height: 100%;
+}
+
+.side-round,
+.side-round ul {
+  display: grid;
+  gap: 14px;
+}
+
+.side-round li {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.side-round h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: var(--weight-plain);
+}
+
+.side-round h3::before,
+.side-round h3::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--lit);
+}
+
+.side-empty {
+  color: var(--text-2);
+}
+
+.mine {
+  justify-self: end;
+  max-width: 92%;
+  padding: 10px 14px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--tint-note);
+}
+
+.mine-where,
+.composer-on {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--state-note);
+}
+
+.mine-where b,
+.composer-on b {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.mine-text,
+.theirs p,
+.side-own p,
+.side-director p {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.mine-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px !important;
+  color: var(--state-team);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+}
+
+.mine-state:empty {
+  display: none;
+}
+
+li[data-state="unsent"] .mine {
+  box-shadow: inset 0 0 0 2px var(--state-note);
+}
+
+li[data-state="unsent"] .mine-state {
+  color: var(--state-note);
+}
+
+li[data-state="has"] .mine-state {
+  color: var(--text-2);
+}
+
+li[data-state="answered"] .mine-state {
+  display: none;
+}
+
+.mine-keys {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.mine-keys button,
+.side-changes button {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-key);
+  background: var(--lit);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.theirs {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.theirs-state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--state-team);
+  font-weight: var(--weight-strong);
+}
+
+.theirs[data-state="done"] .theirs-state {
+  color: var(--state-done);
+}
+
+.theirs[data-state="notdone"] .theirs-state {
+  color: var(--text-2);
+}
+
+.see-it {
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 16px;
+  border-radius: var(--radius-key);
+  background: var(--lit);
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.side-round h4,
+.side-changes h3,
+.side-director h3 {
+  color: var(--state-note);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.side-director h3 {
+  color: var(--state-yours);
+}
+
+.side-director,
+.side-changes,
+.side-changes ul,
+.side-own,
+.side-asked {
+  display: grid;
+  gap: 8px;
+}
+
+.side-changes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.side-answers {
+  display: grid;
+  gap: 6px;
+}
+
+.side-answers button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-key);
+  background: var(--raise);
+  font-weight: var(--weight-strong);
+  text-align: left;
+}
+
+.side-answers button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--state-note);
+}
+
+.side-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 62%;
+  overflow-y: auto;
+  padding: 12px 16px 16px;
+  box-shadow: 0 -1px 0 var(--lit);
+}
+
+.side-foot > * {
+  flex: none;
+}
+
+.composer {
+  border-radius: var(--radius-picture);
+  background: var(--raise);
+  box-shadow: 0 0 0 2px var(--lit);
+}
+
+.composer[data-writing] {
+  box-shadow: 0 0 0 2px var(--state-note);
+}
+
+.composer:not([data-writing]):has(textarea:focus-visible) {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.composer-on {
+  padding: 10px 10px 0 14px;
+}
+
+.composer-on .bar-thumb {
+  outline: none;
+}
+
+.composer-wider {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  border-radius: var(--radius-key);
+  color: var(--text-2);
+}
+
+.composer-wider:hover {
+  background: var(--lit);
+  color: var(--text);
+}
+
+/* It grows inside the panel to six lines, and then scrolls. */
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: calc(6 * 26px + 24px);
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-lead);
+  line-height: 26px;
+  resize: none;
+  field-sizing: content;
+  caret-color: var(--state-note);
+}
+
+.composer textarea:focus-visible {
+  outline: none;
+}
+
+.composer textarea::placeholder {
+  color: var(--text-2);
+}
+
+/* Said to all who read the screen; shown once there are words to send. */
+.side-hint:not([data-shown]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.side-hint {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.side-foot .understood {
+  position: static;
+  width: auto;
+  padding: 0;
+}
+
+.side-foot .understood button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--radius-key);
+  text-align: left;
+}
+
+.side-foot .understood button[aria-selected="true"] {
+  background: var(--lit);
+}
+
+.side-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.side-actions > span {
+  overflow-wrap: anywhere;
+}
+
+.side-actions .bar-act {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.side-actions .bar-act:hover:not(:disabled) {
+  background: var(--lit);
+}
+
+.side-actions .menu {
+  right: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
+}
+
+/* A small picture of what a comment is on. */
+.bar-thumb {
+  flex: none;
+  width: 44px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--well);
+}
+
+.bar-thumb > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The box beside what a step shows at its foot, never over it. */
+.step[data-film] .step-dock:has(> .box) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: end;
+  align-items: end;
+  column-gap: 20px;
+}
+
+.step[data-film] .step-dock:has(> .box) > :not(.box) {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.step[data-film] .step-dock > .box {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  align-self: end;
+}
+
+.step-foot .box {
+  margin: 0 16px 16px auto;
+}
+
+@media (max-width: 620px) {
+  .step[data-film] .step-dock:has(> .box) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .step[data-film] .step-dock > .box {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .work-bars i {
+    height: 10px;
+    animation: none;
+  }
+}

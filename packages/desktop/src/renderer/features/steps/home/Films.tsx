@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Connection } from "../../../shared/engine/index.ts";
 import { FullName, Icon } from "../../../shared/ui/index.ts";
-import { WRITES } from "../NoteBar.tsx";
+import { WRITES } from "../comments.ts";
 import { Bar, type Suggestion } from "../parts/Bar.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision, RoomFilmResponse, RoomGate, Sheet, StepId } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
+import { cameLine, threadOf } from "../../../src/renderer/features/steps/comments.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
@@ -83,7 +84,7 @@ describe("a step on screen", () => {
     const html = page("three.intent");
     expect(html).toContain("Which video is it?</h1>");
     for (const title of ["The baker", "The dough", "The street"]) expect(html).toContain(title);
-    expect(html).toMatch(/<button[^>]*class="bare bar-main bar-yes"[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*class="bare key key-yes"[^>]*disabled=""/);
     expect(read(html)).toContain("Pick one first");
   });
 
@@ -95,8 +96,9 @@ describe("a step on screen", () => {
     expect(html).toMatch(/id="pick-crumbs"[^>]*aria-pressed="true"/);
     expect(read(html)).toContain("Only crumbs are left Suggested");
     expect(read(html)).toContain("Yes, go on");
-    // The one place to write is the bar.
-    expect(html.match(/<textarea|<input/g)).toHaveLength(1);
+    // Closed, the box has no field: one press opens the panel with it.
+    expect(read(html)).toContain("Write a comment");
+    expect(html.match(/<textarea|<input/g)).toBeNull();
   });
 
   test("what is not made yet has its place, and no key to play it", () => {
@@ -107,7 +109,12 @@ describe("a step on screen", () => {
 
   test("a new round says what he wrote and what is no longer as it was", () => {
     const html = read(page("clear-again.intent"));
-    expect(html).toContain("Your note Make it tall, for phones. 30 seconds is enough.");
+    // His words of the round before are kept, under their round.
+    const [first] = threadOf({ detail: detailOf("clear-again"), step: "intent" });
+    expect(first?.round).toBe(1);
+    expect(first?.comments.map(({ text, state }) => [text, state])).toEqual([
+      ["Make it tall, for phones. 30 seconds is enough.", "has"],
+    ]);
     expect(html).toContain("not 60 seconds 30 seconds , not wide tall , with calm");
   });
 
@@ -115,7 +122,8 @@ describe("a step on screen", () => {
     const wait = page("begun.intent");
     expect(wait).toContain("A video about why good bread takes thirty hours.</h1>");
     expect(read(wait)).toContain("The Director is reading it. One to three minutes.");
-    expect(wait).toContain('placeholder="Write to the team about it"');
+    expect(read(wait)).toContain("At work: the Director");
+    expect(read(wait)).toContain("Write a comment");
     const drawn = page("begun-drawn.intent");
     expect(drawn.match(/aria-current|media\/begun-drawn\/tried/g)?.length).toBeGreaterThan(2);
     // The one that came first stays first.
@@ -126,7 +134,7 @@ describe("a step on screen", () => {
     const html = page("words.intent");
     expect(html).toContain('class="paper"');
     expect(read(html)).toContain("Tall 9:16");
-    expect(html).not.toMatch(/<button[^>]*bar-yes[^>]*disabled=""/);
+    expect(html).not.toMatch(/<button[^>]*key-yes[^>]*disabled=""/);
     expect(html).toContain('title="Yes goes on to Explore."');
   });
 
@@ -135,32 +143,48 @@ describe("a step on screen", () => {
     const back = read(page("plan.intent"));
     expect(back).toContain("You look back at Intent");
     expect(back).toContain("You chose The dough Your pick");
-    expect(back).toContain("You wrote “The dough. But let the baker have the last word.”");
+    // The panel of the step stands beside, with his words and where they were.
+    expect(back).toContain("Your comments on Intent");
+    expect(back).toContain("on all of it The dough. But let the baker have the last word.");
     expect(back).toContain("Nothing changes here.");
     expect(back).toContain("Back to Film Plan");
-    expect(page("plan.intent")).toMatch(/<textarea[^>]*disabled=""/);
+    expect(page("plan.intent")).not.toContain("<textarea");
     const chat = read(page("plan.explore"));
     expect(chat).toContain("You chose The clock with no hands Your pick");
     expect(chat).toContain("yeah the clock one, that&#x27;s it");
     expect(read(page("again.intent"))).toContain("You brought it");
-    const asked = read(page("asked.plan"));
-    expect(asked).toContain("You asked for a change in the app");
-    // The page of the plan, which names its rows, comes a moment later.
-    expect(asked).toContain("Row 7: Too long. I am asleep before the dough is.");
+    // Sent, and said so at once on the box.
+    expect(read(page("asked.plan"))).toContain("3 comments sent See it");
   });
 
   test("shown again, it says what was asked and what came of it", () => {
-    const html = read(page("again.plan"));
-    expect(html).toContain("Round 2");
-    expect(html).toContain("You asked: The middle is slow. Get the child in earlier.");
-    expect(html).toContain("The Director: Four seconds now, it was six.");
+    expect(read(page("again.plan"))).toContain("1 comment is done See it");
+    const [first] = threadOf({ detail: detailOf("again"), step: "plan" });
+    expect(first?.comments[0]).toMatchObject({
+      where: "on Row 7",
+      state: "done",
+      what: "Four seconds now, it was six.",
+    });
+  });
+
+  test("an answer by name wins over the reply, and a comment with neither says only so", () => {
+    const detail = structuredClone(detailOf("again"));
+    const shown = detail.gates.find(({ gate }) => gate.stage === "plan")?.submission?.shown;
+    if (!shown) throw new Error("no plan");
+    shown.sheet.came = [{ note: "n-2", done: false, what: "Kept", why: "It reads as one." }];
+    shown.sheet.own = ["The oven is warmer."];
+    const rounds = threadOf({ detail, step: "plan" });
+    expect(rounds[0]?.comments[1]).toMatchObject({ state: "notdone", why: "It reads as one." });
+    expect(rounds[0]?.comments[2]?.state).toBe("has");
+    expect(rounds.at(-1)?.own).toEqual(["The oven is warmer."]);
+    expect(cameLine(rounds)).toBe("1 comment is done, 1 not");
   });
 
   test("a step that is not there says so", () => {
     const html = read(page("ways.plan"));
     expect(html).toContain("Film Plan is not here yet");
     // Another step waits, so the bar leads there and takes no yes here.
-    expect(html).toContain("Explore is ready Go there Write a note");
+    expect(html).toContain("Write a comment Go to Explore");
   });
 
   test("no word of the trade is on any of them", () => {
@@ -462,7 +486,8 @@ describe("what is watched", () => {
     const html = page("plan.looks", watched("looks", { say: "Two.", answers: told }));
     expect(read(html)).toContain("Look A of two Suggested At once Dark, and then light.");
     expect(read(html)).toContain("Yes, A");
-    expect(read(html)).toContain("Mix A and B");
+    // Mixing is one of the panel's actions; the closed box has the comment and the yes.
+    expect(read(html)).toContain("Write a comment Yes, A");
     expect(html).toContain('aria-label="Play both videos"');
     expect(html).toContain('aria-label="B, Like a sunrise.');
     expect(html).not.toContain("mix-colours");
@@ -529,8 +554,8 @@ describe("what is watched", () => {
     ];
     const html = read(page("plan.cut", watched("cut", { ...sheet, asked }, true)));
     expect(html).toContain("Round 1 Round 2 Both");
-    expect(html).toContain("You asked for 0:01 Less to read Done");
-    expect(html).toContain("0:02 Lighter honey Not done Lighter looked like plastic.");
+    // What came of it is said on the box, and each one is in the panel.
+    expect(html).toContain("1 comment is done, 1 not See it");
     expect(html).toContain("Yes, it is done");
     expect(html).not.toMatch(trade);
     expect(read(page("plan.cut", watched("cut", sheet)))).not.toContain("Round 1");
@@ -545,7 +570,7 @@ describe("what is watched", () => {
     };
     const html = making({ making: { seconds: 26, of: 42 } });
     expect(html).toContain("Your film is being made 26 of 42 seconds ready Go to another film");
-    expect(making({}, String)).toContain('placeholder="Write to the team about it"');
+    expect(making({})).toContain("Write a comment");
     expect(making({ making: { seconds: 26, of: 42, left: 890 } })).toContain(
       "ready About 15 minutes left",
     );
@@ -579,8 +604,8 @@ describe("what is watched", () => {
     expect(html).toContain('title="~/Movies/bread/finished/Bread.mp4"');
     expect(read(html)).toContain("Small copy for the phone 8 MB, easy to send Show in Finder");
     expect(read(html)).toContain("You said yes in the app");
-    expect(html).toContain('placeholder="Ask for one more change"');
-    expect(html).not.toContain("bar-yes");
+    expect(read(html)).toContain("Write a comment");
+    expect(html).not.toContain("key-yes");
   });
 });
 
@@ -660,10 +685,13 @@ describe("the note he writes", () => {
       },
       sent: (key) => done.push(key),
     });
+    // Each comment is a note of its own, so that each can be answered by name.
     expect(sent).toEqual([
+      { film: "three", text: "Yes.", at: { step: "intent" } },
       { film: "three", text: "Keep the window.", at },
-      ["three.intent", { verdict: "approve", note: "Yes.\nAnd louder.", pick: "dough" }],
+      { film: "three", text: "And louder.", at: { step: "intent" } },
+      ["three.intent", { verdict: "approve", pick: "dough" }],
     ]);
-    expect(done).toEqual(["s"]);
+    expect(done).toEqual(["w1", "s", "w2"]);
   });
 });

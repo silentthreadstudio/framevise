@@ -26,13 +26,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type About, type Draft, type Update, writeMark } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { count } from "../../../shared/review/model.ts";
-import { Onward, type StepViewProps, Told, ToTheTeam, useHeading } from "../Around.tsx";
+import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
 import { Ask } from "../intent/Ask.tsx";
 import { YouWrote } from "../LookedBack.tsx";
 import { askedFor, spotOf } from "../model.ts";
 import { Sentence } from "../page/Sentence.tsx";
 import { ratioOfFormat } from "../page/shown.ts";
-import { Asked } from "../page/Words.tsx";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
@@ -375,16 +374,10 @@ export function Plan(
   const noted = (
     <>
       {decision && !back && (
-        <Said
-          decision={decision}
-          picked={answers.find(({ id }) => id === decision.pick)?.title}
-          notes={of(round)}
-          place={({ where }) => spotOf(where, last?.sheet ?? sheet, [])}
-        >
+        <Said decision={decision} picked={answers.find(({ id }) => id === decision.pick)?.title}>
           <Onward {...props} sheet={sheet} verdict={decision.verdict} />
         </Said>
       )}
-      {asked && <Asked asked={asked} notes={of((round ?? 1) - 1)} sheet={sheet} />}
     </>
   );
   const waits = PLAN_WAITS();
@@ -513,7 +506,9 @@ export function Plan(
         <button
           type="button"
           className="step-skip"
-          onClick={() => document.querySelector<HTMLElement>("#note-bar .bar-text")?.focus()}
+          onClick={() =>
+            document.querySelector<HTMLElement>(".box button, .side textarea")?.focus()
+          }
         >
           Go to your answer
         </button>
@@ -521,7 +516,6 @@ export function Plan(
         {back && (
           <>
             <p className="part-looked">You look back at the Film Plan. Nothing changes here.</p>
-            <YouWrote detail={detail} step="plan" />
           </>
         )}
         {noted}
@@ -624,7 +618,6 @@ export function Plan(
             still={false}
           />
         )}
-        <ToTheTeam notes={detail.notes} step={step} />
       </Page>
       <div className="step-dock">
         {places.length > 0 ? (
@@ -659,6 +652,9 @@ export function Plan(
           asks={asksFor}
           onOpen={props.onOpen}
           read={setOrder ? read : undefined}
+          see={({ moment }) => {
+            if (moment !== undefined) choose(`m-${moment}`);
+          }}
         />
       </div>
     </>

@@ -7,7 +7,6 @@ import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { Stage } from "../Stage.tsx";
 import { useSpace } from "../use-space.ts";
-import { YourNotes } from "../YourNotes.tsx";
 import { NUMBER } from "./Card.tsx";
 import { Letters, Wave } from "./Look.tsx";
 import { fewer, useWave } from "./media.ts";
@@ -87,7 +86,6 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
           </>
         )}
         <More key={thing.id} {...{ thing, parent, onOpen }} />
-        <YourNotes />
       </div>
       <Large {...props} />
     </>

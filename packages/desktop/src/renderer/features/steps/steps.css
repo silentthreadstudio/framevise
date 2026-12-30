@@ -752,10 +752,6 @@ button.pencil-said:is(:hover, :active):not(:disabled) {
   background: linear-gradient(to top, var(--deck) 30px, transparent 110px);
 }
 
-.step-foot .note-bar {
-  pointer-events: auto;
-}
-
 /* What he answered, over what he answered it about */
 
 .said-block {
@@ -771,41 +767,6 @@ button.pencil-said:is(:hover, :active):not(:disabled) {
   font-size: var(--type-heading);
   font-weight: var(--weight-plain);
   white-space: pre-line;
-}
-
-.said-notes {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.to-team {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.to-team li {
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--owner);
-  background: var(--raise);
-}
-
-.to-team p {
-  white-space: pre-line;
-}
-
-.to-team span {
-  color: var(--text-2);
-  font-size: var(--type-label);
-}
-
-.to-team span[data-heard] {
-  color: var(--agent);
 }
 
 @media (max-width: 719px) {

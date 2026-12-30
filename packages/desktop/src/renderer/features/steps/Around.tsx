@@ -1,13 +1,12 @@
-/** What stands around every step: trouble, his earlier words, and the ways on. */
+/** What stands around every step: trouble, and the ways on. */
 import {
-  type Note,
   type RoomFilmResponse,
   type Sheet,
   STEP_NAMES,
   type StepId,
   type Verdict,
 } from "@framevise/spec";
-import { type ReactNode, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
 import type { Waiter } from "../../shared/review/NextUp.tsx";
 import { LoadAgain } from "../../shared/review/Notices.tsx";
@@ -48,24 +47,6 @@ export function useHeading(round: number | undefined) {
   return heading;
 }
 
-/** What he wrote while the team works, and which of it they have. */
-export function ToTheTeam({ notes, step }: { notes: readonly Note[]; step: StepId }) {
-  const mine = notes.filter(
-    ({ to, where }) => to === "team" && where.at?.step === step && !where.at.mark,
-  );
-  if (mine.length === 0) return null;
-  return (
-    <ul className="to-team" aria-label="Your notes to the team">
-      {mine.map(({ id, text, read }) => (
-        <li key={id}>
-          <p dir="auto">{text}</p>
-          <span data-heard={read ? "" : undefined}>{read ? "The team has it" : "Sent"}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** What goes wrong around the page. It is there before it has words, so that they are read out. */
 export function Told(props: {
   online: boolean;
@@ -86,19 +67,6 @@ export function Told(props: {
         </Notice>
       )}
     </div>
-  );
-}
-
-/** What he asked for last time, to hold the new version against. */
-export function Before({ note, children }: { note: string | undefined; children: ReactNode[] }) {
-  if (!note && children.length === 0) return null;
-  return (
-    <Notice as="div" className="yours before">
-      <p>
-        <strong>You asked:</strong> {note}
-      </p>
-      {children.length > 0 && <ul>{children}</ul>}
-    </Notice>
   );
 }
 

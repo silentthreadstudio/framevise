@@ -6,10 +6,9 @@ import { type RoomWork, STEP_IDS, STEP_NAMES, type StepId } from "@framevise/spe
 import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useLoads } from "../../../shared/review/loads.ts";
-import { type StepViewProps, ToTheTeam, useHeading } from "../Around.tsx";
+import { type StepViewProps, useHeading } from "../Around.tsx";
 import { chosenIn } from "../chosen.ts";
 import { YouWrote } from "../LookedBack.tsx";
-import { spotOf } from "../model.ts";
 import { Head } from "../page/Words.tsx";
 import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
@@ -87,7 +86,6 @@ export function Coming(props: Props) {
           <p className="see-quiet">{says.next}</p>
           {chosen && <p className="see-quiet">{says.tag}, beside it.</p>}
           <YouWrote detail={detail} step={before} />
-          <ToTheTeam notes={detail.notes} step={step} />
         </>
       )}
     </Seen>
@@ -133,15 +131,7 @@ export function BeingMade(props: Props) {
               Go to another film
             </button>
           </p>
-          {decision && last && (
-            <Said
-              decision={decision}
-              picked={undefined}
-              notes={notes}
-              place={({ where }) => spotOf(where, last.sheet, [])}
-            />
-          )}
-          <ToTheTeam notes={detail.notes} step={step} />
+          {decision && last && <Said decision={decision} picked={undefined} />}
         </>
       )}
     </Seen>

@@ -39,7 +39,7 @@
   font-weight: var(--weight-strong);
 }
 
-.page .page-words > :is(.quote, .said-block, .to-team, .notices) {
+.page .page-words > :is(.quote, .said-block, .notices) {
   width: 100%;
   margin: 0 0 18px;
   padding: 0;
@@ -52,6 +52,6 @@
   display: none;
 }
 
-.page .page-words > :is(.to-team, .you-wrote) {
+.page .page-words > :is(.you-wrote) {
   margin-top: 18px;
 }

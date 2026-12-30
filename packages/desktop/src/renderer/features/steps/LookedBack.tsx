@@ -4,7 +4,7 @@
  */
 import { type Note, type RoomFilmResponse, STEP_NAMES, type StepId } from "@framevise/spec";
 import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
-import { Button, Icon, Line, Tag } from "../../shared/ui/index.ts";
+import { Line, Tag } from "../../shared/ui/index.ts";
 import { spotOf } from "./model.ts";
 
 const Slot = createContext<ReactNode>(undefined);
@@ -31,7 +31,6 @@ export function LookedBack({ step, detail }: { step: StepId; detail: RoomFilmRes
           {title ? "Your pick" : decision?.brought ? "You brought it" : "Your yes"}
         </Tag>
       </Line>
-      {shown && <YouWrote detail={detail} step={step} />}
     </>
   );
 }
@@ -67,21 +66,6 @@ export function YouWrote({ detail, step }: { detail: RoomFilmResponse; step: Ste
           {where && <span className="muted">{where}: </span>}“{text}”
         </p>
       ))}
-    </section>
-  );
-}
-
-/** The bar's place, while he looks back: nothing to write or to answer, and the one way on. */
-export function BackBar({ to, onBack }: { to: StepId; onBack(): void }) {
-  return (
-    <section className="note-bar" aria-label="You look back">
-      <div className="bar-row">
-        <p className="bar-back">Nothing changes here</p>
-        <Button variant="light" onClick={onBack}>
-          <Icon name="left" />
-          Back to {STEP_NAMES[to]}
-        </Button>
-      </div>
     </section>
   );
 }

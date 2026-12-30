@@ -26,7 +26,7 @@ export function Done(props: { page: StepViewProps; sheet: Sheet; decision: Decis
         </div>
       )}
       {sheet.credit && <Credit line={sheet.credit} />}
-      <Said decision={decision} picked={undefined} notes={[]} place={() => undefined} />
+      <Said decision={decision} picked={undefined} always />
     </>
   );
 }

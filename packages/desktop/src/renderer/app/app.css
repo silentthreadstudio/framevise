@@ -12,9 +12,9 @@
 @import "../shared/player/player.css";
 @import "../features/gate-board/gate-board.css";
 @import "../features/screening/screening.css";
-@import "../features/steps/note-bar.css";
 @import "../features/steps/steps.css";
 @import "../features/steps/parts/parts.css";
+@import "../features/steps/parts/side.css";
 @import "../features/steps/intent.css";
 @import "../features/steps/page/words.css";
 @import "../features/steps/intent/intent.css";
