@@ -226,31 +226,27 @@
   min-width: 0;
 }
 
-/* Large: they have the place of what they make, until it is there. */
+/* In a low window they draw together: the page keeps the height. */
+@media (max-height: 860px) {
+  .box .crew-lines[data-many] {
+    gap: 0;
+    padding-block: 7px;
+  }
+
+  .crew-lines[data-many] .crew {
+    width: 26px;
+  }
+}
+
+/* Large: they stand on the page itself, in the place of what they make, until it is there. */
 .crew-stage {
   position: absolute;
   inset: 20px var(--side) 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-bar);
-  background: var(--raise);
   container-type: size;
   animation: page-in var(--time-page) ease-out both;
-}
-
-/* The blue of work comes and goes with it. */
-.crew-stage::before {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--tint-team);
-  content: "";
-  transition: opacity 0.42s ease-out;
-}
-
-.crew-stage[data-still]::before {
-  opacity: 0;
 }
 
 .crew-stage > :is(ul, .crew-gone) {
@@ -267,7 +263,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: clamp(16px, 5cqw, 56px);
+  gap: clamp(16px, 7cqw, 96px);
   width: 100%;
   margin: 0;
   padding: 0 24px;
@@ -275,7 +271,7 @@
 }
 
 .crew-stage li {
-  --size: min(300px, 46cqh, 60cqw);
+  --size: min(340px, 52cqh, 60cqw);
   display: flex;
   flex: 0 1 300px;
   flex-direction: column;
@@ -286,11 +282,11 @@
 }
 
 .crew-stage ul[data-n="2"] li {
-  --size: min(230px, 42cqh, 34cqw);
+  --size: min(270px, 48cqh, 32cqw);
 }
 
 .crew-stage ul[data-n="3"] li {
-  --size: min(176px, 38cqh, 24cqw);
+  --size: min(230px, 46cqh, 24cqw);
 }
 
 .crew-stage .crew {
