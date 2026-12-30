@@ -85,6 +85,7 @@ export function StepsBar(props: {
                     ))}
                   </span>
                 )}
+                {id === here && <i className="step-ring" />}
                 {approved && !current && (
                   <span className="step-tick">
                     <Icon name="done" />
@@ -124,6 +125,7 @@ export function StepsBar(props: {
                   type="button"
                   className="bare"
                   title={name}
+                  data-gate={`${film.film}.${id}`}
                   aria-current={id === here ? "page" : undefined}
                   onClick={id === here ? undefined : () => onOpen(`${film.film}.${id}`)}
                 >

@@ -50,10 +50,6 @@
   text-underline-offset: 3px;
 }
 
-.explore > .sight {
-  view-transition-name: opened;
-}
-
 /* Over its seconds, and wholly in view where these are few or at the end. */
 .open-wave > p > span {
   position: absolute;
@@ -304,14 +300,4 @@
   font-size: var(--type-display);
   line-height: 1;
   white-space: nowrap;
-}
-
-::view-transition-group(opened) {
-  animation-duration: 0.26s;
-  animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.18s;
 }

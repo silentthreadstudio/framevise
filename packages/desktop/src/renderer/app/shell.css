@@ -450,14 +450,26 @@
   box-shadow: 0 0 0 3px var(--state);
 }
 
-/* A picture that is there covers the ring drawn inside; the ring of state lies round it. */
-.steps-strip li:is([data-state="now"], [data-state="theirs"]) .step-turn {
-  color: var(--state);
+/* A picture that is there covers the ring drawn inside; the ring of state lies round it. The frame of
+   the step on screen is a thing of its own, which goes from one to the other. */
+.steps-strip li[data-here] .step-face {
+  overflow: visible;
+  box-shadow: none;
 }
 
-/* The one he looks back at is the selected one. */
-.steps-strip li[data-here][data-state="given"] .step-face {
-  box-shadow: 0 0 0 3px var(--state-note);
+.step-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 3px var(--state, var(--state-note));
+}
+
+.steps-strip li[data-here] :is(img, video) {
+  border-radius: inherit;
+}
+
+.steps-strip li:is([data-state="now"], [data-state="theirs"]) .step-turn {
+  color: var(--state);
 }
 
 .steps-strip button.bare:not([aria-current]):hover .step-name {

@@ -97,7 +97,13 @@ export function Page(props: {
   const { picture, instead, see, wide, done, children } = props;
   const { now, before, waits } = useRead(see === undefined ? picture : undefined);
   return (
-    <main className="page" data-wide={wide ? "" : undefined} data-done={done ? "" : undefined}>
+    <main
+      className="page"
+      data-wide={wide ? "" : undefined}
+      data-done={done ? "" : undefined}
+      // Its picture is on its way.
+      data-reads={picture && see === undefined && !now && !waits ? "" : undefined}
+    >
       <div className="page-words" onScroll={onScroll}>
         {children}
       </div>

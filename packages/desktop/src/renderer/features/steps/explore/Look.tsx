@@ -2,10 +2,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { reload } from "../../../shared/ui/loads.ts";
+import { still } from "../../../shared/ui/move.ts";
 import { Picture } from "../../../shared/ui/Picture.tsx";
 import { fewer, seen, useSmall, useWave } from "./media.ts";
 import type { Thing, ThingFile } from "./things.ts";
-import { still, WHOLE } from "./view.ts";
+import { WHOLE } from "./view.ts";
 
 export interface OfThing {
   thing: Thing;

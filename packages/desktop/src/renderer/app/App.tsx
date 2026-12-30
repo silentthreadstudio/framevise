@@ -1,6 +1,6 @@
 /** The app shell: the bar, over the films or one gate, which is a new film's step, is watched in the
  * screening room or is read on the board, and over both the screen for when no engine answers. */
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { FrameviseBridge } from "../../preload/bridge.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
@@ -15,6 +15,7 @@ import {
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
 import { stepTitle, words } from "../shared/words.ts";
 import { Bar } from "./Bar.tsx";
+import { go } from "./go.ts";
 import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
 import { useSilent, useStart } from "./use-start.ts";
@@ -36,6 +37,7 @@ export function App({
   bridge: Pick<FrameviseBridge, "onCommand" | "setMenu" | "startEngine" | "export" | "onExport">;
 }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
+  const onOpen = useCallback((to: string | null) => go(route, to), [route]);
   const state = useConnection(connection);
   const { data: films, reload } = useResource(
     connection,
@@ -106,10 +108,10 @@ export function App({
       bridge.onCommand((command) => {
         const now = latest.current;
         if (now.offline) return;
-        if (command === "all-films") return route.open(null);
+        if (command === "all-films") return go(route, null);
         if (command !== "next-waiting") return;
         const next = nextWaiting(now.films ?? [], route.current());
-        if (next) route.open(next);
+        if (next) go(route, next);
       }),
     [bridge, route],
   );
@@ -122,8 +124,8 @@ export function App({
         gateId={gateId}
         detail={detail}
         client={state.status === "looking" ? undefined : state.client}
-        onFilms={() => route.open(null)}
-        onOpen={route.open}
+        onFilms={() => onOpen(null)}
+        onOpen={onOpen}
         missing={tools === undefined || toolsUnknown ? undefined : missingNeeded(tools)}
       />
       <div
@@ -132,12 +134,12 @@ export function App({
         data-older={!home && !stepOf(gateId) ? "" : undefined}
       >
         {gateId === null ? (
-          <Home connection={connection} onOpen={route.open} />
+          <Home connection={connection} onOpen={onOpen} />
         ) : gateId === TOOLS ? (
-          <Tools connection={connection} onOpen={route.open} />
+          <Tools connection={connection} onOpen={onOpen} />
         ) : stepOf(gateId) ? (
           <ExportContext value={bridge}>
-            <Steps key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
+            <Steps key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
           </ExportContext>
         ) : screened ? (
           <ScreeningRoom
@@ -145,10 +147,10 @@ export function App({
             gateId={gateId}
             gate={screened}
             connection={connection}
-            onOpen={route.open}
+            onOpen={onOpen}
           />
         ) : (
-          <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
+          <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
         )}
       </div>
       {offline && (

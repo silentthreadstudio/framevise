@@ -3,6 +3,7 @@
  * says where it goes. Kept outside React, so that a move draws nothing but the move.
  */
 import { useSyncExternalStore } from "react";
+import { still } from "../../../shared/ui/move.ts";
 import type { Box } from "./places.ts";
 
 export interface View {
@@ -31,8 +32,6 @@ export interface Eye {
 }
 
 export const near = (z: number) => Math.min(Math.max(z, FAR), NEAR);
-
-export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function openEye(kept: View | undefined, keep: (view: View) => void): Eye {
   let view = kept ?? { x: 0, y: 0, z: WHOLE };
