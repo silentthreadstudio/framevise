@@ -289,8 +289,11 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.strip-part').ariaLabel.includes('The street')", "moved");
   await pause(400);
   await shot("six-plan-moved", ...size);
-  // With a comment waiting both answers are there, and either sends it.
-  same(await keys(), ["Yes, with my note", "Another round"], "the two answers");
+  // One comment is kept and one only stands in the field: both answers are there, and yes sends both.
+  await type("Rain on it.");
+  await until("document.querySelectorAll('.key-yes, .key-again').length === 2", "the answers");
+  same(await keys(), ["Yes, with my notes", "Another round"], "the two answers");
+  await shot("six-plan-typed", ...size);
   await press(".key-yes");
   same(
     await heard(),
@@ -300,6 +303,7 @@ module.exports = async ({ app, win }) => {
       "- The street: moment 1, at 0:00 (it was moment 3, at 0:02)",
       "show/plan.json has them so already. Its sound is not cut to them yet.",
       "Note on moment 2 (The fall): Slower here.",
+      "Note on moment 3 (The street): Rain on it.",
     ],
     "the plan",
   );
@@ -309,7 +313,7 @@ module.exports = async ({ app, win }) => {
   }
 
   await until(
-    "document.querySelector('.see-card img')?.naturalWidth > 0",
+    "document.querySelector('.see-kept img')?.naturalWidth > 0",
     "his plan stays, at Look",
   );
   await shot("six-plan-stays", ...size);
@@ -326,7 +330,7 @@ module.exports = async ({ app, win }) => {
   await pick(2);
   await yes();
   same((await heard())[1], "The user picked b: The blue hour", "the look");
-  await until("document.querySelector('.see-card video')?.readyState >= 2", "his look stays");
+  await until("document.querySelector('.see-kept video')?.readyState >= 2", "his look stays");
   await pause(300);
   await shot("six-look-stays", ...size);
   await step();
@@ -353,6 +357,8 @@ module.exports = async ({ app, win }) => {
   await type("oo dark.");
   await key("Enter");
   same(await keys(), ["Yes, with my note", "Another round"], "the two answers");
+  // Another round sends what only stands in the field too.
+  await type("And quieter.");
   await shot("six-film-note", ...size);
   await press(".key-again");
   await until(
@@ -362,7 +368,9 @@ module.exports = async ({ app, win }) => {
   await shot("six-film-sent", ...size);
   const changed = await heard();
   same(changed[0], "Film: change this, in the app.", "the change");
-  if (!changed.join("\n").includes("Too dark.")) throw new Error(changed.join("\n"));
+  for (const words of ["Too dark.", "And quieter."]) {
+    if (!changed.join("\n").includes(words)) throw new Error(changed.join("\n"));
+  }
   page("film/index.html", "#4a6aa5");
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];

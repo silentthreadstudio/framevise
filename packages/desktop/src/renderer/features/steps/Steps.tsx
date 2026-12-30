@@ -154,7 +154,12 @@ export function StepView(props: StepViewProps) {
   const pen: Pen = back
     ? { ...held.pen, write: undefined, marks: [], numbers: new Map(), open: undefined }
     : held.pen;
-  useOnward({ gateId, step, detail: props.detail, writing: bar?.open === true, onOpen });
+  const answered = props.detail.gates.some(
+    ({ gate }) => gate.gate_id === gateId && gate.status === "decided",
+  );
+  // An open panel holds him; once he has answered here, only words that are still in it do.
+  const writing = bar?.open === true && (!answered || Boolean(draft.writing?.text.trim()));
+  useOnward({ gateId, step, detail: props.detail, writing, onOpen });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
   const sheet = here?.submission?.shown?.sheet;
