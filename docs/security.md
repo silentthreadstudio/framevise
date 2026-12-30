@@ -29,9 +29,13 @@ made it. If you want to rely on neither, [build the app yourself](install.md#run
 ## What runs on your Mac
 
 **The app** is a window that shows your films and takes your decisions. Its page runs in a sandbox and can reach only the
-engine. When it opens it starts the engine, and for that asks your login shell once for its PATH and nothing else. It
-answers links that begin with `framevise://gate/`, may show notifications if you allow it, and copies a film to the
-place you choose when you export one.
+engine and a few fixed acts of the app, such as the ones [below](#what-the-app-does-in-the-first-steps). When it opens it
+starts the engine. It answers links that begin with `framevise://gate/`, may show notifications if you allow it, and copies
+a film to the place you choose when you export one.
+
+To find your programs, the app starts your login shell and asks it for its PATH. It does so when it starts the engine, and
+in the first steps and under **Tools** each time it looks again. Your shell runs your profile then, as in a new terminal
+window. The app reads the PATH and nothing else of it.
 
 **The engine** is a second program, the same one as the `framevise` command. It keeps the record of your films and makes
 their pictures, clips and sound. It goes on after you close the app, until you shut down or restart the Mac.
@@ -45,6 +49,23 @@ The engine can be reached from your Mac only:
 This keeps out web pages and the Mac's other users. It does not keep out a program that already runs as you, since that
 can read the token as well.
 
+### What the app does in the first steps
+
+Each of these happens when you press its button, and not before:
+
+- **Move it for me** moves the app from its disk image to Applications. An older Framevise there goes to the Trash. If your
+  account may not write there, your Mac may ask for an administrator's password. framevise does not see it.
+- **Add it for me** makes the link `~/.local/bin/framevise` to the program inside the app. It replaces a link that leads
+  nowhere or to another copy of the app, and nothing else. If your terminal does not look in that folder, you get a line to
+  paste, and the app does not touch your shell's settings.
+- **Use this folder** makes the folder you see, `~/Framevise` unless you chose another, and runs `framevise install` in it.
+  That asks Claude Code or OpenCode for its version and writes [what the agents need](#what-the-agents-may-do). It refuses
+  your home folder and those above it, since the Director would then answer you in every folder below.
+- **Get all** fetches four [tools](#the-tools) one after the other: Headless Chrome, ffmpeg, uv and the film tools.
+
+The line that starts your agent and the sentence for a first film are for you to copy. The app starts no agent and writes
+nothing into your terminal.
+
 ## What it reads and writes
 
 | Place                                         | What is there                                                                                                                       |
@@ -52,7 +73,7 @@ can read the token as well.
 | The folder you set up for films               | The agents and skills, their settings in `.claude/` or `.opencode/` and `opencode.jsonc`, and `.fv/`, which says what was installed |
 | Each film's folder                            | The film: its pages, pictures, sound, clips and the finished files                                                                  |
 | `~/Library/Application Support/framevise`     | The engine's own folder: its record, its log, the list of your films and folders, and the tools it fetched                          |
-| `~/Library/Application Support/Framevise App` | The app's settings, and notes you have not sent                                                                                     |
+| `~/Library/Application Support/Framevise App` | The app's settings, where your films' folder is, and notes you have not sent                                                        |
 | `~/.local/bin`                                | The link `framevise`, and sometimes the short name `fv`                                                                             |
 
 The record holds each step that was shown, your decisions and your notes. In Claude Code it also holds what you write in a
@@ -63,12 +84,12 @@ framevise needs no password and edits no shell profile. The agents can read and 
 
 ## When it goes to the internet
 
-| When                                                                          | To whom                                                                                                                                                                                                      |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| You run the install command                                                   | GitHub                                                                                                                                                                                                       |
-| You press **Install for me** on a tool, or run `framevise tools install <id>` | Its makers, as the table below says                                                                                                                                                                          |
-| In Explore the team puts a web page on the table without a picture of it      | That page, to fetch the picture it names for itself. If it names one, also the first page of that site and wherever the picture lies. Without cookies or a sign-in, over https, and only to public addresses |
-| You draw a film that uses HyperFrames, the renderer of earlier films          | npm for HyperFrames, and Google Fonts for letters the film does not have. framevise switches its usage reports off                                                                                           |
+| When                                                                                          | To whom                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| You run the install command                                                                   | GitHub                                                                                                                                                                                                       |
+| You press **Get all**, or **Install for me** on a tool, or run `framevise tools install <id>` | Its makers, as the table below says                                                                                                                                                                          |
+| In Explore the team puts a web page on the table without a picture of it                      | That page, to fetch the picture it names for itself. If it names one, also the first page of that site and wherever the picture lies. Without cookies or a sign-in, over https, and only to public addresses |
+| You draw a film that uses HyperFrames, the renderer of earlier films                          | npm for HyperFrames, and Google Fonts for letters the film does not have. framevise switches its usage reports off                                                                                           |
 
 The pages of a new film are drawn without the internet: the browser gets the files of the film, and every other address is
 refused. The agents search the web and download songs, pictures and fonts with the means of Claude Code or OpenCode, under
@@ -100,7 +121,8 @@ a person at a terminal.
 - **The Director answers you there.** In that folder it is the agent you talk to.
 - **`framevise` commands run without asking you each time,** once you trust the folder. One of them,
   `framevise python`, runs a Python script that lies in the film or came with a skill, and such a script can do whatever you
-  can. To be asked each time, install with `framevise install --host claude --no-permissions`.
+  can. The app sets a folder up in this way too. To be asked each time, run
+  `framevise install --host claude --no-permissions` in the folder, also when it is set up already.
 - **Claude Code asks framevise before a tool is used,** with hooks that run `framevise hook`. This holds the steps: the
   Director writes words and makes nothing, no helper starts before its step is open, and a yes counts only when its words
   stand in what you wrote after the step was shown.
