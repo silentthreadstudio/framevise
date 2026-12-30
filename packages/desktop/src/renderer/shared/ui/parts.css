@@ -285,3 +285,23 @@ button.play.round[data-large] .icon {
   line-height: 1.35;
   pointer-events: none;
 }
+
+/* framevise's own sign and name, in the colours of the page. Its place says how high it is. */
+.logo {
+  flex: none;
+  width: auto;
+}
+
+.logo-box {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 8;
+}
+
+.logo-dot {
+  fill: var(--stamp);
+}
+
+.logo-word {
+  fill: var(--text);
+}

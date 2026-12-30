@@ -2,6 +2,7 @@ export { Button, type Variant } from "./Button.tsx";
 export { Field } from "./Field.tsx";
 export { FullName } from "./FullName.tsx";
 export { Icon } from "./Icon.tsx";
+export { BOX, Logo, NAME, WORD } from "./Logo.tsx";
 export { Notice } from "./Notice.tsx";
 export { Paper } from "./Paper.tsx";
 export { Card, Choose, Line, Play, Tag } from "./parts.tsx";

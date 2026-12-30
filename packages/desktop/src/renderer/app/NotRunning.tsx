@@ -7,7 +7,7 @@
  * failed why, with one button that tries again.
  */
 import { useEffect, useRef, useState } from "react";
-import { Button, Icon } from "../shared/ui/index.ts";
+import { Button, Icon, Logo } from "../shared/ui/index.ts";
 import { isStarting, type Start, startsItself } from "./use-start.ts";
 
 /** What to run by hand: any command in a film's folder starts the engine. */
@@ -76,6 +76,7 @@ export function NotRunning({
     return (
       <main className="not-running" onKeyDown={(event) => event.stopPropagation()}>
         <div>
+          <Logo word />
           <h1 ref={heading} tabIndex={-1}>
             {failed ? "framevise did not start" : "Starting framevise"}
           </h1>

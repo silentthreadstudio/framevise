@@ -652,6 +652,11 @@ html[data-playing] .bar[data-strip="big"] .step-tick {
   line-height: 1.55;
 }
 
+.not-running .logo {
+  height: 40px;
+  margin-bottom: var(--space-4);
+}
+
 .not-running .icon {
   width: 34px;
   height: 34px;

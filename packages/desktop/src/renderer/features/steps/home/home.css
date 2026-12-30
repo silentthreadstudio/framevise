@@ -87,6 +87,18 @@
   text-align: right;
 }
 
+/* framevise's own name closes the line: quiet, and there from the first day. */
+.bar[data-home] > .logo {
+  height: 22px;
+  margin-bottom: 21px;
+}
+
+@media (max-width: 860px) {
+  .bar[data-home] > .logo {
+    display: none;
+  }
+}
+
 .home-turn [data-now],
 .bar button.home-tools[data-now] {
   color: var(--state-yours);
