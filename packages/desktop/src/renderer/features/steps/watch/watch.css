@@ -540,18 +540,76 @@
   box-shadow: 0 0 0 3px var(--play-top);
 }
 
-.step-dock .time-asked {
+/* What came of a comment has its number and lies under the line; his new ones lie over it. */
+.step-dock .time-came {
   position: absolute;
-  bottom: 2px;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  border-radius: var(--radius-mark);
-  background: var(--play-top);
+  bottom: -8px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  border-radius: var(--radius-thumb);
+  background: var(--state-idle);
+  color: var(--deck);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
 }
 
-.step-dock .time-asked[data-now] {
-  background: var(--owner);
+.step-dock .time-came[data-done] {
+  background: var(--state-done);
+  color: var(--on-done);
+}
+
+.step-dock .time-came[data-now] {
+  box-shadow: 0 0 0 3px var(--play-top);
+}
+
+/* Its words, for the hand on it and for the keyboard. */
+.time-words {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: 3;
+  display: none;
+  width: max-content;
+  max-width: 300px;
+  padding: 10px 14px;
+  border-radius: var(--radius-key);
+  background: var(--raise);
+  box-shadow:
+    0 0 0 1px var(--lit),
+    0 12px 32px var(--shade-held);
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-plain);
+  line-height: 1.4;
+  text-align: left;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+.time-words b {
+  display: block;
+  color: var(--state-note);
+}
+
+.time-came .time-words b {
+  color: var(--text-2);
+}
+
+.time-came[data-done] .time-words b {
+  color: var(--state-done);
+}
+
+:is(.time-came, .time-note):is(:hover, :focus-visible) .time-words {
+  display: block;
+}
+
+[data-side="left"] > .time-words {
+  right: 0;
+  left: auto;
 }
 
 .bar-sel :is(canvas, video) {

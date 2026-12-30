@@ -88,11 +88,17 @@ export function TimeLine(props: {
               data-now={clips.selected === note.id ? "" : undefined}
               // `max` takes a sum without `calc` of its own.
               style={{ left }}
-              aria-label={`Note ${number} at ${clock(from)}: ${note.text}`}
+              aria-label={`Comment ${number} at ${clock(from)}: ${note.text}`}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => clips.onPin({ note, number, from })}
             >
               {number}
+              <span className="time-words" aria-hidden="true" dir="auto">
+                <b>
+                  {number}, at {clock(from)}
+                </b>
+                {note.text}
+              </span>
             </button>
           ))}
         {children}

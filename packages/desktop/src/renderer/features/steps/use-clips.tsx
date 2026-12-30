@@ -186,10 +186,14 @@ export function useClips(props: {
     if (mark.time !== undefined) group.go(Math.floor(mark.time * group.rate() + 1e-3));
     else group.pause();
   };
-  /** All of a picture or clip, or the second it stands on: at its very start nothing says which. */
+  /**
+   * The second it stands on: one clip alone is judged by its seconds, the first of them too. Of
+   * several side by side it is all of one, until he has gone into it.
+   */
   const aboutIt = (item: Item, region?: Box): About => {
     const second = isClip(item) && ready.has(item.key) ? group.seconds(item.key) : undefined;
-    const time = second !== undefined && (region || second > 0) ? second : undefined;
+    const alone = !item.answer || items.length === 1;
+    const time = second !== undefined && (region || alone || second > 0) ? second : undefined;
     return {
       at: item.answer ? { step, answer: item.answer } : { step },
       ...(time === undefined ? {} : { time }),
@@ -204,7 +208,10 @@ export function useClips(props: {
       items.find(({ key }) => key === chosen) ?? (group.current().wanted > 0 ? leads : undefined);
     if (item?.round !== round) return undefined;
     group.pause();
-    return aboutIt(item);
+    const about = aboutIt(item);
+    // What he writes on is what he sees: the picture that stood for all of it goes.
+    if (about.time !== undefined) wake();
+    return about;
   };
   // A note opened from the bar brings its picture and its second with it.
   const follow = useRef<() => void>(() => {});

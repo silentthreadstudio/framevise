@@ -184,7 +184,12 @@ export function usePen(props: {
   };
   const type = (text: string) => {
     setError(undefined);
-    update((d) => (d.writing ? { ...d, writing: { ...d.writing, text } } : d));
+    // The first letter stops what plays, and the comment is on the second he sees then.
+    const { writing } = draft;
+    const begins = writing?.time !== undefined && !writing.region && !writing.text.trim();
+    const own = begins && text.trim() ? chosen.current?.() : undefined;
+    const seen = own?.at.step === writing?.at.step && own?.time !== undefined ? own : undefined;
+    update((d) => (d.writing ? { ...d, writing: { ...d.writing, ...seen, text } } : d));
   };
   const close = () => {
     setOpen(false);
