@@ -4,6 +4,7 @@ import type { RoomFilmResponse, RoomHelper, RoomWorkPicture } from "@framevise/s
 import { isPainted, rowsOf, strokeAt } from "../../../src/renderer/features/steps/team/acts.ts";
 import type { Shot } from "../../../src/renderer/features/steps/team/album.ts";
 import {
+  giftOf,
   type Hands,
   handsOf,
   likeness,
@@ -74,12 +75,13 @@ describe("whose hands a picture is in", () => {
       picture("a.png", 50, "a", { handed: { from: "a", to, at: ago(4) } });
     const maker = helper("a", "art-director", 100, 6);
     const next = [helper("n", "animator", 4), maker];
-    expect(seen(look({ helpers: next, pictures: [given("n")] }))).toEqual(["n works a.png"]);
+    const goes = look({ helpers: next, pictures: [given("n")] });
+    expect(seen(goes)).toEqual(["n works a.png"]);
+    expect(goes.places.map(giftOf)).toEqual([`a.png ${ago(50)} ${ago(4)}`]);
     const watches = [helper("v", "viewer", 4), maker];
-    expect(seen(look({ helpers: watches, pictures: [given("v")] }))).toEqual([
-      "a rests a.png",
-      "v works",
-    ]);
+    const stays = look({ helpers: watches, pictures: [given("v")] });
+    expect(seen(stays)).toEqual(["a rests a.png", "v works"]);
+    expect(stays.places.map(giftOf)).toEqual([undefined, undefined]);
   });
 
   test("what nothing tells is left open: a picture without a maker stands alone", () => {

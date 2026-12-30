@@ -40,6 +40,10 @@ export interface Hands {
 /** One picture of one moment: the same file saved again is another one. */
 export const nameOf = ({ path, at }: Pick<RoomWorkPicture, "path" | "at">) => `${path} ${at}`;
 
+/** Which handing over brought him what he holds; none where it is his own. */
+export const giftOf = ({ key, picture }: Place): string | undefined =>
+  picture?.handed?.to === key ? `${nameOf(picture)} ${picture.handed.at}` : undefined;
+
 const time = (at: string | undefined) => (at === undefined ? 0 : Date.parse(at));
 const isViewer = (one: RoomHelper | undefined) => one && memberOf(one.agent).id === "viewer";
 

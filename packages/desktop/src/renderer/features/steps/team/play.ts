@@ -1,7 +1,7 @@
 /** One change of the page of a step that is being made, played from what was to what is now. */
 import * as acts from "./acts.ts";
 import type { Album } from "./album.ts";
-import { type Hands, nameOf } from "./hands.ts";
+import { giftOf, type Hands, nameOf } from "./hands.ts";
 
 /** The longest that a change without a brush takes. */
 export const CHANGE_MS = 1_000;
@@ -19,12 +19,14 @@ export interface Change {
   list: { style: string; hands: string | undefined; many: string | undefined };
   /** What has a later time than this is new. */
   known: number;
+  /** The pictures that were handed over, and not seen so yet. */
+  gifts: ReadonlySet<string>;
 }
 
 /** Plays what is different now, and says how long that takes. */
 export function play(
   stage: HTMLElement,
-  { was, seats, list, known }: Change,
+  { was, seats, list, known, gifts }: Change,
   now: Hands,
   album: Album,
 ): { hold: number; end(): void } {
@@ -73,11 +75,11 @@ export function play(
     const seat = seats.get(place.key);
     const spot = acts.shotIn(item);
     const shot = place.picture && album.get(place.picture);
-    const handed = place.picture?.handed;
     // It comes out of the hands of who gave it, also where another one of his was seen there.
+    const gift = giftOf(place);
     const giver =
       (place.picture && had.get(nameOf(place.picture))) ??
-      (handed?.to === place.key && Date.parse(handed.at) > known ? handed.from : undefined);
+      (gift !== undefined && gifts.has(gift) ? place.picture?.handed?.from : undefined);
     const given = giver !== undefined && giver !== place.key ? seats.get(giver)?.shot : undefined;
     if (seat) acts.goes(acts.seatOf(item), seat, given);
     else acts.comes(item, place.who, (stays ? 240 : 60) + 180 * come++);

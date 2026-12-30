@@ -17,7 +17,7 @@ import {
 import { still } from "../../../shared/ui/move.ts";
 import * as acts from "./acts.ts";
 import { Album } from "./album.ts";
-import { type Hands, handsOf, type Place, shapeOf } from "./hands.ts";
+import { giftOf, type Hands, handsOf, type Place, shapeOf } from "./hands.ts";
 import { CHANGE_MS, type Change, itemsIn, play } from "./play.ts";
 import type { Worker } from "./team.ts";
 
@@ -28,6 +28,9 @@ const BLINK_MS = [3_200, 5_600] as const;
 
 /** What went out of their hands is kept so long: it may still lie under the brush. */
 const KEPT_MS = 6_000;
+
+/** A picture that was handed over longer ago than this is simply there. */
+const GIFT_MS = 90_000;
 
 const picturesOf = ({ places }: Hands) =>
   places.flatMap(({ picture }) => (picture ? [picture] : []));
@@ -76,6 +79,8 @@ export function useHands(
   const away = useRef(true);
   const change = useRef<Change>(undefined);
   const waiting = useRef<RoomWorkPicture[]>([]);
+  /** Every handing over that was seen: none is played twice. */
+  const given = useRef(new Set<string>());
   waiting.current = picturesOf(want);
   const ends = useRef<() => void>(() => {});
 
@@ -92,6 +97,12 @@ export function useHands(
     const next = { ...want, places: ready };
     const before = known.current ?? 0;
     known.current = Math.max(before, lastOf(detail.work ?? {}));
+    for (const place of seen.places) given.current.add(giftOf(place) ?? "");
+    const gifts = ready.flatMap((place) => {
+      const [gift, at] = [giftOf(place), place.picture?.handed?.at];
+      const late = !gift || !at || now - Date.parse(at) > GIFT_MS || given.current.has(gift);
+      return late ? [] : [gift];
+    });
     const moves = !away.current && !still();
     away.current = false;
     if (shapeOf(next) === stands) return;
@@ -105,6 +116,7 @@ export function useHands(
             seats: new Map(itemsIn(stage.current).map(([key, item]) => [key, acts.seatOf(item)])),
             list: { style: list.style.cssText, hands: list.dataset.hands, many: list.dataset.n },
             known: before,
+            gifts: new Set(gifts),
           };
     free.current = performance.now() + CHANGE_MS + REST_MS;
     setSeen(next);
