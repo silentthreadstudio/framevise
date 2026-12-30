@@ -522,41 +522,35 @@
   font-size: var(--type-label);
 }
 
-/* Small: the picture beside the name. Also while a clip plays, inside the height it has. */
-.bar[data-strip="small"] .steps-strip li,
-html[data-playing] .bar[data-strip="big"] .steps-strip li {
+/* Small: the picture beside the name. */
+.bar[data-strip="small"] .steps-strip li {
   flex: 0 1 auto;
   width: auto;
 }
 
-.bar[data-strip="small"] .steps-strip li > *,
-html[data-playing] .bar[data-strip="big"] .steps-strip li > * {
+.bar[data-strip="small"] .steps-strip li > * {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.bar[data-strip="small"] .step-face,
-html[data-playing] .bar[data-strip="big"] .step-face {
+.bar[data-strip="small"] .step-face {
   flex: none;
   width: 52px;
   height: 36px;
   border-radius: var(--radius-thumb);
 }
 
-.bar[data-strip="small"] .step-words,
-html[data-playing] .bar[data-strip="big"] .step-words {
+.bar[data-strip="small"] .step-words {
   margin: 0;
   font-size: var(--type-label);
 }
 
-.bar[data-strip="small"] .step-number,
-html[data-playing] .bar[data-strip="big"] .step-number {
+.bar[data-strip="small"] .step-number {
   font-size: var(--type-body);
 }
 
-.bar[data-strip="small"] .step-tick,
-html[data-playing] .bar[data-strip="big"] .step-tick {
+.bar[data-strip="small"] .step-tick {
   right: 2px;
   bottom: 2px;
   width: 16px;
@@ -577,8 +571,7 @@ html[data-playing] .bar[data-strip="big"] .step-tick {
     flex-shrink: 0;
   }
 
-  .bar[data-strip="small"] .steps-strip li:not([data-here]) .step-words,
-  html[data-playing] .bar[data-strip="big"] .steps-strip li:not([data-here]) .step-words {
+  .bar[data-strip="small"] .steps-strip li:not([data-here]) .step-words {
     position: absolute;
     width: 1px;
     height: 1px;

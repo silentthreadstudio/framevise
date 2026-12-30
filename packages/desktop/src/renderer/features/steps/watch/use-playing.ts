@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
-/** While a clip plays large the film strip at the top is small; the page under it stays. */
-export function usePlayingStrip(playing: boolean): void {
+/** While a clip plays large the page says so: nothing lies on the picture, and nothing takes it away. */
+export function usePlayingMark(playing: boolean): void {
   useEffect(() => {
     if (!playing) return;
     document.documentElement.dataset.playing = "";

@@ -24,7 +24,7 @@ import { useStanding } from "../../../shared/player/use-transport.ts";
 import type { Stands } from "../compare/use-together.ts";
 import { type Clips, type Item, ratioOf } from "../use-clips.tsx";
 import { useFull } from "./use-full.ts";
-import { usePlayingStrip } from "./use-playing.ts";
+import { usePlayingMark } from "./use-playing.ts";
 
 const ASKS = "Drag over the part you mean";
 const NAMES = { notes: "Yours", lanes: "Sound" };
@@ -83,7 +83,7 @@ export function Player(props: {
   const group = stands?.transport ?? clips.group;
   const ready = stands?.ready ?? clips.ready;
   const playing = useStanding(group, (p) => p.playing);
-  usePlayingStrip(playing);
+  usePlayingMark(playing);
   const upright = ratioOf(item) < 1;
   const [folded, fold] = useFold(
     upright ? "steps-upright" : "steps-wide",
