@@ -168,10 +168,12 @@ export function Figure(props: {
   large?: boolean;
   /** Which of those beside each other: they do not begin together. */
   at?: number;
+  /** He stands on a page that moves him itself, by what happens. */
+  told?: boolean;
 }) {
-  const { who, works = false, large = false, at = 0 } = props;
+  const { who, works = false, large = false, at = 0, told = false } = props;
   const drawing = useRef<SVGSVGElement>(null);
-  useMoves(drawing, who, { works, large, at });
+  useMoves(drawing, who, { works, large, at, told });
   return (
     <svg
       ref={drawing}

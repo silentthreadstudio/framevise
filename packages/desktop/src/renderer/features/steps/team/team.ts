@@ -33,7 +33,7 @@ export function teamName(agent: string): string {
 
 /** One of the team at work. */
 export interface Worker {
-  /** Keeps its place while others come and go. */
+  /** Keeps its place while others come and go, and when he is called again. */
   key: string;
   who: Member;
   name: string;
@@ -68,9 +68,9 @@ export function workersOf(
 ): Worker[] {
   const helpers = atWork(work?.helpers);
   if (helpers.length > 0) {
-    return helpers.map(({ agent, task, since }) => {
+    return helpers.map(({ id: key, agent, task, since }) => {
       const { id, name } = memberOf(agent);
-      return { key: `${agent} ${since}`, who: id, name, task: task || does(stage), since };
+      return { key, who: id, name, task: task || does(stage), since };
     });
   }
   const { agent, task, file, since } = who;

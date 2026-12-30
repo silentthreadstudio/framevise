@@ -63,7 +63,7 @@ function home(running: readonly Animation[]): void {
 export function useMoves(
   drawing: RefObject<SVGSVGElement | null>,
   who: Member,
-  { works, large, at }: { works: boolean; large: boolean; at: number },
+  { works, large, at, told }: { works: boolean; large: boolean; at: number; told: boolean },
 ): void {
   const seen = useSeen();
   const [seated, setSeated] = useState(false);
@@ -80,7 +80,7 @@ export function useMoves(
     };
   }, [works, large]);
 
-  const moves = works && seated && seen;
+  const moves = works && seated && seen && !told;
   useEffect(() => {
     if (!moves) return;
     const phrase = phraseOf(who, large);

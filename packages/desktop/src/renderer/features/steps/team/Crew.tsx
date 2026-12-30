@@ -21,11 +21,11 @@ export function useNow(): number {
 }
 
 /** Those to draw; where nobody is known to work, the Director at rest and what is known instead. */
-function crewOf(detail: RoomFilmResponse, now: number) {
+export function crewOf(detail: RoomFilmResponse, now: number) {
   const { state, since, workers = [] } = whoIn(detail) ?? {};
   if (workers.length > 0) {
     const shown = workers.slice(0, SHOWN);
-    return { still: false, shown, more: workers.length - shown.length };
+    return { still: false, all: workers, shown, more: workers.length - shown.length };
   }
   const nobody = state === "unheard" || minutes(since, now) >= 5;
   const rests: Worker = {
@@ -34,10 +34,10 @@ function crewOf(detail: RoomFilmResponse, now: number) {
       ? { name: NOBODY, task: `${GO_ON}.` }
       : { name: "The team has it", task: does(detail.stage) }),
   };
-  return { still: true, shown: [rests], more: 0 };
+  return { still: true, all: [rests], shown: [rests], more: 0 };
 }
 
-const saidOf = (detail: RoomFilmResponse, still: boolean, shown: readonly Worker[]) =>
+export const saidOf = (detail: RoomFilmResponse, still: boolean, shown: readonly Worker[]) =>
   still ? `${shown[0]?.name}. ${shown[0]?.task}` : `${working(shown)} ${onStep(detail.stage)}`;
 
 /** One line for each, in the box. */
@@ -153,7 +153,7 @@ export function CrewStage({ detail }: { detail: RoomFilmResponse }) {
   );
 }
 
-function sinceOf(since: string, now: number): string {
+export function sinceOf(since: string, now: number): string {
   const n = minutes(since, now);
   if (n === 0) return "Just started";
   return spanOf(since, now)?.replace(/^f/, "F") ?? (n === 1 ? "For a minute" : `For ${n} minutes`);
