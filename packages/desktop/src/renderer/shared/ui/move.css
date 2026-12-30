@@ -49,6 +49,10 @@ html[data-move] :is(.page-picture, .crew-stage, .see-card, .talk > li) {
   transition: none;
 }
 
+html[data-move] [data-telling] {
+  transition: none;
+}
+
 /* The picture of a tab, a film or a card grows into the picture of the page. */
 ::view-transition-group(shot) {
   z-index: 3;

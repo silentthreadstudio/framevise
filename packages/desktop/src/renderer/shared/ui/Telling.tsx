@@ -46,6 +46,7 @@ export function Telling(props: {
   };
   return clip ? (
     <video
+      data-telling=""
       src={src}
       style={style}
       crossOrigin="anonymous"
@@ -67,6 +68,7 @@ export function Telling(props: {
     />
   ) : (
     <Picture
+      data-telling=""
       src={src}
       style={style}
       alt=""
