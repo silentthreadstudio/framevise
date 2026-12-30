@@ -9,6 +9,10 @@ export const SITE = {
   licence: { name: "Apache-2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
 };
 
+/** The one line that installs framevise, as the README has it. */
+export const INSTALL =
+  "curl -fsSL https://github.com/silentthreadstudio/framevise/releases/latest/download/install.sh | sh";
+
 /** The oldest OpenCode that `framevise install` accepts. */
 export const OPENCODE = "2.6.4";
 

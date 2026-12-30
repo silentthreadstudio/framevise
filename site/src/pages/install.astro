@@ -1,21 +1,55 @@
 ---
 import Copy from "../components/Copy.astro";
-import Open from "../components/Open.astro";
 import Page from "../layouts/Page.astro";
-import { OPENCODE } from "../site.ts";
+import { INSTALL, OPENCODE, SITE } from "../site.ts";
 
 const HOSTS = [
-  { name: "Claude Code", lines: ["framevise install --host claude", "claude"] },
-  { name: "OpenCode", lines: ["framevise install --host opencode", "opencode"] },
+  { name: "Claude Code", line: "cd ~/Framevise && claude" },
+  { name: "OpenCode", line: "cd ~/Framevise && opencode" },
 ];
-const SENTENCE = "I want a short film about my coffee shop.";
+const SENTENCE = "Make a 30 second video about why bread smells so good.";
+const REMOVE = "framevise uninstall --everything";
+const docs = `${SITE.repository}/blob/main`;
+
+/** What the app fetches when its button is pressed: the table of the README. */
+const TOOLS = [
+  {
+    name: "ffmpeg",
+    does: "Joins pictures and sound into a video",
+    from: "Martin Riedl, who builds it for Macs",
+    weighs: "57\u00a0MB",
+  },
+  {
+    name: "Headless Chrome",
+    does: "Draws every picture, without a window",
+    from: "Google",
+    weighs: "105\u00a0MB",
+  },
+  {
+    name: "uv, with Python, numpy and scipy",
+    does: "Mixes the sound",
+    from: "Astral and pypi.org",
+    weighs: "72\u00a0MB",
+  },
+  {
+    name: "Film tools, optional",
+    does: "Six small libraries for 3D, movement and letters",
+    from: "npm",
+    weighs: "36\u00a0MB",
+  },
+  {
+    name: "Voices, optional",
+    does: "A free English voice that runs on your Mac, with macOS 15 or later",
+    from: "Hugging Face, pypi.org and GitHub",
+    weighs: "1.8\u00a0GB",
+  },
+];
 ---
 
 <Page
   title="Install framevise"
-  description="What framevise 0.1 beta needs, how it gets on your Mac, the first sentence to write, and how to remove it all."
+  description="One line in a terminal puts framevise 0.1 beta on a Mac with an Apple chip. What it needs, what it fetches and from whom, and how to remove it all."
   share="install"
-  noindex
 >
   <div class="page">
     <h1>Install framevise<i class="dot"></i></h1>
@@ -25,37 +59,111 @@ const SENTENCE = "I want a short film about my coffee shop.";
     </p>
 
     <section class="get">
-      <h2>Get it</h2>
-      <Open what="Open: the command">
-        One line to copy stands here when it is decided how framevise is packed and where it can be
-        downloaded. No command is written here before it works on a Mac that has nothing.
-      </Open>
+      <h2>One line in a terminal</h2>
+      <div class="line">
+        <pre><code>{INSTALL.split("/").map((part, i) => <>{i > 0 && <>/<wbr /></>}<span>{part}</span></>)}</code></pre>
+        <Copy text={INSTALL} name="the line that installs framevise" />
+      </div>
+      <div class="beside">
+        <p>
+          It fetches about 185&nbsp;MB, compares the app with the sum in the release, puts Framevise into
+          Applications and the <code>framevise</code> command into <code>~/.local/bin</code>, and opens
+          the app. It asks for no password and changes none of your settings. The same line brings a
+          newer version later: quit Framevise first.
+        </p>
+        <p>
+          You can read <a href={`${docs}/scripts/pack/install.sh`}>the script</a> first, or
+          <a href={`${SITE.repository}/releases/latest`}>download the app</a> with your browser.
+        </p>
+      </div>
+    </section>
+
+    <section class="first">
+      <h2>The app goes on</h2>
+      <ol>
+        <li>
+          <h3>Command</h3>
+          <p>Your agent calls <code>framevise</code>. After the line above it is there already.</p>
+        </li>
+        <li>
+          <h3>Folder</h3>
+          <p>
+            One for all your films, <code>~/Framevise</code> or another. The app writes the agents, the
+            skills and a few settings into it.
+          </p>
+        </li>
+        <li>
+          <h3>Tools</h3>
+          <p><b>Get all</b> fetches what a first film works with, 270&nbsp;MB. The voices can wait.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="tools">
+      <h2 id="tools">What it fetches, and from whom</h2>
+      <table role="table" aria-labelledby="tools">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">Tool</th>
+            <th role="columnheader" scope="col">What for</th>
+            <th role="columnheader" scope="col">From</th>
+            <th role="columnheader" scope="col">To fetch</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {
+            TOOLS.map(({ name, does, from, weighs }) => (
+              <tr role="row">
+                <th role="rowheader" scope="row">{name}</th>
+                <td role="cell">{does}</td>
+                <td role="cell">{from}</td>
+                <td role="cell">{weighs}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+      <div class="beside">
+        <p>
+          framevise brings none of these itself, and fetches them only when you press the button. An
+          ffmpeg or uv you already have is used. Your own Chrome is not touched. The app and its tools
+          take about 1.1&nbsp;GB of disk, the voices 1.8&nbsp;GB more.
+        </p>
+        <p>
+          While a film is made, framevise fetches one more thing: in Explore, the preview picture of a
+          web page the team puts on the table, from that page. <a href={`${docs}/docs/security.md`}
+            >All it reads, fetches and allows</a
+          >.
+        </p>
+      </div>
     </section>
 
     <section class="start">
-      <h2>Start in the folder where your films may live</h2>
+      <h2>Start your agent in that folder</h2>
       <div class="hosts">
         {
-          HOSTS.map(({ name, lines }) => (
+          HOSTS.map(({ name, line }) => (
             <div>
               <h3>{name}</h3>
-              <pre>{lines.map((line) => <code>{line}</code>)}</pre>
-              <Copy text={lines.join(" && ")} name={`the two lines for ${name}`} />
+              <pre><code>{line}</code></pre>
+              <Copy text={line} name={`the line for ${name}`} />
             </div>
           ))
         }
       </div>
       <p>
-        The first line writes the director, the agents and the skills into that folder and nowhere
-        else. The second starts your agent there. Claude Code asks whether you trust the folder. Until
-        you say yes, it asks again before each thing framevise does.
+        Claude Code asks whether you trust the folder. Until you say yes, it asks again before each
+        thing framevise does. The team works on your own account, and a film counts against its limits.
       </p>
     </section>
 
     <section class="say">
       <h2>Then say what you want</h2>
       <p>{SENTENCE}</p>
-      <Copy text={SENTENCE} name="the sentence" />
+      <div>
+        <Copy text={SENTENCE} name="the sentence" />
+        <span>The film appears in the app by itself. From there you look and decide.</span>
+      </div>
     </section>
 
     <section class="apple">
@@ -66,18 +174,25 @@ const SENTENCE = "I want a short film about my coffee shop.";
         <span>Move to Trash</span>
       </div>
       <div class="why">
-        <h2>Your Mac will stop the app once</h2>
+        <h2>Your Mac stops a browser download once</h2>
         <p>
-          The app has no signature from Apple yet. That needs a paid Apple developer membership, and
-          framevise has none so far. So your Mac can't tell who made it, and asks you.
+          Apple checks apps whose makers are in its paid developer programme. framevise is new and does
+          not pay for it yet. So Apple has not checked this app, and your Mac tells you so.
         </p>
         <ol>
-          <li>Open Framevise. Click <b>Done</b>, not Move to Trash.</li>
-          <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and go down to Security.</li>
-          <li>Click <b>Open Anyway</b> and confirm it is you.</li>
-          <li>Click <b>Open Anyway</b> once more. From then on it opens like any other app.</li>
+          <li>Open Framevise. Click <b>Done</b>, not <b>Move to Trash</b>.</li>
+          <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and go down to <b>Security</b>.</li>
+          <li>Click <b>Open Anyway</b> and confirm that it is you. If your Mac asks once more, click it again.</li>
         </ol>
-        <p class="fine">The button stays there for about an hour. If it is gone, open Framevise again.</p>
+        <p class="fine">
+          The button stays there for about an hour. If it is gone, open Framevise again. You do this
+          once for each version you download.
+        </p>
+        <p class="fine">
+          With the line for the terminal there is no warning: the Mac marks files from a browser, not
+          files fetched there. Apple has not checked those either. The line compares the app with the
+          sum in the release, and installs nothing if they differ.
+        </p>
       </div>
     </section>
 
@@ -85,21 +200,19 @@ const SENTENCE = "I want a short film about my coffee shop.";
       <h2>Remove it all</h2>
       <div>
         <div class="line">
-          <pre><code>framevise uninstall</code></pre>
-          <Copy text="framevise uninstall" name="the command that removes framevise from a folder" />
+          <pre><code>{REMOVE.split(" ").map((word) => <><span>{word}</span>{" "}</>)}</code></pre>
+          <Copy text={REMOVE} name="the line that removes framevise" />
         </div>
         <p>
-          This takes away what the install wrote into a folder. A file you changed yourself is only
-          removed after you say so. Your films stay.
+          Quit Framevise, then type this in a terminal, before you delete the app: the command lies
+          inside it. It says what goes and what stays, and asks once. It works for a person only, not
+          for an agent or a script.
         </p>
         <p>
-          framevise keeps its own data in two folders, which you can put in the trash:
-          <code>~/Library/Application Support/framevise</code> and
-          <code>~/Library/Application Support/Framevise App</code>
+          Then drag the app to the Trash, and delete
+          <code>~/Library/Application Support/Framevise App</code>. Your films stay, and so do tools
+          that came from elsewhere. <a href={`${docs}/docs/install.md#remove`}>More on removing</a>.
         </p>
-        <Open what="Open: the last step">
-          How the program itself and the tools it brings are removed depends on the way it is packed.
-        </Open>
       </div>
     </section>
   </div>
@@ -167,10 +280,8 @@ const SENTENCE = "I want a short film about my coffee shop.";
   .hosts > div + div {
     border-top: 1px solid var(--line);
   }
-  .hosts code {
-    display: block;
-  }
-  .hosts code::before {
+  .hosts code::before,
+  .get pre code::before {
     content: "$ ";
     color: var(--agent);
   }
@@ -187,8 +298,15 @@ const SENTENCE = "I want a short film about my coffee shop.";
     letter-spacing: -0.02em;
     color: var(--ink-2);
   }
+  .say div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 24px;
+    color: var(--ink-2);
+  }
   .say p {
-    max-width: 14em;
+    max-width: 12em;
     margin: 18px 0 30px;
     font-size: clamp(40px, 6.4vw, 116px);
     font-weight: 600;
@@ -230,7 +348,7 @@ const SENTENCE = "I want a short film about my coffee shop.";
     outline-offset: 2px;
   }
   .why h2 {
-    max-width: 11em;
+    max-width: 12em;
   }
   .why p {
     margin-top: 24px;
@@ -259,26 +377,125 @@ const SENTENCE = "I want a short film about my coffee shop.";
     justify-content: space-between;
     align-items: center;
     gap: 20px;
-    max-width: 33em;
     padding: 14px 14px 14px 22px;
     border-radius: 10px;
     background: var(--deck);
     box-shadow: 0 0 0 1px var(--line);
   }
+  .gone .line {
+    max-width: 33em;
+  }
   .gone p {
     margin: 24px 0;
   }
 
+  .get .line {
+    margin: 36px 0 32px;
+    padding: 24px 24px 24px 26px;
+  }
+  /* A long line breaks after a slash or a space, and nowhere in a word. */
+  .line pre {
+    white-space: pre-wrap;
+  }
+  .line pre span {
+    white-space: nowrap;
+  }
+  .get .line code {
+    font-size: clamp(16px, 1.24vw, 24px);
+  }
+  .beside p + p {
+    margin-top: 18px;
+  }
+  .page a {
+    color: var(--text);
+    text-decoration-color: var(--edge);
+  }
+
+  .first ol {
+    counter-reset: step;
+  }
+  .first li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 1.7em;
+  }
+  .first li::before {
+    content: counter(step) ".";
+    position: absolute;
+    left: 0;
+    color: var(--owner);
+    font-weight: 600;
+  }
+  .first h3 {
+    font-size: inherit;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .first b {
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  table {
+    width: 100%;
+    margin: 36px 0 32px;
+    border-collapse: collapse;
+    font-size: clamp(17px, 1.4vw, 20px);
+    line-height: 1.35;
+    text-align: left;
+    color: var(--text-2);
+  }
+  th,
+  td {
+    padding: 16px 24px 16px 0;
+    vertical-align: baseline;
+    border-top: 1px solid var(--line);
+    font-weight: 400;
+  }
+  thead th {
+    padding-top: 0;
+    border: 0;
+    font-size: 16px;
+    color: var(--text-3);
+  }
+  tbody th {
+    font-weight: 600;
+    color: var(--text);
+  }
+  tr > :last-child {
+    padding-right: 0;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
   @media (min-width: 861px) {
-    .get {
+    .beside,
+    .start > p {
+      margin-left: 27%;
+    }
+    .first {
       display: grid;
       grid-template-columns: 27% 1fr;
     }
-    .start h2 {
-      max-width: 13em;
+    .first h2 {
+      max-width: 5em;
     }
-    .start > p {
-      margin-left: 27%;
+    .first ol {
+      max-width: 46em;
+    }
+    .first li {
+      display: grid;
+      grid-template-columns: 7.5em 1fr;
+    }
+    .first li + li {
+      margin-top: 22px;
+    }
+    tbody th {
+      width: 27%;
+    }
+    td:nth-child(2) {
+      width: 34%;
     }
     .say {
       margin-left: 14vw;
@@ -310,9 +527,44 @@ const SENTENCE = "I want a short film about my coffee shop.";
       font-size: 15px;
       white-space: pre-wrap;
     }
-    .get :global(.open),
-    .gone > div {
-      margin-top: 24px;
+    .get .line {
+      flex-direction: column;
+      align-items: start;
+      padding: 20px;
+    }
+    .gone > div,
+    .first ol {
+      margin-top: 28px;
+    }
+    .first li + li {
+      margin-top: 18px;
+    }
+    /* A row becomes three lines: the tool and its size, what for, from whom. */
+    thead {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    tbody tr {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 20px;
+      padding: 16px 0;
+      border-top: 1px solid var(--line);
+    }
+    tbody th,
+    td {
+      padding: 0;
+      border: 0;
+    }
+    td:nth-child(2),
+    td:nth-child(3) {
+      grid-column: 1 / -1;
+    }
+    td:nth-child(3) {
+      color: var(--text-3);
+    }
+    td:last-child {
+      grid-area: 1 / 2;
     }
     .dialog {
       margin: 0 auto 44px;
