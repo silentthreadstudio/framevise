@@ -10,7 +10,14 @@ import {
   type StepId,
   type Verdict,
 } from "@framevise/spec";
-import { type RefObject, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { RoomClient } from "../../shared/engine/index.ts";
 import {
   type About,
@@ -91,14 +98,22 @@ const PRESSED: Record<FindMark, string> = {
   leave: "Leave it",
 };
 
-/** The panel stays as he left it, also where the page goes on to another step. */
+/** The panel stays as he left it, until his yes takes him to the next page. */
 const kept = new Map<string, boolean>();
 
-/** What is watched has its talk beside it, where the window has the width for both. */
-const beside = (gateId: string) =>
-  isWatched(stepOf(gateId) ?? "intent") &&
-  typeof matchMedia !== "undefined" &&
-  matchMedia("(min-width: 900px)").matches;
+const WIDE = "(min-width: 900px)";
+const hearWide = (changed: () => void) => {
+  const query = matchMedia(WIDE);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+/** Whether the window has the width for the page and the panel beside each other. */
+const useWide = () =>
+  useSyncExternalStore(
+    hearWide,
+    () => matchMedia(WIDE).matches,
+    () => false,
+  );
 
 /** So long after a press he still has his hands on the page. */
 const HANDS_MS = 6_000;
@@ -142,11 +157,6 @@ export function usePen(props: {
 }): { detail: RoomFilmResponse; draft: Draft; update: Update; pen: Pen; bar?: BarState } {
   const { gateId, client, onRetry } = props;
   const { film } = props.detail;
-  const [open, setPanel] = useState(() => kept.get(film) ?? beside(gateId));
-  const setOpen = (next: boolean) => {
-    kept.set(film, next);
-    setPanel(next);
-  };
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [flying, setFlying] = useState<readonly Flying[]>([]);
@@ -174,6 +184,14 @@ export function usePen(props: {
   if (!holds) held_.current = props.detail;
   const detail = held_.current;
   const at = holds ? was : now;
+  // What is watched has its talk beside it. A window that gets narrow has the page alone again.
+  const wide = useWide();
+  const talks = wide && isWatched(stepOf(gateId) ?? "intent") && roundOf(detail, at) > 0;
+  const open = kept.get(film) ?? talks;
+  const setOpen = (next: boolean) => {
+    kept.set(film, next);
+    redraw();
+  };
 
   // With nobody to write to there is no bar, and the draft of the screen's own step stays as it is.
   const [draft, update] = useDraft(at?.gateId ?? gateId, at?.stamp ?? "");
@@ -410,6 +428,7 @@ export function usePen(props: {
         },
       });
       for (const key of keys) arrived(key as string);
+      if (verdict === "approve") kept.delete(film);
       // The step may already read as answered, which moved the words aside.
       update(({ pick: _, order: __, mix: ___, ...d }) => ({
         ...d,

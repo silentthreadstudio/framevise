@@ -66,6 +66,11 @@ module.exports = async ({ app, win }) => {
     }
     for (const one of words) if (!all.includes(one)) throw new Error(`${one} is not in: ${all}`);
   };
+  /** What is watched has its panel open by itself where there is room; else he opens it. */
+  const talking = async () => {
+    if (!(await js("Boolean(document.querySelector('.side'))"))) await press(".box-write");
+    await until("document.querySelector('.bar-text')", "the field");
+  };
   const keys = () => js("[...document.querySelectorAll('.key')].map((k) => k.textContent)");
   /** A yes ends the step; Send leaves it where it is, and his words are the team's. */
   const send = async (button) => {
@@ -145,7 +150,7 @@ module.exports = async ({ app, win }) => {
     await press(".strip-part", { nth: 1 });
     await until("document.querySelector('.key-yes').textContent === 'This look, B'", "picked");
     await both("look-tall-picked");
-    await press(".box-write");
+    await talking();
     await press('.over [aria-label^="Mix"]');
     await press('[data-mix="movement"][data-of="warm"]');
     await until("document.querySelector('.key-yes').textContent.includes('movement')", "mixed");
@@ -314,7 +319,7 @@ module.exports = async ({ app, win }) => {
     await make("film");
     await opened("whole", "cut");
     await both("film-second");
-    await press(".box-write");
+    await talking();
     await press(".see-it");
     await press(".side-close");
     await until(
@@ -344,6 +349,10 @@ module.exports = async ({ app, win }) => {
 
     // The third round has its yes: the files stand beside the film.
     await make("film-last");
+    // It comes when he brings it: until then there is no yes to the one before.
+    await until("document.querySelector('.box-arrived')?.textContent.includes('Round 3')", "said");
+    await expect("document.querySelector('.key-yes').disabled", "no yes to an older round");
+    await press(".box-arrived .box-see");
     await until("document.querySelector('.key-yes:not(:disabled)')", "round 3");
     await send("yes");
     const files = "document.querySelectorAll('.done-card .done-key').length === 3";

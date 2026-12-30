@@ -297,12 +297,15 @@ function Both(
         label: lacks ?? `${yes}${along}`,
         onPress: () => bar.answer("approve", props.pick),
         tone: calm ? "plain" : "go",
-        disabled: off || lacks !== undefined || unsent,
-        title: unsent
-          ? "Send or delete your comments first"
-          : lacks
-            ? undefined
-            : onYes(step, shown.sheet),
+        // A newer round is here: a yes is to what he has seen.
+        disabled: off || lacks !== undefined || unsent || bar.held !== undefined,
+        title: bar.held
+          ? "See what is new first"
+          : unsent
+            ? "Send or delete your comments first"
+            : lacks
+              ? undefined
+              : onYes(step, shown.sheet),
         className: "key-yes",
       });
     }

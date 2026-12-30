@@ -36,7 +36,8 @@ export function Mix(props: {
         {columns.map(({ answer, letter }) => (
           <span key={answer.id} className="mix-head" aria-hidden="true">
             <span className="style-letter">{letter}</span>
-            <span dir="auto">{answer.title}</span>
+            {/* Three names have no room here; the strip below says them beside their letters. */}
+            {columns.length < 3 && <span dir="auto">{answer.title}</span>}
           </span>
         ))}
         {LOOK_PARTS.map((part) => {
