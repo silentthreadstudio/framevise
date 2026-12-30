@@ -138,6 +138,8 @@ export function createApi(options: ApiOptions): Handler {
       await steps?.table();
       if (!steps) return process.next();
       const now = steps.now();
+      // A helper asks with its role; the Director has the answer from here on.
+      if (body && !(body as { role?: string }).role) steps.heard();
       const alone =
         team && (now.state === "open" || now.state === "changes") && !team.brought(slug);
       return alone ? { ...now, lines: [...now.lines, NOTES_BY_HAND] } : now;
@@ -226,6 +228,7 @@ export function createApi(options: ApiOptions): Handler {
         try {
           const answer = await steps.wait(maxMs);
           if (answer.status === "answered" && !left.aborted) {
+            steps.heard();
             who?.heard(slug);
             who?.came(slug);
           }

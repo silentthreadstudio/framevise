@@ -140,7 +140,8 @@ test("the film is called as the direction he took, where that one brings a name"
     assert.equal((await title())?.title, "Lío");
     await r.decide("explore", { verdict: "changes", pick: "a", note: "Warmer." });
     assert.equal((await title())?.title, "Lío", "only with his yes");
-    await r.show("explore", { answers: [way("a", { name: "Picozul" }), way("b")] });
+    const answers = [way("a", { name: "Picozul" }), way("b")];
+    await r.show("explore", { answers, came: await r.came() });
     await r.decide("explore", { verdict: "approve", pick: "a" });
     assert.equal((await title())?.title, "Picozul");
     const said = await r.client.stepWait({ film: r.dir });

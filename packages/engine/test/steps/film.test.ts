@@ -45,11 +45,12 @@ test("the film judged round by round, and its files once it has its yes", async 
     }
     await r.show("cut");
     await r.decide("cut", { verdict: "changes", note: "Less to read." });
-    const refused = await refusal(r.show("cut"));
-    assert.match(refused, /does not say what came of them/);
+    assert.match(await refusal(r.show("cut")), /does not answer[\s\S]*Less to read\./);
+    const came = await r.came();
     const asked = [{ time: 0.5, what: "Less to read", done: false }];
-    assert.match(await refusal(r.show("cut", { asked })), /"why" is missing/);
-    await r.show("cut", { asked: [{ ...asked[0], why: "It is the joke." }], credit: "A song" });
+    assert.match(await refusal(r.show("cut", { asked, came })), /"why" is missing/);
+    const why = [{ ...asked[0], why: "It is the joke." }];
+    await r.show("cut", { asked: why, came, credit: "A song" });
     const film = async () => (await r.app("films/lio")).body as { finished?: unknown };
     assert.equal((await film()).finished, undefined);
     assert.equal((await r.app("films/lio/reveal", { what: "film" })).status, 404);

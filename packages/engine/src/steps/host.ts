@@ -500,6 +500,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       return {};
     }
     journal.appendHost(led.slug, { session, what: "said", text: said });
+    led.steps.heard();
     return { say: led.steps.now().lines.join("\n") };
   };
 

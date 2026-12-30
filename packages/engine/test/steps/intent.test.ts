@@ -11,7 +11,7 @@ import {
   withShape,
 } from "@framevise/spec";
 import { test } from "../helpers/spawning.ts";
-import { png, refusal, rig } from "./rig.ts";
+import { bare, png, refusal, rig } from "./rig.ts";
 
 const row = (name: string, value: string, more: object = {}) => ({ name, value, ...more });
 const clear = {
@@ -91,7 +91,7 @@ test("a change of a row asks for a new round by itself; so do words on a row and
   assert.equal((await r.app("notes", at({ ask: true }))).status, 200);
   await r.decide("intent", { verdict: "changes", changes: [{ row: 1, value: "90 seconds" }] });
   const { lines } = await answered();
-  assert.deepEqual(lines.slice(1), [
+  assert.deepEqual(bare(lines).slice(1), [
     "The user changed, and it counts from now on:",
     "- Length: 90 seconds, not 60 seconds",
     "Note on Length: Like the song",
@@ -265,5 +265,5 @@ test("a note on one sketch of a single Intent stays with that sketch", async () 
   });
   assert.equal((body as { to?: string }).to, undefined);
   await r.decide("intent", { verdict: "changes" });
-  assert.ok((await answered()).lines.includes('Note on the sketch "Middle": Closer'));
+  assert.ok(bare((await answered()).lines).includes('Note on the sketch "Middle": Closer'));
 });

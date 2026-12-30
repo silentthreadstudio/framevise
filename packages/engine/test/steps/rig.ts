@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
-import type { HostAnswer, StepId } from "@framevise/spec";
+import type { HostAnswer, RoomFilmResponse, StepId } from "@framevise/spec";
 import { type ServeOptions, serve } from "../../src/api/index.ts";
 import { clientOn, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
@@ -146,12 +146,19 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     const { status, body } = await decide(step, { verdict: "approve", ...pick });
     if (status !== 200) throw new Error(JSON.stringify(body));
   };
+  /** `came` with an entry for each comment that has none. */
+  const came = async () => {
+    const { notes } = (await app(`films/${name}`)).body as unknown as RoomFilmResponse;
+    return notes
+      .filter((n) => n.state === "open" && !n.where.at?.mark)
+      .map(({ id }) => ({ note: id, done: true, what: "Changed." }));
+  };
   const yes = (step: StepId, words: string, more: { pick?: string; brought?: boolean } = {}) =>
     client.stepYes({ film: dir, step, words, ...more });
 
   return {
     ...{ root, home, folder, dir, engine, token, client, host, app, decide, put, clip },
-    ...{ sheet, show, through, yes },
+    ...{ sheet, show, through, yes, came },
     /** The Director starts the film, as the hook sees it. */
     begin: async () => {
       await host.bash(`framevise new ${name}`);
@@ -163,6 +170,10 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     },
   };
 }
+
+/** Lines without the ids of the comments. */
+export const bare = (lines: readonly string[]): string[] =>
+  lines.map((line) => line.replace(/ \[[nw]-\w+\]/, ""));
 
 /** What a refused call says, its faults among it. */
 export async function refusal(call: Promise<unknown>): Promise<string> {

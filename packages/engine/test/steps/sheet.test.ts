@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe } from "node:test";
 import type { RoomFilmResponse } from "@framevise/spec";
 import { test } from "../helpers/spawning.ts";
-import { png, refusal, rig } from "./rig.ts";
+import { bare, png, refusal, rig } from "./rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
 beforeEach(async () => {
@@ -41,7 +41,7 @@ test("the app is told what the rounds before showed, and only of a step shown ag
   await r.show("intent");
   assert.equal((await intent())?.earlier, undefined);
   await r.decide("intent", { verdict: "changes", note: "Warmer." });
-  await r.show("intent");
+  await r.show("intent", { came: await r.came() });
   const row = await intent();
   assert.equal(row?.submission?.shown?.round, 2);
   assert.deepEqual(
@@ -65,14 +65,14 @@ test("a pick and notes from the app come back from wait word for word", async ()
   await r.decide("explore", { verdict: "approve", pick: "b", note: "B, but at night" });
   const first = await waiting;
   assert.ok(first.status === "answered");
-  assert.deepEqual(first.answer.lines, [
+  assert.deepEqual(bare(first.answer.lines), [
     "Explore: yes, in the app.",
     "The user picked b: Way b",
     "The user's words: B, but at night",
     "Note on b: Way b: This one, “slower”",
   ]);
 
-  await r.show("plan");
+  await r.show("plan", { came: await r.came() });
   const on = (n: number) => ({ film: "lio", text: "Too long", at: { step: "plan", moment: n } });
   assert.match(String((await r.app("notes", on(4))).body.message), /has no moment 4/);
   assert.equal((await r.app("notes", { ...on(2), time: 2 })).status, 200);
@@ -80,7 +80,7 @@ test("a pick and notes from the app come back from wait word for word", async ()
   const second = await r.client.stepWait({ film: r.dir });
   assert.ok(second.status === "answered");
   assert.equal(second.answer.verdict, "changes");
-  assert.deepEqual(second.answer.lines, [
+  assert.deepEqual(bare(second.answer.lines), [
     "Film Plan: change this, in the app.",
     "Note on moment 2 (The run), at second 2: Too long",
   ]);
@@ -221,7 +221,8 @@ test("what was tried in Explore is made there, shown beside the words, and misse
 
   await r.decide("explore", { verdict: "changes", note: "Show me the wall." });
   const answers = [way("a", "tried/wall.mp4"), way("b")];
-  const { shown, notes } = await r.show("explore", { answers, found });
+  const came = await r.came();
+  const { shown, notes } = await r.show("explore", { answers, found, came });
   assert.deepEqual(untold(notes), []);
   assert.deepEqual(
     shown.media.map((m) => [m.path, m.seconds]),
@@ -238,7 +239,8 @@ test("after a change, what he chose may be shown alone", async () => {
   assert.match(await refusal(r.show("explore", one)), /two or three answers/);
   await r.show("explore");
   await r.decide("explore", { verdict: "changes", note: "a, but let the letters melt." });
-  assert.equal((await r.show("explore", one)).shown.sheet.answers?.length, 1);
+  const again = await r.show("explore", { ...one, came: await r.came() });
+  assert.equal(again.shown.sheet.answers?.length, 1);
 });
 
 test("a look has its colours and a picture of its letters, and one of them is suggested", async () => {
@@ -273,12 +275,12 @@ test("a look may be mixed, and a note on one of them is no pick", async () => {
   const none = await lines();
   assert.equal(none.pick, undefined);
   assert.equal(none.decision.pick, undefined);
-  assert.deepEqual(none.lines.slice(1), [
+  assert.deepEqual(bare(none.lines).slice(1), [
     "The user picked none of them. A note on one of them is no pick.",
     "Note on b: Way b: Not this.",
   ]);
 
-  await r.show("looks");
+  await r.show("looks", { came: await r.came() });
   const mix = { movement: "b", letters: "a", colours: "a" };
   const status = async (body: object) => (await r.decide("looks", body as never)).status;
   assert.equal(await status({ verdict: "approve", pick: "a", mix: { movement: "c" } }), 422);
@@ -287,7 +289,7 @@ test("a look may be mixed, and a note on one of them is no pick", async () => {
   assert.equal(await status({ verdict: "approve", pick: "a", mix }), 200);
   const { decision, lines: said } = await lines();
   assert.deepEqual(decision.mix, mix);
-  assert.deepEqual(said.slice(1), [
+  assert.deepEqual(bare(said).slice(1), [
     "The user picked a: Way a",
     "The user mixes them, and it counts from now on:",
     "- movement: as in b, Way b",

@@ -49,6 +49,7 @@ import { gateId, openGates } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
+import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
@@ -88,6 +89,8 @@ export interface StepsFilm {
   ): GateDecideResponse;
   /** The user's note: on what was shown and waits, or to the team while it works. */
   note(request: Omit<RoomNoteRequest, "film">): Note;
+  /** The Director has the answers as they stand: their comments are read from now on. */
+  heard(): void;
   /** The notes to the team that nobody has read, in words, oldest first; undefined with none. */
   letters(): { say: string; notes: string[] } | undefined;
   /** These notes have reached the Director's conversation. */
@@ -241,12 +244,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (state === "changes") {
         const last = latest(step);
         if (last) lines.push(...last.lines, `Change that, then show ${name} again.`);
-        if (last && step === "cut") {
+        if (last && step === "cut" && due(step).length === 0) {
           lines.push(
             `Its sheet says what came of each thing they asked for, and why where it was not done: "asked": ${JSON.stringify(ASKED)}`,
           );
         }
       }
+      lines.push(...toAnswer(step, lines));
       lines.push(
         `Open the skill ${skill} now, before anything else in this step.`,
         `The user gets: ${gets}.`,
@@ -279,6 +283,46 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
   };
 
+  /** Whether the Director showed it himself: not brought, and not a copy of another step. */
+  const ownShow = ({ id, shown }: Submission) => {
+    const sheet = shown?.sheet;
+    const brought = sheet?.page !== undefined && sheet.say === broughtSheet(id as StepId)?.say;
+    // The big moment that a look settled is a copy of the look.
+    const copy = id === "moment" && sheet?.answers?.[0]?.file?.startsWith("shown/looks/");
+    return !brought && !copy;
+  };
+
+  /** The comments that the next show of `step` has to answer. */
+  const due = (step: StepId) => {
+    const rows = journal.submissions(slug);
+    return dueIn(journal.noteRows(slug), {
+      last: lastShowOf(rows, ownShow),
+      before: lastShowOf(rows, (stage) => stage.id !== step && ownShow(stage)),
+      first: rounds(step).length === 0,
+    });
+  };
+
+  /** A comment with its step, its round and its id. */
+  const comment = (note: Note): string => {
+    const { step, round } = note.where.at ?? {};
+    const shown = step && rounds(step).find((s) => s.stage.shown?.round === round)?.stage.shown;
+    const on = step ? `${STEP_NAMES[step]}${shown ? `, round ${round}` : ""}. ` : "";
+    return `${on}${noteLine(note, shown || undefined)}`;
+  };
+
+  /** What `lines` have not told yet of the comments that wait for their entry. */
+  const toAnswer = (step: StepId, lines: readonly string[]): string[] => {
+    const open = due(step);
+    const [first] = open;
+    if (!first) return [];
+    const told = lines.join("\n");
+    return [
+      `"came" in show/${step}.json answers each of these comments of the user, or it is not shown: ` +
+        `${open.map(({ id }) => id).join(", ")}. One entry: ${cameExample(first.id)}`,
+      ...open.filter(({ id }) => !told.includes(`[${id}]`)).map((n) => `- ${comment(n)}`),
+    ];
+  };
+
   const draftFaults = (): string[] => {
     const wrong = drafts.faults();
     if (wrong.length === 0) return [];
@@ -301,9 +345,23 @@ export function openStepsFilm(options: StepsFilmOptions): {
     journal
       .notes(slug)
       .filter(
-        ({ to, where: { at } }) =>
-          to === undefined && at?.step === step && (at.round ?? round) === round,
+        (note) =>
+          note.to === undefined &&
+          !isWords(note) &&
+          note.where.at?.step === step &&
+          (note.where.at.round ?? round) === round,
       );
+
+  /** The id of the words that came with an answer, as it stands after them; none of a chat's yes. */
+  const wordsId = (step: StepId, round: number, text: string): string => {
+    const kept = journal
+      .notes(slug)
+      .findLast(
+        (n) =>
+          isWords(n) && n.where.at?.step === step && n.where.at.round === round && n.text === text,
+      );
+    return kept ? ` [${kept.id}]` : "";
+  };
 
   /** The answer to `step` as it was last decided. */
   const latest = (step: StepId): StepAnswer | undefined => {
@@ -358,7 +416,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
             `show/plan.json has them so already.${shown.sheet.sound ? " Its sound is not cut to them yet." : ""}${other.some(({ what }) => what === "added") ? " What is new has no sketch yet." : ""}`,
           ]
         : []),
-      ...(note ? [`The user's words: ${note}`] : []),
+      ...(note ? [`The user's words${wordsId(step, shown.round, note)}: ${note}`] : []),
       ...lastMarks(notes).map((n) => noteLine(n, shown)),
     ];
     return {
@@ -434,15 +492,21 @@ export function openStepsFilm(options: StepsFilmOptions): {
             "without them, add the sound.",
         );
       }
-      if (step === "cut" && current()?.state === "changes" && sheet.asked === undefined) {
+      if (step === "explore") await checkFrom(sheet);
+      const same = await unchanged(step, sheet);
+      if (same) return same;
+      checkCame(sheet, journal.notes(slug), due(step), {
+        name: STEP_NAMES[step],
+        path: `show/${step}.json`,
+        told: comment,
+      });
+      const answered = sheet.came ?? sheet.asked;
+      if (step === "cut" && current()?.state === "changes" && answered === undefined) {
         throw refuse(
           'The user asked for changes, and the sheet does not say what came of them. Write each one, with why where it was not done: "asked": ' +
             JSON.stringify(ASKED),
         );
       }
-      if (step === "explore") await checkFrom(sheet);
-      const same = await unchanged(step, sheet);
-      if (same) return same;
       const { shown, notes } = await copied(step, sheet);
       const film = shown.media.find((m) => m.path === shown.sheet.file);
       // The yes to it ends the film, at the size it was shown in.
@@ -464,6 +528,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (step === "plan") notes.push(...unlike(shown));
       if (step === "explore") notes.push(...untold(sheet), ...finds.faults());
       ask(step, shown);
+      markAnswered(sheet);
       const link = `framevise://gate/${gateOf(step)}`;
       const lines = [
         `${STEP_NAMES[step]} is shown${shown.round > 1 ? ` again, for the ${ordinal(shown.round)} time` : ""}.`,
@@ -474,6 +539,18 @@ export function openStepsFilm(options: StepsFilmOptions): {
       ];
       return { film: slug, step, shown, link, notes, lines };
     });
+
+  /** Marks each comment that `came` answers, with the Director's line on it. */
+  const markAnswered = ({ came = [] }: Sheet) => {
+    const notes = journal.notes(slug);
+    const at = new Date().toISOString();
+    for (const { note, done, what, why } of came) {
+      const it = notes.find(({ id }) => id === note);
+      if (!it || it.state === "closed") continue;
+      const reply = done ? what : (why ?? what);
+      gates.putNote({ ...it, state: "ready", reply, read: it.read ?? at });
+    }
+  };
 
   /** Where the sound of a plan ends at another second than its moments. */
   const unlike = ({ sheet, media }: Shown): string[] => {
@@ -719,7 +796,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         journal.decisions(slug).findLast((d) => d.gate_id === gateOf(step)) ?? {};
       if (!stage || !mine?.shown || !decision) throw new Error("the look has no answer to pass on");
       const { sheet, ...rest } = mine.shown;
-      const { alsoMoment: _, ...same } = sheet;
+      const { alsoMoment: _, came: __, own: ___, ...same } = sheet;
       journal.appendStage(slug, {
         ...stage,
         ...(mine.options ? { options: mine.options } : {}),
@@ -728,7 +805,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
       journal.appendDecision(slug, gateOf("moment"), decision);
       return [{ gate_id: gateOf("moment"), stage: "moment", status: "decided" as const, decision }];
     };
-    return gates.decide(gateOf(step), choice, both ? follow : undefined);
+    const answer = gates.decide(gateOf(step), choice, both ? follow : undefined);
+    const { note, from, brought, verdict } = choice;
+    // Their words are a comment like any other; a yes from the chat is only the yes.
+    if (note && shown && !brought && (from === "app" || verdict === "changes")) {
+      const where = { at: { step, round: shown.round } };
+      kept({ text: note, where }, WORDS_ID);
+    }
+    return answer;
   };
 
   const written = (step: StepId): StepWritten => {
@@ -772,6 +856,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     decided(step, { verdict: "approve", note, pick, from: "chat" });
     nameByPick(step);
     toMakers(step);
+    heardAnswers();
     return written(step);
   };
 
@@ -791,6 +876,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const change: StepsFilm["change"] = (step, words) => {
     const { seq } = ended(step) ?? waiting(step);
     changed(step, { note: inTheirWords(step, words, seq), from: "chat" });
+    heardAnswers();
     return written(step);
   };
 
@@ -871,7 +957,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       said: [
         ...(pick && shown.sheet.ask ? [`${shown.sheet.ask} ${pick.title}`] : []),
         ...(decision.note ? [decision.note] : []),
-        ...answer.notes.map((one) => noteLine(one, shown)),
+        ...answer.notes.map((one) => noteLine(one, shown, false)),
       ],
     });
   };
@@ -1063,15 +1149,33 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
   };
 
-  /** Keeps a new note, word for word. */
-  const kept = ({ text, where, to }: Pick<Note, "text" | "where" | "to">): Note => {
+  /** Keeps a new note, word for word; one to the team says which round they had seen. */
+  const kept = (
+    { text, where: place, to }: Pick<Note, "text" | "where" | "to">,
+    prefix = "n",
+  ): Note => {
+    const { at } = place;
+    const seen =
+      to && at && at.round === undefined && at.moment === undefined
+        ? rounds(at.step).at(-1)?.stage.shown?.round
+        : undefined;
+    const where = seen === undefined ? place : { ...place, at: { ...(at as NoteAt), round: seen } };
     const taken = new Set(journal.notes(slug).map((n) => n.id));
     let id: string;
-    do id = `n-${randomBytes(4).toString("hex")}`;
+    do id = `${prefix}-${randomBytes(4).toString("hex")}`;
     while (taken.has(id));
     const { range, time, region } = where;
     const kind = range ? "range" : time !== undefined || region ? "frame" : "text";
     return gates.putNote({ id, kind, where, text, state: "open", ...(to ? { to } : {}) });
+  };
+
+  const heardAnswers: StepsFilm["heard"] = () => {
+    const at = new Date().toISOString();
+    for (const n of journal.notes(slug)) {
+      const step = n.where.at?.step;
+      if (n.to || n.read || !step || !isComment(n)) continue;
+      if (gates.get(gateOf(step))?.status === "decided") gates.putNote({ ...n, read: at });
+    }
   };
 
   const unread = () => journal.notes(slug).filter((n) => n.to === "team" && !n.read);
@@ -1090,6 +1194,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       say: [
         `The user wrote this in the framevise app while the team works on ${slug}. It is no yes, picks nothing and opens no step.`,
         ...lines,
+        'Each gets its entry in "came" of what you show next, by the id in [ ].',
         "What concerns work that is running is used now; the rest is kept for what you show next. Tell the user in one line which.",
       ].join("\n"),
     };
@@ -1103,7 +1208,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const planRows = (page: string) => tableRows(readFileSync(filmPath(dir, page), "utf8")).rows;
 
   /** One note in a line: where it is, then his words. */
-  const noteLine = ({ where, text }: Note, shown: Shown | undefined): string => {
+  const noteLine = (kept: Note, shown: Shown | undefined, ids = true): string => {
+    const { where, text } = kept;
+    const id = ids ? ` [${kept.id}]` : "";
+    if (isWords(kept)) return `The user's words with their answer${id}: ${text}`;
     const sheet = shown?.sheet;
     const { at, time, range, region } = where;
     const it = at?.find && `${at.find} (${finds.known(at.find)?.find.title ?? "gone"})`;
@@ -1143,7 +1251,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `at the place ${region.x}, ${region.y}, ${region.w} wide and ${region.h} high, in pixels of the picture`,
       );
     }
-    return `Note${places.length > 0 ? ` ${places.join(", ")}` : ""}: ${text}`;
+    return `Note${id}${places.length > 0 ? ` ${places.join(", ")}` : ""}: ${text}`;
   };
 
   const closedDoor = (instead: string) => (): never => {
@@ -1216,7 +1324,18 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, questionOf, draft, wrongDraft, wrongFinds, beganAt, shownAt },
+      ...{
+        heard: heardAnswers,
+        toMake,
+        fill,
+        table,
+        questionOf,
+        draft,
+        wrongDraft,
+        wrongFinds,
+        beganAt,
+        shownAt,
+      },
     },
     process,
   };
