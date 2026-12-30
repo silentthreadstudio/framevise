@@ -113,6 +113,31 @@ describe("the table of Explore", () => {
     expect(mine.map(({ id }) => id).slice(0, 2)).toEqual(["yours", "yours-2"]);
   });
 
+  test("his idea takes two lines at the most, and all of it moves what is under it", () => {
+    const told = (line: string) =>
+      many.slice(0, 9).map((one, i) => ({
+        ...one,
+        ...(i < 3 ? { id: `yours-${i}`, kind: "yours" as const } : {}),
+        ...(i === 0 ? { line } : {}),
+      }));
+    const top = ({ laid, at }: Layout) => {
+      const own = laid.find(({ region }) => region.kind === "yours");
+      if (!own) throw new Error("nothing of his");
+      const cards = [...at].flatMap(([id, box]) => (id.startsWith("yours") ? [box.y] : []));
+      return { own, head: Math.min(...cards) - own.y };
+    };
+    const short = top(layOut(regionsOf(told("A snail in the rain."))));
+    expect(short.own.long).toBe(false);
+    const regions = regionsOf(told("A snail waits. ".repeat(300)));
+    const shut = layOut(regions);
+    expect(top(shut).own).toMatchObject({ long: true, lines: { said: 2 } });
+    const open = layOut(regions, { places: shut.places, read: 900 });
+    expect(top(open).head - top(shut).head).toBe(900 - 2 * 20);
+    expect(overlaps(boxesOf(open))).toEqual([]);
+    // As many of his pictures as before.
+    expect(open.at.size).toBe(shut.at.size);
+  });
+
   test("it opens at 100 percent, in the middle of a window wider than the table", () => {
     const all = { x: 12, y: 12, w: 900, h: 600 };
     expect(opening(all, 1000)).toEqual({ x: 38, y: 0, z: 1 });

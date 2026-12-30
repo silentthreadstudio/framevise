@@ -35,6 +35,7 @@ import { CrewStage } from "../team/Crew.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { LATER } from "../who.ts";
 import { Ask } from "./Ask.tsx";
+import { Idea } from "./Idea.tsx";
 
 /** Longer than this, his idea is read and no longer a headline. */
 const HEADLINE = 90;
@@ -172,9 +173,7 @@ export function Intent(props: PageProps) {
             data-tight={tight}
           >
             {ways && !of.asked && !decision && detail.work?.idea && (
-              <p className="see-n" dir="auto">
-                Your idea: {detail.work.idea}
-              </p>
+              <Idea name="Your idea:" text={detail.work.idea} />
             )}
             <h1
               ref={heading}
@@ -322,7 +321,7 @@ function cutTo(sheet: Sheet, at: number, draft: Draft, decision: Decision | unde
 
 /** While the Director works: his idea, what happens now, and each sketch as soon as it is saved. */
 export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefined }) {
-  const { detail, client, online, version, bar } = props;
+  const { detail, client, online, version, bar, title } = props;
   const { work, film } = detail;
   const heading = useHeading(undefined);
   const idea = work?.idea;
@@ -338,7 +337,9 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
       src: client.mediaUrl(film, file.path, `${version}.${file.at}`),
     }));
   const large = sketches.find(({ key }) => key === looked) ?? sketches.at(-1);
-  const words = idea ?? "Your film begins";
+  // A few words are the title themselves; more of them stand under the name of the film.
+  const long = idea !== undefined && idea.length > HEADLINE;
+  const words = long ? title : (idea ?? "Your film begins");
   const blank = Array.from({ length: Math.max(0, 3 - sketches.length) }, (_, i) => ({
     key: `blank-${i}`,
     label: "A sketch comes here",
@@ -350,7 +351,7 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
         instead={<CrewStage detail={detail} />}
       >
         <Head page={{ ...props, back: undefined }}>
-          {idea && <p className="see-n">Your idea</p>}
+          {idea && !long && <p className="see-n">Your idea</p>}
           <h1
             ref={heading}
             tabIndex={-1}
@@ -360,6 +361,7 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
           >
             {words}
           </h1>
+          {long && <Idea name="Your idea:" text={idea} />}
           <p className="see-p" role="status" data-away={work?.away ? "" : undefined}>
             {work?.away
               ? LATER
