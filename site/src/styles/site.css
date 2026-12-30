@@ -133,6 +133,10 @@ button {
   outline-offset: 4px;
   border-radius: 3px;
 }
+p,
+li {
+  text-wrap: pretty;
+}
 ::selection {
   background: var(--owner);
   color: var(--on-owner);

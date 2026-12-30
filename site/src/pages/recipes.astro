@@ -1,0 +1,282 @@
+---
+import Clip from "../components/Clip.astro";
+import { FILMS } from "../data/films.ts";
+import { KINDS, RECIPES } from "../data/recipes.ts";
+import Page from "../layouts/Page.astro";
+import { shown } from "../lib/films.ts";
+
+const recipes = RECIPES.filter(({ id }) => shown(id));
+const kinds = KINDS.map((kind) => ({
+  kind,
+  films: recipes.filter((recipe) => recipe.kind === kind),
+})).filter(({ films }) => films.length > 0);
+/** The first one stands beside the headline. */
+const first = recipes[0];
+---
+
+<Page
+  title="Recipes. framevise"
+  description="Pick a film and make yours. A recipe is how a film was made: what stays, what has to be new, and how it moves."
+  share="recipes"
+>
+  {
+    first ? (
+      <div class="list">
+        <div class="top">
+          <h1>
+            Pick a film.
+            <br />
+            Make yours
+            <i class="dot" />
+          </h1>
+          <p>
+            A recipe is how a film was made: what stays, what has to be new, and how it moves.
+          </p>
+        </div>
+        {kinds.map(({ kind, films }) => (
+          <section class={`kind-${kind.split(" ").at(-1)}`}>
+            <h2>{kind.replace(" a ", " a\u00a0")}</h2>
+            {films.map((recipe) => (
+              <a href={`/recipes/${recipe.id}`} class:list={["film", recipe.id]}>
+                <Clip
+                  of={recipe.id}
+                  video={`recipes/${recipe.id}-loop`}
+                  picture={`recipes/${recipe.id}`}
+                  alt=""
+                  first={recipe === first}
+                />
+                <h3>{FILMS[recipe.id].name}</h3>
+                <p>{recipe.line}</p>
+              </a>
+            ))}
+          </section>
+        ))}
+        <p class="made">
+          Lío and Bricks were made with framevise. The other films were not: here you get the way
+          each of them was made.
+        </p>
+      </div>
+    ) : (
+      <div class="none">
+        <h1>
+          No recipe is
+          <br />
+          open yet
+          <i class="dot" />
+        </h1>
+        <p>
+          A recipe is how a film was made, and it stands beside its film. The music, the pictures
+          and the name of each film are checked first.
+        </p>
+        <a class="key" href="/how-it-works">
+          See how a film is made
+        </a>
+      </div>
+    )
+  }
+</Page>
+
+<style>
+  .list,
+  .none {
+    padding: 0 var(--side) 120px;
+  }
+  .top {
+    padding-top: clamp(112px, 9vw, 160px);
+  }
+  .top p,
+  .none p {
+    margin-top: 32px;
+    max-width: 23em;
+    font-size: clamp(20px, 1.7vw, 27px);
+    color: var(--text-2);
+  }
+  .none {
+    min-height: 82vh;
+    padding-top: clamp(150px, 16vw, 260px);
+  }
+  .none .key {
+    margin-top: 32px;
+  }
+  h2 {
+    font-size: clamp(30px, 2.8vw, 46px);
+  }
+  .film {
+    display: block;
+    text-decoration: none;
+  }
+  .film:hover h3 {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-decoration-color: var(--dot);
+  }
+  h3 {
+    margin-top: 14px;
+    font-size: clamp(20px, 1.6vw, 26px);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .film p {
+    font-size: 18px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .made {
+    margin-top: 110px;
+    max-width: 34em;
+    font-size: 18px;
+    color: var(--text-2);
+  }
+
+  /* Forty-eight columns: each film has its own size and its own place. */
+  @media (min-width: 861px) {
+    .list,
+    section {
+      display: grid;
+      grid-template-columns: repeat(48, 1fr);
+      align-items: start;
+    }
+    .list > * {
+      grid-column: 1 / -1;
+    }
+    section {
+      margin-top: 120px;
+    }
+    h2 {
+      grid-area: 1 / 1 / 2 / 17;
+    }
+    /* The first film begins beside the headline, above its own section. */
+    .kind-product {
+      margin-top: calc(var(--rise) * -1);
+      --rise: clamp(240px, 20.5vw, 400px);
+    }
+    .kind-product h2 {
+      width: 5em;
+      align-self: end;
+      padding-bottom: 60px;
+    }
+    .lio {
+      grid-area: 1 / 29 / 2 / 49;
+    }
+    .bricks {
+      grid-area: 2 / 1 / 3 / 16;
+      margin-top: -20px;
+    }
+    .orbe {
+      grid-area: 2 / 18 / 3 / 30;
+      margin-top: 60px;
+    }
+    .brota {
+      grid-area: 2 / 36 / 3 / 49;
+      margin-top: 120px;
+    }
+    .circle {
+      grid-area: 1 / 17 / 3 / 35;
+    }
+    .cursor {
+      grid-area: 2 / 1 / 3 / 14;
+      margin-top: 60px;
+    }
+    .sign {
+      grid-area: 1 / 38 / 3 / 49;
+      margin-top: 80px;
+    }
+    .list > .kind-something {
+      grid-column: 1 / 28;
+      grid-template-columns: repeat(27, 1fr);
+    }
+    .kind-something h2 {
+      grid-column: 1 / -1;
+    }
+    .llm {
+      grid-area: 2 / 1 / 3 / 23;
+      margin-top: 32px;
+    }
+    .list > .kind-app {
+      grid-column: 32 / -1;
+      grid-template-columns: repeat(17, 1fr);
+      margin-top: 260px;
+    }
+    .kind-app h2 {
+      grid-column: 1 / -1;
+    }
+    .juno {
+      grid-area: 2 / 1 / 3 / 16;
+      margin-top: 32px;
+    }
+    .panel {
+      grid-area: 2 / 1 / 3 / 13;
+      margin-top: 60px;
+    }
+    .hey {
+      grid-area: 1 / 20 / 3 / 38;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .top {
+      padding-top: 104px;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 40px 14px;
+      align-items: start;
+      margin-top: 72px;
+    }
+    h2 {
+      grid-column: 1 / -1;
+      margin-bottom: -16px;
+    }
+    .film {
+      grid-column: 1 / -1;
+    }
+    .kind-product {
+      margin-top: 44px;
+    }
+    .kind-product h2 {
+      order: 1;
+    }
+    .lio {
+      margin-right: calc(var(--side) * -1);
+    }
+    .bricks,
+    .orbe,
+    .brota {
+      order: 2;
+    }
+    .bricks {
+      grid-column: 1 / 10;
+    }
+    .orbe {
+      grid-column: 1 / 8;
+    }
+    .brota {
+      grid-column: 8 / -1;
+      margin-top: 60px;
+    }
+    .circle {
+      margin-left: calc(var(--side) * -1);
+    }
+    .circle :is(h3, p) {
+      padding-left: var(--side);
+    }
+    .cursor {
+      grid-column: 1 / 7;
+      margin-top: 40px;
+    }
+    .sign {
+      grid-column: 7 / -1;
+    }
+    .juno {
+      grid-column: 3 / -1;
+    }
+    .panel {
+      grid-column: 1 / 7;
+      margin-top: 56px;
+    }
+    .hey {
+      grid-column: 7 / -1;
+    }
+  }
+</style>

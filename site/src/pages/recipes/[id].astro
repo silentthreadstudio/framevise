@@ -1,0 +1,357 @@
+---
+import type { GetStaticPaths } from "astro";
+import Clip from "../../components/Clip.astro";
+import { FILMS, type Film } from "../../data/films.ts";
+import { RECIPES } from "../../data/recipes.ts";
+import Page from "../../layouts/Page.astro";
+import { address, shown } from "../../lib/films.ts";
+
+export const getStaticPaths = (() => {
+  const all = RECIPES.filter(({ id }) => shown(id));
+  return all.map((recipe, i) => ({
+    params: { id: recipe.id },
+    props: { recipe, next: all[(i + 1) % all.length] ?? recipe },
+  }));
+}) satisfies GetStaticPaths;
+
+const { recipe, next } = Astro.props;
+const { id, promise, stays, fresh, never, moves, idea } = recipe;
+const { name, madeWith, credit }: Film = FILMS[id];
+const whole = address(id, `recipes/${id}.mp4`);
+const time = (s: number) => `0:${String(Math.floor(s)).padStart(2, "0")}`;
+
+const line = `Use the framevise recipe ${name} for: `;
+/** framevise does not know the recipes by name: what is copied holds the whole of it. */
+const rest = [
+  promise,
+  `What stays:\n${stays.map((s) => `- ${s}`).join("\n")}`,
+  `What is new, ask me for it:\n${fresh.map((s) => `- ${s}`).join("\n")}`,
+  `Never: ${never}`,
+  `How it moves: ${moves.map((move) => move.name.toLowerCase()).join(", ")}.`,
+  "Make a new film from it, not a copy.",
+].join("\n\n");
+---
+
+<Page title={`${name}, a recipe. framevise`} description={promise} share="recipes">
+  <article>
+    <div class="film" data-film>
+      <Clip of={id} video={`recipes/${id}-loop`} picture={`recipes/${id}`} alt={`A picture from ${name}: ${recipe.line}`} first />
+      {
+        whole && (
+          <a class="key play" href={whole}>
+            <svg viewBox="0 0 12 14" width="12" height="14" aria-hidden="true">
+              <path d="M0 0v14l12-7z" fill="currentColor" />
+            </svg>
+            Play with sound
+          </a>
+        )
+      }
+    </div>
+
+    <h1>{name}<i class="dot"></i></h1>
+    <p class="promise">{promise}</p>
+    <div class="parts">
+      <section>
+        <h2>Stays</h2>
+        <ul>{stays.map((s) => <li>{s}</li>)}</ul>
+      </section>
+      <section class="fresh">
+        <h2>New every time</h2>
+        <ul>{fresh.map((s) => <li>{s}</li>)}</ul>
+      </section>
+      <section class="never">
+        <h2>Never</h2>
+        <p>{never}</p>
+      </section>
+    </div>
+
+    <form data-rest={rest}>
+      <label for="idea">{line.trim()}</label>
+      <input id="idea" name="idea" value={idea} autocomplete="off" spellcheck="false" />
+      <button class="key go" type="submit">Copy</button>
+      <p role="status">Write what yours is about. The whole recipe is copied with it.</p>
+    </form>
+  </article>
+
+  <ol class="moves" aria-label="Five moves of the film">
+    {
+      moves.map((move, i) => (
+        <li>
+          <Clip of={id} video={`recipes/${id}-${i + 1}`} alt="" />
+          <h3>{move.name}</h3>
+          <span>{time(move.from)}</span>
+        </li>
+      ))
+    }
+  </ol>
+
+  <div class="after">
+    <p>
+      {
+        madeWith
+          ? `${name} was made with framevise.`
+          : `${name} was not made with framevise. The recipe is the way it was made.`
+      }
+      {
+        credit && (
+          <a href={credit.url} class="credit">
+            {credit.text}
+          </a>
+        )
+      }
+    </p>
+    {
+      next !== recipe && (
+        <a class="next" href={`/recipes/${next.id}`}>
+          <span>The next recipe</span>
+          <b>{FILMS[next.id].name}</b>
+        </a>
+      )
+    }
+  </div>
+</Page>
+
+<script>
+  const film = document.querySelector<HTMLElement>("[data-film]");
+  const play = film?.querySelector<HTMLAnchorElement>(".play");
+  play?.addEventListener("click", (event) => {
+    event.preventDefault();
+    const video = document.createElement("video");
+    Object.assign(video, { src: play.href, controls: true, playsInline: true, autoplay: true });
+    video.className = "whole";
+    film?.querySelector<HTMLVideoElement>("video")?.pause();
+    film?.append(video);
+    play.remove();
+    video.focus();
+  });
+
+  const form = document.querySelector<HTMLFormElement>("form[data-rest]");
+  form?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const idea = form.querySelector("input");
+    const line = `${form.querySelector("label")?.textContent} ${idea?.value.trim()}`;
+    const says = form.querySelector("[role=status]");
+    const key = form.querySelector("button");
+    const copied = await navigator.clipboard.writeText(`${line}\n\n${form.dataset.rest}\n`).then(
+      () => true,
+      () => false,
+    );
+    if (key && copied) key.textContent = "Copied";
+    if (says) {
+      says.textContent = copied
+        ? "Paste it to Claude Code or OpenCode, in the folder where the film may live."
+        : "The browser did not allow it. Select the words and copy them by hand.";
+    }
+    setTimeout(() => {
+      if (key) key.textContent = "Copy";
+    }, 2500);
+  });
+</script>
+
+<style>
+  article {
+    display: grid;
+    grid-template-columns: 47.2% 1fr;
+    grid-template-rows: auto auto 1fr auto;
+    column-gap: clamp(32px, 5.6vw, 96px);
+    padding: clamp(84px, 7.6vw, 130px) var(--side) 0;
+  }
+  .film {
+    position: relative;
+    grid-row: 1 / -1;
+    align-self: start;
+  }
+  .play {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    gap: 10px;
+  }
+  .film :global(.whole) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+  }
+  h1 {
+    font-size: clamp(52px, 7.8vw, 136px);
+    margin-left: -0.04em;
+    line-height: 0.95;
+  }
+  .promise {
+    margin-top: 28px;
+    max-width: 24em;
+    font-size: clamp(21px, 1.8vw, 30px);
+    line-height: 1.34;
+    text-wrap: pretty;
+  }
+  .parts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 26px 48px;
+    margin: clamp(28px, 2.8vw, 48px) 0;
+    align-content: start;
+  }
+  h2 {
+    margin-bottom: 14px;
+    font-size: clamp(20px, 1.45vw, 24px);
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+  .parts :is(li, p) {
+    font-size: clamp(18px, 1.3vw, 21px);
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  li + li {
+    margin-top: 10px;
+  }
+  .fresh h2 {
+    color: var(--owner);
+  }
+  .never {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 18px;
+    align-items: baseline;
+  }
+  .never h2 {
+    margin: 0;
+  }
+
+  form {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 20px;
+    align-items: center;
+    padding: 20px 20px 18px 24px;
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: inset 0 1px 0 var(--lip);
+  }
+  label,
+  input {
+    font: 400 18px / 1.4 "Geist Mono", monospace;
+  }
+  input {
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+    border-radius: 0;
+    background: none;
+    color: var(--owner);
+  }
+  input:focus-visible {
+    outline: none;
+    border-bottom: 2px solid var(--owner);
+  }
+  form .key {
+    grid-area: 1 / 2 / 3 / 3;
+    min-width: 104px;
+    min-height: 52px;
+  }
+  form p {
+    grid-column: 1 / -1;
+    margin-top: 12px;
+    font-size: 16px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+
+  .moves {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 20px;
+    padding: clamp(48px, 5vw, 80px) var(--side) 0;
+  }
+  .moves li {
+    margin: 0;
+  }
+  .moves :global(.clip) {
+    aspect-ratio: 20 / 21;
+  }
+  .moves h3 {
+    margin-top: 14px;
+    font-size: clamp(18px, 1.4vw, 23px);
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+  .moves span {
+    font: 400 16px "Geist Mono", monospace;
+    color: var(--text-3);
+  }
+
+  .after {
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 40px;
+    padding: 90px var(--side) 72px;
+    font-size: 18px;
+    color: var(--text-2);
+  }
+  .credit {
+    display: block;
+    margin-top: 6px;
+  }
+  .next {
+    text-align: right;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .next b {
+    display: block;
+    font-weight: 600;
+    font-size: clamp(36px, 4.4vw, 76px);
+    line-height: 1.05;
+    letter-spacing: -0.04em;
+    color: var(--text);
+  }
+  .next:hover b {
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+    text-decoration-color: var(--dot);
+  }
+
+  @media (max-width: 860px) {
+    article {
+      display: block;
+      padding-top: 60px;
+    }
+    .film {
+      margin: 0 calc(var(--side) * -1) 28px;
+    }
+    .promise {
+      margin-top: 16px;
+    }
+    .parts {
+      grid-template-columns: 1fr;
+    }
+    .never {
+      display: block;
+    }
+    .never h2 {
+      margin-bottom: 8px;
+    }
+    .moves {
+      grid-template-columns: 1fr 1fr;
+      gap: 26px 14px;
+    }
+    .moves li:first-child {
+      grid-column: 1 / -1;
+    }
+    .after {
+      flex-direction: column;
+      align-items: start;
+      padding: 64px var(--side) 56px;
+    }
+    .next {
+      text-align: left;
+    }
+  }
+</style>
