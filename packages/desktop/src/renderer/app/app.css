@@ -32,5 +32,6 @@
 @import "../features/steps/explore/explore.css";
 @import "../features/steps/home/home.css";
 @import "../features/steps/tools/tools.css";
-/* Last: the box and the panel change how much room the steps have. */
+/* Last: the box, the panel and the player change how much room the steps have. */
 @import "../features/steps/parts/side.css";
+@import "../features/steps/watch/player.css";

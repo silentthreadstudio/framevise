@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomDecideRequest, RoomFilmResponse, SheetAnswer } from "@framevise/spec";
-import { secondsOf } from "../../../src/renderer/features/steps/look/frames.tsx";
 import { goesInto, mixSays, mixWords } from "../../../src/renderer/features/steps/mix.ts";
 import { pickOf, yesWords } from "../../../src/renderer/features/steps/model.ts";
 import { beside } from "../../../src/renderer/features/steps/watch/beside.ts";
@@ -75,16 +74,6 @@ describe("a mix of looks", () => {
     });
     expect(sent).toEqual([{ verdict: "approve", pick: "paper", mix: { movement: "ink" } }]);
   });
-});
-
-test("four seconds of a video, the last one just before its end", () => {
-  expect(secondsOf(4)).toEqual([
-    { second: 1, said: "0:01" },
-    { second: 2, said: "0:02" },
-    { second: 3, said: "0:03" },
-    { second: 3.9, said: "0:04" },
-  ]);
-  expect(secondsOf(2).map(({ said }) => said)).toEqual(["0.5 s", "1.0 s", "1.5 s", "2.0 s"]);
 });
 
 test("two marks on one second lie beside each other, and the last stays on the line", () => {

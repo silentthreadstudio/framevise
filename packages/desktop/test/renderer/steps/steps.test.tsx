@@ -506,7 +506,7 @@ describe("what is watched", () => {
     expect(read(html)).toContain("This look, A");
     // Mixing is one of the panel's actions; the closed box has the comment and the yes.
     expect(read(html)).toContain("Ask, or say what to change This look, A");
-    expect(html).toContain('aria-label="Play both videos"');
+    expect(html).toContain('<section class="player" aria-label="Look A"');
     expect(html).toContain('aria-label="B, Like a sunrise.');
     expect(html).not.toContain("mix-colours");
     expect(read(html)).not.toMatch(trade);

@@ -149,6 +149,7 @@ export function Panel(
             {...{ said, detail, url, asks, onDrop }}
             bar={back ? undefined : bar}
             see={props.see}
+            around={props.around}
           />
           {draft && bar && (changes.length > 0 || rows.length > 0) && (
             <section className="side-changes" aria-label="Changes you made">

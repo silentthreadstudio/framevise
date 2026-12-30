@@ -163,3 +163,32 @@ test("while he looks at the frames the place moves and no clip follows, until Pl
   b.show(92);
   expect([a.did.at(-1), b.did.at(-1)]).toEqual(["play", "play"]);
 });
+
+test("a look around a place plays it and is back where he was", async () => {
+  const { a, b, group } = pair();
+  group.go(60);
+  a.show(60);
+  b.show(120);
+  const back = group.current().wanted;
+  group.around(20, 40);
+  expect(group.current()).toMatchObject({ wanted: 20, playing: true });
+  a.show(10);
+  b.show(20);
+  a.show(15);
+  expect(group.current()).toMatchObject({ playing: true, wanted: 30 });
+  // Asked for another one meanwhile, he still comes back to where he was.
+  group.around(4, 8);
+  a.show(2);
+  b.show(4);
+  a.show(4);
+  expect(group.current()).toMatchObject({ playing: false, wanted: back });
+  // A stop of his own leaves him where he stopped.
+  group.around(20, 40);
+  a.show(10);
+  b.show(20);
+  a.show(14);
+  group.toggle();
+  expect(group.current()).toMatchObject({ playing: false, wanted: 28 });
+  a.show(25);
+  expect(group.current().wanted).toBe(28);
+});

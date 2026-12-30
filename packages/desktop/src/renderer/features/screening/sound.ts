@@ -1,15 +1,9 @@
 /** The lanes of what is on screen, from the timelines the engine answered. */
-import type { FormatId, RoomTimeline } from "@framevise/spec";
+import type { FormatId } from "@framevise/spec";
 import type { TimelineState } from "../../shared/engine/use-timeline.ts";
-import type { Lane, Sound } from "../../shared/player/Timeline.tsx";
+import { type Lane, laneOf, type Sound } from "../../shared/player/Timeline.tsx";
 import { words } from "../../shared/words.ts";
 import type { Part } from "./model.ts";
-
-const lane = (of: RoomTimeline["lanes"][number]): Lane => ({
-  key: of.part,
-  label: words(of.part),
-  peaks: of.peaks,
-});
 
 /** The videos whose timelines are wanted: the one on screen, and every take, for its voice. */
 export function drawn(parts: readonly Part[], part: Part | undefined, format: FormatId) {
@@ -30,7 +24,7 @@ export function soundOf(
   if ("why" in now) return { say: now.why };
   const own = now.timeline.lanes;
   const takes = parts.filter((p) => p.option);
-  if (!part.option || takes.length < 2) return { lanes: own.map(lane) };
+  if (!part.option || takes.length < 2) return { lanes: own.map(laneOf) };
   // One voice for each take, to be told apart; the music and effects are the playing one's.
   const voices = takes.flatMap((take): Lane[] => {
     const known = at(take);
@@ -42,5 +36,5 @@ export function soundOf(
     return [{ key, label, peaks: voice.peaks, dim: take.id !== part.id }];
   });
   const rest = own.filter((l) => l.part === "music" || l.part === "effects");
-  return { lanes: [...voices, ...rest.map(lane)] };
+  return { lanes: [...voices, ...rest.map(laneOf)] };
 }

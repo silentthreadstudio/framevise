@@ -1,0 +1,174 @@
+/**
+ * The player of a step, the same for the look, the big moment and the film: the second, the keys and
+ * the line of time with the scenes, the sound and his comments. All of it is the player of the old
+ * reviews (shared/player), in the measure of the steps.
+ */
+import type { SheetScene, SoundLane } from "@framevise/spec";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { TimelineState } from "../../../shared/engine/use-timeline.ts";
+import { Controls } from "../../../shared/player/Controls.tsx";
+import { useFold } from "../../../shared/player/fold.ts";
+import { KeyList, type KeyOf, playerKeys } from "../../../shared/player/KeyList.tsx";
+import type { Pictures } from "../../../shared/player/pictures.ts";
+import type { Scene } from "../../../shared/player/scenes.ts";
+import {
+  laneOf,
+  type Pin,
+  type Sound,
+  type Stretch,
+  Timeline,
+} from "../../../shared/player/Timeline.tsx";
+import { useStanding } from "../../../shared/player/use-transport.ts";
+import { type Clips, type Item, ratioOf } from "../use-clips.tsx";
+import { useFull } from "./use-full.ts";
+import { usePlayingStrip } from "./use-playing.ts";
+
+const NAMES = { notes: "Yours", lanes: "Sound" };
+/** An upright film keeps its height for the picture, and so does a low window. */
+const LOW = "(max-height: 799px)";
+
+export const scenesFrom = (scenes: readonly SheetScene[] | undefined): Scene[] =>
+  (scenes ?? []).map(({ title, from, to }, i) => ({
+    ...{ id: `scene-${i + 1}`, name: title, from, dur: to - from },
+  }));
+
+function soundOf(lanes: TimelineState | undefined): Sound {
+  if (!lanes || lanes === "making") return { say: "The sound is being drawn." };
+  return "why" in lanes ? { say: lanes.why } : { lanes: lanes.timeline.lanes.map(laneOf) };
+}
+
+/** Keys that do something here beside those of the player. */
+export interface More {
+  /** There is a round before to look at. */
+  rounds?: boolean;
+  /** There are frames to go through. */
+  frames?: boolean;
+}
+
+export function Player(props: {
+  clips: Clips;
+  item: Item | undefined;
+  /** What it plays. */
+  name: string;
+  scenes: readonly Scene[];
+  lanes: TimelineState | undefined;
+  pictures: Pictures;
+  pins?: readonly Pin[];
+  selected?: string | undefined;
+  onPin?: (pin: Pin) => void;
+  stretches?: readonly Stretch[];
+  /** He marks a part of the sound; absent where he cannot write. */
+  onStretch?: ((part: SoundLane, range: readonly [number, number]) => void) | undefined;
+  onPlayStretch?: (stretch: Stretch) => void;
+  keys?: More;
+}) {
+  const { clips, item, name, scenes, lanes, pictures, pins = [], stretches } = props;
+  const { group, rate, ready, numbered } = clips;
+  const playing = useStanding(group, (p) => p.playing);
+  usePlayingStrip(playing);
+  const upright = ratioOf(item) < 1;
+  const [folded, fold] = useFold(
+    upright ? "steps-upright" : "steps-wide",
+    true,
+    upright ? "all" : LOW,
+  );
+  const full = useFull();
+  const sound = useMemo(() => soundOf(lanes), [lanes]);
+  const silent = item?.media?.sound === false;
+  const pin = props.onPin ?? (() => {});
+  return (
+    <section className="player" aria-label={name} data-upright={upright ? "" : undefined}>
+      <Controls
+        transport={group}
+        fps={rate}
+        offset={0}
+        numbered={numbered}
+        checking={clips.checking}
+        muted={clips.heard === undefined}
+        onMute={() => item && clips.onHear(clips.heard ?? item)}
+        silent={silent}
+        disabled={!ready}
+        letters={false}
+        room={{ scenes, full, more: <Help scenes={scenes.length > 1} {...props.keys} /> }}
+      />
+      <Timeline
+        transport={group}
+        of={scenes.length > 0 ? "scenes" : "film"}
+        rate={rate}
+        offset={0}
+        enabled={ready}
+        checking={clips.checking}
+        {...{ scenes, pictures, sound, pins, stretches }}
+        rows={sound.lanes ? Math.max(1, sound.lanes.length) : 1}
+        folded={folded.lanes || silent}
+        {...(silent ? {} : { onFold: () => fold("lanes") })}
+        folds="whole"
+        holdsNotes
+        names={NAMES}
+        selected={props.selected}
+        onPick={pin}
+        onPickMany={(first) => group.go(Math.floor(first.from * rate + 1e-3))}
+        onStretch={
+          props.onStretch &&
+          ((lane, from, to) => props.onStretch?.(lane as SoundLane, [exact(from), exact(to)]))
+        }
+        onPlayStretch={props.onPlayStretch}
+      />
+    </section>
+  );
+}
+
+const exact = (seconds: number) => Math.round(seconds * 1000) / 1000;
+
+/** The keys, behind a question mark: a press on it, or the key itself. */
+function Help(props: More & { scenes: boolean }) {
+  const [open, setOpen] = useState(false);
+  const all = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      const { target } = event;
+      if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+        if (target.type !== "range") return;
+      }
+      if (event.key === "?") setOpen((was) => !was);
+      else if (event.key === "Escape" && all.current?.dataset.open !== undefined) setOpen(false);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const press = (event: PointerEvent) => {
+      if (!all.current?.contains(event.target as Node)) setOpen(false);
+    };
+    addEventListener("keydown", key, true);
+    addEventListener("pointerdown", press);
+    return () => {
+      removeEventListener("keydown", key, true);
+      removeEventListener("pointerdown", press);
+    };
+  }, []);
+  const keys: KeyOf[] = [
+    ...playerKeys(true),
+    ...(props.scenes ? ([[["↑", "↓"], "scene before, next scene"]] satisfies KeyOf[]) : []),
+    ...(props.rounds ? ([[["0"], "the other round"]] satisfies KeyOf[]) : []),
+    ...(props.frames ? ([[["Return"], "in Frames: write about it"]] satisfies KeyOf[]) : []),
+    [["Any letter"], "writes a comment"],
+  ];
+  return (
+    <div ref={all} className="player-help" data-open={open ? "" : undefined}>
+      {open && (
+        <div className="player-keys">
+          <KeyList keys={keys} />
+        </div>
+      )}
+      <button
+        type="button"
+        title="The keys (?)"
+        aria-label="The keys"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        ?
+      </button>
+    </div>
+  );
+}

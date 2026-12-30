@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Note } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { rowsOf, silentKeyValues } from "../../../scripts/measure/bench.ts";
-import { foldKey, useFold } from "../../../src/renderer/features/screening/fold.ts";
+import { foldKey, useFold } from "../../../src/renderer/shared/player/fold.ts";
 import { readFilm } from "../../../src/renderer/features/screening/load.ts";
 import { NotesList } from "../../../src/renderer/features/screening/NotesList.tsx";
 import { soundOf } from "../../../src/renderer/features/screening/sound.ts";

@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type Clip, createGroup, type Group } from "../../shared/player/group.ts";
 import { command } from "../../shared/player/keys.ts";
 import { Screen, type Seen } from "../../shared/player/Screen.tsx";
+import { firstFrame, type Scene, sceneBeside } from "../../shared/player/scenes.ts";
 import type { Pin } from "../../shared/player/Timeline.tsx";
 import { useStanding } from "../../shared/player/use-transport.ts";
 import type { About, Mark } from "../../shared/review/draft.ts";
@@ -50,6 +51,9 @@ export const ratioOf = (item: Item | undefined) => {
   return w / h;
 };
 
+/** The second a note is on, or where its stretch begins. */
+const startOf = ({ time, range }: Pick<Mark, "time" | "range">) => time ?? range?.[0];
+
 export interface Clips {
   group: Group;
   /** Whether there is anything that plays, and whether it can by now. */
@@ -80,6 +84,8 @@ export interface Clips {
   rest(item: Item | undefined): string | undefined;
   /** The clip that plays for it, once it can. */
   clipOf(item: Item): Clip | undefined;
+  /** Plays a stretch of seconds, and is then back where he was. */
+  around(from: number, to: number): void;
   /** He is about to mark the picture: the clip shows the second that is written. */
   wake(): void;
 }
@@ -103,8 +109,12 @@ export function useClips(props: {
   onPress?: ((item: Item) => void) | undefined;
   /** Brings one that is out of sight. */
   onSeek?: ((item: Item) => void) | undefined;
+  /** The time beside it says where it stands, so it shows that picture and rests on no other. */
+  timed?: boolean;
   /** What a clip rests on is looked for: a raw screen colour in its middle is passed over. */
   telling?: boolean;
+  /** What the up and down arrows go by. */
+  scenes?: readonly Scene[] | undefined;
   /** Keys of the step itself; true when it took one. */
   onKey?: ((event: KeyboardEvent) => boolean) | undefined;
 }): Clips {
@@ -170,7 +180,7 @@ export function useClips(props: {
   // Counted in the order one meets them: by their second, over all that is on screen.
   const order = items
     .flatMap((item) => lies(item).map((one) => ({ ...one, item })))
-    .sort((a, b) => (a.mark.time ?? -1) - (b.mark.time ?? -1));
+    .sort((a, b) => (startOf(a.mark) ?? -1) - (startOf(b.mark) ?? -1));
   // Those that wait have the numbers of his list; those the team has are counted on after them.
   const numberOf = new Map(pen.numbers);
   let next = Math.max(0, ...pen.numbers.values());
@@ -186,9 +196,11 @@ export function useClips(props: {
       .join(" "),
   ).split(" ");
 
+  const frameOf = (seconds: number) => Math.floor(seconds * group.rate() + 1e-3);
   const go = (mark: Mark, item: Item) => {
     if (!inView(item)) onSeek?.(item);
-    if (mark.time !== undefined) group.go(Math.floor(mark.time * group.rate() + 1e-3));
+    const start = startOf(mark);
+    if (start !== undefined) group.go(frameOf(start));
     else group.pause();
   };
   /**
@@ -222,8 +234,9 @@ export function useClips(props: {
   const follow = useRef<() => void>(() => {});
   follow.current = () => {
     const item = open && items.find((one) => one.round === round && one.answer === open.at.answer);
-    if (!item || open.time === undefined) return;
-    if (Math.abs(group.seconds(item.key) - open.time) > 0.02) go(open, item);
+    const start = open && startOf(open);
+    if (!item || start === undefined) return;
+    if (Math.abs(group.seconds(item.key) - start) > 0.02) go(open, item);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: once for each note
   useEffect(() => follow.current(), [openKey]);
@@ -236,6 +249,13 @@ export function useClips(props: {
     if (event.defaultPrevented || chord || tag === "textarea") return;
     // Letters are his notes, so that he can just start to write.
     if (/^\p{L}$/u.test(event.key) || props.onKey?.(event) || clips.length === 0) return;
+    // In the panel and in a list the arrows go through what is there.
+    const up = event.key === "ArrowUp";
+    if ((up || event.key === "ArrowDown") && props.scenes?.length && !at?.closest(".side")) {
+      const next = sceneBeside(props.scenes, group.current().wanted, rate, up ? -1 : 1);
+      if (next) group.go(firstFrame(next, rate));
+      return event.preventDefault();
+    }
     const type = at instanceof HTMLInputElement ? { type: at.type } : {};
     const told = command({ key: event.key, shift: event.shiftKey, chord, tag, ...type });
     if (!told) return;
@@ -263,7 +283,8 @@ export function useClips(props: {
   const marked = all.some(({ mark }) => mark.region && (mark.time ?? 1) < 0.6);
   const rest = (item: Item | undefined) => {
     const seconds = item?.media?.seconds;
-    if (!item || woken || moves || marked || !isClip(item) || !seconds) return undefined;
+    if (!item || props.timed || woken || moves || marked || !isClip(item) || !seconds)
+      return undefined;
     return `${client.mediaUrl(slug, item.path, revision)}#t=${(seconds * REST_AT).toFixed(2)}`;
   };
 
@@ -368,14 +389,20 @@ export function useClips(props: {
   };
 
   const pins = order.flatMap(({ mark, item }): Pin[] => {
-    if (mark.time === undefined || !inView(item) || !mark.text.trim()) return [];
-    const { key: id, text, time } = mark;
-    const note: Note = { id, kind: "frame", where: { time }, text, state: "open" };
-    return [{ note, number: numberOf.get(id) ?? 1, from: time }];
+    const from = startOf(mark);
+    if (from === undefined || !inView(item) || !mark.text.trim()) return [];
+    const { key: id, text, time, range } = mark;
+    const where = range ? { range: [...range] as [number, number] } : { time };
+    const note: Note = { id, kind: "frame", where, text, state: "open" };
+    return [{ note, number: numberOf.get(id) ?? 1, from, ...(range ? { to: range[1] } : {}) }];
   });
 
   return {
     ...{ group, checking, numbered, rate, heard, picture, pins, selected: openKey, rest, wake },
+    around: (from, to) => {
+      wake();
+      group.around(Math.max(0, frameOf(from)), frameOf(to));
+    },
     clipOf: ({ key }) => ready.get(key),
     moving: clips.length > 0,
     ready: ready.size > 0,

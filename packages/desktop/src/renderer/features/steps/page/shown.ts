@@ -43,8 +43,10 @@ export function useShown({ gateId, step, detail, client, version, row, draft, up
     onPick: decision ? undefined : (id: string) => update((d) => ({ ...d, pick: id })),
     there: (path: string | undefined) => files.media.some((one) => one.path === path),
     url: (path: string) => client.mediaUrl(detail.film, path, revision),
-    /** His notes on this step, of every round. */
-    notes: detail.notes.filter(({ where, to }) => where.at?.step === step && to !== "team"),
+    /** His notes on this step, of every round. What he wrote while one was made names none. */
+    notes: detail.notes.filter(
+      ({ where: { at }, to }) => at?.step === step && (to !== "team" || at.round !== undefined),
+    ),
     asked: decision ? undefined : askedFor(detail, gateId),
     failed: [...loads.values()].some((load) => load !== "ready" && load !== "unchecked"),
   };

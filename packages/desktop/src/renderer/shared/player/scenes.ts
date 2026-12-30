@@ -62,6 +62,22 @@ export function stretch(scenes: readonly Scene[], beat: string | undefined): Str
   return own ? { offset: own.from, scenes: [{ ...own, from: 0 }] } : { offset: 0, scenes: [] };
 }
 
+/** The first frame that is wholly a scene's. */
+export const firstFrame = ({ from }: Scene, rate: number) => Math.ceil(from * rate - 1e-6);
+
+/** The scene before or after a frame. From inside a scene, back goes first to where it began. */
+export function sceneBeside(
+  scenes: readonly Scene[],
+  frame: number,
+  rate: number,
+  by: -1 | 1,
+): Scene | undefined {
+  return by > 0
+    ? scenes.find((one) => firstFrame(one, rate) > frame)
+    : // Half a second in, he means the one before.
+      (scenes.findLast((one) => firstFrame(one, rate) < frame - rate / 2) ?? scenes[0]);
+}
+
 /** The scene on screen at `seconds` of the video. */
 export const sceneAt = (scenes: readonly Scene[], seconds: number) =>
   scenes.findLast((s) => seconds >= s.from - 1e-6);

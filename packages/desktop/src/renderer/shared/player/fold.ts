@@ -1,6 +1,6 @@
 /**
  * What the owner folded away, remembered for each format on this Mac. Nothing folds by itself: only
- * the first opening of a narrow upright film starts with its lanes folded.
+ * the first opening may start with the lanes folded, as a room decides for what it shows.
  */
 import { useState } from "react";
 
@@ -25,9 +25,17 @@ function stored(format: string): Partial<Folded> {
   }
 }
 
-export function useFold(format: string, upright: boolean): [Folded, (which: keyof Folded) => void] {
+/** A phone's width: an upright film starts with its lanes folded there. */
+const NARROW = "(max-width: 519px)";
+
+export function useFold(
+  format: string,
+  upright: boolean,
+  /** The windows in which an upright film starts folded. */
+  where = NARROW,
+): [Folded, (which: keyof Folded) => void] {
   // Taken once: narrowing the window later folds nothing.
-  const [narrow] = useState(() => globalThis.matchMedia?.("(max-width: 519px)").matches ?? false);
+  const [narrow] = useState(() => globalThis.matchMedia?.(where).matches ?? false);
   const [, setTurn] = useState(0);
   const kept = stored(format);
   const folded = { lanes: kept.lanes ?? (narrow && upright), notes: kept.notes ?? false };

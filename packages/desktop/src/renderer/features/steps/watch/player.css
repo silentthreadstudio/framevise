@@ -1,0 +1,451 @@
+/*
+ * The player of the steps: the second large at the left, the keys in the middle, and under them the
+ * line of time over the whole width. It is the player of the old reviews on the dark dock.
+ */
+.step-dock:has(> .player) {
+  min-height: 0;
+  padding-block: 0 10px;
+}
+
+html[data-side] .step[data-film] .step-dock:has(> .player) {
+  min-height: 0;
+  padding-block: 0 10px;
+}
+
+.player {
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font);
+  container-type: inline-size;
+}
+
+.player .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* The keys */
+.player .controls {
+  background: none;
+  box-shadow: none;
+}
+
+.player .transport {
+  min-height: 64px;
+  gap: 12px;
+  padding: 0;
+}
+
+.player .readout {
+  flex-wrap: nowrap;
+  column-gap: 12px;
+  padding: 0;
+  background: none;
+  font-family: var(--font);
+}
+
+.player .timecode {
+  min-width: 74px;
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
+}
+
+.player .framecount {
+  color: var(--text-2);
+}
+
+.player :is(.steps, .transport-end) {
+  gap: 6px;
+}
+
+.player :is(.steps, .transport-end) button {
+  display: grid;
+  place-content: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--radius-key);
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font: var(--weight-strong) var(--type-body) / 1 var(--font);
+}
+
+.player :is(.steps, .transport-end) button:hover:not(:disabled) {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.player :is(.steps, .transport-end) button:disabled {
+  opacity: 0.4;
+}
+
+.player .steps button.play,
+.player .steps button.play:hover:not(:disabled) {
+  width: 64px;
+  margin-inline: 4px;
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+.player .steps button.play:hover:not(:disabled) {
+  background: var(--play-lit-top);
+}
+
+.player .length {
+  min-width: 40px;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.player-help {
+  position: relative;
+}
+
+.player-keys {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 6;
+  width: max-content;
+  padding: 16px 18px;
+  border-radius: var(--radius-bar);
+  background: var(--raise);
+  box-shadow: 0 24px 60px var(--shade-held);
+}
+
+.player-keys .keys {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--type-label);
+}
+
+.player-keys .keys div {
+  display: grid;
+  grid-template-columns: 104px auto;
+  align-items: center;
+}
+
+.player-keys .keys dt {
+  display: flex;
+  gap: 4px;
+}
+
+.player-keys .keys dd {
+  margin: 0;
+  color: var(--text);
+}
+
+.player-keys kbd {
+  padding: 3px 8px;
+  border-radius: var(--radius-small);
+  background: var(--lit);
+  color: var(--text);
+  font: var(--weight-strong) var(--type-label) / 1.3 var(--font);
+}
+
+/* The line of time */
+.player .timeline {
+  --names: 86px;
+  --lane: 28px;
+  background: none;
+}
+
+.player .tl-row {
+  align-items: stretch;
+}
+
+.player .tl-name {
+  padding: 0;
+  box-shadow: none;
+  color: var(--text-2);
+  font-weight: var(--weight-strong);
+}
+
+.player .tl-track,
+.player .tl-ruler .tl-track {
+  background: none;
+  box-shadow: none;
+}
+
+.player .tl-ruler {
+  height: 26px;
+}
+
+.player .tick {
+  top: 4px;
+  padding-left: 7px;
+  border-color: var(--lit);
+  color: var(--text-2);
+  font: var(--type-label) / 1.3 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.player button.lanes-fold {
+  justify-self: start;
+  gap: 5px;
+  min-height: 26px;
+  margin-left: -5px;
+  padding: 0 8px 0 5px;
+  border-radius: var(--radius-small);
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-weight: var(--weight-strong);
+}
+
+.player button.lanes-fold:hover {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.player .lanes-fold .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.player .tl-scenes {
+  --strip-name: 24px;
+  height: 76px;
+}
+
+.player .tl-scenes[data-of="film"] {
+  --strip-name: 0px;
+  height: 58px;
+}
+
+.player .no-pictures {
+  display: none;
+}
+
+.player button.scene,
+.player button.scene:hover:not(:disabled) {
+  border-radius: var(--radius-small);
+  background: var(--raise);
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.player button.scene:hover:not(:disabled) {
+  background: var(--lit);
+  color: var(--text);
+}
+
+.player button.scene[aria-current],
+.player button.scene[aria-current]:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.player .scene-pictures {
+  background: var(--raise);
+}
+
+/* A name that has no room goes to a line that is not seen: it is never cut. */
+.player .tl-scenes button.scene span,
+.player .tl-scenes button.scene:is(:hover, :focus-visible) span {
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: var(--strip-name);
+  overflow: hidden;
+  padding-inline: 0 2px;
+  background: none;
+  color: inherit;
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  line-height: var(--strip-name);
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.player .tl-scenes button.scene span::before {
+  width: 6px;
+  height: var(--strip-name);
+  content: "";
+}
+
+.player button.scene[aria-current]::after {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.player .film-strip {
+  border-radius: var(--radius-small);
+}
+
+.player .tl-lanes {
+  margin-top: 4px;
+}
+
+.player .unplayed path {
+  fill: var(--text-3);
+  opacity: 0.62;
+}
+
+.player .tl-lane p {
+  padding: 0;
+  line-height: 28px;
+}
+
+.player .tl-notes {
+  height: 34px;
+}
+
+.player .tl-notes .tl-name {
+  color: var(--state-note);
+}
+
+/* A number is read over the line of where he is. */
+.player .pin {
+  z-index: 2;
+  top: 5px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+}
+
+.player .pin .badge {
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--radius-small);
+  font: var(--weight-strong) var(--type-label) / 1 var(--font);
+}
+
+/* The whole height of the row takes the press. */
+.player .pin::after {
+  position: absolute;
+  inset: -5px -2px;
+  content: "";
+}
+
+.player .playhead {
+  width: 2px;
+  margin-left: -1px;
+}
+
+.player .playhead::before {
+  left: -5px;
+  border-width: 6px;
+  border-top-width: 8px;
+}
+
+.player .preview {
+  bottom: calc(100% - 20px);
+  gap: 6px;
+  max-width: 260px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--raise);
+  box-shadow: 0 12px 34px var(--shade-held);
+  font: var(--weight-strong) var(--type-label) / 1.35 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.player .preview canvas {
+  border-radius: var(--radius-small);
+}
+
+.player .preview-at {
+  max-height: 2.7em;
+  overflow: hidden;
+}
+
+/* Without the room for all of it, the frame count goes first, then the scenes' keys. */
+@container (max-width: 760px) {
+  .player .framecount {
+    display: none;
+  }
+}
+
+@container (max-width: 560px) {
+  .player :is(.steps, .transport-end) button {
+    width: 38px;
+    min-width: 38px;
+  }
+
+  .player .steps button.play {
+    width: 52px;
+  }
+
+  .player .length {
+    display: none;
+  }
+
+  .player .timeline {
+    --names: 66px;
+  }
+}
+
+/* The picture on all of the screen */
+html[data-full] :is(.bar, .side, .see-over, .page-words) {
+  display: none;
+}
+
+html[data-full] .screens {
+  margin: 0;
+  background: var(--deck);
+}
+
+html[data-full] .page {
+  background: var(--deck);
+}
+
+html[data-full] .page .page-see {
+  inset: 0;
+  padding: 0;
+}
+
+html[data-full] .page .page-see .see-card {
+  --room: 100cqh;
+  top: 0;
+  width: min(100cqw, var(--room) * var(--ratio) * var(--n));
+}
+
+html[data-full] .page :is(.see-one, .frame, .well, .picture, video) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-full] .step .step-dock {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  display: block;
+  padding: 0 28px 12px;
+  background: var(--on-picture);
+  box-shadow: none;
+  transition: opacity 0.2s ease-out;
+}
+
+html[data-full] .step-dock > :not(.player),
+html[data-full] .player .timeline > :not(.tl-ruler, .tl-over, .preview) {
+  display: none;
+}
+
+html[data-full] .player .timeline {
+  --names: 0px;
+}
+
+html[data-full] .player .lanes-fold {
+  display: none;
+}
+
+html[data-full] .player .tl-ruler {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html[data-full][data-rests] {
+  cursor: none;
+}
+
+html[data-full][data-rests] .step-dock:not(:focus-within:has(:focus-visible)) {
+  opacity: 0;
+}

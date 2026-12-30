@@ -14,6 +14,7 @@ import { takenOf } from "../talk.ts";
 import { Figure } from "../team/Figure.tsx";
 import { atWork, memberOf } from "../team/team.ts";
 import type { BarState } from "../use-pen.ts";
+import { aroundOf } from "../watch/yours.ts";
 import { GO_ON } from "../who.ts";
 
 export function Talk(props: {
@@ -26,9 +27,11 @@ export function Talk(props: {
     | { of: readonly SheetAnswer[]; pick: string | undefined; onPick?(id: string): void }
     | undefined;
   see: ((at: CameAt) => void) | undefined;
+  /** Plays from one second to another on the page. */
+  around: Around;
   onDrop(comment: Comment): void;
 }) {
-  const { said, detail, url, bar, asks, see, onDrop } = props;
+  const { said, detail, url, bar, asks, see, around, onDrop } = props;
   /** What was there as the talk opened stands; what comes after it comes in. */
   const [there] = useState(() => new Set(said.map(({ key }) => key)));
   return (
@@ -90,7 +93,7 @@ export function Talk(props: {
           <Mine
             key={one.key}
             {...{ comment: one.comment, idea: one.idea, tells: one.tells }}
-            {...{ detail, url, bar, see, onDrop }}
+            {...{ detail, url, bar, see, around, onDrop }}
           />
         ) : (
           <li
@@ -104,7 +107,7 @@ export function Talk(props: {
               <Ideas
                 ideas={one.answer.ideas}
                 taken={takenOf(one.answer.ideas, said)}
-                {...{ url }}
+                {...{ url, around }}
                 onTake={bar && bar.at.turn !== "elsewhere" ? bar.take : undefined}
                 busy={Boolean(bar?.sending)}
               />
@@ -125,9 +128,10 @@ function Mine(props: {
   url(path: string): string;
   bar: BarState | undefined;
   see: ((at: CameAt) => void) | undefined;
+  around: Around;
   onDrop(comment: Comment): void;
 }) {
-  const { comment: one, idea, tells, detail, url, bar, see, onDrop } = props;
+  const { comment: one, idea, tells, detail, url, bar, see, around, onDrop } = props;
   const { state } = one;
   return (
     <li
@@ -142,6 +146,7 @@ function Mine(props: {
           <b dir="auto">
             {one.number}, {idea ? `${one.on?.at.use ? "use" : "on"} “${idea.title}”` : one.where}
           </b>
+          {!idea && <PlayAround of={one.on} around={around} />}
         </p>
         {one.text && (
           <p className="mine-text" dir="auto">
@@ -239,6 +244,29 @@ function See({ at, see, name }: { at: CameAt; see(at: CameAt): void; name: strin
   );
 }
 
+type Around = ((from: number, to: number) => void) | undefined;
+
+/** Plays the place that something is on, with two seconds on both sides of a single second. */
+function PlayAround(props: { of: Comment["on"]; around: Around; words?: string }) {
+  const { of, around, words } = props;
+  const place = of && aroundOf(of);
+  if (!place || !around) return null;
+  const [from, to] = place;
+  return (
+    <button
+      type="button"
+      className="bare play-around"
+      data-words={words ? "" : undefined}
+      title={of.range ? "Play it" : "Play around it"}
+      aria-label={`Play from ${second(from)} to ${second(to)}`}
+      onClick={() => around(from, to)}
+    >
+      <Icon name="play" />
+      {words}
+    </button>
+  );
+}
+
 /** Whose words these are. Who is not known is the Director, who speaks for all. */
 function By({ agent, more }: { agent?: string | undefined; more?: string | undefined }) {
   const { id, name } = memberOf(agent);
@@ -258,19 +286,22 @@ function Ideas(props: {
   ideas: readonly Idea[];
   taken: string | undefined;
   url(path: string): string;
+  around: Around;
   onTake: ((idea: Idea, words: boolean) => void) | undefined;
   busy: boolean;
 }) {
-  const { ideas, taken, url, onTake, busy } = props;
+  const { ideas, taken, url, around, onTake, busy } = props;
   const [heard, setHeard] = useState<string>();
   const { w = 16, h = 9 } = ideas[0] ?? {};
   const place = ideas[0];
   return (
     <>
       {place?.from !== undefined && place.to !== undefined && (
-        <p className="talk-quiet">
-          For {second(place.from)} to {second(place.to)}
-        </p>
+        <PlayAround
+          of={{ at: { step: "cut" }, range: [place.from, place.to] }}
+          around={around}
+          words={`In your film: ${second(place.from)} to ${second(place.to)}`}
+        />
       )}
       <ul
         className="ideas"

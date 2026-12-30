@@ -86,6 +86,8 @@ export interface StepBarProps {
   back?: { to: StepId; go(): void } | undefined;
   /** Shows what an answer of the Director points at. */
   see?: ((at: CameAt) => void) | undefined;
+  /** Plays from one second to another, and is then back where he was. */
+  around?: ((from: number, to: number) => void) | undefined;
   onOpen(gateId: string): void;
 }
 

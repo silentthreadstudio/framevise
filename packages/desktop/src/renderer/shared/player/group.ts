@@ -28,6 +28,8 @@ export interface Group extends Player {
    * off, and by Play, they go to where he is.
    */
   look(on: boolean): void;
+  /** Plays from one frame to another, and is then back where he was. */
+  around(from: number, to: number): void;
   /** Frames a second of the group. */
   rate(): number;
   /** Where the picture that a clip shows now begins, in seconds of that clip. */
@@ -57,6 +59,8 @@ export function createGroup(): Group {
   let starting: (() => void) | undefined;
   let running = false;
   let looking = false;
+  /** Played for a look around a place: where it ends, and where he was before. */
+  let round: { to: number; back: number } | undefined;
   let undo: (() => void)[] = [];
   const listeners = new Set<() => void>();
 
@@ -123,6 +127,7 @@ export function createGroup(): Group {
     if (!first) {
       // All have come to their end by themselves, or something else stopped them.
       running = false;
+      if (round) return go(round.back);
       const last = position.frames - 1;
       return land(last - position.wanted <= 3 ? last : position.wanted);
     }
@@ -130,6 +135,7 @@ export function createGroup(): Group {
     const { shown } = first.transport.current();
     if (shown === undefined) return;
     const now = clamp((shown / first.rate) * fps);
+    if (round && now >= round.to) return go(round.back);
     // A clip's first report may be of the picture it stood on.
     if (now >= position.wanted || position.wanted - now > fps) set({ shown: now, wanted: now });
   };
@@ -157,6 +163,7 @@ export function createGroup(): Group {
   };
 
   const pause = () => {
+    round = undefined;
     starting?.();
     starting = undefined;
     running = false;
@@ -171,10 +178,23 @@ export function createGroup(): Group {
   };
 
   const go = (frame: number) => {
+    round = undefined;
     starting?.();
     starting = undefined;
     running = false;
     land(frame);
+  };
+
+  const toggle = () => {
+    if (members.size === 0) return;
+    look(false);
+    if (position.playing) return pause();
+    // From the last picture, Play begins again.
+    if (position.wanted >= position.frames - 1) land(0);
+    const late = setTimeout(() => starting && start(), START_MS);
+    starting = () => clearTimeout(late);
+    set({ playing: true });
+    if (arrived()) start();
   };
 
   return {
@@ -198,6 +218,7 @@ export function createGroup(): Group {
         });
       if (same) return;
       const seconds = position.wanted / fps;
+      round = undefined;
       for (const end of undo) end();
       starting?.();
       starting = undefined;
@@ -233,16 +254,14 @@ export function createGroup(): Group {
     step: (by) => go(position.wanted + by),
     pause,
     look,
-    toggle() {
+    toggle,
+    around(from, to) {
       if (members.size === 0) return;
+      const back = round?.back ?? position.wanted;
       look(false);
-      if (position.playing) return pause();
-      // From the last picture, Play begins again.
-      if (position.wanted >= position.frames - 1) land(0);
-      const late = setTimeout(() => starting && start(), START_MS);
-      starting = () => clearTimeout(late);
-      set({ playing: true });
-      if (arrived()) start();
+      go(from);
+      toggle();
+      round = { to: clamp(to), back };
     },
   };
 }

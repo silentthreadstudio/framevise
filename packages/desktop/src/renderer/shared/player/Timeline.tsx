@@ -3,14 +3,15 @@
  * a white playhead over all of them. The playhead, the lanes' edge, the scene on screen and the
  * picture under the pointer are written to the page directly, so that playing renders nothing.
  */
+import type { RoomTimeline } from "@framevise/spec";
 import type { PointerEvent as Pointed } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/index.ts";
-import { moment } from "../words.ts";
+import { moment, words } from "../words.ts";
 import { drawnAt, type Numbered, stacked, when } from "./notes.ts";
 import { nearest, type Pictures } from "./pictures.ts";
 import { SceneStrip, showPicture } from "./ScenePictures.tsx";
-import { type Scene, sceneAt } from "./scenes.ts";
+import { firstFrame, type Scene, sceneAt } from "./scenes.ts";
 import type { Player } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
 
@@ -22,6 +23,11 @@ export interface Lane {
   dim?: boolean;
 }
 
+/** A part of the sound as the engine has drawn it. */
+export const laneOf = ({ part, peaks }: RoomTimeline["lanes"][number]): Lane => ({
+  ...{ key: part, label: words(part), peaks },
+});
+
 export type Sound =
   { say: string; lanes?: undefined } | { lanes: readonly Lane[]; say?: undefined };
 
@@ -29,6 +35,22 @@ export interface Pin extends Numbered {
   /** Seconds of the video. */
   from: number;
   to?: number;
+  /** What it is, in its colour: his, being worked on, done, or only said. */
+  tone?: "his" | "team" | "done" | "said";
+  /** Its words, for the box over the timeline and for who listens. */
+  words?: string;
+}
+
+/** A part of a lane that a note is on. */
+export interface Stretch {
+  key: string;
+  lane: string;
+  from: number;
+  to: number;
+  tone?: Pin["tone"];
+  /** It is the one he writes on: its ends can be moved. */
+  open?: boolean;
+  label: string;
 }
 
 export function Timeline(props: {
@@ -61,6 +83,15 @@ export function Timeline(props: {
   onPick(pin: Pin): void;
   /** A pin that stands for several notes was pressed: the first of them. */
   onPickMany(first: Pin): void;
+  /** What his notes and the fold are called here. */
+  names?: { notes: string; lanes: string };
+  /** Folded, the lanes are gone, not one line. */
+  folds?: "whole";
+  /** He marks a part of a lane with a drag on it, or moves an end of the one he writes on. */
+  onStretch?: ((lane: string, from: number, to: number) => void) | undefined;
+  stretches?: readonly Stretch[] | undefined;
+  /** A press on a part of a lane that a note is on. */
+  onPlayStretch?: ((stretch: Stretch) => void) | undefined;
 }) {
   const { transport, of = "scenes", rate, offset, enabled, scenes, pictures, folded, pins } = props;
   const sheet = typeof pictures === "object" && "sheet" in pictures ? pictures.sheet : undefined;
@@ -103,25 +134,22 @@ export function Timeline(props: {
     }
   });
 
-  /** The first frame that is wholly a scene's. */
-  const firstFrame = ({ from }: Scene) => Math.ceil(from * rate - 1e-6);
-
   /** Where along the tracks the pointer is, from 0 to 1. */
   const along = (clientX: number) => {
     const box = root.current?.querySelector(".tl-over")?.getBoundingClientRect();
     return box?.width ? Math.min(Math.max((clientX - box.left) / box.width, 0), 1) : 0;
   };
-  /** The frame the box is showing; none while it is away. */
-  const shown = useRef<number>(undefined);
+  /** The frame the box is showing, and what it says of it; none while it is away. */
+  const shown = useRef<{ frame: number; says: string | undefined }>(undefined);
   /** The box over the timeline: the nearest picture of the scene at a frame, its time and name. */
-  const show = (frame: number) => {
+  const show = (frame: number, says?: string) => {
     const box = preview.current;
     const section = root.current;
     const over = section?.querySelector<HTMLElement>(".tl-over");
     const [picture, line, none] = box?.children ?? [];
     if (!box || !section || !over || !total || !line || !none) return;
     const at = Math.max(Math.min(frame, frames - 1), 0);
-    shown.current = at;
+    shown.current = { frame: at, says };
     const seconds = at / rate;
     const scene = sceneAt(scenes, seconds);
     const index =
@@ -130,7 +158,8 @@ export function Timeline(props: {
     showPicture(picture as HTMLCanvasElement, sheet, index, () => {
       none.textContent = "This picture did not load.";
     });
-    line.textContent = `${moment(seconds + offset, 1)}${scene ? `  ${scene.name}` : ""}`;
+    const about = says ?? scene?.name;
+    line.textContent = `${moment(seconds + offset, 1)}${about ? `  ${about}` : ""}`;
     none.textContent =
       index !== undefined
         ? ""
@@ -156,7 +185,8 @@ export function Timeline(props: {
   // A box that is up when the pictures arrive, or when another video does, says what is so now.
   useEffect(() => {
     if (shown.current === undefined) return;
-    if (shown.current < frames && total) show(shown.current);
+    const { frame, says } = shown.current;
+    if (frame < frames && total) show(frame, says);
     else hide();
   });
   // Escape puts the box away wherever the focus is, and does nothing else.
@@ -167,10 +197,31 @@ export function Timeline(props: {
     addEventListener("keydown", away);
     return () => removeEventListener("keydown", away);
   }, [hide]);
-  const press = useRef<{ x: number; dragged: boolean }>(undefined);
+  const press = useRef<{
+    x: number;
+    dragged: boolean;
+    /** Of a drag on a lane: which one, and the second that stays while the other end moves. */
+    marks?: { lane: string; stays: number };
+  }>(undefined);
+  /** The part of a lane under his hand, until he lets go. */
+  const [drawing, setDrawing] = useState<Stretch>();
+  const drawn = useRef(drawing);
+  drawn.current = drawing;
+  /** Stretches begin and end between two frames. */
+  const secondAt = (clientX: number) => Math.round(along(clientX) * frames) / rate;
   const down = (event: Pointed<HTMLElement>) => {
     press.current = undefined;
     const target = event.target as Element;
+    const lane = target.closest<HTMLElement>("[data-lane]")?.dataset.lane;
+    if (event.button === 0 && total && lane && props.onStretch) {
+      const end = target.closest<HTMLElement>("[data-stays]")?.dataset.stays;
+      if (end === undefined && target.closest(".lane-stretch")) return;
+      const stays = end === undefined ? secondAt(event.clientX) : Number(end);
+      press.current = { x: event.clientX, dragged: false, marks: { lane, stays } };
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     // The ruler's slider drags by itself; a pin and the fold are only pressed.
     if (event.button !== 0 || !total || target.closest("input, .pin, .lanes-fold")) return;
     const onScene = target.closest("[data-scene]") !== null;
@@ -182,15 +233,28 @@ export function Timeline(props: {
     transport.go(Math.floor(along(event.clientX) * frames));
   };
   const move = (event: Pointed<HTMLElement>) => {
+    const held = press.current;
+    if (held?.marks && event.buttons & 1) {
+      if (!held.dragged && Math.abs(event.clientX - held.x) < 4) return;
+      held.dragged = true;
+      const { lane, stays } = held.marks;
+      const other = secondAt(event.clientX);
+      const [from, to] = other < stays ? [other, stays] : [stays, other];
+      setDrawing({ key: "drawing", lane, from, to, tone: "his", label: "" });
+      show(Math.floor(other * rate), `${moment(to - from, 1)} long`);
+      return;
+    }
     // With the button held the film itself follows the hand: no box lies over it, or costs memory.
     // Over the names there is no moment to show.
     const names = root.current?.querySelector(".tl-over")?.getBoundingClientRect().left ?? 0;
     const pin = (event.target as Element).closest<HTMLElement>(".pin");
     if (event.buttons & 1 || event.clientX < names) hide();
     // The frame a click here opens: a pin's own, else the one under the pointer.
-    else if (pin) show(Math.round(Number(pin.dataset.from) * rate));
-    else show(Math.floor(along(event.clientX) * frames));
-    const held = press.current;
+    else if (pin) show(Math.round(Number(pin.dataset.from) * rate), pin.dataset.words);
+    else {
+      const over = props.onStretch && (event.target as Element).closest("[data-lane]");
+      show(Math.floor(along(event.clientX) * frames), over ? "Drag to mark the sound" : undefined);
+    }
     if (!held || (event.buttons & 1) === 0) return;
     if (!held.dragged) {
       if (Math.abs(event.clientX - held.x) < 4) return;
@@ -198,6 +262,19 @@ export function Timeline(props: {
       event.currentTarget.setPointerCapture(event.pointerId);
     }
     transport.go(Math.floor(along(event.clientX) * frames));
+  };
+
+  const up = (event: Pointed<HTMLElement>) => {
+    const held = press.current;
+    if (!held?.marks) return;
+    const { lane } = held.marks;
+    const made = drawn.current;
+    press.current = undefined;
+    setDrawing(undefined);
+    hide();
+    // Without a drag a lane is as any track: it goes there.
+    if (!held.dragged || !made) return transport.go(Math.floor(along(event.clientX) * frames));
+    if (made.to - made.from >= SHORTEST) props.onStretch?.(lane, made.from, made.to);
   };
 
   const notes = useRef<HTMLDivElement>(null);
@@ -213,7 +290,7 @@ export function Timeline(props: {
   const ticks = useMemo(() => ruler(total, offset), [total, offset]);
   const percent = (seconds: number) => `${total ? (seconds / total) * 100 : 0}%`;
   // Stacked as drawn, so that a pin moved in from the end does not lie on its neighbour.
-  const drawn = pins.map((pin) => {
+  const placed = pins.map((pin) => {
     const chars = Math.max(String(pin.number).length, String(pins.length).length + 1);
     return { pin, from: drawnAt(pin, { total, rate, width, chars }) };
   });
@@ -226,6 +303,11 @@ export function Timeline(props: {
       data-folded={folded ? "" : undefined}
       onPointerDown={down}
       onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={() => {
+        press.current = undefined;
+        setDrawing(undefined);
+      }}
       onPointerLeave={hide}
     >
       <div className="tl-row tl-ruler">
@@ -233,13 +315,17 @@ export function Timeline(props: {
           <button
             type="button"
             className="quiet lanes-fold"
-            title={folded ? "Open the sound lanes (L)" : "Fold the sound lanes (L)"}
+            title={`${folded ? "Open" : "Fold"} the sound lanes${props.names ? "" : " (L)"}`}
             aria-label="Sound lanes"
             aria-expanded={!folded}
             onClick={props.onFold}
           >
             <Icon name={folded ? "right" : "down"} />
-            Lanes <kbd>L</kbd>
+            {props.names?.lanes ?? (
+              <>
+                Lanes <kbd>L</kbd>
+              </>
+            )}
           </button>
         ) : (
           <span />
@@ -292,7 +378,7 @@ export function Timeline(props: {
                         data-scene={scene.id}
                         // By the keyboard, what the pointer would show.
                         onFocus={(event) => {
-                          if (event.target.matches(":focus-visible")) show(firstFrame(scene));
+                          if (event.target.matches(":focus-visible")) show(firstFrame(scene, rate));
                         }}
                         onBlur={hide}
                         // Its box of the whole name opens towards the middle.
@@ -301,7 +387,7 @@ export function Timeline(props: {
                         onClick={(event) => {
                           // A drag that ended on a scene has already gone where it was left.
                           if (event.detail > 0 && press.current?.dragged) return;
-                          transport.go(firstFrame(scene));
+                          transport.go(firstFrame(scene, rate));
                         }}
                       >
                         <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
@@ -320,18 +406,32 @@ export function Timeline(props: {
           </div>
         </div>
       )}
-      {of !== "clips" && <Lanes sound={props.sound} rows={props.rows} folded={folded} />}
+      {of !== "clips" && !(folded && props.folds === "whole") && (
+        <Lanes
+          sound={props.sound}
+          rows={props.rows}
+          folded={folded}
+          total={total}
+          drawing={drawing}
+          stretches={props.stretches ?? NONE}
+          onPlay={props.onPlayStretch}
+          marks={props.onStretch !== undefined}
+        />
+      )}
       <div
         className="tl-row tl-notes"
         hidden={of !== "scenes" && pins.length === 0 && !props.holdsNotes}
       >
-        <span className="tl-name">Notes</span>
+        <span className="tl-name">{props.names?.notes ?? "Notes"}</span>
         <div className="tl-track" ref={notes}>
-          {stacked(drawn, total, width).map((group) => {
-            const [{ pin, from }, ...rest] = group as [(typeof drawn)[0], ...typeof drawn];
+          {stacked(placed, total, width).map((group) => {
+            const [{ pin, from }, ...rest] = group as [(typeof placed)[0], ...typeof placed];
             const many = rest.length > 0;
             const to = many ? undefined : pin.to;
             const current = group.some((p) => p.pin.note.id === props.selected);
+            const tones = new Set(group.map((p) => p.pin.tone));
+            // A pile has the colour of the one among them that is furthest from done.
+            const tone = many ? (["his", "team", "said"] as const).find((t) => tones.has(t)) : null;
             return (
               <button
                 key={pin.note.id}
@@ -340,11 +440,13 @@ export function Timeline(props: {
                 data-span={to === undefined ? undefined : ""}
                 data-count={many ? group.length : undefined}
                 data-from={pin.from}
+                data-tone={tone === null ? pin.tone : (tone ?? [...tones][0])}
+                data-words={many ? `${group.length} notes` : pin.words}
                 aria-current={current ? "true" : undefined}
                 aria-label={
                   many
                     ? `${group.length} notes at ${moment(pin.from + offset)}, open in the list`
-                    : `Note ${pin.number} at ${when(pin.note)}`
+                    : `Note ${pin.number} at ${when(pin.note)}${pin.words ? `: ${pin.words}` : ""}`
                 }
                 style={{
                   left: percent(from),
@@ -371,6 +473,10 @@ export function Timeline(props: {
     </section>
   );
 }
+
+const NONE: readonly Stretch[] = [];
+/** A shorter part of a lane is a hand that shook, seconds. */
+const SHORTEST = 0.1;
 
 /** The room the box leaves before the decision's column, px. */
 const CLEAR = 8;
@@ -417,7 +523,7 @@ export const together = (lanes: readonly Lane[]): number[] => {
 };
 
 /** Drawn twice, played and not played, and never again while the edge moves. */
-function Wave({ peaks, dim }: { peaks: readonly number[]; dim: boolean }) {
+const Wave = memo(function Wave({ peaks, dim }: { peaks: readonly number[]; dim: boolean }) {
   const { d, count } = useMemo(() => bars(peaks), [peaks]);
   const drawn = (
     <svg viewBox={`0 0 ${count || 1} 100`} preserveAspectRatio="none" aria-hidden="true">
@@ -434,11 +540,23 @@ function Wave({ peaks, dim }: { peaks: readonly number[]; dim: boolean }) {
       )}
     </>
   );
-}
+});
 
 const Lanes = memo(
-  function Lanes({ sound, rows, folded }: { sound: Sound; rows: number; folded: boolean }) {
+  function Lanes(props: {
+    sound: Sound;
+    rows: number;
+    folded: boolean;
+    total: number;
+    stretches: readonly Stretch[];
+    drawing: Stretch | undefined;
+    onPlay: ((stretch: Stretch) => void) | undefined;
+    marks: boolean;
+  }) {
+    const { sound, rows, folded, total, stretches, drawing, onPlay, marks } = props;
     const lanes = sound.lanes;
+    const all = drawing ? [...stretches.filter(({ open }) => !open), drawing] : stretches;
+    const on = (lane: string) => all.filter((one) => one.lane === lane && total > 0);
     const line = useMemo(
       () =>
         folded && lanes?.length
@@ -459,8 +577,31 @@ const Lanes = memo(
               <span className="tl-name" title={lane.label}>
                 <span className="lane-label">{lane.label}</span>
               </span>
-              <div className="tl-track">
+              <div className="tl-track" data-lane={marks ? lane.key : undefined}>
                 <Wave peaks={lane.peaks} dim={lane.dim ?? false} />
+                {on(lane.key).map((one) => (
+                  <button
+                    key={one.key}
+                    type="button"
+                    className="lane-stretch"
+                    data-tone={one.tone}
+                    data-open={one.open ? "" : undefined}
+                    aria-label={one.label}
+                    title={one.label}
+                    style={{
+                      left: `${(one.from / total) * 100}%`,
+                      width: `${((one.to - one.from) / total) * 100}%`,
+                    }}
+                    onClick={() => onPlay?.(one)}
+                  >
+                    {one.open && (
+                      <>
+                        <i data-stays={one.to} />
+                        <i data-stays={one.from} />
+                      </>
+                    )}
+                  </button>
+                ))}
               </div>
             </div>
           ))
@@ -478,7 +619,14 @@ const Lanes = memo(
     );
   },
   // Drawn again only when what they draw changes.
-  (a, b) => a.folded === b.folded && a.rows === b.rows && sameSound(a.sound, b.sound),
+  (a, b) =>
+    a.folded === b.folded &&
+    a.rows === b.rows &&
+    a.total === b.total &&
+    a.marks === b.marks &&
+    a.drawing === b.drawing &&
+    a.stretches === b.stretches &&
+    sameSound(a.sound, b.sound),
 );
 
 function sameSound(a: Sound, b: Sound): boolean {

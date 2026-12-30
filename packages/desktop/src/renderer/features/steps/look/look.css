@@ -27,32 +27,6 @@
   flex: 1;
 }
 
-.page .look-frames {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-  margin: 14px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.page .look-frames button {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  color: var(--text-2);
-  font-size: var(--type-label);
-}
-
-.look-frames :is(img, video) {
-  width: 100%;
-  aspect-ratio: var(--ratio, 16 / 9);
-  border-radius: var(--radius-thumb);
-  object-fit: cover;
-  pointer-events: none;
-}
-
 :is(.page, .spot) .look-more {
   min-height: 44px;
   margin-top: 8px;
@@ -94,25 +68,6 @@
 
 :is(.page, .spot, .explore) .see-card:hover .look-play[data-playing],
 :is(.page, .spot, .explore) .look-play[data-playing]:focus-visible {
-  opacity: 1;
-}
-
-/* For who has no pointer: it shows as the keyboard reaches it. */
-.page .area-key {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--radius-key);
-  background: var(--dock);
-  color: var(--play-top);
-  font-weight: var(--weight-strong);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.page .area-key:focus-visible {
   opacity: 1;
 }
 

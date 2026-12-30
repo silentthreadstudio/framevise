@@ -3,13 +3,13 @@
  * bar about the second he stands on. Where there is more to judge than the picture, its words stand
  * at the left; else they are one press away.
  */
-import type { Box } from "@framevise/spec";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import type { Box, SoundLane } from "@framevise/spec";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import type { Pin } from "../../../shared/player/Timeline.tsx";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { Icon } from "../../../shared/ui/index.ts";
-import { clock } from "../../../shared/words.ts";
 import { useHeading } from "../Around.tsx";
-import { type AnswerAt, answersAt, threadOf } from "../comments.ts";
+import { answersAt, threadOf } from "../comments.ts";
 import { Done } from "../Done.tsx";
 import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
@@ -21,15 +21,13 @@ import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Say } from "../Say.tsx";
+import { talkOf } from "../talk.ts";
 import { useArrival } from "../use-arrival.ts";
 import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
-import { beside } from "./beside.ts";
+import { Player, scenesFrom } from "./Player.tsx";
 import { Now } from "./Selected.tsx";
-import { TimeLine } from "./TimeLine.tsx";
 import { useLanes } from "./use-lanes.ts";
-
-/** Below this the clip is tall, and words have room beside it. */
-const TALL = 1.2;
+import { aroundOf, pinsOf, stretchesOf } from "./yours.ts";
 
 type View = "before" | "now" | "both";
 
@@ -67,7 +65,11 @@ export function Watch(props: PageProps) {
   const inView = ({ key }: Item) => (film && view === "both") || key === shownKey;
   const { asked } = sheet;
   /** What became of what he asked for, on its seconds. */
-  const came = answersAt(threadOf({ detail, step }), sheet);
+  const rounds = threadOf({ detail, step, draft, writing: draft.writing?.key });
+  const came = answersAt(rounds, sheet);
+  const said = talkOf({ detail, step, rounds });
+  const told = film && view === "before" ? last?.scenes : row.submission?.scenes;
+  const scenes = useMemo(() => scenesFrom(told), [told]);
   const clips = useClips({
     ...{ step, round, items, source, pen, inView },
     // What came of the notes on the round before lies there as the Director's answers.
@@ -80,6 +82,8 @@ export function Watch(props: PageProps) {
       return true;
     },
     onNudge: (region) => point(region),
+    scenes,
+    timed: true,
   });
   const see = (id: string) => {
     setLooked(id);
@@ -92,8 +96,6 @@ export function Watch(props: PageProps) {
   const list = useRef<HTMLUListElement>(null);
   useNumberKeys(list, several ? answers.map(({ id }) => id) : [], onPick && take);
 
-  /** The thing he asked for that he looks at, once both rounds are there to be played. */
-  const [chosen, setChosen] = useState<string>();
   const wanted = useRef<number>(undefined);
   const begin = useRef(() => {});
   begin.current = () => {
@@ -105,19 +107,18 @@ export function Watch(props: PageProps) {
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: when the rounds have come
   useEffect(() => begin.current(), [clips.checking, clips.ready, opened, view]);
-  const play = (one: AnswerAt) => {
-    setChosen(one.key);
+  const play = (time: number) => {
+    // Where there is a round before, the two are seen side by side at that second.
     if (before) show("both");
-    wanted.current = one.time;
+    wanted.current = time;
     begin.current();
   };
 
   const finished = film && detail.stage === null && decision?.verdict === "approve";
   const item = film ? (view === "before" ? before : now) : large;
   const shape = ratioOf(item);
-  const tall = shape < TALL;
   const [way, setWay] = useState<Way>("video");
-  const { pictures } = useLanes(source, item);
+  const { lanes, pictures } = useLanes(source, item);
   const canFrame = item !== undefined && view !== "both" && clips.clipOf(item) !== undefined;
   const arrival = useArrival();
   const heading = useHeading(round);
@@ -147,7 +148,7 @@ export function Watch(props: PageProps) {
     name: "all of it",
     live: <Now clips={clips} />,
     onWider:
-      marks && (!open || open.time !== undefined || open.region)
+      marks && (!open || open.time !== undefined || open.range || open.region)
         ? () => {
             if (!open) bar?.start();
             widen(update, step);
@@ -159,10 +160,33 @@ export function Watch(props: PageProps) {
             const about = clips.about(item);
             clips.wake();
             clips.group.pause();
-            update((d) => (d.writing ? { ...d, writing: { ...d.writing, ...about } } : d));
+            update((d) =>
+              d.writing
+                ? { ...d, writing: { ...about, key: d.writing.key, text: d.writing.text } }
+                : d,
+            );
             document.querySelector<HTMLElement>(".bar-write")?.focus();
           }
         : undefined,
+  };
+
+  /** On a part of the sound: words that are there already are now about it. */
+  const onStretch = (part: SoundLane, range: readonly [number, number]) => {
+    const place = { at: { step }, part, range };
+    if (open) {
+      update((d) =>
+        d.writing ? { ...d, writing: { ...place, key: d.writing.key, text: d.writing.text } } : d,
+      );
+    } else pen.write?.(place);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
+  };
+  const onPin = (pin: Pin) => {
+    const result = came.find(({ key }) => key === pin.note.id);
+    if (result) return play(result.time);
+    // One that is only here is opened again; what the team has is seen and heard.
+    if (pin.tone === "his") return clips.onPin(pin);
+    const at = aroundOf({ time: pin.from, range: pin.note.where.range });
+    if (at) clips.around(...at);
   };
 
   const versions = several && (
@@ -207,7 +231,7 @@ export function Watch(props: PageProps) {
     </ul>
   );
 
-  const told = (
+  const words = (
     <>
       {sheet.title && sheet.ask && <p className="see-p">{sheet.ask}</p>}
       {sheet.say && <Say key={round} text={sheet.say} />}
@@ -273,7 +297,7 @@ export function Watch(props: PageProps) {
                   {several ? parted(title)[0] : title}
                 </h1>
                 {versions}
-                {told}
+                {words}
               </>
             )}
           </Head>
@@ -286,29 +310,31 @@ export function Watch(props: PageProps) {
             </Head>
             <About doubt={Boolean(sheet.weak)} name="About it">
               <h2 dir="auto">{title}</h2>
-              {told}
+              {words}
             </About>
           </>
         )}
       </Page>
       <div className="step-dock">
-        <TimeLine clips={clips} name={film ? "the film" : "the big moment"}>
-          {came.length > 0 && !finished && item?.media?.seconds !== undefined && (
-            <Came of={came} length={item.media.seconds} chosen={chosen} onPlay={play} />
-          )}
-        </TimeLine>
+        <Player
+          {...{ clips, item, scenes, lanes, pictures, onPin }}
+          name={film ? "The film" : "The big moment"}
+          pins={pinsOf({ own: clips.pins, came: finished ? [] : came, said })}
+          selected={clips.selected}
+          stretches={stretchesOf(said, round, open)}
+          onStretch={marks ? onStretch : undefined}
+          onPlayStretch={({ from, to }) => clips.around(from, to)}
+          keys={{ rounds: Boolean(before), frames: Boolean(canFrame && marks) }}
+        />
         <StepBar
+          around={clips.around}
           bar={back ? undefined : bar}
           {...{ detail, selected, actions, back }}
           online={props.online}
           asks={finished ? "Ask for one more change" : "Ask, or say what to change"}
           see={({ answer, time }) => {
             if (answer !== undefined) see(answer);
-            if (time === undefined) return;
-            // Where there is a round before, the two are seen side by side at that second.
-            if (before) show("both");
-            wanted.current = time;
-            begin.current();
+            if (time !== undefined) play(time);
           }}
           onOpen={props.onOpen}
         />
@@ -397,48 +423,4 @@ function Rounds(props: { before: Item; now: Item; view: View; show(view: View): 
       ))}
     </fieldset>
   );
-}
-
-/**
- * What came of what he asked for, on the line of time: under the number it has in the panel, green
- * once it is done, and in its words for the hand and the keyboard.
- */
-function Came(props: {
-  of: readonly AnswerAt[];
-  length: number;
-  chosen: string | undefined;
-  onPlay(one: AnswerAt): void;
-}) {
-  const { of, length, chosen, onPlay } = props;
-  const marks = of.toSorted((a, b) => a.time - b.time);
-  const lefts = beside(
-    marks.map(({ time }) => time),
-    length,
-  );
-  return marks.map((one, i) => {
-    const { key, number, time, done, words } = one;
-    const at = Math.min(1, time / length);
-    return (
-      <button
-        key={key}
-        type="button"
-        className="bare time-came"
-        data-done={done ? "" : undefined}
-        data-now={chosen === key ? "" : undefined}
-        data-side={at > 0.6 ? "left" : undefined}
-        style={{ left: lefts[i] }}
-        aria-label={`${number}, at ${clock(time)}, ${done ? "done" : "not done"}: ${words}`}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={() => onPlay(one)}
-      >
-        {number}
-        <span className="time-words" aria-hidden="true" dir="auto">
-          <b>
-            {number}, {done ? "done" : "not done"}
-          </b>
-          {words}
-        </span>
-      </button>
-    );
-  });
 }

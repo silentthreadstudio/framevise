@@ -45,7 +45,9 @@ export function pictureOf(mark: About, shown: Seen | undefined): Size | undefine
 export function Thumb(props: { mark: About; detail: RoomFilmResponse; url(path: string): string }) {
   const { mark, detail, url } = props;
   const file = fileFor(mark, shownFor(detail, mark), detail.table);
-  return file && !isWhole(mark) ? <Still file={file} time={mark.time} url={url} /> : null;
+  return file && !isWhole(mark) ? (
+    <Still file={file} time={mark.time ?? mark.range?.[0]} url={url} />
+  ) : null;
 }
 
 export function Still({

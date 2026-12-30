@@ -3,12 +3,11 @@
  * small in the strip. He chooses one, and may take its movement, letters or colours from another.
  * To write a note picks nothing.
  */
-import type { LookPart, SheetAnswer } from "@framevise/spec";
+import type { LookPart, SheetAnswer, SoundLane } from "@framevise/spec";
 import { type CSSProperties, useRef, useState } from "react";
-import { useStanding } from "../../../shared/player/use-transport.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
-import { Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
+import { threadOf } from "../comments.ts";
 import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { goesInto, letterOf, mixSays, mixWords } from "../mix.ts";
 import { question } from "../model.ts";
@@ -20,14 +19,16 @@ import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
+import { talkOf } from "../talk.ts";
 import { useArrival } from "../use-arrival.ts";
 import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
+import { Player } from "../watch/Player.tsx";
 import { useLanes } from "../watch/use-lanes.ts";
-import { usePlayingStrip } from "../watch/use-playing.ts";
-import { Still, secondsOf } from "./frames.tsx";
+import { aroundOf, pinsOf, stretchesOf } from "../watch/yours.ts";
 import { Mix } from "./Mix.tsx";
 
 const COUNTS = ["one", "two", "three"];
+const NO_SCENES: [] = [];
 
 export function Look(props: PageProps) {
   const { step, detail, pen, row, draft, update, bar, back } = props;
@@ -49,11 +50,10 @@ export function Look(props: PageProps) {
     inView: ({ key }) => key === shown?.key,
     first: shown?.key,
     chosen: shown?.key,
+    timed: true,
     onNudge: (region) =>
       update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d)),
   });
-  const playing = useStanding(clips.group, (p) => p.playing);
-  usePlayingStrip(playing);
   const several = answers.length > 1;
   const choose = (id: string) => {
     setLooked(id);
@@ -121,11 +121,24 @@ export function Look(props: PageProps) {
   const mixLabel =
     answers.length === 2 ? "Mix A and B" : answers.length > 2 ? "Mix them" : undefined;
   const mixed = mixWords(answers, pick ?? shown?.key, mix);
-  const frames = shown && isClip(shown) ? shown.media?.seconds : undefined;
   const marks = pen.write && !decision && !back && shown;
   const [way, setWay] = useState<Way>("video");
-  const { pictures } = useLanes(source, shown);
+  const { lanes, pictures } = useLanes(source, shown);
   const canFrame = shown !== undefined && clips.clipOf(shown) !== undefined;
+
+  const rounds = threadOf({ detail, step, draft, writing: writing?.key });
+  const said = talkOf({ detail, step, rounds });
+  /** On a part of the sound of the one that is large; words that are there are now about it. */
+  const onStretch = (part: SoundLane, range: readonly [number, number]) => {
+    if (!shown) return;
+    const place = { at: { step, answer: shown.key }, on: name, part, range };
+    if (writing) {
+      update((d) =>
+        d.writing ? { ...d, writing: { ...place, key: d.writing.key, text: d.writing.text } } : d,
+      );
+    } else pen.write?.(place);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
+  };
 
   return (
     <>
@@ -143,38 +156,6 @@ export function Look(props: PageProps) {
                   {clips.picture(item)}
                 </div>
               ))}
-              {shown && isClip(shown) && (
-                <button
-                  type="button"
-                  className="bare look-play"
-                  data-playing={playing ? "" : undefined}
-                  aria-label={
-                    playing
-                      ? "Stop"
-                      : several
-                        ? answers.length === 2
-                          ? "Play both videos"
-                          : "Play all videos"
-                        : "Play the video"
-                  }
-                  title={playing ? "Stop (Space)" : "Play (Space)"}
-                  disabled={!clips.ready}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => clips.group.toggle()}
-                >
-                  <Icon name={playing ? "pause" : "play"} />
-                </button>
-              )}
-              {marks && (
-                <button
-                  type="button"
-                  className="bare area-key"
-                  aria-pressed={Boolean(writing?.region)}
-                  onClick={() => toggleArea({ clips, item: shown, draft, update, pen })}
-                >
-                  Mark an area
-                </button>
-              )}
               {given && <span className="look-given">{given}</span>}
             </div>
             {shown && isClip(shown) && (
@@ -239,28 +220,6 @@ export function Look(props: PageProps) {
                   ))}
                 </span>
               )}
-              {shown && frames !== undefined && (
-                <ul className="look-frames" aria-label={`Pictures of ${answer.title}`}>
-                  {secondsOf(frames).map(({ second, said }) => (
-                    <li key={second}>
-                      <button
-                        type="button"
-                        className="bare"
-                        aria-label={`${answer.title} at ${said}`}
-                        disabled={!clips.ready}
-                        onClick={() => {
-                          clips.group.pause();
-                          clips.group.go(Math.floor(second * clips.group.rate()));
-                          clips.hear(shown.key);
-                        }}
-                      >
-                        <Still item={shown} source={source} second={second} />
-                        <span aria-hidden="true">{said}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
               {(sheet.say || sheet.ask) && (
                 <button
                   type="button"
@@ -301,6 +260,29 @@ export function Look(props: PageProps) {
         </Head>
       </Page>
       <div className="step-dock">
+        {shown && isClip(shown) && (
+          <Player
+            {...{ clips, lanes, pictures }}
+            item={shown}
+            name={`Look ${letter}`}
+            scenes={NO_SCENES}
+            pins={pinsOf({ own: clips.pins, came: [], said })}
+            selected={clips.selected}
+            stretches={stretchesOf(
+              said.filter((one) => one.kind !== "mine" || one.comment.on?.at.answer === shown.key),
+              round,
+              writing?.at.answer === shown.key ? writing : undefined,
+            )}
+            onPin={(pin) => {
+              if (pin.tone === "his") return clips.onPin(pin);
+              const place = aroundOf({ time: pin.from, range: pin.note.where.range });
+              if (place) clips.around(...place);
+            }}
+            onStretch={marks ? onStretch : undefined}
+            onPlayStretch={({ from, to }) => clips.around(from, to)}
+            keys={{ frames: Boolean(canFrame && marks) }}
+          />
+        )}
         <Strip
           label="The looks"
           ratio={ratio}
@@ -330,6 +312,7 @@ export function Look(props: PageProps) {
           })}
         />
         <StepBar
+          around={clips.around}
           bar={back ? undefined : bar}
           {...{ detail, back, read }}
           online={props.online}
@@ -337,12 +320,24 @@ export function Look(props: PageProps) {
             name: several && about && !about.at.answer ? "all of it" : name,
             onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
           }}
-          actions={
-            mixLabel && onPick
+          actions={[
+            ...(marks && shown
+              ? [
+                  {
+                    id: "area",
+                    icon: "place" as const,
+                    label: "Mark an area",
+                    whileWriting: true,
+                    pressed: Boolean(writing?.region),
+                    onPress: () => toggleArea({ clips, item: shown, draft, update, pen }),
+                  },
+                ]
+              : []),
+            ...(mixLabel && onPick
               ? [
                   {
                     id: "mix",
-                    icon: "mix",
+                    icon: "mix" as const,
                     label: mixLabel,
                     pressed: open,
                     onPress: () => {
@@ -351,16 +346,17 @@ export function Look(props: PageProps) {
                     },
                   },
                 ]
-              : []
-          }
+              : []),
+          ]}
           asks={
             several
-              ? `Write a comment, or: take the movement of ${letter === "B" ? "A" : "B"}`
+              ? `Ask, or: take the movement of ${letter === "B" ? "A" : "B"}`
               : "Ask, or say what to change"
           }
           {...(several && shown ? { pick: shown.key, yes: `This look, ${mixed ?? letter}` } : {})}
-          see={({ answer }) => {
+          see={({ answer, time }) => {
             if (answer !== undefined) choose(answer);
+            if (time !== undefined) clips.around(...(aroundOf({ time }) as [number, number]));
           }}
           onOpen={props.onOpen}
         />

@@ -1,8 +1,9 @@
 /** The transport under the picture: the time with its frame, play and step, and mute. */
 
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Icon, Notice } from "../ui/index.ts";
-import { moment } from "../words.ts";
+import { clock, moment } from "../words.ts";
+import { firstFrame, type Scene, sceneBeside } from "./scenes.ts";
 import type { Player } from "./transport.ts";
 import { usePaint, useStanding } from "./use-transport.ts";
 
@@ -24,12 +25,28 @@ export function Controls(props: {
   disabled: boolean;
   /** Letters are his notes, and no keys of the player. */
   letters?: false;
+  /** The player of a step: the second stands large and always, and at the right how long it is. */
+  room?: {
+    scenes: readonly Scene[];
+    /** Absent where it cannot be made to fill the screen. */
+    full?: { on: boolean; toggle(): void };
+    /** What stands after the last button. */
+    more?: ReactNode;
+  };
 }) {
-  const { transport, fps, offset, disabled } = props;
+  const { transport, fps, offset, disabled, room } = props;
   const playing = useStanding(transport, (p) => p.playing);
   const off = useStanding(transport, (p) => p.frames === 0) || disabled;
   const unnumbered = off || !props.numbered;
   const why = off ? "No picture" : props.checking ? "Checking the file" : "No frame numbers";
+
+  const length = useStanding(transport, (p) => p.frames / fps);
+  const toScene = (by: -1 | 1) => {
+    if (!room) return;
+    const { wanted, frames } = transport.current();
+    const next = sceneBeside(room.scenes, wanted, fps, by);
+    if (next || by > 0) transport.go(next ? firstFrame(next, fps) : frames - 1);
+  };
 
   const readout = useRef<HTMLParagraphElement>(null);
   const said = useRef<HTMLSpanElement>(null);
@@ -44,6 +61,12 @@ export function Controls(props: {
     out.dataset.frames = String(frames);
     // With no file on screen there is no position: the last one belongs to another file. And the
     // number asked for is not said over a picture that may be another.
+    if (room) {
+      said.current.textContent = frames > 0 ? "" : why;
+      time.current.textContent = frames > 0 ? moment(wanted / fps + offset, 1) : "";
+      count.current.textContent = frames > 0 && !unnumbered ? `frame ${wanted}` : "";
+      return;
+    }
     const known = !unnumbered && shown !== undefined;
     said.current.textContent = unnumbered ? why : known ? "" : "not yet on screen";
     time.current.textContent = known ? moment(shown / fps + offset) : "";
@@ -59,6 +82,17 @@ export function Controls(props: {
           <span className="framecount" ref={count} />
         </p>
         <div className="steps">
+          {room && room.scenes.length > 1 && (
+            <button
+              type="button"
+              title="To the scene before (↑)"
+              aria-label="To the scene before"
+              disabled={off}
+              onClick={() => toScene(-1)}
+            >
+              <Icon name="sceneBack" />
+            </button>
+          )}
           <button
             type="button"
             title="Back one frame"
@@ -88,19 +122,62 @@ export function Controls(props: {
           >
             <Icon name="forward" />
           </button>
+          {room && room.scenes.length > 1 && (
+            <button
+              type="button"
+              title="To the next scene (↓)"
+              aria-label="To the next scene"
+              disabled={off}
+              onClick={() => toScene(1)}
+            >
+              <Icon name="sceneNext" />
+            </button>
+          )}
         </div>
-        <button
-          type="button"
-          className="mute"
-          title={props.letters === false ? "Mute" : "Mute (M)"}
-          aria-label="Mute"
-          aria-pressed={props.muted}
-          onClick={() => props.onMute(!props.muted)}
-        >
-          <Icon name={props.muted ? "muted" : "sound"} />
-        </button>
+        <div className="transport-end">
+          <button
+            type="button"
+            className="mute"
+            title={
+              room && props.silent
+                ? "This clip has no sound"
+                : room
+                  ? props.muted
+                    ? "Sound on"
+                    : "Sound off"
+                  : props.letters === false
+                    ? "Mute"
+                    : "Mute (M)"
+            }
+            aria-label="Mute"
+            aria-pressed={props.muted}
+            disabled={room && props.silent}
+            onClick={() => props.onMute(!props.muted)}
+          >
+            <Icon name={props.muted || (room && props.silent) ? "muted" : "sound"} />
+          </button>
+          {room?.full && (
+            <button
+              type="button"
+              className="full"
+              title={room.full.on ? "Back to the page (Esc)" : "Full screen"}
+              aria-label="Full screen"
+              aria-pressed={room.full.on}
+              onClick={room.full.toggle}
+            >
+              <Icon name={room.full.on ? "small" : "full"} />
+            </button>
+          )}
+          {room?.more}
+          {room && length > 0 && (
+            <span className="length">
+              <span className="sr-only">of </span>
+              {clock(length)}
+            </span>
+          )}
+        </div>
       </div>
-      {props.silent && <Notice tone="bad">This file has no sound track.</Notice>}
+      {props.silent && !room && <Notice tone="bad">This file has no sound track.</Notice>}
     </div>
   );
 }

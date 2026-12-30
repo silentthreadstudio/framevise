@@ -10,6 +10,8 @@ import {
 } from "../../shared/engine/index.ts";
 import { useTimelines } from "../../shared/engine/use-timeline.ts";
 import { Controls } from "../../shared/player/Controls.tsx";
+import { useFold } from "../../shared/player/fold.ts";
+import { KeyList, type KeyOf, playerKeys } from "../../shared/player/KeyList.tsx";
 import { command } from "../../shared/player/keys.ts";
 import {
   covered,
@@ -35,8 +37,6 @@ import { Changed, send } from "../../shared/review/send.ts";
 import { Waiting } from "../../shared/review/Waiting.tsx";
 import { Button, Notice, Segmented, Well } from "../../shared/ui/index.ts";
 import { formatName, stepName, stepTitle } from "../../shared/words.ts";
-import { useFold } from "./fold.ts";
-import { KeyList } from "./KeyList.tsx";
 import { LoadFailed, Missing } from "./LoadFailed.tsx";
 import { type Reading, readScreening } from "./load.ts";
 import { MoreBelow, TopBox } from "./MoreLines.tsx";
@@ -855,12 +855,14 @@ export function Room(props: RoomProps) {
           {!pending && <NextUp waiting={props.waiting} onOpen={props.onOpen} />}
           {part && (
             <KeyList
-              numbered={numbered}
-              choices={{
-                formats: formats.length > 1,
-                takes: parts.filter((p) => p.option).length > 1,
-                beats: beats.length > 1,
-              }}
+              keys={[
+                ...playerKeys(numbered),
+                [["M"], "mute"],
+                [["L"], "fold or open the lanes"],
+                ...choice(formats.length > 1, "F", "next format"),
+                ...choice(parts.filter((p) => p.option).length > 1, "T", "next take"),
+                ...choice(beats.length > 1, "B", "next beat"),
+              ]}
             />
           )}
         </Decision>
@@ -888,3 +890,7 @@ const STATES: Record<string, string> = {
   unshown: "did not show",
   cut: "cut short",
 };
+
+/** A key that does something only where there is more than one to choose from. */
+const choice = (there: boolean, key: string, does: string): KeyOf[] =>
+  there ? [[[key], does]] : [];

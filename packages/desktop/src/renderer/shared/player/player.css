@@ -75,7 +75,7 @@
 }
 
 .steps button,
-.mute {
+.transport-end button {
   display: inline-grid;
   place-items: center;
   min-width: var(--control-large);
@@ -101,8 +101,11 @@
   fill: currentColor;
 }
 
-.mute {
-  justify-self: end;
+.transport-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 
 /*
@@ -394,6 +397,57 @@ button.scene:is(:hover, :focus-visible) {
   fill: var(--text);
 }
 
+/* A part of the sound that a note is on. */
+.lane-stretch {
+  position: absolute;
+  inset-block: 1px;
+  min-width: 4px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-mark);
+}
+
+button.lane-stretch,
+button.lane-stretch:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mine, var(--owner)) 30%, transparent);
+  box-shadow: inset 0 0 0 2px var(--mine, var(--owner));
+}
+
+button.lane-stretch:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--mine, var(--owner)) 44%, transparent);
+}
+
+.lane-stretch i {
+  position: absolute;
+  inset-block: 0;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.lane-stretch i:first-child {
+  left: -3px;
+}
+
+.lane-stretch i:last-child {
+  right: -3px;
+}
+
+.tl-track[data-lane] {
+  cursor: crosshair;
+}
+
+:is(.pin, .lane-stretch)[data-tone="team"] {
+  --mine: var(--state-team);
+}
+
+:is(.pin, .lane-stretch)[data-tone="done"] {
+  --mine: var(--state-done);
+}
+
+:is(.pin, .lane-stretch)[data-tone="said"] {
+  --mine: var(--text-3);
+}
+
 .tl-notes {
   height: 36px;
 }
@@ -414,7 +468,7 @@ button.scene:is(:hover, :focus-visible) {
   height: 20px;
   padding-inline: var(--space-1);
   border-radius: var(--radius-paper);
-  background: var(--owner);
+  background: var(--mine, var(--owner));
   color: var(--deck);
   font: 600 var(--type-label) / 1 var(--mono);
 }
@@ -447,7 +501,7 @@ button.pin:hover:not(:disabled) {
 button.pin[data-span],
 button.pin[data-span]:hover:not(:disabled) {
   background: var(--key);
-  box-shadow: inset 0 0 0 1px var(--owner);
+  box-shadow: inset 0 0 0 1px var(--mine, var(--owner));
 }
 
 /* One pin for several notes reads as a pile. */
