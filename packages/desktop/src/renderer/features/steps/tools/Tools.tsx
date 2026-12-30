@@ -335,6 +335,8 @@ function Inside({ tool, trouble }: RowProps) {
 
 /** Each library with its own state, licence and website. */
 function Libraries({ tool }: { tool: Tool }) {
+  // Not his turn while the row itself says that they can wait.
+  const lacks = toneOf(tool) === "idle" ? "idle" : "yours";
   return (
     <ul className="tool-parts">
       {tool.parts?.map((part) => {
@@ -346,7 +348,7 @@ function Libraries({ tool }: { tool: Tool }) {
             <span className="part-does">
               {[partDoes(part), part.licence].filter(Boolean).join(", ")}
             </span>
-            <span className="part-state" data-tone={state === "ready" ? "done" : "yours"}>
+            <span className="part-state" data-tone={state === "ready" ? "done" : lacks}>
               {state === "ready" ? (
                 <>
                   <Icon name="done" />

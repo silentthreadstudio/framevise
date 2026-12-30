@@ -186,6 +186,11 @@
   margin-top: 0;
 }
 
+/* Over the ways to get it: what happened last. */
+.tool-get > .tool-note:first-child {
+  margin: 0 0 16px;
+}
+
 .tool-parts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
