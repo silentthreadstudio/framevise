@@ -425,6 +425,10 @@ function IdeaPicture(props: {
         src={url(idea.file)}
         crossOrigin="anonymous"
         muted={!loud}
+        // Until its first picture is there the place is seen, and then it comes up in it.
+        onLoadedData={({ currentTarget }) => {
+          currentTarget.dataset.ready = "";
+        }}
         loop
         playsInline
         preload="auto"

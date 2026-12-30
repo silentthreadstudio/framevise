@@ -597,8 +597,21 @@ button.play-around[data-words]:hover {
   overflow: hidden;
   aspect-ratio: var(--ratio);
   border-radius: var(--radius-card);
-  background: var(--well);
+  background: var(--raise);
   transition: opacity 0.2s ease-out;
+}
+
+/* An upright one leaves room for its words and keys: all of an answer is seen at once. */
+.ideas:not([data-wide]) .idea-picture {
+  width: min(100%, clamp(150px, 25vh, 340px) * var(--ratio));
+}
+
+.idea-picture > video {
+  transition: opacity 0.25s ease-out;
+}
+
+.idea-picture > video:not([data-ready]) {
+  opacity: 0;
 }
 
 .ideas > li[data-taken] .idea-picture {

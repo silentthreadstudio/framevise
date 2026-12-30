@@ -185,6 +185,15 @@ export function takenOf(ideas: readonly Idea[], said: readonly Said[]): string |
     .findLast((id) => id !== undefined && own.has(id));
 }
 
+/** The newest ideas of the round on screen wait for him while he has taken none of them. */
+export const picksWait = (said: readonly Said[]): boolean => {
+  const from = said.findLastIndex(({ kind }) => kind === "shown");
+  const last = said
+    .slice(from + 1)
+    .findLast((one) => one.kind === "answer" && (one.answer.ideas?.length ?? 0) > 0);
+  return last?.kind === "answer" && takenOf(last.answer.ideas ?? [], said) === undefined;
+};
+
 /** How many of his messages nobody has answered, or were promised and have not come yet. */
 export const openOf = (said: readonly Said[]): number => {
   const promised = new Set(

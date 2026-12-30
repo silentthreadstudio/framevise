@@ -38,6 +38,8 @@ export function Grid(
   useEffect(() => {
     if (!open) return;
     group.look(true);
+    const page = list.current?.closest<HTMLElement>(".page-see");
+    if (page) page.dataset.frames = "";
     const made = openSource({
       ...{ frames, rate, size: bytes, src: url },
       read: (from, to) => client.bytes(film, item.path, revision, [from, to]),
@@ -58,6 +60,7 @@ export function Grid(
     return () => {
       made.close();
       group.look(false);
+      if (page) delete page.dataset.frames;
     };
   }, [open, url]);
   usePaint(group, ({ wanted }) => {

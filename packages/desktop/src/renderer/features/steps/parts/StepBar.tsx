@@ -17,7 +17,7 @@ import { flushSync } from "react-dom";
 import { type Draft, says } from "../../../shared/review/draft.ts";
 import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
 import { lacksPick, onYes, waiting, yesWords } from "../model.ts";
-import { openOf, type Said, talkOf } from "../talk.ts";
+import { openOf, picksWait, type Said, talkOf } from "../talk.ts";
 import type { BarState } from "../use-pen.ts";
 import { Box } from "./Box.tsx";
 import type { Action } from "./Menu.tsx";
@@ -282,8 +282,8 @@ function Both(
       tone: "go",
     });
   } else {
-    // While something of his is open or not sent the yes is there, and calls for nothing.
-    const calm = owed > 0 || waits > 0;
+    // While something of his is open or not sent, or ideas wait, the yes is there and calls for nothing.
+    const calm = owed > 0 || waits > 0 || picksWait(said);
     if (props.onward) keys.push({ ...props.onward, tone: calm ? "plain" : props.onward.tone });
     else if (bar && turn === "answer" && shown && taken) {
       const changes = owed - comments;

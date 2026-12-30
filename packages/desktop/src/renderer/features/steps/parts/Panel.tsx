@@ -64,13 +64,27 @@ export function Panel(
   const low = useRef(true);
   const mineNow = said.filter(({ kind }) => kind === "mine").length;
   const had = useRef(mineNow);
+  const told = useRef(said.at(-1)?.key);
   // biome-ignore lint/correctness/useExhaustiveDependencies: when one comes or gets further
   useLayoutEffect(() => {
     const at = thread.current;
     if (!at) return;
+    const last = said.at(-1);
+    const news = last && last.key !== told.current && last.kind !== "mine";
+    const said_ = news ? at.querySelector<HTMLElement>(".talk > li:last-child") : null;
     // What he has just written himself is always seen.
-    if (low.current || mineNow > had.current) at.scrollTop = at.scrollHeight;
+    if (mineNow > had.current) at.scrollTop = at.scrollHeight;
+    else if (low.current && said_) {
+      // An answer is read from its first word: a tall one does not push that out of sight.
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const above = said_.getBoundingClientRect().top - at.getBoundingClientRect().top;
+      const most = at.scrollHeight - at.clientHeight;
+      const top = Math.min(most, at.scrollTop + above - 12);
+      low.current = top >= most - 1;
+      at.scrollTo({ top, behavior: calm ? "auto" : "smooth" });
+    } else if (low.current) at.scrollTop = at.scrollHeight;
     had.current = mineNow;
+    told.current = last?.key;
   }, [length]);
   // It grows by a picture that has come, or by who is at work: the foot stays at the foot.
   useEffect(() => {

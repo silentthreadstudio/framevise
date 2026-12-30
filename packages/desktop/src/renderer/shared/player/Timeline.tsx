@@ -209,8 +209,12 @@ export function Timeline(props: {
   drawn.current = drawing;
   /** Stretches begin and end between two frames. */
   const secondAt = (clientX: number) => Math.round(along(clientX) * frames) / rate;
+  /** Where he last pressed or let go: until the hand moves on, no box lies over what plays. */
+  const still = useRef<{ x: number; y: number }>(undefined);
   const down = (event: Pointed<HTMLElement>) => {
     press.current = undefined;
+    still.current = { x: event.clientX, y: event.clientY };
+    if (props.onStretch) hide();
     const target = event.target as Element;
     const lane = target.closest<HTMLElement>("[data-lane]")?.dataset.lane;
     if (event.button === 0 && total && lane && props.onStretch) {
@@ -244,6 +248,9 @@ export function Timeline(props: {
       show(Math.floor(other * rate), `${moment(to - from, 1)} long`);
       return;
     }
+    const { current: at } = still;
+    if (at && !held && Math.hypot(event.clientX - at.x, event.clientY - at.y) < 6) return;
+    still.current = undefined;
     // With the button held the film itself follows the hand: no box lies over it, or costs memory.
     // Over the names there is no moment to show.
     const names = root.current?.querySelector(".tl-over")?.getBoundingClientRect().left ?? 0;
@@ -252,8 +259,13 @@ export function Timeline(props: {
     // The frame a click here opens: a pin's own, else the one under the pointer.
     else if (pin) show(Math.round(Number(pin.dataset.from) * rate), pin.dataset.words);
     else {
-      const over = props.onStretch && (event.target as Element).closest("[data-lane]");
-      show(Math.floor(along(event.clientX) * frames), over ? "Drag to mark the sound" : undefined);
+      const on = event.target as Element;
+      const says = on.closest(".lane-stretch")
+        ? "Press to hear it"
+        : props.onStretch && on.closest("[data-lane]")
+          ? "Drag to mark the sound"
+          : undefined;
+      show(Math.floor(along(event.clientX) * frames), says);
     }
     if (!held || (event.buttons & 1) === 0) return;
     if (!held.dragged) {
@@ -270,6 +282,7 @@ export function Timeline(props: {
     const { lane } = held.marks;
     const made = drawn.current;
     press.current = undefined;
+    still.current = { x: event.clientX, y: event.clientY };
     setDrawing(undefined);
     hide();
     // Without a drag a lane is as any track: it goes there.

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Note, RoomFilmResponse, RoomTalk, TeamAnswer } from "@framevise/spec";
 import { threadOf } from "../../../src/renderer/features/steps/comments.ts";
-import { openOf, takenOf, talkOf } from "../../../src/renderer/features/steps/talk.ts";
+import { openOf, picksWait, takenOf, talkOf } from "../../../src/renderer/features/steps/talk.ts";
 
 const at = "2026-01-01T10:00:00.000Z";
 const note = (id: string, more: Partial<Note> = {}): Note =>
@@ -95,9 +95,11 @@ test("ideas are what was promised, and the one he took last is his", () => {
   expect(before.find(({ key }) => key === "a-1")).toMatchObject({ promised: undefined });
   expect(openOf(before)).toBe(0);
   expect(takenOf(ideas, before)).toBeUndefined();
+  expect(picksWait(before)).toBe(true);
   const take = note("n-t", { where: { at: { step: "cut", round: 1, idea: "two", use: true } } });
   const after = film([note("n-a"), take], [...talk, { what: "note", note: "n-t" }]);
   expect(takenOf(ideas, after)).toBe("two");
+  expect(picksWait(after)).toBe(false);
   expect(after.at(-1)).toMatchObject({ kind: "mine", idea: { title: "two" } });
 });
 
