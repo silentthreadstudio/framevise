@@ -162,7 +162,7 @@ button.box-see {
 .work-bars i {
   width: 4px;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: currentColor;
   animation: at-work 1.2s ease-in-out infinite;
 }
@@ -360,7 +360,7 @@ button.side-close:hover {
   justify-self: end;
   max-width: 92%;
   padding: 10px 14px;
-  border-radius: 14px 14px 4px 14px;
+  border-radius: var(--radius-bar) var(--radius-bar) var(--radius-mark) var(--radius-bar);
   background: var(--tint-note);
 }
 
@@ -764,6 +764,12 @@ html[data-side] .step[data-film] .step-dock {
   height: 72px;
 }
 
+/* Names under their pictures take the height they need. */
+.step[data-film] .step-dock .parts-strip[data-named] {
+  height: auto;
+  min-height: 72px;
+}
+
 .step[data-film] .step-dock .parts-strip:not([data-named]) .strip-part {
   max-width: min(156px, 72px * var(--ratio));
 }
@@ -867,6 +873,17 @@ html[data-side]
     grid-column: 1;
     grid-row: auto;
     width: 100%;
+  }
+}
+
+/* Too narrow for both: the panel lies over the page whole, and Close gives the page back. */
+@media (max-width: 760px) {
+  :root {
+    --side-width: 100%;
+  }
+
+  html[data-side] .screens {
+    margin-right: 0;
   }
 }
 

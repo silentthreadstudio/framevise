@@ -7,11 +7,9 @@ import {
   answered,
   backTo,
   lacksPick,
-  numbersOf,
   onYes,
   pickOf,
   placeOf,
-  sendWords,
   sourceOf,
   spotOf,
   standing,
@@ -234,11 +232,8 @@ describe("the rules", () => {
     expect(yes({})).toBe("Yes, go on");
     const ways = { ...three, answers: three.answers?.map((one) => ({ ...one, file: "a.svg" })) };
     expect(yesWords("intent", ways, draft({ pick: "b" }))).toBe("Yes, this one");
-    // The film ends with a yes: with notes there is none, and words from before are not lost.
+    // The film ends with a yes, and words from before go along with it.
     expect(yesWords("cut", { say: "", file: "film.mp4" }, draft())).toBe("Yes, it is done");
-    expect(
-      lacksPick("cut", { say: "" }, draft({ earlier: [{ key: "e", text: "Lower." }] })),
-    ).toBeDefined();
     expect(yesWords("looks", ways, draft({ pick: "b" }))).toBe("Yes, this one");
     const changed = { ...whole("Tall"), was: "Wide" };
     expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
@@ -247,34 +242,6 @@ describe("the rules", () => {
     expect(yes({}, "explore")).toBe("Yes, plan the film");
     expect(yes({ marks })).toBe("Yes, with my notes");
     expect(yes({ writing: whole("Only this.") })).toBe("Yes, with my notes");
-  });
-
-  test("one button sends all that waits, and says how much it is", () => {
-    const marks = [whole("One."), whole("Two.")];
-    const changed = { ...whole("Tall"), was: "Wide" };
-    expect(sendWords(draft({ marks }))).toBe("Send 2 notes");
-    expect(sendWords(draft({ marks, writing: whole("Three.") }))).toBe("Send 3 notes");
-    expect(sendWords(draft({ marks, writing: { ...whole("Two again."), key: "Two." } }))).toBe(
-      "Send 2 notes",
-    );
-    expect(sendWords(draft({ marks: [changed, ...marks] }))).toBe("Send 2 notes and 1 change");
-    expect(sendWords(draft({ writing: whole("Only this.") }))).toBe("Send 1 note");
-  });
-
-  test("notes are numbered by their second, those on all of it last", () => {
-    const at = (key: string, time?: number): Mark => ({
-      ...{ key, at: { step: "cut" }, text: key },
-      ...(time === undefined ? {} : { time }),
-    });
-    const numbers = numbersOf(
-      draft({ marks: [at("all"), at("late", 11), at("early", 5)], writing: at("new", 7) }),
-    );
-    expect([...numbers]).toEqual([
-      ["early", 1],
-      ["late", 2],
-      ["all", 3],
-      ["new", 4],
-    ]);
   });
 
   test("a step the film has left behind leads back to where the film is", () => {

@@ -251,7 +251,16 @@ module.exports = async ({ app, win }) => {
   await press(".strip-part", { nth: 1 });
   await type("Slower here.");
   await key("Enter");
+  // Enter keeps it in the panel, said in words; Escape closes, and the keyboard goes back.
+  await expect(
+    "document.querySelector('.side li[data-state=unsent]').textContent.includes('Not sent yet')",
+    "kept, and said not to be sent",
+  );
   await key("Escape");
+  await until(
+    "!document.querySelector('.side') && document.activeElement.matches('.box-write')",
+    "closed, with the keyboard on the box",
+  );
   await press(".strip-part", { nth: 1 });
   await key("ArrowRight");
   await until("document.activeElement.ariaLabel?.includes('The street')", "the next part");

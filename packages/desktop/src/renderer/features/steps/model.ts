@@ -147,8 +147,6 @@ export function pickOf(step: StepId, sheet: Sheet, draft: Draft): string | undef
 
 /** Why a yes cannot be given yet: what he sees in its place. */
 export function lacksPick(step: StepId, sheet: Sheet, draft: Draft): string | undefined {
-  // Notes on an earlier round were never sent: a yes would lose them.
-  if (step === "cut" && draft.earlier.length > 0) return "Use or delete your notes first";
   if (!sheet.answers || pickOf(step, sheet, draft) || saysElse(draft)) return undefined;
   // What is seen side by side is chosen by its picture: words alone leave open which one.
   if (step === "looks" || step === "moment") return "Pick one first";
@@ -184,15 +182,6 @@ export const inOrder = (marks: readonly Mark[]): Mark[] => {
   return marks.toSorted((a, b) => (late(a) === late(b) ? 0 : late(a) - late(b)));
 };
 
-/** The number of each note that waits, the same in the list, on the picture and on its line. */
-export function numbersOf({ marks = [], writing }: Draft): ReadonlyMap<string, number> {
-  const notes = inOrder(notesOf(marks));
-  const numbers = new Map(notes.map(({ key }, i) => [key, i + 1]));
-  // A new one is the next until it is there; its place among the others comes then.
-  if (writing && !numbers.has(writing.key)) numbers.set(writing.key, notes.length + 1);
-  return numbers;
-}
-
 /** What goes with either button: his notes, and the rows he changed. */
 function along(draft: Draft): { notes: number; words: string } {
   const { changes } = counted(draft);
@@ -203,9 +192,6 @@ function along(draft: Draft): { notes: number; words: string } {
   ];
   return { notes, words: parts.join(" and ") };
 }
-
-/** The one button that sends what waits. */
-export const sendWords = (draft: Draft) => `Send ${along(draft).words}`;
 
 /** Whether he wrote anything, beside the rows he changed. */
 export const wrote = (draft: Draft) => along(draft).notes > 0;
