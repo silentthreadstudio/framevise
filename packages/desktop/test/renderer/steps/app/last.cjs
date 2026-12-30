@@ -241,10 +241,15 @@ module.exports = async ({ app, win }) => {
     await key("T", "T");
     await type("oo still.");
     // Without the mouse: a place, moved to the right by an arrow key.
-    await tabTo('.over [aria-label="Mark an area"]', true);
+    await tabTo(".topic-key", true);
+    await key("Enter");
+    await until("document.querySelector('.about-one[aria-checked=true]')", "what it is about");
+    await key("ArrowDown");
+    await key("Enter");
+    await until("document.activeElement.matches('.frame-asks')", "the picture is next");
     await key("Enter");
     await until("document.querySelector('.mark-move')", "a place on the picture");
-    await tabTo(".mark-move", true);
+    await until("document.activeElement.matches('.mark-move')", "the keyboard on it");
     await key("ArrowRight");
     await tabTo(".bar-text");
     await key("Enter");

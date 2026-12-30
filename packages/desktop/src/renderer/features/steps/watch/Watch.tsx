@@ -3,7 +3,7 @@
  * bar about the second he stands on. Where there is more to judge than the picture, its words stand
  * at the left; else they are one press away.
  */
-import type { Box, SoundLane } from "@framevise/spec";
+import type { SoundLane } from "@framevise/spec";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { Pin } from "../../../shared/player/Timeline.tsx";
 import type { Player as Playing } from "../../../shared/player/transport.ts";
@@ -15,15 +15,15 @@ import { useStage } from "../compare/use-stage.tsx";
 import { Done } from "../Done.tsx";
 import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
-import { toggleArea, widen } from "../page/area.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
-import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { Adding } from "../parts/Places.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
+import { GENERAL } from "../parts/topic.ts";
+import { useTopics } from "../parts/use-topics.ts";
 import { Say } from "../Say.tsx";
 import { talkOf } from "../talk.ts";
 import { useArrival } from "../use-arrival.ts";
@@ -86,7 +86,6 @@ export function Watch(props: PageProps) {
       show(view === "now" ? "before" : "now");
       return true;
     },
-    onNudge: (region) => point(region),
     scenes,
     timed: true,
   });
@@ -149,46 +148,24 @@ export function Watch(props: PageProps) {
 
   // The bar: the second he stands on, or the one his words are on.
   const writing = draft.writing;
-  const point = (region: Box | undefined) =>
-    update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d));
-  const actions: Action[] =
-    marks && item
-      ? [
-          {
-            id: "area",
-            icon: "place",
-            label: "Mark an area",
-            whileWriting: true,
-            pressed: Boolean(writing?.region),
-            onPress: () => toggleArea({ clips, item, draft, update, pen }),
-          },
-        ]
-      : [];
   const open = writing?.at.step === step ? writing : undefined;
+  const { topics, asks } = useTopics({
+    ...{ step, clips, lanes, update, pen, writing: open },
+    item: marks ? item : undefined,
+    names: film
+      ? { whole: { name: "The whole film", says: GENERAL }, moment: "This moment" }
+      : {
+          whole: several
+            ? { name: answers.length === 2 ? "Both versions" : "All versions", says: GENERAL }
+            : { name: "The whole big moment", says: GENERAL },
+          one: several ? { name: "This version", says: "From start to end" } : undefined,
+          moment: "This second",
+        },
+  });
   const selected = {
     name: "all of it",
     live: <Now transport={stage.stands?.transport ?? clips.group} rate={clips.rate} />,
-    onWider:
-      marks && (!open || open.time !== undefined || open.range || open.region)
-        ? () => {
-            if (!open) bar?.start();
-            widen(update, step);
-          }
-        : undefined,
-    onSecond:
-      open && open.time === undefined && item
-        ? () => {
-            const about = clips.about(item);
-            clips.wake();
-            clips.group.pause();
-            update((d) =>
-              d.writing
-                ? { ...d, writing: { ...about, key: d.writing.key, text: d.writing.text } }
-                : d,
-            );
-            document.querySelector<HTMLElement>(".bar-write")?.focus();
-          }
-        : undefined,
+    topics,
   };
 
   /** On a part of the sound: words that are there already are now about it. */
@@ -283,7 +260,7 @@ export function Watch(props: PageProps) {
             >
               {items.map((one) => (
                 <div key={one.key} className="see-one" data-on={inView(one) ? "" : undefined}>
-                  {clips.picture(one)}
+                  {clips.picture(one, undefined, asks?.picture && one === item)}
                   {view === "both" && before && <span className="see-name">{one.title}</span>}
                 </div>
               ))}
@@ -375,6 +352,7 @@ export function Watch(props: PageProps) {
           stretches={stretchesOf(said, round, open)}
           onStretch={marks ? onStretch : undefined}
           onPlayStretch={({ from, to }) => around(from, to)}
+          asks={asks?.sound}
           keys={{ rounds: Boolean(before), frames: Boolean(canFrame && marks) }}
         />
         <StepBar
@@ -382,7 +360,7 @@ export function Watch(props: PageProps) {
           bar={back ? undefined : bar}
           {...{ detail, back }}
           selected={stage.selected ?? selected}
-          actions={stage.on ? [] : actions}
+          actions={[]}
           others={stage.others}
           door={stage.door}
           online={props.online}

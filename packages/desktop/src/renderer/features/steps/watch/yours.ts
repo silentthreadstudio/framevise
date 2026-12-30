@@ -66,7 +66,8 @@ export function stretchesOf(said: readonly Said[], round: number, writing: Mark 
   const stretches = said.flatMap((one): Stretch[] => {
     if (one.kind !== "mine" || one.key === writing?.key) return [];
     const { on, text } = one.comment;
-    if (!on?.range || !on.part || (on.at.round ?? round) !== round) return [];
+    if (!on?.range || !on.part || on.part === "picture" || (on.at.round ?? round) !== round)
+      return [];
     const [from, to] = on.range;
     return [
       {
@@ -75,7 +76,7 @@ export function stretchesOf(said: readonly Said[], round: number, writing: Mark 
       },
     ];
   });
-  if (writing?.range && writing.part) {
+  if (writing?.range && writing.part && writing.part !== "picture") {
     const [from, to] = writing.range;
     stretches.push({
       ...{ key: writing.key, lane: writing.part, from, to, tone: "his", open: true },

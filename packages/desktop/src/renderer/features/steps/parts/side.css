@@ -993,6 +993,111 @@ button.copy-key[data-done] {
   bottom: calc(100% + 8px);
 }
 
+/* What a comment is about: one button, and its list over the talk. */
+.over {
+  position: relative;
+}
+
+.topic-of {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+button.topic-key {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-key);
+  background: var(--tint-note);
+  color: var(--state-note);
+  font-size: var(--type-body);
+  white-space: nowrap;
+}
+
+button.topic-key:hover,
+button.topic-key[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 2px var(--state-note);
+}
+
+button.topic-key b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+button.topic-key .icon {
+  flex: none;
+}
+
+.topic-list {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  max-height: min(60vh, 460px);
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.topic-list p {
+  padding: 8px 12px 6px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.topic-list hr {
+  height: 1px;
+  margin: 6px 12px;
+  border: 0;
+  background: var(--line);
+}
+
+button.about-one {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--radius-key);
+  text-align: left;
+}
+
+button.about-one > span {
+  flex: 1;
+  min-width: 0;
+}
+
+button.about-one b {
+  display: block;
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+button.about-one small {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+button.about-one:hover,
+button.about-one:focus-visible {
+  background: var(--lit);
+}
+
+button.about-one[aria-checked="true"] {
+  background: var(--tint-note);
+  color: var(--state-note);
+}
+
 /* A small picture of what a comment is on. */
 .bar-thumb {
   flex: none;

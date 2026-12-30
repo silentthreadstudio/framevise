@@ -24,6 +24,7 @@ import { Box } from "./Box.tsx";
 import type { Action } from "./Menu.tsx";
 import { Panel } from "./Panel.tsx";
 import { RoomContext } from "./room.ts";
+import type { Topics } from "./topic.ts";
 
 export interface Selected {
   /** What a comment that is begun now would be on, after "On". */
@@ -37,6 +38,8 @@ export interface Selected {
   onWider?: (() => void) | undefined;
   /** And back to the second he stands on. */
   onSecond?: (() => void) | undefined;
+  /** What a comment can be about, in one list; it stands in the place of `name` and the two above. */
+  topics?: Topics | undefined;
 }
 
 export interface Main {

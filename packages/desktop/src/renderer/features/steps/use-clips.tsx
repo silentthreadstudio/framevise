@@ -22,7 +22,8 @@ import { useStanding } from "../../shared/player/use-transport.ts";
 import { type About, type Mark, placesOf } from "../../shared/review/draft.ts";
 import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
 import { Telling } from "../../shared/ui/Telling.tsx";
-import { Frame, type Marked } from "./Frame.tsx";
+import type { Marked } from "./Area.tsx";
+import { Frame } from "./Frame.tsx";
 import { type Files, fileOf } from "./files.ts";
 import { nameOf } from "./model.ts";
 import type { Pen } from "./use-pen.ts";
@@ -64,6 +65,11 @@ export const ratioOf = (item: Item | undefined) => {
 const MORE = "~";
 /** The comment that a place on the picture or the line of time belongs to. */
 export const ownKey = (key: string) => key.split(MORE)[0] ?? key;
+/** Which of its places it is; the first is 0. */
+const placeIn = (key: string) => {
+  const more = key.split(MORE)[1];
+  return more === undefined ? 0 : Number(more) + 1;
+};
 
 /** The second a note is on, or where its stretch begins. */
 const startOf = ({ time, range }: Pick<Mark, "time" | "range">) => time ?? range?.[0];
@@ -85,8 +91,8 @@ export interface Clips {
   hear(key: string): void;
   /** What a note is on: that one at its second, or a place in its picture there. */
   about(item: Item, region?: Box): About;
-  /** Its picture or clip, with his marks. */
-  picture(item: Item, over?: ReactNode): ReactNode;
+  /** Its picture or clip, with his marks; `asks` lights it, to mark a part of it. */
+  picture(item: Item, over?: ReactNode, asks?: boolean): ReactNode;
   pins: readonly Pin[];
   onPin(pin: Pin): void;
   /** The note that is open in the bar. */
@@ -110,8 +116,6 @@ export function useClips(props: {
   items: readonly Item[];
   source: Source;
   pen: Pen;
-  /** Moves or sizes the place of the open note, with the arrow keys. */
-  onNudge?: ((region: Box) => void) | undefined;
   /** His notes on this step that the engine has, of every round. */
   notes: readonly Note[];
   inView(item: Item): boolean;
@@ -322,7 +326,7 @@ export function useClips(props: {
 
   /** The picture he pressed on: a drag from there marks that one, however the clip went on. */
   const pressed = useRef(0);
-  const picture = (item: Item, over?: ReactNode) => {
+  const picture = (item: Item, over?: ReactNode, asks?: boolean) => {
     const { key, path, title, media } = item;
     const clip = isClip(item);
     const file = fileOf(item.files, path);
@@ -352,7 +356,11 @@ export function useClips(props: {
           if (playing && !onPress) group.pause();
           return playing;
         }}
-        onNudge={props.onNudge}
+        asks={asks}
+        onArea={(key, region) => pen.area(placeIn(key), region)}
+        onLet={() => {
+          if (!group.current().playing) group.toggle();
+        }}
         onPress={(wasPlaying) => {
           if (pen.adding) {
             group.go(pressed.current);
@@ -365,6 +373,9 @@ export function useClips(props: {
             ? (box) => {
                 group.go(pressed.current);
                 pen.write?.(aboutIt(item, box));
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLElement>(".bar-write")?.focus(),
+                );
               }
             : undefined
         }

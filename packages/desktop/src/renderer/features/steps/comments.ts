@@ -8,11 +8,11 @@ import {
   type CameAt,
   type Note,
   type NoteAt,
+  type NotePart,
   type RoomFilmResponse,
   type RoomSubmission,
   type Sheet,
   type SheetAsked,
-  type SoundLane,
   StepId,
 } from "@framevise/spec";
 import { type Draft, isWhole, type Mark } from "../../shared/review/draft.ts";
@@ -131,11 +131,12 @@ interface Place {
   at?: NoteAt | undefined;
   time?: number | undefined;
   range?: readonly [number, number] | undefined;
-  part?: SoundLane | undefined;
+  part?: NotePart | undefined;
 }
 
-/** The parts of the sound, as they are called on the line of time. */
-export const LANES: Record<SoundLane, string> = {
+/** The picture and the parts of the sound, as they are called on the line of time. */
+export const LANES: Record<NotePart, string> = {
+  picture: "Picture",
   voice: "Voice",
   music: "Music",
   effects: "Effects",
@@ -168,6 +169,7 @@ export function where(
   const parts = [
     ...(range ? [`${from(range)}${part && part !== "sound" ? `, ${LANES[part]}` : ""}`] : []),
     ...(time === undefined ? [] : [`at ${second(time)}`]),
+    ...(time === undefined || !part ? [] : [`only the ${LANES[part].toLowerCase()}`]),
     ...(named && named !== second(time ?? -1) ? [`on ${named}`] : []),
     ...(region ? ["on one area"] : []),
   ];
@@ -188,9 +190,11 @@ export function markWhere(mark: Mark, sheet: Sheet, order?: Draft["order"]): str
   if (mark.at.moment !== undefined && mark.on) return `at ${mark.on}`;
   // With one clip on screen its second says it all.
   if (mark.time !== undefined && (sheet.answers?.length ?? 0) < 2) {
-    return where({ time: mark.time, region: mark.region, also: mark.also }, sheet);
+    const { time, region, also, part } = mark;
+    return where({ time, region, also, part }, sheet);
   }
-  return mark.region ? `on ${mark.on ?? "this"}` : lower(`On ${mark.on ?? "this"}`);
+  const thing = mark.part ? `, only the ${LANES[mark.part].toLowerCase()}` : "";
+  return `${mark.region ? `on ${mark.on ?? "this"}` : lower(`On ${mark.on ?? "this"}`)}${thing}`;
 }
 
 /** His notes on a step that the engine has; what he pressed on a find is no comment. */

@@ -63,8 +63,6 @@ export function Ways(props: {
           } else if (isClip(item)) clips.group.toggle();
         }
       : undefined,
-    onNudge: (region) =>
-      update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d)),
   });
   const inside = (one.from ?? []).flatMap(
     (id) => things.find((thing) => thing.id === id && !thing.gone) ?? [],

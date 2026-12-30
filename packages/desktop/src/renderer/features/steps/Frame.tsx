@@ -1,26 +1,27 @@
 /**
- * A picture or a clip with the owner's marks on it. A press holds the clip on the picture he sees;
- * a drag from there marks a place, and a press alone plays or stops.
+ * A picture or a clip with the owner's marks on it. A press plays or stops; on a paused picture a
+ * drag marks a part of it.
  */
 import type { Box } from "@framevise/spec";
 import { type CSSProperties, type PointerEvent, type ReactNode, useRef, useState } from "react";
-import { regionWords, type Size, toSource } from "../../shared/review/model.ts";
+import { type Size, toSource } from "../../shared/review/model.ts";
+import { Area, type Marked, percent, SHAKES } from "./Area.tsx";
 
-export interface Marked {
-  key: string;
-  number: number;
-  region: Box;
-  text: string;
-  /** His pencil is on it. */
-  open: boolean;
-}
-
-const percent = (box: Box, { w, h }: Size): CSSProperties => ({
-  left: `${(box.x / w) * 100}%`,
-  top: `${(box.y / h) * 100}%`,
-  width: `${(box.w / w) * 100}%`,
-  height: `${(box.h / h) * 100}%`,
-});
+/** So often the line that says how to mark a part is there, unless he has done it before. */
+const TIMES = 3;
+const TOLD = "framevise.drags";
+const told = () => {
+  try {
+    return Number(localStorage.getItem(TOLD) ?? 0);
+  } catch {
+    return TIMES;
+  }
+};
+const tell = (times: number) => {
+  try {
+    localStorage.setItem(TOLD, String(times));
+  } catch {}
+};
 
 export function Frame(props: {
   size: Size;
@@ -29,22 +30,27 @@ export function Frame(props: {
   onHold(): boolean;
   /** Pressed without a drag. */
   onPress(wasPlaying: boolean): void;
+  /** A drag over what played: it plays on. */
+  onLet(): void;
   /** Absent once the step is answered. */
   onPlace?: ((box: Box) => void) | undefined;
+  /** He said that his comment is about the picture: it is lit, and says how to mark a part of it. */
+  asks?: boolean | undefined;
   onMark(key: string): void;
-  /** Moves or sizes the open place by a step. */
-  onNudge?: ((region: Box) => void) | undefined;
+  /** Moves or sizes the part of an open mark, or takes it away. */
+  onArea?: ((key: string, region: Box | undefined) => void) | undefined;
   children: ReactNode;
 }) {
-  const { size, marks, onHold, onPress, onPlace, onMark, onNudge } = props;
+  const { size, marks, onHold, onPress, onLet, onPlace, onMark, onArea, asks } = props;
   const [drag, setDrag] = useState<Box>();
+  const [hints, setHints] = useState(false);
   const from = useRef<{ x: number; y: number; playing: boolean }>(undefined);
   const read = (event: PointerEvent<HTMLElement>) => {
     const area = event.currentTarget.getBoundingClientRect();
     const point = { x: event.clientX - area.left, y: event.clientY - area.top };
     const start = from.current;
     // A hand that shook is no drag.
-    const far = start && Math.hypot(point.x - start.x, point.y - start.y) > 5;
+    const far = start && Math.hypot(point.x - start.x, point.y - start.y) > SHAKES;
     const box =
       start && far ? toSource(start, point, { w: area.width, h: area.height }, size) : undefined;
     return { point, box };
@@ -54,20 +60,28 @@ export function Frame(props: {
       className="frame"
       style={{ "--ratio": size.w / size.h } as CSSProperties}
       data-open={marks.some((mark) => mark.open) ? "" : undefined}
+      data-asks={asks && onPlace ? "" : undefined}
     >
       {props.children}
-      {/* The Note button, and the keys, do for the keyboard what is done here by hand. */}
+      {/* The list of what a comment is about does for the keyboard what is done here by hand. */}
       <div
         className="frame-hand"
         aria-hidden="true"
         data-draws={onPlace ? "" : undefined}
+        onPointerEnter={() => {
+          if (!onPlace || told() >= TIMES) return;
+          tell(told() + 1);
+          setHints(true);
+        }}
+        onPointerLeave={() => setHints(false)}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
+          setHints(false);
           event.currentTarget.setPointerCapture(event.pointerId);
           from.current = { ...read(event).point, playing: onHold() };
         }}
         onPointerMove={(event) => {
-          if (from.current && onPlace) setDrag(read(event).box);
+          if (from.current && !from.current.playing && onPlace) setDrag(read(event).box);
         }}
         onPointerCancel={() => {
           from.current = undefined;
@@ -79,64 +93,50 @@ export function Frame(props: {
           const { box } = read(event);
           from.current = undefined;
           setDrag(undefined);
-          if (!box) onPress(start.playing);
-          else onPlace?.(box);
+          if (!box) return onPress(start.playing);
+          if (start.playing) return onLet();
+          if (onPlace) tell(TIMES);
+          onPlace?.(box);
         }}
       >
         {drag && <span className="mark" data-open="" style={percent(drag, size)} />}
       </div>
-      {marks.map(({ key, number, region, text, open }) => (
-        <span
-          key={key}
-          className="mark"
-          data-open={open ? "" : undefined}
-          style={percent(region, size)}
+      {asks && onPlace && !drag ? (
+        <button
+          type="button"
+          className="bare frame-asks"
+          aria-label="Mark a part of the picture. Return puts a box in the middle, the arrow keys then move it."
+          onClick={() => {
+            onPlace({
+              ...{ x: Math.round(size.w * 0.35), y: Math.round(size.h * 0.35) },
+              ...{ w: Math.round(size.w * 0.3), h: Math.round(size.h * 0.3) },
+            });
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() =>
+                document.querySelector<HTMLElement>(".mark-move")?.focus(),
+              ),
+            );
+          }}
         >
-          {open && onNudge && (
-            <button
-              type="button"
-              className="bare mark-move"
-              aria-label="The area. Arrow keys move it, with Shift they size it."
-              onKeyDown={(event) => {
-                const next = nudged(region, size, event.key, event.shiftKey);
-                if (!next) return;
-                event.preventDefault();
-                event.stopPropagation();
-                onNudge(next);
-              }}
-            />
-          )}
-          <button
-            type="button"
-            className="badge"
-            aria-label={`Note ${number}, ${regionWords(region, size)}: ${text}`}
-            onClick={() => onMark(key)}
-          >
-            {number}
-          </button>
-        </span>
+          <span>Drag over the part you mean</span>
+          <span>Return puts a box here</span>
+        </button>
+      ) : (
+        hints &&
+        !drag && (
+          <span className="frame-asks" aria-hidden="true">
+            Drag to mark a part
+          </span>
+        )
+      )}
+      {marks.map((mark) => (
+        <Area
+          key={mark.key}
+          {...{ mark, size, onHold, onPress }}
+          onMark={() => onMark(mark.key)}
+          onChange={onArea && ((region) => onArea(mark.key, region))}
+        />
       ))}
     </div>
   );
-}
-
-/** `region` a step further that way, or that much larger or smaller, inside the picture. */
-export function nudged(region: Box, size: Size, key: string, sizes: boolean): Box | undefined {
-  const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
-    key
-  ] as [number, number] | undefined;
-  if (!way) return undefined;
-  const [dx, dy] = [way[0] * Math.round(size.w / 40), way[1] * Math.round(size.h / 40)];
-  const within = (n: number, low: number, high: number) => Math.min(Math.max(n, low), high);
-  return sizes
-    ? {
-        ...region,
-        w: within(region.w + dx, 1, size.w - region.x),
-        h: within(region.h + dy, 1, size.h - region.y),
-      }
-    : {
-        ...region,
-        x: within(region.x + dx, 0, size.w - region.w),
-        y: within(region.y + dy, 0, size.h - region.h),
-      };
 }

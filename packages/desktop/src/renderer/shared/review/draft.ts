@@ -11,12 +11,12 @@ import {
   type MomentPut,
   momentChanges,
   type NoteAt,
+  type NotePart,
   PLACES_MAX,
   type RoomFilmResponse,
   type RoomMessageNote,
   type RoomNoteRequest,
   type SheetMoment,
-  type SoundLane,
 } from "@framevise/spec";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setAside } from "./model.ts";
@@ -53,8 +53,8 @@ export interface Mark {
   time?: number | undefined;
   /** From one second to another, in place of one. */
   range?: readonly [number, number] | undefined;
-  /** Of a range: the part of the sound that he marked. */
-  part?: SoundLane | undefined;
+  /** The one thing there that it is about, where it is not all of it. */
+  part?: NotePart | undefined;
   /** In the picture's own pixels. */
   region?: Box | undefined;
   /** The same thing in other places of the clip, beside `time`. */
@@ -108,6 +108,19 @@ export function withPlaces(mark: Mark, places: readonly Place[]): Mark {
     ...(first.region ? { region: first.region } : {}),
     ...(also.length > 0 ? { also } : {}),
   };
+}
+
+/** Marks another part of the picture at one of its places, the first is 0, or none. */
+export function markPlace(mark: Mark, at: number, region: Box | undefined): Mark {
+  if (at > 0) {
+    const all = placesOf(mark);
+    return withPlaces(
+      mark,
+      all.map((one, i) => (i === at ? { time: one.time, region } : one)),
+    );
+  }
+  const { region: _, ...rest } = mark;
+  return region ? { ...rest, region } : rest;
 }
 
 /** What the plan takes of a moment. */
@@ -338,11 +351,8 @@ export function bringBack(draft: Draft, key: string): Draft {
 }
 
 const placeOf = ({ at, time, range, part, region, also }: About, round: number | undefined) => ({
-  ...(range
-    ? { range: [...range] as [number, number], ...(part ? { part } : {}) }
-    : time === undefined
-      ? {}
-      : { time }),
+  ...(range ? { range: [...range] as [number, number] } : time === undefined ? {} : { time }),
+  ...(part ? { part } : {}),
   ...(region ? { region } : {}),
   ...(time !== undefined && !range && also?.length
     ? {

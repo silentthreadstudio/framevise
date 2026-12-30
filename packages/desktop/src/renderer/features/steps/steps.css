@@ -713,6 +713,49 @@ button.pencil-said:is(:hover, :active):not(:disabled) {
   cursor: crosshair;
 }
 
+/* While it plays a press stops it, and nothing is drawn. */
+html[data-playing] .frame-hand[data-draws] {
+  cursor: pointer;
+}
+
+/* How to mark a part of the picture: the first times, and when he said that it is about the picture. */
+.frame-asks {
+  position: absolute;
+  z-index: 2;
+  bottom: 14px;
+  left: 50%;
+  padding: 6px 14px;
+  border-radius: var(--radius-key);
+  background: var(--dock);
+  color: var(--text);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+  pointer-events: none;
+  translate: -50% 0;
+}
+
+.frame[data-asks] {
+  box-shadow: 0 0 0 3px var(--owner);
+}
+
+button.frame-asks {
+  padding: 6px 14px;
+  border-radius: var(--radius-key);
+  background: var(--owner);
+  color: var(--deck);
+}
+
+/* By keys it says what Return does. */
+button.frame-asks:not(:focus-visible) > span + span,
+button.frame-asks:focus-visible > span:first-child {
+  display: none;
+}
+
+html[data-playing] .frame-asks {
+  display: none;
+}
+
 /* Edged in black, so that it reads on any picture. */
 .mark {
   position: absolute;

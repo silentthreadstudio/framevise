@@ -13,7 +13,7 @@ import { useStage } from "../compare/use-stage.tsx";
 import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { goesInto, letterOf, mixSays, mixWords } from "../mix.ts";
 import { question } from "../model.ts";
-import { toggleArea, widen } from "../page/area.ts";
+import { widen } from "../page/area.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -22,11 +22,14 @@ import { Adding } from "../parts/Places.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
+import { GENERAL } from "../parts/topic.ts";
+import { useTopics } from "../parts/use-topics.ts";
 import { Say } from "../Say.tsx";
 import { talkOf } from "../talk.ts";
 import { useArrival } from "../use-arrival.ts";
 import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { Player } from "../watch/Player.tsx";
+import { Now } from "../watch/Selected.tsx";
 import { useLanes } from "../watch/use-lanes.ts";
 import { aroundOf, pinsOf, stretchesOf } from "../watch/yours.ts";
 import { Mix } from "./Mix.tsx";
@@ -56,8 +59,6 @@ export function Look(props: PageProps) {
     first: shown?.key,
     chosen: shown?.key,
     timed: true,
-    onNudge: (region) =>
-      update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d)),
   });
   const several = answers.length > 1;
   const choose = (id: string) => {
@@ -131,6 +132,18 @@ export function Look(props: PageProps) {
   const { lanes, pictures } = useLanes(source, shown);
   const canFrame = shown !== undefined && clips.clipOf(shown) !== undefined;
 
+  const { topics, asks } = useTopics({
+    ...{ step, clips, lanes, update, pen, writing },
+    item: marks ? shown : undefined,
+    names: several
+      ? {
+          whole: { name: answers.length === 2 ? "Both looks" : "All looks", says: GENERAL },
+          one: { name: `Look ${letter}`, says: "From start to end" },
+          moment: "This moment",
+        }
+      : { whole: { name: "The whole look", says: GENERAL }, moment: "This moment" },
+  });
+
   const rounds = threadOf({ detail, step, draft, writing: writing?.key });
   const said = talkOf({ detail, step, rounds });
   const stage = useStage({
@@ -172,7 +185,7 @@ export function Look(props: PageProps) {
             >
               {items.map((item) => (
                 <div key={item.key} className="see-one" data-on={item === shown ? "" : undefined}>
-                  {clips.picture(item)}
+                  {clips.picture(item, undefined, asks?.picture && item === shown)}
                 </div>
               ))}
               {given && <span className="look-given">{given}</span>}
@@ -327,6 +340,7 @@ export function Look(props: PageProps) {
             }}
             onStretch={marks ? onStretch : undefined}
             onPlayStretch={({ from, to }) => around(from, to)}
+            asks={asks?.sound}
             keys={{ frames: Boolean(canFrame && marks) }}
           />
         )}
@@ -369,21 +383,11 @@ export function Look(props: PageProps) {
             stage.selected ?? {
               name: several && about && !about.at.answer ? "all of it" : name,
               onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
+              live: <Now transport={clips.group} rate={clips.rate} />,
+              topics,
             }
           }
           actions={[
-            ...(marks && shown
-              ? [
-                  {
-                    id: "area",
-                    icon: "place" as const,
-                    label: "Mark an area",
-                    whileWriting: true,
-                    pressed: Boolean(writing?.region),
-                    onPress: () => toggleArea({ clips, item: shown, draft, update, pen }),
-                  },
-                ]
-              : []),
             ...(mixLabel && onPick
               ? [
                   {

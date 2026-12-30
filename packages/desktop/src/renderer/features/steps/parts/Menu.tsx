@@ -50,7 +50,8 @@ export function Own({ action: only }: { action: Extract<Action, { label: string 
   );
 }
 
-export function Actions({ actions }: { actions: readonly Action[] }) {
+/** A list that opens from a button: the arrows go through it, Escape leads back to the button. */
+export function useMenu() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -65,14 +66,37 @@ export function Actions({ actions }: { actions: readonly Action[] }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: read when it opens
   useEffect(() => {
     if (!open) return;
-    items()[0]?.focus({ preventScroll: true });
+    const all = items();
+    const chosen = all.find((one) => one.getAttribute("aria-checked") === "true");
+    (chosen ?? all[0])?.focus({ preventScroll: true });
     const press = (event: PointerEvent) => {
       if (!box.current?.contains(event.target as Node)) setOpen(false);
     };
     addEventListener("pointerdown", press);
     return () => removeEventListener("pointerdown", press);
   }, [open]);
+  const steer = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      return shut();
+    }
+    if (event.key === "Tab") return setOpen(false);
+    const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
+    if (by === undefined || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const all = items();
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    all[(at + by + all.length) % all.length]?.focus();
+  };
+  return { open, setOpen, box, button, shut, steer };
+}
+
+export function Actions({ actions }: { actions: readonly Action[] }) {
+  const { open, setOpen, box, button, shut, steer } = useMenu();
   const many = actions.length > 1;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: setOpen is the state's own
   useEffect(() => {
     if (!many) setOpen(false);
   }, [many]);
@@ -80,21 +104,6 @@ export function Actions({ actions }: { actions: readonly Action[] }) {
   const [only] = actions;
   if (!only) return null;
   if (!many && "label" in only) return <Own action={only} />;
-  const steer = (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      return shut();
-    }
-    if (event.key === "Tab") return setOpen(false);
-    const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
-    if (by === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const all = items();
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    all[(at + by + all.length) % all.length]?.focus();
-  };
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrows of the menu in it
     <div className="bar-menu" ref={box} onKeyDown={steer}>

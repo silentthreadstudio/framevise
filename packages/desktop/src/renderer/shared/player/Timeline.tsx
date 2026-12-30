@@ -98,6 +98,8 @@ export function Timeline(props: {
   onPickMany(first: Pin, all: readonly Pin[]): void;
   /** Signs on the scenes that a place in them has versions; a press opens them. */
   chips?: readonly PlaceChip[] | undefined;
+  /** The lane that he writes on, and what it says to him until he marks a part of it. */
+  lit?: { lane: string; says: string | undefined } | undefined;
   /** What his notes and the fold are called here. */
   names?: { notes: string; lanes: string };
   /** Folded, the lanes are gone, not one line. */
@@ -464,6 +466,8 @@ export function Timeline(props: {
           stretches={props.stretches ?? NONE}
           onPlay={props.onPlayStretch}
           marks={props.onStretch !== undefined}
+          lit={props.lit?.lane}
+          says={drawing ? undefined : props.lit?.says}
         />
       )}
       <div
@@ -633,6 +637,8 @@ const Lanes = memo(
     drawing: Stretch | undefined;
     onPlay: ((stretch: Stretch) => void) | undefined;
     marks: boolean;
+    lit: string | undefined;
+    says: string | undefined;
   }) {
     const { sound, rows, folded, total, stretches, drawing, onPlay, marks } = props;
     const lanes = sound.lanes;
@@ -654,12 +660,22 @@ const Lanes = memo(
       >
         {shown?.length ? (
           shown.map((lane) => (
-            <div key={lane.key} className="tl-row tl-lane" data-dim={lane.dim ? "" : undefined}>
+            <div
+              key={lane.key}
+              className="tl-row tl-lane"
+              data-dim={lane.dim ? "" : undefined}
+              data-lit={props.lit === lane.key ? "" : undefined}
+            >
               <span className="tl-name" title={lane.label}>
                 <span className="lane-label">{lane.label}</span>
               </span>
               <div className="tl-track" data-lane={marks ? lane.key : undefined}>
                 <Wave peaks={lane.peaks} dim={lane.dim ?? false} />
+                {props.lit === lane.key && props.says && (
+                  <span className="lane-says" role="status">
+                    {props.says}
+                  </span>
+                )}
                 {on(lane.key).map((one) => (
                   <button
                     key={one.key}
@@ -705,6 +721,8 @@ const Lanes = memo(
     a.rows === b.rows &&
     a.total === b.total &&
     a.marks === b.marks &&
+    a.lit === b.lit &&
+    a.says === b.says &&
     a.drawing === b.drawing &&
     a.stretches === b.stretches &&
     sameSound(a.sound, b.sound),

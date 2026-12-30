@@ -4,8 +4,10 @@
  */
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { Mark } from "../../../shared/review/draft.ts";
+import { AboutKey } from "./AboutKey.tsx";
 import { type Action, Actions, Own } from "./Menu.tsx";
 import type { Selected } from "./StepBar.tsx";
+import { topicWords } from "./topic.ts";
 
 const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
@@ -20,8 +22,11 @@ export function Over(props: {
   const { writing, where, thumb, selected, actions } = props;
   const row = useRef<HTMLDivElement>(null);
   // Until he writes, the second goes with the film.
-  const runs = Boolean(selected.live) && !writing?.text.trim() && !writing?.region;
-  const live = runs && (!writing || writing.time !== undefined) ? selected.live : undefined;
+  const runs =
+    Boolean(selected.live) && !writing?.text.trim() && !writing?.region && !writing?.also;
+  const { topics } = selected;
+  const seconds = writing ? writing.time !== undefined : !topics?.begins;
+  const live = runs && seconds ? selected.live : undefined;
   const said = live ? "At " : upper(where ?? `on ${selected.name}`);
 
   const own = actions.filter((one) => "label" in one && one.whileWriting) as Extract<
@@ -36,14 +41,14 @@ export function Over(props: {
       : undefined;
   const tools = [...(wider ? [wider] : []), ...own];
 
-  const key = `${said} ${tools.map(({ label }) => label).join()} ${rest.length > 0}`;
+  const key = `${topics ? topicWords(writing, topics) : said} ${tools.map(({ label }) => label).join()} ${rest.length > 0}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: other words are fitted anew
   useLayoutEffect(() => {
     const at = row.current;
     if (!at) return;
     const fit = () => {
       delete at.dataset.tight;
-      const place = at.querySelector<HTMLElement>(".over-place b");
+      const place = at.querySelector<HTMLElement>(".over-place b, .topic-key b");
       const over =
         at.scrollWidth > at.clientWidth || (place && place.scrollWidth > place.clientWidth);
       if (over) at.dataset.tight = "";
@@ -56,13 +61,17 @@ export function Over(props: {
 
   return (
     <div ref={row} className="over">
-      <p className="over-place" data-live={live ? "" : undefined} title={live ? undefined : said}>
-        {thumb}
-        <b dir="auto">
-          {said}
-          {live}
-        </b>
-      </p>
+      {topics ? (
+        <AboutKey {...{ topics, writing, live }} />
+      ) : (
+        <p className="over-place" data-live={live ? "" : undefined} title={live ? undefined : said}>
+          {thumb}
+          <b dir="auto">
+            {said}
+            {live}
+          </b>
+        </p>
+      )}
       {tools.map((one) => (
         <Own key={one.id} action={one} />
       ))}

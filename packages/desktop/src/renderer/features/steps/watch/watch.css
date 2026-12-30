@@ -86,7 +86,69 @@
   inset: 0;
   border-radius: var(--radius-mark);
   cursor: move;
-  pointer-events: none;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+/* Its corners take the hand in more room than they show. */
+.mark > i {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--mark-edge);
+  border-radius: var(--radius-mark);
+  background: var(--owner);
+  touch-action: none;
+  pointer-events: auto;
+  translate: -50% -50%;
+}
+
+.mark > i::after {
+  position: absolute;
+  inset: -9px;
+  content: "";
+}
+
+.mark > [data-corner="nw"] {
+  top: -2px;
+  left: -2px;
+  cursor: nwse-resize;
+}
+
+.mark > [data-corner="ne"] {
+  top: -2px;
+  left: calc(100% + 2px);
+  cursor: nesw-resize;
+}
+
+.mark > [data-corner="sw"] {
+  top: calc(100% + 2px);
+  left: -2px;
+  cursor: nesw-resize;
+}
+
+.mark > [data-corner="se"] {
+  top: calc(100% + 2px);
+  left: calc(100% + 2px);
+  cursor: nwse-resize;
+}
+
+button.mark-drop {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-small);
+  background: var(--dock);
+  color: var(--text);
+  pointer-events: auto;
+}
+
+button.mark-drop:hover {
+  background: var(--lit);
 }
 
 .mark-move:focus-visible {

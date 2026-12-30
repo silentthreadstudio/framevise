@@ -25,6 +25,7 @@ import { type Clips, type Item, ratioOf } from "../use-clips.tsx";
 import { useFull } from "./use-full.ts";
 import { usePlayingStrip } from "./use-playing.ts";
 
+const ASKS = "Drag over the part you mean";
 const NAMES = { notes: "Yours", lanes: "Sound" };
 /** An upright film keeps its height for the picture, and so does a low window. */
 const LOW = "(max-height: 799px)";
@@ -64,6 +65,8 @@ export function Player(props: {
   /** He marks a part of the sound; absent where he cannot write. */
   onStretch?: ((part: SoundLane, range: readonly [number, number]) => void) | undefined;
   onPlayStretch?: (stretch: Stretch) => void;
+  /** The sound that he writes on: its lane is lit, and says how to mark a part of it. */
+  asks?: { lane: SoundLane; says: boolean } | undefined;
   keys?: More;
   /** What plays in the place of the film. */
   stands?: Stands | undefined;
@@ -82,6 +85,12 @@ export function Player(props: {
     true,
     upright ? "all" : LOW,
   );
+  const lane = props.asks?.lane;
+  const shut = folded.lanes;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once as he takes a sound; he may fold it
+  useEffect(() => {
+    if (lane && shut) fold("lanes");
+  }, [lane]);
   const full = useFull();
   const sound = useMemo(() => soundOf(lanes), [lanes]);
   const still = item?.media?.sound === false;
@@ -118,6 +127,7 @@ export function Player(props: {
         names={NAMES}
         selected={props.selected}
         chips={props.chips}
+        lit={props.asks && { lane: props.asks.lane, says: props.asks.says ? ASKS : undefined }}
         onPick={pin}
         onPickMany={(first, all) => {
           group.go(Math.floor(first.from * rate + 1e-3));

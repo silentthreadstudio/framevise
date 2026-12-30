@@ -3,6 +3,7 @@
  * go. While he writes, a step that becomes ready is held back: nothing moves under his hands.
  */
 import {
+  type Box,
   type FindMark,
   type Idea,
   MESSAGE_NOTES_MAX,
@@ -30,6 +31,7 @@ import {
   type Draft,
   isWhole,
   type Mark,
+  markPlace,
   messageNote,
   placesOf,
   says,
@@ -57,6 +59,8 @@ export interface Pen {
   open: Mark | undefined;
   /** What a note is on when he just starts to write: the screen's own idea of what he looks at. */
   chosen: RefObject<(() => About | undefined) | undefined>;
+  /** Changes the marked part at one of the places of the open words, the first is 0. */
+  area(place: number, region: Box | undefined): void;
   /** He adds places to the words that are open: a press on the picture is one more. */
   adding: boolean;
   /** Brings a second on screen; the step that has one says how. */
@@ -264,15 +268,33 @@ export function usePen(props: {
         : d,
     );
   const write = (about: About) => {
-    const { time, region } = about;
+    const { time } = about;
     const own = draft.writing?.at;
+    // A comment on a sound has places in time alone.
+    const heard = draft.writing?.part && draft.writing.part !== "picture";
+    const region = heard ? undefined : about.region;
     if (adding && time !== undefined && own?.step === about.at.step) {
       if (own.answer !== about.at.answer) return;
       return update((d) =>
         d.writing ? { ...d, writing: addPlace(d.writing, { time, region }) } : d,
       );
     }
-    update((d) => begin(d, about, true));
+    // He marks a part of the picture he writes about: the words stay, and are about that part.
+    const { writing } = draft;
+    const here =
+      region &&
+      writing &&
+      says(writing) &&
+      own?.step === about.at.step &&
+      own.answer === about.at.answer &&
+      (writing.time ?? time) === time;
+    if (here) {
+      const { also } = writing;
+      update((d) => ({
+        ...d,
+        writing: { ...about, ...(also ? { also } : {}), key: writing.key, text: writing.text },
+      }));
+    } else update((d) => begin(d, about, true));
     show();
   };
   const edit = (mark: Mark) => {
@@ -282,6 +304,8 @@ export function usePen(props: {
   const start = () => {
     if (!at) return;
     if (draft.writing && says(draft.writing)) return show();
+    // What he said it is about stays, also before his first word.
+    if (open && draft.writing && (draft.writing.part || isWhole(draft.writing))) return;
     // Only what is asked has something chosen: to the team he writes on all of it, on the find or the
     // part of the plan he has open, or points.
     const own = chosen.current?.();
@@ -517,6 +541,8 @@ export function usePen(props: {
     numbers,
     open: open ? draft.writing : undefined,
     ...{ chosen, adding, goTo },
+    area: (place, region) =>
+      update((d) => (d.writing ? { ...d, writing: markPlace(d.writing, place, region) } : d)),
   };
   const held = holds ? { step: now.step, round: roundOf(props.detail, now) } : undefined;
   const see = () => {
