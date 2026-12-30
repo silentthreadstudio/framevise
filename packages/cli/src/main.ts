@@ -284,6 +284,12 @@ const OPTIONS: Record<string, string> = {
   "export --as":
     "which file: publish, much smaller and as good to the eye, the default; send, small, for a chat; original, as it was made",
   "export --to": "the folder to copy it into; without it, only where the file lies is said",
+  "--watermark":
+    "framevise's watermark on the copy: moving, name, mark or none; the choice stays for the next film",
+  "--corner":
+    "where it stands; auto takes the corner that is free of words the longest, then the calmest",
+  "--outro": "end the copy with framevise's outro, 2.5 seconds; stays for the next film too",
+  "--no-outro": "end the copy with the film's last picture",
   "--host": "the agent app: claude or opencode",
   "--scope": "project (this folder, the default) or user (your own config)",
   "--check": "write nothing; list what differs from a fresh install",

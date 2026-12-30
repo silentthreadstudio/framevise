@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { enginePaths, writeRegistry } from "@framevise/engine/client";
 import { PROTOCOL, type RoomFinished } from "@framevise/spec";
 import { framevise, type Run, SLUG, toy, withRig } from "../core/helpers.ts";
@@ -19,7 +20,10 @@ import { test } from "../spawning.ts";
 type Export = (args: string[]) => Promise<Run>;
 
 /** A finished film on an engine that answers `finished` with each of these in turn. */
-const withFilm = (turns: RoomFinished[], fn: (run: Export, film: string) => Promise<void>) =>
+const withFilm = (
+  turns: RoomFinished[],
+  fn: (run: Export, film: string, asked: Record<string, unknown>[]) => Promise<void>,
+) =>
   withRig(async ({ root, film: folder }) => {
     const film = realpathSync(folder);
     const home = join(root, "h");
@@ -29,7 +33,10 @@ const withFilm = (turns: RoomFinished[], fn: (run: Export, film: string) => Prom
     writeFileSync(join(film, "finished/Toy.mp4"), "the film as it is");
     writeFileSync(join(film, "finished/Toy, to publish.mp4"), "smaller");
     const pid = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
-    const engine = createServer((request, reply) => {
+    const asked: Record<string, unknown>[] = [];
+    const engine = createServer(async (request, reply) => {
+      const body = await text(request);
+      if (request.url === "/v0/finished") asked.push(JSON.parse(body));
       const finished = () => (turns.length > 1 ? turns.shift() : turns[0]);
       // At work, so that it is not replaced by an engine of the right code.
       const jobs = [{ id: "j1", kind: "clip", status: "running" }];
@@ -45,7 +52,7 @@ const withFilm = (turns: RoomFinished[], fn: (run: Export, film: string) => Prom
     });
     writeFileSync(enginePaths(home).lock, JSON.stringify({ pid: pid.pid }));
     try {
-      await fn((args) => framevise(["export", ...args], film, home), film);
+      await fn((args) => framevise(["export", ...args], film, home), film, asked);
     } finally {
       pid.kill("SIGKILL");
       engine.close();
@@ -95,3 +102,44 @@ test("what cannot be done has one plain sentence", () =>
     const shut = await run(["--to", "shut"]);
     assert.match(shut.stdout, /Nothing can be written in .*shut\. Name another folder/);
   }));
+
+test("a watermark and the outro are asked for once, and told", () => {
+  const why = "No words come to this corner, and it is the calmest.";
+  const adds = { watermark: "moving", corner: "auto", outro: true } as const;
+  const place = { corner: "bottom-right", why } as const;
+  return withFilm(
+    [
+      files({ publish: { state: "making" }, adds }),
+      files({ adds: { ...adds, place } }),
+      files({ adds: { ...adds, place, kept: true } }),
+      files({ publish: { state: "failed", why: "It was stopped." }, adds }),
+    ],
+    async (run, film, asked) => {
+      const one = await run(["--watermark", "moving", "--outro"]);
+      assert.equal(one.code, 0, one.stdout);
+      const wanted = { watermark: "moving", outro: true };
+      assert.deepEqual(asked, [
+        { film, adds: wanted, make: "publish" },
+        { film, adds },
+      ]);
+      assert.ok(one.stdout.includes(`Watermark: moving, bottom right. ${why}`), one.stdout);
+      assert.match(one.stdout, /ends with the outro of framevise/);
+      // Nothing was said this time: it tells where that comes from and how to be without it.
+      const kept = await run(["--as", "publish"]);
+      assert.deepEqual(asked.at(-1), { film, adds: {}, make: "publish" });
+      assert.match(kept.stdout, /chosen before\. Without it: --watermark none --no-outro/);
+      const failed = await run([]);
+      assert.match(
+        failed.stdout,
+        /was not made\. It was stopped\. Without watermark and outro: --w/,
+      );
+      for (const wrong of [
+        ["--watermark", "big"],
+        ["--outro", "--no-outro"],
+        ["--as", "original", "--outro"],
+      ]) {
+        assert.equal((await run(wrong)).code, 2, wrong.join(" "));
+      }
+    },
+  );
+});
