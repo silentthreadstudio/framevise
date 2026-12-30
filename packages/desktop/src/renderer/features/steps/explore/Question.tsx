@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { memberOf } from "../team/team.ts";
 import { NOBODY_WORKS } from "../who.ts";
-import { type Asked, LOOSE, waits } from "./questions.ts";
+import { type Asked, LOOSE } from "./questions.ts";
 import { Tile } from "./Tile.tsx";
 import type { Thing } from "./things.ts";
 

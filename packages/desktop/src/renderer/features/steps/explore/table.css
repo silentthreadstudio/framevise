@@ -363,3 +363,16 @@ button.side-key {
     height: 100%;
   }
 }
+
+/* What is asked of him has his colour wherever it is named. */
+.quest-said[data-his] {
+  color: var(--text-2);
+}
+
+.quest-said[data-his]::before {
+  background: var(--state-yours);
+}
+
+.side-lines b[data-his] {
+  color: var(--state-yours);
+}

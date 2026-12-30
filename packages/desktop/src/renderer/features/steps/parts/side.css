@@ -383,8 +383,12 @@ li[data-state="answered"] .mine-state {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--text);
   font-weight: var(--weight-strong);
+}
+
+.side .side-by::before,
+.side .side-by::after {
+  content: none;
 }
 
 .side-by .crew {

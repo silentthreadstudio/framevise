@@ -146,6 +146,7 @@ export function Panel(
               )}
               {round.asked.length > 0 && (
                 <div className="side-asked">
+                  <By />
                   <h4>What came of it</h4>
                   <ul>
                     {round.asked.map((one) => (
@@ -154,7 +155,6 @@ export function Panel(
                         className="theirs"
                         data-state={one.done ? "done" : "notdone"}
                       >
-                        <By />
                         <p className="theirs-state">
                           {one.done && <Icon name="done" />}
                           {one.number}, {one.done ? "done" : "not done"}

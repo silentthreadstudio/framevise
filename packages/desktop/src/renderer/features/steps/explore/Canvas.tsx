@@ -272,7 +272,7 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
         )}
       </header>
       {said && (
-        <p className="quest-said" dir="auto">
+        <p className="quest-said" data-his={region.his ? "" : undefined} dir="auto">
           {said}
         </p>
       )}

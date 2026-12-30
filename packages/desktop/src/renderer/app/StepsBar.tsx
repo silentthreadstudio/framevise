@@ -78,7 +78,7 @@ export function StepsBar(props: {
                 )}
                 {state === "theirs" && crew.length > 0 && (
                   <span className="step-crew" data-alone={faces.length > 0 ? undefined : ""}>
-                    {crew.map(({ key, who }, n) => (
+                    {crew.slice(0, faces.length > 0 ? 1 : SHOWN).map(({ key, who }, n) => (
                       <Figure key={key} who={who} works at={n} />
                     ))}
                   </span>

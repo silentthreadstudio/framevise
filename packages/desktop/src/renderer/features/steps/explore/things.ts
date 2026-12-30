@@ -5,7 +5,6 @@ import type {
   RoomFile,
   RoomFilmResponse,
   RoomFind,
-  RoomHelper,
   Sheet,
   ShownMedia,
 } from "@framevise/spec";

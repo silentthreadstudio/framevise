@@ -27,13 +27,13 @@ export function Asks(props: {
       <section>
         <h2 className="side-name">{title}</h2>
         <ul className="side-lines">
-          {some.map(({ key, title, sign, things, helpers }) => {
+          {some.map(({ key, title, sign, things, helpers, his }) => {
             const news = fresh ? things.filter(({ id }) => fresh.has(id)).length : 0;
             return (
               <li key={key}>
                 <Line name={title} icon={sign} onOpen={() => onRegion(key)}>
                   {news > 0 && <em>{news} new</em>}
-                  {helpers.length > 0 ? <b>At work</b> : null}
+                  {his ? <b data-his="">For you</b> : helpers.length > 0 ? <b>At work</b> : null}
                   <span>
                     {things.length}
                     <span className="sr-only"> finds</span>
