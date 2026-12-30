@@ -159,6 +159,22 @@ button.spots-place:disabled {
   font-weight: var(--weight-strong);
 }
 
+/* Nothing found yet: those who look for it have the place of the finds. */
+.spot:has(.spot-crew) {
+  display: flex;
+  flex-direction: column;
+}
+
+.spot-crew {
+  position: relative;
+  flex: 1;
+  min-height: 260px;
+}
+
+.spot-crew .crew-stage {
+  inset: 0;
+}
+
 /* What the team wants to know is its work: small and blue, and no question to him. */
 .topic-team {
   display: flex;

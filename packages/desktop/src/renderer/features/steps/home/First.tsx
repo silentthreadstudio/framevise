@@ -4,9 +4,9 @@
  */
 import { STEP_IDS, STEP_NAMES } from "@framevise/spec";
 import { type RefObject, useState } from "react";
-import { Team } from "./Crew.tsx";
 import { EXAMPLE, HOSTS, type Host, installLine, keepHost, readHost } from "./host.ts";
 import { Snippet } from "./Snippet.tsx";
+import { Team } from "./Team.tsx";
 
 /** "Intent, Explore, ... and Film". */
 const NAMES = STEP_IDS.map((id) => STEP_NAMES[id]);

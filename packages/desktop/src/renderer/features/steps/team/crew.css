@@ -1,0 +1,293 @@
+/* The team, drawn. How each moves is in moves.ts; here is where a part turns and what colour it has. */
+.crew {
+  display: block;
+  flex: none;
+  overflow: visible;
+  fill: var(--art-shade);
+}
+
+.crew[data-works] {
+  fill: var(--state-team);
+}
+
+.crew-eye {
+  fill: var(--focus);
+}
+
+.crew-pupil {
+  fill: var(--well);
+}
+
+.crew-wood {
+  fill: var(--paper-2);
+}
+
+.crew-shadow {
+  fill: var(--well);
+  opacity: 0.55;
+}
+
+.crew-line,
+.crew-wave {
+  fill: none;
+  stroke: var(--art-shade);
+  stroke-linecap: round;
+  stroke-width: 13;
+}
+
+.crew[data-works] :is(.crew-line, .crew-wave) {
+  stroke: var(--state-team);
+}
+
+.crew-wave {
+  opacity: 0.65;
+  stroke-width: 4;
+}
+
+.crew-wave-2 {
+  opacity: 0.3;
+}
+
+/* What only his movement brings: a sound, a stroke, the pictures between, what he looks after. */
+.crew[data-works] .crew-wave,
+:is(.crew-stroke-1, .crew-stroke-2, .crew-between, .crew-seen, .crew-find-1, .crew-find-2) {
+  opacity: 0;
+}
+
+.crew-paint {
+  fill: var(--state-team);
+  fill-opacity: 0.7;
+}
+
+.crew-between {
+  fill-opacity: 0.75;
+}
+
+.crew-lit-2 {
+  stroke: var(--state-team);
+  stroke-linejoin: round;
+  stroke-width: 2.6;
+  fill: none;
+}
+
+.crew-page,
+.crew-time {
+  fill: none;
+  stroke: var(--state-team);
+  stroke-linecap: round;
+  stroke-opacity: 0.22;
+  stroke-width: 5;
+}
+
+.crew-time {
+  stroke-width: 3;
+}
+
+.crew:not([data-large]) :is(.crew-prop, .crew-between) {
+  display: none;
+}
+
+/* Where each part turns, or gives. */
+.crew-clap {
+  transform-origin: 14px 42px;
+}
+
+.crew[data-who="director"] .crew-body {
+  transform-origin: 50px 88px;
+}
+
+.crew-near {
+  transform-origin: 43px 43px;
+}
+
+.crew[data-who="scout"] :is(.crew-body, .crew-point) {
+  transform-origin: 50px 54px;
+}
+
+.crew-lit-1 {
+  transform-origin: -12px 22px;
+}
+
+.crew-lit-2 {
+  transform-origin: 114px 18px;
+}
+
+.crew-lean {
+  transform-origin: 50px 94px;
+}
+
+:is(.crew-draw-1, .crew-draw-2) {
+  transform-origin: 20px 0;
+}
+
+.crew-squash {
+  transform-origin: 50px 91px;
+}
+
+.crew-ground {
+  transform-origin: 50px 92px;
+}
+
+.crew-cone {
+  transform-origin: 50px 64px;
+}
+
+.crew[data-who="sound"] .crew-body {
+  transform-origin: 50px 92px;
+}
+
+:is(.crew-grow-1, .crew-grow-2) {
+  transform-origin: 74px 64px;
+}
+
+.crew-shell {
+  transform-origin: 50px 52px;
+}
+
+/* Small: one line for each at work. */
+.crew-lines {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px 10px 10px;
+  border-radius: var(--radius-bar);
+  background: var(--tint-team);
+  color: var(--state-team);
+  list-style: none;
+}
+
+/* Where they are large, they are not said twice. */
+.step:has(.crew-stage) .box-crew {
+  display: none;
+}
+
+.crew-lines[data-still] {
+  background: var(--raise);
+  color: var(--text);
+}
+
+.crew-lines li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.crew-lines .crew {
+  width: 44px;
+}
+
+.crew-lines li > span {
+  min-width: 0;
+}
+
+.crew-lines :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crew-lines strong {
+  font-weight: var(--weight-strong);
+}
+
+.crew-lines em {
+  font-style: normal;
+  font-weight: var(--weight-plain);
+}
+
+.crew-lines small {
+  color: var(--text);
+  font-size: var(--type-label);
+}
+
+.crew-lines[data-many] .crew {
+  width: 34px;
+}
+
+/* Large: they have the place of what they make, until it is there. */
+.crew-stage {
+  position: absolute;
+  inset: 20px var(--side) 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-bar);
+  background: var(--tint-team);
+  container-type: size;
+  animation: page-in var(--time-page) ease-out both;
+}
+
+.crew-stage[data-still] {
+  background: var(--raise);
+}
+
+.crew-stage ul {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: clamp(16px, 5cqw, 56px);
+  width: 100%;
+  margin: 0;
+  padding: 0 24px;
+  list-style: none;
+}
+
+.crew-stage li {
+  --size: min(300px, 46cqh, 60cqw);
+  display: flex;
+  flex: 0 1 300px;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.crew-stage ul[data-n="2"] li {
+  --size: min(230px, 42cqh, 34cqw);
+}
+
+.crew-stage ul[data-n="3"] li {
+  --size: min(176px, 38cqh, 24cqw);
+}
+
+.crew-stage .crew {
+  width: var(--size);
+  margin-bottom: 26px;
+}
+
+.crew-stage b {
+  color: var(--text);
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
+  line-height: 1.25;
+}
+
+.crew-stage .crew-task {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--state-team);
+  font-size: var(--type-lead);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.crew-stage ul:is([data-n="2"], [data-n="3"]) .crew-task {
+  font-size: var(--type-body);
+}
+
+.crew-stage[data-still] .crew-task {
+  color: var(--text-2);
+}
+
+.crew-stage small {
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}

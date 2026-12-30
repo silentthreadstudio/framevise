@@ -60,10 +60,10 @@ describe("the bar's words", () => {
     const at = (stage: string, over: Partial<RoomFilmSummary> = {}) =>
       film("kite", 1, { steps: true, stage, ...over }, false);
     const html = bar([at("cut", rendering(0.4))], "kite.cut");
-    expect(html).toContain("<strong>At work: the team</strong>");
+    expect(html).toContain("<strong>The Director works on the Film</strong>");
     expect(html.match(/>Makes the film</g)).toHaveLength(1);
     expect(html).not.toContain("Rendering");
-    expect(bar([at("plan", { away: true })], "kite.plan")).toContain("Nobody is listening");
+    expect(bar([at("plan", { away: true })], "kite.plan")).toContain("Nobody works on it now");
   });
 
   test("say at the top of the films how many wait, and what is missing", () => {

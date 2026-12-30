@@ -120,7 +120,9 @@ describe("what the page says of a plan", () => {
     expect(headOf(9, 9)).toBe("Your film in nine drawings");
     const reads = { all: 9, drawn: 0, making: true, away: false, writes: true };
     expect(readOf(reads)).toContain("A drawing comes to each part");
-    expect(readOf({ ...reads, away: true })).toBe("Nobody works on it now. Go on in the chat.");
+    expect(readOf({ ...reads, away: true })).toBe(
+      "Nobody works on it now. Write “go on” in Claude Code.",
+    );
   });
 });
 

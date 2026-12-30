@@ -7,6 +7,7 @@ import { clock } from "../../../shared/words.ts";
 import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { Stage } from "../Stage.tsx";
+import { teamName } from "../team/team.ts";
 import type { Pen } from "../use-pen.ts";
 import { useSpace } from "../use-space.ts";
 import { NUMBER } from "./Card.tsx";
@@ -14,7 +15,7 @@ import { Letters, Wave } from "./Look.tsx";
 import { fewer, useWave } from "./media.ts";
 import { FindPlayer } from "./Player.tsx";
 import { Says, type SaysProps } from "./Says.tsx";
-import { fontOf, looksOf, soundOf, type Thing, type ThingFile, teamName } from "./things.ts";
+import { fontOf, looksOf, soundOf, type Thing, type ThingFile } from "./things.ts";
 
 export interface OpenedProps {
   thing: Thing;

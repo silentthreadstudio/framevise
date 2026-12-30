@@ -1,7 +1,15 @@
 /** Sends a decision: only on what is still offered, with the notes on it first. */
 import { ROOM_TEXT_MAX, type Verdict } from "@framevise/spec";
 import type { RoomClient } from "../engine/index.ts";
-import { type Draft, isWhole, type Mark, markRequest, noteRequest, spoken, stampOf } from "./draft.ts";
+import {
+  type Draft,
+  isWhole,
+  type Mark,
+  markRequest,
+  noteRequest,
+  spoken,
+  stampOf,
+} from "./draft.ts";
 
 export class Changed extends Error {
   constructor() {

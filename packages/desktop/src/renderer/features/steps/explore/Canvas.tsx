@@ -15,10 +15,10 @@ import {
 } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
+import { memberOf } from "../team/team.ts";
 import { Card } from "./Card.tsx";
 import { hold } from "./media.ts";
 import { around, type Box, type Laid, type Layout } from "./places.ts";
-import { teamName } from "./things.ts";
 import { type Eye, edgeOf, fit, held, into, useEye, WHOLE, zoomed } from "./view.ts";
 
 /** How long a thing lies in front of him before it is not new any more. */
@@ -311,7 +311,7 @@ function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
       data-low={box.h < 100 ? "" : undefined}
     >
       <p>
-        <b>{teamName(helper.agent)}</b>
+        <b>{memberOf(helper.agent).name}</b>
         {helper.task && <span dir="auto">{helper.task}</span>}
       </p>
     </div>

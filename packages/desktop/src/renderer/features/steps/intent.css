@@ -132,28 +132,6 @@
   font-weight: var(--weight-strong);
 }
 
-/* The agent is at it: the dot and the words, and nothing that turns. */
-.at-work {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  color: var(--agent);
-  font-weight: var(--weight-strong);
-}
-
-.at-work::before {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: currentColor;
-  content: "";
-}
-
-.at-work[data-away] {
-  color: var(--text-2);
-}
-
 /* The rows */
 
 .traits {

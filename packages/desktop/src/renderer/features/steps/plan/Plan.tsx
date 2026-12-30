@@ -38,8 +38,10 @@ import { type Part as Place, Strip } from "../parts/Strip.tsx";
 import { changeKey } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
+import { CrewStage } from "../team/Crew.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
-import { PLAN_WAITS, stays } from "../watch/Waits.tsx";
+import { Kept, PLAN_WAITS, stays } from "../watch/Waits.tsx";
+import { LATER } from "../who.ts";
 import { doubts, headOf, newIn, readOf, type Song, songsOf } from "./facts.ts";
 import { inPlan, momentAt, orderOf, reorder, type Tile, tilesOf } from "./order.ts";
 import { Part } from "./Part.tsx";
@@ -355,15 +357,7 @@ export function Plan(
     tile ?? (lit !== undefined ? tiles[lit] : tiles.find(({ now }) => now.moment?.big)) ?? tiles[0];
   const drawing = seen?.now.moment && url(seen.now.moment.file);
   const held = !last && !writing ? stays(detail, step) : undefined;
-  const kept =
-    held && !/\.(?:mp4|mov|webm)$/i.test(held.path)
-      ? client.mediaUrl(film, held.path, `${version}.${held.round}`)
-      : undefined;
-  const picture = drawing
-    ? { src: drawing, alt: `The drawing of ${seen?.now.title}` }
-    : kept
-      ? { src: kept, alt: "The film you chose" }
-      : undefined;
+  const picture = drawing ? { src: drawing, alt: `The drawing of ${seen?.now.title}` } : undefined;
   const namedWeak = tiles.find(({ now }) => doubts(weak, now));
   const doubt = tile && (namedWeak ?? tiles[0])?.key === tile.key ? weak : undefined;
 
@@ -475,13 +469,13 @@ export function Plan(
       <Page
         picture={picture}
         instead={
-          <p className="page-wait">
-            {moments.length === 0
-              ? "The first part comes here"
-              : seen?.of === undefined
-                ? "It is drawn after your yes"
-                : "Its drawing comes here"}
-          </p>
+          making && (moments.length === 0 || seen?.of !== undefined) ? (
+            <CrewStage detail={detail} />
+          ) : (
+            <p className="page-wait">
+              {seen?.of === undefined ? "It is drawn after your yes" : "Its drawing comes here"}
+            </p>
+          )
         }
       >
         <button
@@ -501,13 +495,10 @@ export function Plan(
         {held ? (
           <>
             {title(waits.head)}
-            <p className="part-see">
-              {away
-                ? "Nobody is listening now. Write “go on” in the chat, and it comes here."
-                : waits.line}
-            </p>
+            <p className="part-see">{away ? LATER : waits.line}</p>
             <YouWrote detail={detail} step="explore" />
             <p className="part-quiet">{waits.next}</p>
+            <Kept {...{ detail, client, version }} chosen={held} name={waits.tag} />
           </>
         ) : moments.length === 0 ? (
           <>

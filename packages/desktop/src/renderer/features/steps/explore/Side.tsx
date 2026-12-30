@@ -3,8 +3,10 @@
 import type { RoomFilmResponse } from "@framevise/spec";
 import type { ReactNode } from "react";
 import { Button, Icon, Line } from "../../../shared/ui/index.ts";
+import { atWork } from "../team/team.ts";
+import { NOBODY_WORKS } from "../who.ts";
 import type { Region } from "./regions.ts";
-import { atWork, type Thing } from "./things.ts";
+import type { Thing } from "./things.ts";
 
 /** What he picked out to see alone. */
 export type Only = "like" | "no" | undefined;
@@ -141,9 +143,7 @@ export function Side(props: {
           We look for: {table.look}
         </p>
       )}
-      {working && work?.away && (
-        <p className="side-soon">Nobody works on it now. Go on in the chat.</p>
-      )}
+      {working && work?.away && <p className="side-soon">{NOBODY_WORKS}</p>}
       {working && !found && !work?.away && (
         <p className="side-soon">The first finds take a few minutes. They stay on this table.</p>
       )}

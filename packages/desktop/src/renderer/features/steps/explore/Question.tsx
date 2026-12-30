@@ -6,9 +6,11 @@
 import type { FindMark, RoomHelper } from "@framevise/spec";
 import type { ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
+import { memberOf } from "../team/team.ts";
+import { NOBODY_WORKS } from "../who.ts";
 import { type Asked, LOOSE, waits } from "./questions.ts";
 import { Tile } from "./Tile.tsx";
-import { type Thing, teamName } from "./things.ts";
+import type { Thing } from "./things.ts";
 
 /** Who is on `question`: those whose brief says it, else those whose brief says none. */
 function AtWork({ helpers: all, question }: { helpers: readonly RoomHelper[]; question: string }) {
@@ -19,7 +21,7 @@ function AtWork({ helpers: all, question }: { helpers: readonly RoomHelper[]; qu
     <ul className="ask-work" aria-label="The team at work">
       {helpers.slice(0, 3).map((one) => (
         <li key={`${one.agent} ${one.since}`} dir="auto">
-          <b>{teamName(one.agent)}</b> {one.task}
+          <b>{memberOf(one.agent).name}</b> {one.task}
         </li>
       ))}
     </ul>
@@ -95,7 +97,7 @@ export function Question(props: {
         {looking && !answer && n === 0 && (
           <p className="topic-quiet">
             {away
-              ? "Nobody works on it now. Go on in the chat."
+              ? NOBODY_WORKS
               : "Nothing for you to do here yet. What the team finds arrives by itself."}
           </p>
         )}

@@ -7,13 +7,14 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { flushSync } from "react-dom";
 import type { Source } from "../../../shared/review/Files.tsx";
 import type { StepViewProps } from "../Around.tsx";
+import { atWork } from "../team/team.ts";
 import { Canvas } from "./Canvas.tsx";
 import { cardId } from "./Card.tsx";
 import { keep, readKept } from "./kept.ts";
 import { around, layOut, layOutSome, type Places } from "./places.ts";
 import { type Ranks, ranksOf, regionsOf } from "./regions.ts";
 import { type Only, Side } from "./Side.tsx";
-import { atWork, type Thing } from "./things.ts";
+import type { Thing } from "./things.ts";
 import { type Eye, fit, into, openEye, opening, type View, WHOLE } from "./view.ts";
 
 /** Below this the list starts closed: the table needs the room. */

@@ -98,6 +98,44 @@
   font-weight: var(--weight-strong);
 }
 
+/* What he chose before, beside the words. */
+.see-kept {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 22px 0 0;
+}
+
+.see-kept > span {
+  flex: none;
+  width: min(150px, 96px * var(--ratio));
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  border-radius: var(--radius-thumb);
+  background: var(--key);
+}
+
+.see-kept :is(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.see-kept figcaption {
+  display: grid;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.4;
+}
+
+.see-kept b {
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
 .page .page-wait {
   position: absolute;
   inset: 8px var(--side) 36px;

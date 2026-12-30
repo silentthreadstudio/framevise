@@ -197,7 +197,7 @@
   font-size: var(--type-label);
 }
 
-/* A small sign that somebody works. */
+/* A small sign that a tool is being made ready. */
 
 .at-work {
   flex: none;
@@ -362,6 +362,11 @@
   align-items: center;
   gap: 8px;
   color: var(--state-idle);
+}
+
+.film-state .crew {
+  width: 26px;
+  margin-block: -3px;
 }
 
 [data-state="waiting"] .film-state {
@@ -580,103 +585,6 @@
 
 /* The team */
 
-.crew {
-  display: block;
-  overflow: visible;
-  fill: var(--art-shade);
-}
-
-.crew[data-works] {
-  fill: var(--state-team);
-}
-
-.crew-eye {
-  fill: var(--focus);
-}
-
-.crew-pupil {
-  fill: var(--well);
-}
-
-.crew-wood {
-  fill: var(--paper-2);
-}
-
-.crew-shadow {
-  fill: var(--mark-edge);
-  opacity: 0.35;
-}
-
-.crew-line,
-.crew-wave {
-  fill: none;
-  stroke: var(--art-shade);
-  stroke-linecap: round;
-  stroke-width: 13;
-}
-
-.crew[data-works] :is(.crew-line, .crew-wave) {
-  stroke: var(--state-team);
-}
-
-.crew-wave {
-  opacity: 0.65;
-  stroke-width: 4;
-}
-
-.crew-wave + .crew-wave {
-  opacity: 0.3;
-}
-
-/* Each moves in its own way: one hops, the brush and the scout turn, the others sway. */
-.crew[data-works] :is(.crew-body, .crew-hop) {
-  transform-origin: 50px 60px;
-  animation: crew-sway 2.4s ease-in-out infinite;
-}
-
-.crew[data-who="art"][data-works] .crew-body {
-  transform-origin: 50px 10px;
-  animation-name: crew-turn;
-}
-
-.crew[data-who="animator"][data-works] .crew-body {
-  animation: none;
-}
-
-.crew[data-who="animator"][data-works] .crew-hop {
-  animation: crew-hop 0.8s cubic-bezier(0.3, 0, 0.6, 1) infinite alternate;
-}
-
-@keyframes crew-sway {
-  25% {
-    transform: translate(-4px, 2px) rotate(-3deg);
-  }
-
-  75% {
-    transform: translate(4px, -2px) rotate(3deg);
-  }
-}
-
-@keyframes crew-turn {
-  25% {
-    transform: rotate(-12deg);
-  }
-
-  75% {
-    transform: rotate(12deg);
-  }
-}
-
-@keyframes crew-hop {
-  from {
-    transform: translateY(17px) scale(1.08, 0.92);
-  }
-
-  to {
-    transform: translateY(-20px);
-  }
-}
-
 .team ul {
   display: flex;
   flex-wrap: wrap;
@@ -782,8 +690,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .at-work,
-  .crew[data-works] :is(.crew-body, .crew-hop) {
+  .at-work {
     animation: none;
   }
 }

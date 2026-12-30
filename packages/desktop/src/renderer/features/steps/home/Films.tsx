@@ -6,7 +6,9 @@ import { type RefObject, useState } from "react";
 import type { Connection } from "../../../shared/engine/index.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { Telling } from "../../../shared/ui/Telling.tsx";
-import { Figure, memberFor } from "./Crew.tsx";
+import { Figure } from "../team/Figure.tsx";
+import { memberOf } from "../team/team.ts";
+import { NOBODY_WORKS } from "../who.ts";
 import { type Face, useFaces } from "./face.ts";
 import { HOSTS, NEXT, readHost } from "./host.ts";
 import { found, type Listed, says, waitsFor } from "./listed.ts";
@@ -83,17 +85,15 @@ function Card(props: {
     <>
       <Picture key={face?.src} one={one} face={face} />
       <span className="film-words">
-        {lead && <Stands one={one} />}
+        {lead && <Stands one={one} drawn={Boolean(face?.src)} />}
         <b dir="auto">{one.title}</b>
         {lead ? (
           <span className="film-more">{waitsFor(one, face?.choices)}</span>
         ) : (
-          <Stands one={one} />
+          <Stands one={one} drawn={Boolean(face?.src)} />
         )}
         {one.why && <span className="film-more">{one.why}</span>}
-        {state === "stopped" && (
-          <span className="film-more">Nobody works on it now. Write “go on” in the chat.</span>
-        )}
+        {state === "stopped" && <span className="film-more">{NOBODY_WORKS}</span>}
         {lead && (
           <span className="home-key film-open" data-tone={state === "waiting" ? "go" : undefined}>
             Open
@@ -117,12 +117,14 @@ function Card(props: {
   );
 }
 
-/** Its state: a colour, a sign and a word. */
-function Stands({ one }: { one: Listed }) {
+const works = ({ state }: Listed) => state === "making" || state === "team";
+
+/** Its state: a colour, a sign and a word. `drawn`: who works on it is not the picture already. */
+function Stands({ one, drawn }: { one: Listed; drawn: boolean }) {
   return (
     <span className="film-state">
       {one.state === "done" && <Icon name="done" />}
-      {(one.state === "making" || one.state === "team") && <i className="at-work" />}
+      {drawn && works(one) && <Figure who={memberOf(one.film?.who?.agent).id} works />}
       {says(one)}
     </span>
   );
@@ -131,7 +133,6 @@ function Stands({ one }: { one: Listed }) {
 /** Its picture; while there is none, who works on it, or the first letter of its name. */
 function Picture({ one, face }: { one: Listed; face: Face | undefined }) {
   const [none, setNone] = useState(false);
-  const works = one.state === "making" || one.state === "team";
   return (
     <span className="film-picture">
       {face?.src && !none ? (
@@ -139,8 +140,8 @@ function Picture({ one, face }: { one: Listed; face: Face | undefined }) {
       ) : (
         // Not before it is known that there is none.
         (face || !one.film) &&
-        (works ? (
-          <Figure who={memberFor(one.film?.who?.agent, one.film?.stage ?? null)} works />
+        (works(one) ? (
+          <Figure who={memberOf(one.film?.who?.agent).id} works />
         ) : (
           <span className="film-letter" aria-hidden="true">
             {one.state === "gone" ? <Icon name="warn" /> : [...one.title][0]?.toUpperCase()}

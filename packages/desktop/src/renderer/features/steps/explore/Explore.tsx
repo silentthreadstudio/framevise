@@ -19,7 +19,10 @@ import { SkipToAnswer } from "../page/Words.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";
 import { Said } from "../Said.tsx";
+import { CrewStage } from "../team/Crew.tsx";
+import { atWork } from "../team/team.ts";
 import type { BarState, Pen } from "../use-pen.ts";
+import { LATER } from "../who.ts";
 import { Everything } from "./Everything.tsx";
 import { keep, readKept } from "./kept.ts";
 import { Opened } from "./Opened.tsx";
@@ -27,7 +30,7 @@ import { faceOf, Mosaic, Thumb } from "./Parts.tsx";
 import { Question } from "./Question.tsx";
 import { ALL, comesTo, placesOf, waits } from "./questions.ts";
 import { type Spot, Two } from "./Two.tsx";
-import { atWork, isThere, type Thing } from "./things.ts";
+import { isThere, type Thing } from "./things.ts";
 import { still } from "./view.ts";
 import { Ways } from "./Ways.tsx";
 
@@ -316,16 +319,19 @@ export function Explore(props: ExploreProps) {
     page = (
       <main className="spot">
         {above}
-        <header className="topic">
+        <header className="topic topic-first">
           <h1 ref={heading} tabIndex={-1} className="topic-title">
             The team looks for ideas
           </h1>
           <p className="topic-answer" role="status">
             {detail.work?.away
-              ? "Nobody works on it now. Go on in the chat."
+              ? LATER
               : "Nothing for you to do yet. What it finds arrives here by itself."}
           </p>
         </header>
+        <div className="spot-crew">
+          <CrewStage detail={detail} />
+        </div>
       </main>
     );
   } else {
@@ -371,7 +377,11 @@ export function Explore(props: ExploreProps) {
               label: [one.question, held, sub].filter(Boolean).join(" "),
               name: one.question,
               sub,
-              ...(his ? { tone: "yours" as const } : theirs || looks ? { tone: "agent" as const } : {}),
+              ...(his
+                ? { tone: "yours" as const }
+                : theirs || looks
+                  ? { tone: "agent" as const }
+                  : {}),
               ...(one.finds.length > 0
                 ? { node: <Thumb thing={faceOf(one.finds)} source={source} /> }
                 : { node: <span className="strip-none" /> }),

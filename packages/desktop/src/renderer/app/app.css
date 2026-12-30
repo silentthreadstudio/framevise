@@ -14,6 +14,7 @@
 @import "../features/screening/screening.css";
 @import "../features/steps/steps.css";
 @import "../features/steps/parts/parts.css";
+@import "../features/steps/team/crew.css";
 @import "../features/steps/intent.css";
 @import "../features/steps/page/words.css";
 @import "../features/steps/intent/intent.css";

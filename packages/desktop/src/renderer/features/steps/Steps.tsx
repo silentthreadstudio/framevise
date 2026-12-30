@@ -47,6 +47,7 @@ import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
 import { BeingMade, Coming, stays } from "./watch/Waits.tsx";
 import { Watch } from "./watch/Watch.tsx";
+import { NOBODY_WORKS } from "./who.ts";
 
 /** How often what the team saves is looked for. */
 const LOOK_MS = 3_000;
@@ -261,7 +262,7 @@ export function StepView(props: StepViewProps) {
         <Waiting film={title} title={`${STEP_NAMES[step]} is not here yet`} named onOpen={onOpen}>
           <p>
             {open && detail.work?.away
-              ? "Nobody works on it now. Go on in the chat."
+              ? NOBODY_WORKS
               : "It is being made, and opens here by itself once there is something to see."}
           </p>
         </Waiting>

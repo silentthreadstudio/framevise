@@ -120,7 +120,7 @@ describe("a step on screen", () => {
     const wait = page("begun.intent");
     expect(wait).toContain("A video about why good bread takes thirty hours.</h1>");
     expect(read(wait)).toContain("The Director is reading it. One to three minutes.");
-    expect(read(wait)).toContain("At work: the Director");
+    expect(read(wait)).toContain("The Director works on your idea");
     expect(read(wait)).toContain("Write a comment");
     const drawn = page("begun-drawn.intent");
     expect(drawn.match(/aria-current|media\/begun-drawn\/tried/g)?.length).toBeGreaterThan(2);
@@ -560,7 +560,7 @@ describe("what is watched", () => {
     expect(read(wait("moment"))).toContain("Now it gets its big moment.");
     // A plan he brought has no sketch: nothing is made up for it.
     const bare = wait("looks", { director: "away", away: true }, false);
-    expect(read(bare)).toContain("Nobody is listening now. Write “go on” in the chat");
+    expect(read(bare)).toContain("Nobody works on it now. Write “go on” in Claude Code.");
     expect(bare).not.toContain("<img");
   });
 
@@ -600,7 +600,7 @@ describe("what is watched", () => {
     const again = making({ director: "away", helpers: [helper] });
     expect(again).toContain("Your film is being made");
     const nobody = making({ director: "resting", away: true });
-    expect(nobody).toContain("Nobody works on your film now Go on in the chat.");
+    expect(nobody).toContain("Nobody works on your film now Write “go on” in Claude Code.");
   });
 
   test("after the last yes it takes notes and a change, and no second yes", () => {

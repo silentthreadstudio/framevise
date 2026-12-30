@@ -29,7 +29,9 @@ import { StepBar } from "../parts/StepBar.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";
 import { changeKey } from "../Rows.tsx";
 import { Say } from "../Say.tsx";
+import { CrewStage } from "../team/Crew.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
+import { LATER } from "../who.ts";
 import { Ask } from "./Ask.tsx";
 
 /** Longer than this, his idea is read and no longer a headline. */
@@ -339,7 +341,10 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
   }));
   return (
     <>
-      <Page picture={large && { src: large.src, alt: `Sketch: ${large.title}` }}>
+      <Page
+        picture={large && { src: large.src, alt: `Sketch: ${large.title}` }}
+        instead={<CrewStage detail={detail} />}
+      >
         <Head page={{ ...props, back: undefined }}>
           {idea && <p className="see-n">Your idea</p>}
           <h1
@@ -353,7 +358,7 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
           </h1>
           <p className="see-p" role="status" data-away={work?.away ? "" : undefined}>
             {work?.away
-              ? "Nobody works on it now. Go on in the chat."
+              ? LATER
               : `The Director is ${sketches.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
           </p>
         </Head>

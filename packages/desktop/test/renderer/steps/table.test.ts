@@ -6,7 +6,11 @@ import {
   layOut,
   type Places,
 } from "../../../src/renderer/features/steps/explore/places.ts";
-import { comesTo, placesOf, waits } from "../../../src/renderer/features/steps/explore/questions.ts";
+import {
+  comesTo,
+  placesOf,
+  waits,
+} from "../../../src/renderer/features/steps/explore/questions.ts";
 import { ranksOf, regionsOf } from "../../../src/renderer/features/steps/explore/regions.ts";
 import {
   countOf,
@@ -172,7 +176,12 @@ describe("one question to a page", () => {
     expect(told && waits(told)).toBe(false);
     const [theirs] = placesOf([], [{ question: "Which name?", finds: [] }]);
     expect(theirs && waits(theirs)).toBe(false);
-    const mark = { key: "m", at: { step: "explore" as const }, on: his.question, text: " Children " };
+    const mark = {
+      key: "m",
+      at: { step: "explore" as const },
+      on: his.question,
+      text: " Children ",
+    };
     expect(markRequest("rain", mark, undefined).text).toBe('To "Who is it for?": Children');
     expect(markRequest("rain", { ...mark, on: undefined }, 1).text).toBe("Children");
   });

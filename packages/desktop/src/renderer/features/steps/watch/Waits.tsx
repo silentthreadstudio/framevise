@@ -1,11 +1,12 @@
 /**
- * The wait for the next thing to judge, and for the film: what he chose or saw last stays large, the
- * words say what happens, and he can still write to the team.
+ * The wait for the next thing to judge, and for the film: while there is nothing of it to see, those
+ * who make it have its place; a film he saw before stays there. He can still write to the team.
  */
 import { type RoomWork, STEP_IDS, type StepId } from "@framevise/spec";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useLoads } from "../../../shared/review/loads.ts";
+import { Telling } from "../../../shared/ui/Telling.tsx";
 import { type StepViewProps, useHeading } from "../Around.tsx";
 import { chosenIn } from "../chosen.ts";
 import { YouWrote } from "../LookedBack.tsx";
@@ -13,8 +14,10 @@ import { Head } from "../page/Words.tsx";
 import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Said } from "../Said.tsx";
-import { held, type Item, isClip, itemsOf, ratioOf, useClips } from "../use-clips.tsx";
+import { CrewStage } from "../team/Crew.tsx";
+import { type Item, isClip, ratioOf, useClips } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
+import { GO_ON, LATER } from "../who.ts";
 import { TimeLine } from "./TimeLine.tsx";
 import { filmItem } from "./Watch.tsx";
 
@@ -59,31 +62,17 @@ export function Coming(props: Props) {
   const says = SAYS[step as Waiting];
   const chosen = stays(detail, step);
   const before = STEP_IDS[STEP_IDS.indexOf(step) - 1] as StepId;
-  const row = detail.gates.find(({ gate }) => gate.stage === before);
-  const { files = [], shown } = row?.submission ?? {};
-  const pick = row?.gate.status === "decided" ? row.gate.decision?.pick : undefined;
-  const item: Item | undefined = chosen && {
-    key: pick ?? "chosen",
-    ...(pick ? { answer: pick } : {}),
-    title: chosen.title ?? says.tag,
-    ...held({ files, media: shown?.media ?? [] }, chosen.path),
-    round: chosen.round,
-  };
   const away = detail.work?.away === true;
   return (
-    <Seen {...props} item={item} of={before} notes={[]} name={says.tag}>
+    <Seen {...props} item={undefined} of={before} notes={[]} name={says.tag}>
       {(heading) => (
         <>
           <h1 ref={heading} tabIndex={-1} className="see-title">
             {says.head}
           </h1>
-          <p className="see-p">
-            {away
-              ? "Nobody is listening now. Write “go on” in the chat, and it comes here, in this place."
-              : says.line}
-          </p>
+          <p className="see-p">{away ? LATER : says.line}</p>
           <p className="see-quiet">{says.next}</p>
-          {chosen && <p className="see-quiet">{says.tag}, beside it.</p>}
+          {chosen && <Kept {...props} chosen={chosen} name={says.tag} />}
           <YouWrote detail={detail} step={before} />
         </>
       )}
@@ -102,19 +91,14 @@ export function BeingMade(props: Props) {
   const last = before?.shown;
   const seen = last
     ? filmItem(last.sheet.file, { files: before?.files ?? [], media: last.media }, last.round)
-    : momentOf(gates);
+    : undefined;
+  const chosen = last ? undefined : stays(detail, step);
   const notes = detail.notes.filter(
     ({ where, to }) => to !== "team" && where.at?.step === step && where.at.round === last?.round,
   );
   const idle = work?.away === true;
   return (
-    <Seen
-      {...props}
-      item={seen}
-      of={last ? step : "moment"}
-      notes={last ? notes : []}
-      name={last ? "the film" : "the big moment"}
-    >
+    <Seen {...props} item={seen} of={step} notes={last ? notes : []} name="the film">
       {(heading) => (
         <>
           <h1 ref={heading} tabIndex={-1} className="see-title">
@@ -122,18 +106,47 @@ export function BeingMade(props: Props) {
           </h1>
           <Progress of={work?.making} idle={idle} />
           <p className="see-quiet">
-            {seen &&
-              (last
-                ? `Beside it: ${seen.title.toLowerCase()}. `
-                : "Beside it: the big moment you chose. ")}
+            {seen && `Beside it: ${seen.title.toLowerCase()}. `}
             <button type="button" className="bare part-more part-told" onClick={() => onOpen(null)}>
               Go to another film
             </button>
           </p>
+          {chosen && <Kept {...props} chosen={chosen} name="The big moment you chose" />}
           {decision && last && <Said decision={decision} picked={undefined} />}
         </>
       )}
     </Seen>
+  );
+}
+
+/** What he chose before this, small beside the words: the place of the page is for what comes. */
+export function Kept(props: {
+  chosen: NonNullable<ReturnType<typeof stays>>;
+  name: string;
+  detail: StepViewProps["detail"];
+  client: StepViewProps["client"];
+  version: string;
+}) {
+  const { chosen, name, detail, client, version } = props;
+  const { path, media, title } = chosen;
+  const [none, setNone] = useState(false);
+  if (none) return null;
+  const src = client.mediaUrl(detail.film, path, `${version}.${chosen.round}`);
+  const ratio = (media.w ?? 16) / (media.h ?? 9);
+  return (
+    <figure className="see-kept" style={{ "--ratio": ratio } as CSSProperties}>
+      <span>
+        <Telling
+          src={src}
+          clip={media.seconds === undefined ? undefined : { seconds: media.seconds }}
+          onNothing={() => setNone(true)}
+        />
+      </span>
+      <figcaption>
+        <span>{name}</span>
+        {title && <b dir="auto">{title}</b>}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -168,7 +181,7 @@ function Seen(
               </div>
             </div>
           ) : (
-            <p className="page-wait">It comes here</p>
+            <CrewStage detail={detail} />
           )
         }
       >
@@ -203,18 +216,6 @@ function Seen(
   );
 }
 
-/** The version of the big moment he said yes to. */
-function momentOf(gates: StepViewProps["detail"]["gates"]) {
-  // One yes may have settled both, so the moment may be what the look showed.
-  const moment = gates.find(({ gate }) => gate.stage === "moment");
-  const { shown, files = [] } = moment?.submission ?? {};
-  const decision = moment?.gate.status === "decided" ? moment.gate.decision : undefined;
-  const { answers = [] } = shown?.sheet ?? {};
-  const picked = answers.find(({ id }) => id === decision?.pick);
-  if (!shown || !picked) return undefined;
-  return itemsOf([picked], { files, media: shown.media }, shown.round)[0];
-}
-
 /** How long it takes from now on, in the words of a person who waits. */
 export function leftIn(seconds: number): string {
   const minutes = Math.round(seconds / 60);
@@ -228,7 +229,7 @@ export function Progress({ of, idle }: { of: RoomWork["making"]; idle: boolean }
     return (
       <p className="see-p" role="status">
         {idle
-          ? "Go on in the chat. The next round opens here."
+          ? `${GO_ON}. The next round opens here.`
           : "The team joins the pieces. The film opens here by itself."}
       </p>
     );

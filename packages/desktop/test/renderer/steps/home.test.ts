@@ -2,10 +2,10 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, Tool } from "@framevise/spec";
 import { questionFor } from "../../../src/renderer/features/steps/explore/regions.ts";
-import { memberFor } from "../../../src/renderer/features/steps/home/Crew.tsx";
 import { faceOf } from "../../../src/renderer/features/steps/home/face.ts";
 import { installLine } from "../../../src/renderer/features/steps/home/host.ts";
 import { found, listed, says, waitsFor } from "../../../src/renderer/features/steps/home/listed.ts";
+import { memberOf } from "../../../src/renderer/features/steps/team/team.ts";
 import {
   missingNeeded,
   partName,
@@ -92,12 +92,12 @@ describe("all films", () => {
     expect(installLine("opencode")).toBe("framevise install --host opencode");
   });
 
-  test("who works is drawn as who it is, else as who the step is for", () => {
-    expect(memberFor("fv-sound-maker", "cut")).toBe("sound");
-    expect(memberFor("fv-art-director", "looks")).toBe("art");
-    expect(memberFor("fv-director", "looks")).toBe("director");
-    expect(memberFor(undefined, "explore")).toBe("scout");
-    expect(memberFor("somebody", "concept")).toBe("director");
+  test("who works is drawn as who it is, and nobody is made up", () => {
+    expect(memberOf("fv-sound-maker").id).toBe("sound");
+    expect(memberOf("fv-art-director").id).toBe("art");
+    expect(memberOf("fv-director").id).toBe("director");
+    expect(memberOf(undefined).id).toBe("director");
+    expect(memberOf("somebody").id).toBe("director");
   });
 
   test("a film's face is the newest thing shown that is there", () => {

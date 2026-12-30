@@ -3,16 +3,13 @@
  * works it says who does what; after an answer of the Director, what came of his comments.
  */
 import type { RoomFilmResponse, StepId } from "@framevise/spec";
-import { type RefObject, useEffect, useState } from "react";
+import type { RefObject } from "react";
 import { Icon } from "../../../shared/ui/index.ts";
 import { type State, teamHas } from "../comments.ts";
+import { CrewLines } from "../team/Crew.tsx";
 import type { BarState } from "../use-pen.ts";
-import { whoLines } from "../who.ts";
 import { Keys } from "./Keys.tsx";
 import type { Main } from "./StepBar.tsx";
-
-/** How often the minutes are counted again. */
-const COUNT_MS = 20_000;
 
 export function Box(props: {
   bar: BarState | undefined;
@@ -43,7 +40,11 @@ export function Box(props: {
           {trouble}
         </p>
       )}
-      {teamHas(detail, step) && !back && <AtWork detail={detail} />}
+      {teamHas(detail, step) && !back && (
+        <div className="box-crew">
+          <CrewLines detail={detail} />
+        </div>
+      )}
       {news ? (
         <p className="box-line" data-state="done">
           <Icon name="done" />
@@ -97,34 +98,5 @@ export function Box(props: {
       {back && <p className="box-quiet">Nothing changes here.</p>}
       <Keys keys={keys} />
     </section>
-  );
-}
-
-/** Who does what, in one line, with a small movement that stays still where he asks for that. */
-function AtWork({ detail }: { detail: RoomFilmResponse }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), COUNT_MS);
-    return () => clearInterval(timer);
-  }, []);
-  const { stage, work, who, jobs } = detail;
-  const { state, bold, line } = whoLines(
-    { stage, gate: null, away: work?.away, job: jobs[0] ?? null, ...(who ? { who } : {}) },
-    detail,
-    now,
-  );
-  const at = state === "working";
-  return (
-    <p className="box-work" data-still={at ? undefined : ""}>
-      <span className="work-bars" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </span>
-      <span>
-        <strong dir="auto">{bold}</strong>
-        <small dir="auto">{line}</small>
-      </span>
-    </p>
   );
 }

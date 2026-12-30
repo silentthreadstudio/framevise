@@ -189,25 +189,3 @@ export const isThere = ({ gone, mark, failed }: Thing) => !gone && mark !== "lea
 /** What a group counts: what he said no to is counted by itself. */
 export const inGroup = (things: readonly Thing[], group: Group) =>
   things.filter((one) => one.kind === group && isThere(one) && one.mark !== "no");
-
-const NAMES: Record<string, string> = {
-  "fv-scout": "The scout",
-  "fv-researcher": "The researcher",
-  "fv-animator": "The animator",
-  "fv-art-director": "The art director",
-  "fv-sound-maker": "The sound designer",
-  "fv-viewer": "The viewer",
-  "fv-director": "The Director",
-};
-/** Who of the team that is; an agent of another name is told as it is called. */
-export function teamName(agent: string): string {
-  const known = NAMES[agent] ?? NAMES[`fv-${agent}`];
-  if (known) return known;
-  const words = agent.replace(/^fv-/, "").replace(/[-_]+/g, " ").trim();
-  return words ? `The ${words}` : "A helper";
-}
-
-/** Those who are at work now: nobody else has a place on the table. */
-export const atWork = (helpers: readonly RoomHelper[] = []) =>
-  // Listed with the last one called first; on the table each keeps the place it came to.
-  helpers.filter(({ state }) => state === "working").toReversed();

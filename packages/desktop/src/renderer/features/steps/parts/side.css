@@ -131,65 +131,6 @@ button.box-see {
   background: currentColor;
 }
 
-.box-work {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: var(--radius-bar);
-  background: var(--tint-team);
-  color: var(--state-team);
-}
-
-.box-work span:last-child {
-  display: grid;
-  min-width: 0;
-}
-
-.box-work small {
-  color: var(--text);
-  font-size: var(--type-label);
-}
-
-.work-bars {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 3px;
-  height: 18px;
-}
-
-.work-bars i {
-  width: 4px;
-  height: 100%;
-  border-radius: var(--radius-mark);
-  background: currentColor;
-  animation: at-work 1.2s ease-in-out infinite;
-}
-
-.work-bars i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.work-bars i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
-.box-work[data-still] i {
-  height: 6px;
-  animation: none;
-}
-
-@keyframes at-work {
-  0%,
-  100% {
-    transform: scaleY(0.35);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
 .box-quiet {
   padding: 0 10px;
   color: var(--text-2);
@@ -436,6 +377,18 @@ li[data-state="answered"] .mine-state {
   justify-items: start;
   gap: 4px;
   min-width: 0;
+}
+
+.side .side-by {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.side-by .crew {
+  width: 26px;
 }
 
 .theirs-state {
@@ -890,12 +843,5 @@ html[data-side]
 
   html[data-side] .screens {
     margin-right: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .work-bars i {
-    height: 10px;
-    animation: none;
   }
 }
