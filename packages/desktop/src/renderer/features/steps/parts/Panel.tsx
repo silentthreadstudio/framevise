@@ -41,7 +41,7 @@ export function Panel(
     quiet: boolean;
     trouble: string | undefined;
     suggestions: { items: readonly Suggestion[]; at: number } | undefined;
-    close(): void;
+    close(byHand?: boolean): void;
     onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void;
   },
 ) {
@@ -137,7 +137,11 @@ export function Panel(
         <h2 ref={head} tabIndex={-1}>
           {back ? `You and the team, ${STEP_NAMES[step]}` : "You and the team"}
         </h2>
-        <button type="button" className="bare side-close" onClick={props.close}>
+        <button
+          type="button"
+          className="bare side-close"
+          onClick={(event) => props.close(event.detail > 0)}
+        >
           Close
           <Icon name="no" />
         </button>

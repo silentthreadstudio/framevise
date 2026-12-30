@@ -178,11 +178,11 @@ function Both(
   useEffect(() => setPick(0), [text]);
   const understood = doing && asNote !== text ? doing : undefined;
 
-  const close = () => {
+  const close = (byHand?: boolean) => {
     if (bar) bar.close();
     else props.readBack(false);
-    // The keyboard goes back to what opened it.
-    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+    // By the keyboard he is back at what opened it. By hand he goes on with the film, and Space plays.
+    if (!byHand) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
   };
   const look = () => {
     if (bar) bar.look();
