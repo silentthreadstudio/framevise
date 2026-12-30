@@ -5,5 +5,5 @@
     "outDir": "../dist/scripts",
     "tsBuildInfoFile": "../dist/scripts/tsconfig.tsbuildinfo"
   },
-  "include": ["*.ts", "pack/build.ts", "test/**/*.ts"]
+  "include": ["*.ts", "pack/build.ts", "pack/words.ts", "test/**/*.ts"]
 }

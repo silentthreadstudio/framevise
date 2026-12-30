@@ -2,6 +2,7 @@
  * `bun run pack [folder]` makes the folder that is shipped, `out/framevise` unless another is named:
  *
  *   bin/framevise    the command and the engine as one program, for this kind of computer
+ *   bin/framevise-words   finds the words in a film, on a Mac
  *   steps/           the agents and skills that `framevise install` writes
  *   workers/audio/   the audio tools
  *   LICENSE, NOTICES
@@ -20,6 +21,7 @@ import {
   statSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { buildWords } from "./words.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 
@@ -67,6 +69,7 @@ function pack(to: string): string {
   // into the program.
   const build = ["build", "--compile", ...COMPILE_FLAGS, "scripts/pack/main.ts"];
   execFileSync(process.execPath, [...build, "--outfile", program], { cwd: ROOT, stdio: "pipe" });
+  buildWords(to);
   const telling = filesIn(to).filter((path) => readFileSync(join(to, path)).includes(ROOT));
   if (telling.length > 0) {
     throw new Error(`these files name this computer's folders: ${telling.join(", ")}`);
