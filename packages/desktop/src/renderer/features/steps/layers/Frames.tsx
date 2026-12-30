@@ -160,7 +160,7 @@ export function Frames(props: FramesProps) {
     at.current = { focus: now, at: now, fine: false };
     own.current = group.current().wanted;
     give();
-    if (!document.activeElement?.closest("textarea, .side")) {
+    if (!document.activeElement?.closest("textarea")) {
       host.current?.focus({ preventScroll: true });
     }
     return () => {
@@ -207,7 +207,7 @@ export function Frames(props: FramesProps) {
       const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : undefined;
       if (!by || event.metaKey || event.ctrlKey || event.altKey) return;
       const on = event.target as HTMLElement;
-      if (on.closest("textarea, select, .side, [role=menu], .frame-area")) return;
+      if (on.closest("textarea, select, [role=menu], .frame-area")) return;
       event.preventDefault();
       event.stopPropagation();
       const next = nextStop(stops, toClip(group.current().wanted), by);
