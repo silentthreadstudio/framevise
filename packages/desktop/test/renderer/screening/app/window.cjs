@@ -17,7 +17,7 @@ module.exports = async ({ app, win }) => {
   await step("make");
   await step("gates");
   await until(
-    `${bar}.dataset.engine === 'online' && document.querySelector('.home[data-home=films] .strip-part')`,
+    `${bar}.dataset.engine === 'online' && document.querySelector('.home button.film')`,
     "films",
   );
 

@@ -10,6 +10,9 @@ module.exports = async ({ app, win }) => {
   await h.expect(`${screen}.textContent.includes('framevise status')`, "gave the command");
   await h.shot("built-not-running");
   await h.step("start");
-  await h.until(`!${screen} && document.body.innerText.includes('No films yet')`, "found it");
+  await h.until(
+    `!${screen} && document.body.innerText.includes('What do you want to make')`,
+    "found it",
+  );
   await h.shot("no-film");
 };

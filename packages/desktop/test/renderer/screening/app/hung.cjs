@@ -14,7 +14,7 @@ module.exports = async ({ app, win }) => {
   s.shortenMain();
   await step("make");
   await step("gates");
-  await until("document.querySelector('.home[data-home=films] .strip-part')", "films");
+  await until("document.querySelector('.home button.film')", "films");
   process.kill(s.running(), "SIGTERM");
   await until(s.stopped, "stopped");
 

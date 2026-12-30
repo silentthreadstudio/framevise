@@ -45,6 +45,7 @@ mock.module("electron", () => ({
     requestSingleInstanceLock: () => true,
     whenReady: () => Promise.resolve().then(() => note("ready")),
     getAppPath: () => "/app",
+    getPath: () => home,
     // A folder that was asked for, so main moves nothing.
     commandLine: { hasSwitch: () => true },
     setAsDefaultProtocolClient: () => true,
@@ -127,8 +128,8 @@ describe("main", () => {
       height: 880,
       minWidth: 420,
       titleBarStyle: "hidden",
-      titleBarOverlay: { height: 48 },
-      trafficLightPosition: { x: 14, y: 17 },
+      titleBarOverlay: { height: 64 },
+      trafficLightPosition: { x: 14, y: 25 },
       backgroundColor: "#0c0b0b",
     });
 
@@ -146,6 +147,6 @@ describe("main", () => {
     expect(zoomed).toBe(1.1);
     item("View", "Actual Size")?.click?.();
     expect(zoomed).toBe(1);
-    expect(calls).toContainEqual(["buttons", { x: 14, y: 19 }]);
+    expect(calls).toContainEqual(["buttons", { x: 14, y: 28 }]);
   });
 });

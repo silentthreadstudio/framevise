@@ -15,7 +15,7 @@ module.exports = async ({ app, win }) => {
   s.shortenMain();
   await step("make");
   await step("gates");
-  await until("document.querySelector('.home[data-home=films] .strip-part')", "films");
+  await until("document.querySelector('.home button.film')", "films");
   process.kill(s.running(), "SIGTERM");
   await until(s.stopped, "stopped");
   await pause(500);
@@ -60,7 +60,7 @@ wait $P
     delete process.env.FRAMEVISE_ENGINE;
   }
   await until(
-    `!${s.stopped} && document.querySelector('.home[data-home=films] .strip-part')`,
+    `!${s.stopped} && document.querySelector('.home button.film')`,
     "the films, once it answers",
   );
 
@@ -91,7 +91,7 @@ wait $P
     process.kill(pid, "SIGCONT");
   }
   await until(
-    `!${s.stopped} && ${bar}.dataset.engine === 'online' && document.querySelector('.home[data-home=films] .strip-part')`,
+    `!${s.stopped} && ${bar}.dataset.engine === 'online' && document.querySelector('.home button.film')`,
     "came back with a late answer",
   );
 };
