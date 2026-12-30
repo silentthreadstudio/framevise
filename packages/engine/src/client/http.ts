@@ -15,6 +15,11 @@ export class EngineUnavailableError extends Error {
   override name = "EngineUnavailableError";
 }
 
+/** One took the request and gave no answer in the time it had: it is there, and may be busy. */
+export class EngineSilentError extends Error {
+  override name = "EngineSilentError";
+}
+
 /** The longest socket path the system connects to, in bytes, its closing NUL left out. */
 export const SOCKET_PATH_MAX = process.platform === "linux" ? 107 : 103;
 
@@ -45,9 +50,17 @@ interface RequestEvents {
   once(event: "error", listener: (error: Error & { code?: string }) => void): void;
 }
 
-export function send(socket: string, method: string, path: string, body?: unknown): Promise<Reply> {
+/** `limitMs`: how long the engine has to answer; without it, as long as it takes. */
+export function send(
+  socket: string,
+  method: string,
+  path: string,
+  body?: unknown,
+  limitMs?: number,
+): Promise<Reply> {
   const payload = body === undefined ? undefined : JSON.stringify(body);
-  return new Promise((resolve, reject) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reply = new Promise<Reply>((resolve, reject) => {
     // Not an absent engine: starting one would not help.
     const fault = socketPathFault(socket);
     if (fault) return reject(new SocketPathError(fault));
@@ -83,6 +96,13 @@ export function send(socket: string, method: string, path: string, body?: unknow
           : e,
       );
     });
+    if (limitMs !== undefined) {
+      timer = setTimeout(() => {
+        reject(new EngineSilentError(`the engine on ${socket} does not answer`));
+        req.destroy();
+      }, limitMs);
+    }
     req.end(payload);
   });
+  return reply.finally(() => clearTimeout(timer));
 }

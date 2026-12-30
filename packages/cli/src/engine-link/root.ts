@@ -21,7 +21,8 @@ export function isHidden(dir: string): boolean {
   return hiddenIn(relative(installedAt(at) ?? sep, at)) !== -1;
 }
 
-function installedAt(at: string): string | undefined {
+/** The nearest folder at or above `at` that framevise is installed in; the user's home is none. */
+export function installedAt(at: string): string | undefined {
   for (let dir = at; ; dir = dirname(dir)) {
     if (dir !== homedir() && existsSync(join(dir, ".fv", "install.json"))) return dir;
     if (dirname(dir) === dir) return undefined;

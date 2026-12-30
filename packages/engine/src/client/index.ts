@@ -7,7 +7,8 @@
  * as an `EngineError` carrying the engine's `ApiError` body as is.
  */
 
-import { readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import {
   ApiError,
   type AssembleRequest,
@@ -86,7 +87,7 @@ import {
   startEngine,
 } from "./autostart.ts";
 import { codeOf } from "./code.ts";
-import { EngineUnavailableError, send } from "./http.ts";
+import { EngineSilentError, EngineUnavailableError, send } from "./http.ts";
 import { type EnginePaths, enginePaths } from "./paths.ts";
 import { registeredDirs } from "./registry.ts";
 import { BUILT } from "./shipped.ts";
@@ -119,6 +120,7 @@ export {
 export {
   type Registry,
   type RegistryEntry,
+  registeredDirs,
   registeredWithId,
   registerFilm,
   unregisterFilm,
@@ -385,6 +387,81 @@ async function end(pid: number, deadline: number): Promise<void> {
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
+}
+
+/** How long an engine that is to be stopped has to say its number. */
+const ANSWER_MS = 10_000;
+
+/** The number of the engine that answers in this home, whatever its version; undefined when none does. */
+async function answers(paths: EnginePaths): Promise<number | undefined> {
+  try {
+    const { body } = await send(paths.socket, "GET", "/v0/info", undefined, ANSWER_MS);
+    const { pid } = (body ?? {}) as { pid?: unknown };
+    return typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch (e) {
+    if (e instanceof EngineUnavailableError) return undefined;
+    // On a path that is too long no engine can run.
+    if (e instanceof Error && e.name === "SocketPathError") return undefined;
+    throw e instanceof EngineSilentError ? unheard(paths) : e;
+  }
+}
+
+/** The engine that `engine.lock` names, when it still runs: its number may be another program's by now. */
+function locked(paths: EnginePaths): number | undefined {
+  try {
+    const { pid } = JSON.parse(readFileSync(paths.lock, "utf8")) as { pid?: unknown };
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return undefined;
+    const args = ["-ww", "-o", "command=", "-p", String(pid)];
+    const command = execFileSync("/bin/ps", args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return /(engine\/src\/main\.ts|framevise|framevise-engine) serve\s*$/.test(command)
+      ? pid
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function unheard(paths: EnginePaths): EngineUnavailableError {
+  const pid = locked(paths);
+  const how = pid === undefined ? "Restart the Mac" : `Stop it with kill ${pid}`;
+  return new EngineUnavailableError(
+    `framevise's engine runs and does not answer. ${how}, then run this again.`,
+  );
+}
+
+/** What the engine of `home` is making now, film by film; nothing where none answers. */
+export async function engineMakes(home: string): Promise<string[]> {
+  const paths = enginePaths(home);
+  return (await answers(paths)) === undefined ? [] : makes(paths);
+}
+
+/**
+ * Asks the engine of `home` to stop, as a person's Mac does when it is switched off, and waits until
+ * it has. No client starts another one there until what this returns is called. Throws, with nothing
+ * changed, where one is just starting, does not answer or does not stop: only a process that
+ * answered as this home's engine is ever signalled.
+ */
+export async function stopEngine(home: string): Promise<() => void> {
+  const paths = enginePaths(home);
+  if (!existsSync(home)) return () => {};
+  const pid = await answers(paths);
+  if (!claimStart(paths, pid)) {
+    throw new EngineUnavailableError(
+      "framevise is starting just now. Wait until it has, then run this again.",
+    );
+  }
+  const release = () => rmSync(paths.starting, { force: true });
+  try {
+    if (pid !== undefined) await end(pid, Date.now() + STOP_MS);
+    else if (locked(paths) !== undefined) throw unheard(paths);
+  } catch (e) {
+    release();
+    throw e;
+  }
+  return release;
 }
 
 /** The client, when an engine answers after the one this client started exited. */

@@ -3,20 +3,45 @@
  * files and config elements `.fv/install.json` records, for one host or every one. A file edited by
  * hand is removed only after asking; with `--json` or no terminal it is kept and listed. The `fv`
  * link stays: every project on the machine shares it.
+ *
+ * `--everything` takes all of framevise off this computer (`everything.ts`): it says what goes, asks
+ * once and leaves the films; `--yes` is the answer for a script.
  */
+import { homedir } from "node:os";
+import { engineHome } from "@framevise/engine/client";
+import { escaped } from "../../control/index.ts";
 import type { Command } from "../../main.ts";
 import { UsageError } from "../../output/index.ts";
 import { context, parseHost, parseScope, refusing } from "../install/index.ts";
 import { uninstall } from "../install/run.ts";
+import { appPlaces, everything } from "./everything.ts";
 
-const USAGE = "[--host claude|opencode] [--scope project|user] [--film <dir>] [--json]";
+const USAGE =
+  "[--host claude|opencode] [--scope project|user] [--film <dir>] [--everything [--yes]] [--json]";
 
 const uninstallCommand: Command = {
   usage: USAGE,
-  options: { host: { type: "string" }, scope: { type: "string" } },
+  options: {
+    host: { type: "string" },
+    scope: { type: "string" },
+    everything: { type: "boolean" },
+    yes: { type: "boolean" },
+  },
   run: ({ positionals, values }) =>
     refusing(async () => {
       if (positionals.length > 0) throw new UsageError(`framevise uninstall ${USAGE}`);
+      if (values.everything === true) {
+        const one = ["host", "scope", "film"].find((name) => values[name] !== undefined);
+        if (one) throw new UsageError(`--everything takes no --${one}: it is for all of framevise`);
+        const place = {
+          ctx: context(values),
+          home: engineHome(),
+          apps: appPlaces(homedir()),
+          print: (line: string) => void process.stdout.write(`${escaped(line)}\n`),
+        };
+        return everything(place, { yes: values.yes === true });
+      }
+      if (values.yes === true) throw new UsageError("--yes goes with --everything");
       const host = parseHost(values.host);
       const scope = parseScope(values.scope);
       return { body: await uninstall(context(values), scope, host) };
