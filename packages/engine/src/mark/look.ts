@@ -13,6 +13,8 @@ import { type Calm, CORNERS, type Look, RATE, roomIn } from "./places.ts";
 
 /** The short side of the pictures that are looked at: small letters can still be read. */
 const SIDE = 712;
+/** The sides of the ones that only tell light from dark. */
+const FEW = 24;
 /** How much of the looking is over once the pictures are there. */
 const PICTURES_SHARE = 0.25;
 
@@ -33,20 +35,23 @@ export async function lookThrough(
   const k = Math.min(1, SIDE / Math.min(film.w, film.h));
   const small = { w: 2 * Math.round((film.w * k) / 2), h: 2 * Math.round((film.h * k) / 2) };
   const grey = join(scratch, "corners.grey");
+  const tiny = join(scratch, "tiny.grey");
   // The whole pictures for the words; for the rest the four corners, one under the other.
   const rooms = CORNERS.map((corner) => cornerRoom(corner, small));
   const [{ w, h }] = rooms as [Room];
   const crops = rooms.map(({ x, y }, i) => `[p${i}]crop=${w}:${h}:${x}:${y}[c${i}]`);
   const graph = [
-    `[0:v:0]fps=${RATE},scale=${small.w}:${small.h}:out_range=pc,split[all][some]`,
+    `[0:v:0]fps=${RATE},scale=${small.w}:${small.h}:out_range=pc,split=3[all][some][few]`,
     `[some]format=gray,split=4${rooms.map((_, i) => `[p${i}]`).join("")}`,
     ...crops,
     `${rooms.map((_, i) => `[c${i}]`).join("")}vstack=4[corners]`,
+    `[few]scale=${FEW}:${FEW}:flags=area,format=gray[tiny]`,
   ];
   await run(exec, [
     ...["ffmpeg", "-v", "error", "-y", "-i", film.file, "-filter_complex", graph.join(";")],
     ...["-map", "[all]", "-q:v", "3", join(pictures, "%06d.jpg")],
     ...["-map", "[corners]", "-f", "rawvideo", "-pix_fmt", "gray", grey],
+    ...["-map", "[tiny]", "-f", "rawvideo", "-pix_fmt", "gray", tiny],
   ]);
   progress(PICTURES_SHARE);
   const bytes = readFileSync(grey);
@@ -81,7 +86,17 @@ export async function lookThrough(
       ),
     ]),
   ) as Look["corners"];
-  return { read, things, corners };
+  return { read, things, corners, spread: spreadOf(readFileSync(tiny)) };
+}
+
+/** How far the light of each small picture is spread round its middle. */
+function spreadOf(bytes: Uint8Array): number[] {
+  const each = FEW * FEW;
+  return Array.from({ length: bytes.length / each }, (_, i) => {
+    const one = bytes.subarray(i * each, (i + 1) * each);
+    const middle = one.reduce((sum, here) => sum + here, 0) / each;
+    return Math.round(Math.sqrt(one.reduce((sum, here) => sum + (here - middle) ** 2, 0) / each));
+  });
 }
 
 interface Room {

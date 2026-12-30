@@ -543,6 +543,8 @@ export const MarkLook = z.strictObject({
   why: TextLine,
   /** A still of the film with it. */
   path: FilePath.optional(),
+  /** The same still without it. */
+  bare: FilePath.optional(),
   /**
    * With `path`: the room it takes, as shares of the picture, whether it is dark there, and from
    * which second on it is away, the mark alone, or open over the name.

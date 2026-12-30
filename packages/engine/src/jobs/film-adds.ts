@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { type ExportAdds, type MarkLook, WatermarkDesign } from "@framevise/spec";
+import { type ExportAdds, FilmCorner, type MarkLook, WatermarkDesign } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import { evened, type FilmFacts, filmFacts, savePicture, tagged } from "../mark/film.ts";
 import {
@@ -35,9 +35,9 @@ import {
   type Place,
   placeOf,
   planOf,
-  RATE,
   roomIn,
   type Size,
+  secondOf,
   whyThere,
 } from "../mark/places.ts";
 import { outroGain } from "../mark/sound.ts";
@@ -107,7 +107,10 @@ export function looksOf(
   corner: ExportAdds["corner"],
 ): { marks: MarkLook[]; outro: string } | undefined {
   const marks = read<MarkLook[]>(dir, shownFile(at, corner));
-  const files = [outroFile(at), ...(marks ?? []).flatMap(({ path }) => path ?? [])];
+  const files = [
+    outroFile(at),
+    ...(marks ?? []).flatMap(({ path, bare }) => [path, bare].filter((one) => one !== undefined)),
+  ];
   if (!marks || !files.every((path) => existsSync(join(dir, path)))) return undefined;
   return { marks, outro: outroFile(at) };
 }
@@ -286,7 +289,11 @@ export function looksRunner(): Runner {
   };
 }
 
-/** A still of the film with each design, all of one second where they are all to be seen in one. */
+/**
+ * A still of the film with each design and one without: all of one second where they are all to be
+ * seen in one, and of the same for every corner where there is such a one, so that a choice changes
+ * the watermark alone.
+ */
 async function stillsOf(
   { dir, at }: AddedTo,
   film: FilmFacts,
@@ -300,56 +307,54 @@ async function stillsOf(
     return { design, place, why: whyThere(corner, place, look, film) };
   });
   const seen = all.flatMap(({ design, place }) => (place ? [{ design, place }] : []));
-  const shared = middleOf(
-    seen.map(({ place }) => place),
-    film.seconds,
+  const everywhere = FilmCorner.options.flatMap((one) =>
+    WatermarkDesign.options.flatMap((design) => placeOf(one, design, look, film) ?? []),
   );
-  const marks = new Map<WatermarkDesign, string>();
-  for (const second of new Set(
-    seen.map(({ place }) => shared ?? middleOf([place], film.seconds)),
-  )) {
-    const here = seen.filter(({ place }) => (shared ?? middleOf([place], film.seconds)) === second);
+  const { seconds } = film;
+  // Better one with something to see than the same one for every corner.
+  const toSee = (...each: Place[][]) =>
+    each.map((places) => secondOf(places, seconds, look.spread)).find((at) => at !== undefined) ??
+    each.map((places) => secondOf(places, seconds)).find((at) => at !== undefined);
+  const here = seen.map(({ place }) => place);
+  const shared = toSee(everywhere, here);
+  const marks = new Map<WatermarkDesign, { path: string; bare: string }>();
+  for (const second of new Set(seen.map(({ place }) => shared ?? toSee([place])))) {
+    const now = seen.filter(({ place }) => (shared ?? toSee([place])) === second);
     const on = join(drawing.scratch, "still.bmp");
     const frame = Math.min(film.frames - 1, Math.floor((second ?? 0) * film.fps));
     await savePicture(film, frame, size, on, drawing.exec);
+    const bare = `${folderOf(at)}/bare-${frame}.jpg`;
+    await saveJpeg(on, filmPath(dir, bare), drawing);
     const drawn = await drawStills(
-      here.map(({ design, place }) =>
+      now.map(({ design, place }) =>
         watermarkOn(size, design, place, [[0, design === "moving" ? "open" : "mark"]]),
       ),
       size,
       on,
       drawing,
     );
-    for (const [i, { design, place }] of here.entries()) {
+    for (const [i, { design, place }] of now.entries()) {
       const path = `${folderOf(at)}/${design}-${place.corner}.jpg`;
-      await saveJpeg(drawn[i] as Buffer, filmPath(dir, path), drawing);
-      marks.set(design, path);
+      const still = join(drawing.scratch, "still.png");
+      writeFileSync(still, drawn[i] as Buffer);
+      await saveJpeg(still, filmPath(dir, path), drawing);
+      marks.set(design, { path, bare });
     }
   }
   return all.map(({ design, place, why }) => {
-    const path = marks.get(design);
-    if (!place || !path) return { design, why, ...(place ? { corner: place.corner } : {}) };
+    const made = marks.get(design);
+    if (!place || !made) return { design, why, ...(place ? { corner: place.corner } : {}) };
     const { x, y, w, h } = roomIn(place.corner, design, film);
     const { ink } = watermarkOn(film, design, place, []);
     return {
-      ...{ design, why, corner: place.corner, path, dark: ink },
+      ...{ design, why, corner: place.corner, ...made, dark: ink },
       room: { x: x / film.w, y: y / film.h, w: w / film.w, h: h / film.h },
       plan: planOf(place, design, film, true).map(([at, shape]) => [at, shape]),
     };
   });
 }
 
-/** The second nearest to the middle of the film at which all of these places are free. */
-function middleOf(places: readonly Pick<Place, "free">[], seconds: number): number | undefined {
-  const free = (t: number) =>
-    places.every((place) => place.free.some(([from, to]) => t >= from + 0.5 && t <= to - 0.5));
-  const all = Array.from({ length: Math.ceil(seconds * RATE) }, (_, i) => i / RATE);
-  return all.filter(free).sort((a, b) => Math.abs(a - seconds / 2) - Math.abs(b - seconds / 2))[0];
-}
-
-async function saveJpeg(png: Buffer, to: string, { scratch, exec }: Drawing): Promise<void> {
-  const from = join(scratch, "still.png");
-  writeFileSync(from, png);
+async function saveJpeg(from: string, to: string, { exec }: Drawing): Promise<void> {
   await run(exec as Exec, [
     ...["ffmpeg", "-v", "error", "-y", "-i", from, "-pix_fmt", "yuvj444p", "-q:v", "2"],
     ...["-frames:v", "1", "-update", "1", to],

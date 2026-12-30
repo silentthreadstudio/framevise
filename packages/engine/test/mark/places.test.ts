@@ -10,6 +10,7 @@ import {
   planOf,
   RATE,
   roomIn,
+  secondOf,
   whyThere,
 } from "../../src/mark/places.ts";
 import { gainAfter } from "../../src/mark/sound.ts";
@@ -130,4 +131,14 @@ test("the outro follows the end of the film, and stays under the film as a whole
   // A film that ends in silence still gets it, and a loud one gets no more than it can bear.
   assert.equal(gainAfter({ whole: -20, end: -70 }), -13.5);
   assert.equal(gainAfter({ whole: -5, end: -5 }), 4);
+});
+
+test("the still is from near the middle, where the corner is free and there is something to see", () => {
+  const free = [[0, 16] as const, [20, 30] as const];
+  assert.equal(secondOf([{ free }], 30), 15);
+  // Dark there: the nearest second that is not.
+  const spread = Array.from({ length: 60 }, (_, i) => (i / RATE > 10 && i / RATE < 22 ? 3 : 40));
+  assert.equal(secondOf([{ free }], 30, spread), 10);
+  assert.equal(secondOf([{ free }, { free: [[2, 9]] }], 30, spread), 8.5);
+  assert.equal(secondOf([{ free: [[12, 20]] }], 30, spread), undefined);
 });

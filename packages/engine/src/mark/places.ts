@@ -19,6 +19,8 @@ export interface Look {
   things: (readonly [number, number, number, number])[][];
   /** Of the room each design takes in each corner, over the whole film. */
   corners: Record<WatermarkDesign, Record<FilmCorner, Calm>>;
+  /** Of each picture, how far its light is spread, of 255: little where it is dark or empty. */
+  spread?: number[];
 }
 
 export interface Calm {
@@ -181,4 +183,21 @@ export function planOf(
     if (Number.isFinite(out)) plan.push([out, "none"]);
     return plan;
   });
+}
+
+/**
+ * The second at which all of these places are free, nearest to the middle of the film; with
+ * `spread`, of the half of the film with more to see.
+ */
+export function secondOf(
+  places: readonly Pick<Place, "free">[],
+  seconds: number,
+  spread: readonly number[] = [],
+): number | undefined {
+  const usual = [...spread].sort((a, b) => a - b)[Math.floor(spread.length / 2)] ?? 0;
+  const free = (t: number) =>
+    (spread[Math.round(t * RATE)] ?? 0) >= usual &&
+    places.every((place) => place.free.some(([from, to]) => t >= from + 0.5 && t <= to - 0.5));
+  const all = Array.from({ length: Math.ceil(seconds * RATE) }, (_, i) => i / RATE);
+  return all.filter(free).sort((a, b) => Math.abs(a - seconds / 2) - Math.abs(b - seconds / 2))[0];
 }

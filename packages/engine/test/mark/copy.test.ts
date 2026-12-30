@@ -96,7 +96,9 @@ test("the film goes on into its outro, with the watermark on it, in its own size
         assert.equal(plan?.at(-1)?.[1], "none");
       }
       assert.equal(marks[0]?.plan?.[0]?.[1], "open");
-      for (const file of [...marks.map((one) => one.path ?? ""), outro]) {
+      // One still without it, for all three.
+      assert.equal(new Set(marks.map((one) => one.bare)).size, 1);
+      for (const file of [...marks.flatMap((one) => [one.path ?? "", one.bare ?? ""]), outro]) {
         assert.ok(existsSync(join(dir, file)), file);
       }
     } finally {
