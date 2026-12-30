@@ -1,0 +1,62 @@
+---
+import type { FilmId } from "../data/films.ts";
+import { address } from "../lib/films.ts";
+import Clip from "./Clip.astro";
+
+interface Props {
+  of: FilmId;
+  alt: string;
+  first?: boolean;
+}
+const { of, alt, first } = Astro.props;
+const whole = address(of, `recipes/${of}.mp4`);
+---
+
+{/* Five silent seconds of a film, and the whole of it with sound for who asks. */}
+<div class="player">
+  <Clip of={of} video={`recipes/${of}-loop`} picture={`recipes/${of}`} alt={alt} first={first} />
+  {
+    whole && (
+      <a class="key" href={whole}>
+        <svg viewBox="0 0 12 14" width="12" height="14" aria-hidden="true">
+          <path d="M0 0v14l12-7z" fill="currentColor" />
+        </svg>
+        Play with sound
+      </a>
+    )
+  }
+</div>
+
+<script>
+  for (const player of document.querySelectorAll<HTMLElement>(".player")) {
+    const key = player.querySelector("a");
+    key?.addEventListener("click", (event) => {
+      event.preventDefault();
+      const video = document.createElement("video");
+      Object.assign(video, { src: key.href, controls: true, playsInline: true, autoplay: true });
+      player.querySelector("video")?.pause();
+      player.append(video);
+      key.remove();
+      video.focus();
+    });
+  }
+</script>
+
+<style>
+  .player {
+    position: relative;
+  }
+  .key {
+    position: absolute;
+    left: 16px;
+    bottom: 16px;
+    gap: 10px;
+  }
+  .player > :global(video) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+  }
+</style>

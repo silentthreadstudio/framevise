@@ -1,0 +1,39 @@
+---
+interface Props {
+  /** When it was written, that evening. */
+  at: string;
+  words: string;
+  class?: string;
+}
+const { at, words, class: more } = Astro.props;
+---
+
+{/* The director's own words, exactly as he wrote them. */}
+<blockquote class:list={["said", more]}>
+  <time>{at}</time>
+  <p>{words}</p>
+</blockquote>
+
+<style>
+  .said {
+    position: relative;
+    z-index: 1;
+    width: fit-content;
+    max-width: 21em;
+    padding: 12px 20px 15px;
+    border-radius: 4px;
+    background: var(--owner);
+    color: var(--on-owner);
+    font-size: clamp(21px, 1.9vw, 32px);
+    font-weight: 500;
+    line-height: 1.22;
+    letter-spacing: -0.015em;
+    box-shadow: 0 14px 40px rgb(0 0 0 / 0.35);
+  }
+  time {
+    display: block;
+    margin-bottom: 4px;
+    font: 500 16px "Geist Mono", monospace;
+    letter-spacing: 0;
+  }
+</style>

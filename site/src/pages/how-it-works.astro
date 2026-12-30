@@ -1,0 +1,794 @@
+---
+import Clip from "../components/Clip.astro";
+import Player from "../components/Player.astro";
+import Said from "../components/Said.astro";
+import Step from "../components/Step.astro";
+import loudness from "../data/three-songs-loudness.json";
+import Page from "../layouts/Page.astro";
+import { address } from "../lib/films.ts";
+
+const SONGS = ["No Frills Cumbia", "Electro Cabello", "Tango de Manzana"].map((name, i) => ({
+  name,
+  file: address("lio", `making/song-${i + 1}.m4a`),
+  bars: (loudness[i] ?? [])
+    .map((p, x) => `M${x * 4 + 1.5} ${50 - p * 0.46 - 1}v${p * 0.92 + 2}`)
+    .join(""),
+}));
+
+/** The plan of Lío as it was approved, card by card: the second each moment begins, and its words. */
+const PLAN: [name: string, from: number, words: string][] = [
+  ["Mess", 0, "Pieces of a website fall and fill the screen"],
+  ["Grab", 5, "It pulls the O. It stretches, snaps, and it is a button"],
+  ["Ask", 10, "Through the O. “make it honey” breaks into grains and fills it"],
+  ["Real", 15, "It lands as real honey"],
+  ["Build", 20, "A piece on every beat"],
+  ["Code", 25, "The Í slides across"],
+  ["Publish", 27.5, "One click. Everything stops"],
+  ["Alive", 30, "The page is live. We travel over it"],
+  ["LÍO", 35, "We pull back. The page itself spells LÍO. Bring your mess."],
+];
+const LONG = 42;
+const moments = PLAN.map(([name, from, words], i) => ({
+  ...{ name, from, words },
+  seconds: (PLAN[i + 1]?.[1] ?? LONG) - from,
+}));
+const frames = address("lio", "making/plan.webp");
+const clock = (s: number) => `0:${String(Math.floor(s)).padStart(2, "0")}`;
+
+/** Everything he wrote that evening that let the film go on; the six that closed a step are tall. */
+const minutes = (at: string) => {
+  const [h = 0, m = 0] = at.split(":").map(Number);
+  return h * 60 + m;
+};
+const [FIRST, LAST] = [minutes("17:23"), minutes("23:58")];
+const share = (at: string) => ((minutes(at) - FIRST) / (LAST - FIRST)) * 100;
+const YESES = ["17:23", "20:08", "20:11", "21:25", "22:53", "23:58"];
+const ALSO = ["17:49", "19:53", "22:09", "22:42"];
+---
+
+<Page
+  title="How it works. framevise"
+  description="Six steps, and at the end of each your yes. How Lío, a film of 42 seconds, was made on one evening."
+  share="how-it-works"
+>
+  <div class="page">
+    <section class="intro" data-at="17:23">
+      <h1>Six yeses<br />make a film<i class="dot"></i></h1>
+      <Clip of="lio" video="recipes/lio-loop" picture="recipes/lio" alt="A letter O made of honey, pulled by a pink hand." first />
+      <div>
+        <p>
+          Lío is a film for a website builder that does not exist. It was made with framevise on one
+          evening, the 25th of December. Everything in yellow is what its director wrote that evening,
+          as he wrote it.
+        </p>
+        <p class="aside">The steps were still young then, and looser than the ones you get now.</p>
+      </div>
+    </section>
+
+    <section class="intent" data-at="17:23">
+      <Step
+        n={1}
+        you="Say what you want, in your own words."
+        back="The film in two sentences, with quick grey pictures. If the idea is still raw, up to three ways it could go."
+      />
+      <div class="paper">
+        <p>
+          You bring a mess, the logo's own letters turn it into a living page, and the page turns out
+          to be the logo.
+        </p>
+      </div>
+      <Said at="17:23" words="this sounds good, just reading this i know it can be correct" />
+    </section>
+
+    <section class="explore" data-at="19:53">
+      <Step
+        n={2}
+        you="Like it, refuse it, or write back."
+        back="What was found: songs, looks, a first test of a movement. Then two or three films it could be, and you choose one."
+      />
+      <div class="test">
+        <Clip of="lio" video="making/jump" alt="A plain grey ring, with grains flying through it: the test of a jump." />
+        <Said at="17:49" words="That motion feels good i like it" />
+      </div>
+      <div class="songs">
+        {
+          SONGS.map(({ name, file, bars }, i) => (
+            <div class:list={["song", { chosen: i === 0 }]}>
+              <button type="button" class="key" data-song={file} disabled={!file} aria-pressed="false">
+                <svg viewBox="0 0 12 14" width="13" height="15" aria-hidden="true">
+                  <path class="go" d="M0 0v14l12-7z" fill="currentColor" />
+                  <path class="rest" d="M0 0h4v14H0zM8 0h4v14H8z" fill="currentColor" />
+                </svg>
+                <span class="sr">Play {name}</span>
+              </button>
+              <h3>{name}</h3>
+              <svg class="wave" viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+                <path d={bars} />
+                <path d={bars} class="played" />
+              </svg>
+            </div>
+          ))
+        }
+        <Said at="19:53" words="Ohhh awesome, lets use the cumbia one" />
+        <p class="aside">
+          Three songs by Kevin MacLeod (<a href="https://incompetech.com">incompetech.com</a>), <a
+            href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a
+          >. Then two ways the page could look, and a proposal: everything flat and bold, and only what
+          you touch becomes real.
+        </p>
+        <Said at="20:08" words="Go with your proposal." class="late" />
+      </div>
+    </section>
+
+    <section class="plan" data-at="20:11">
+      <Step
+        n={3}
+        you="Watch the whole film before it exists."
+        back="Every moment in grey sketches, with its seconds, on its song."
+      />
+      <ol style={`--columns: ${moments.map(({ seconds }) => `${seconds}fr`).join(" ")}`}>
+        {
+          moments.map(({ name, from, words, seconds }, i) => (
+            <li style={`--i: ${i}; --s: ${seconds}`}>
+              <div class="card">
+                <span>{clock(from)}</span>
+                <h3>{name}</h3>
+                <p>{words}</p>
+              </div>
+              <div class="shot">{frames && <img src={frames} alt="" loading="lazy" />}</div>
+            </li>
+          ))
+        }
+      </ol>
+      <div class="under">
+        <Said at="20:11" words="Lets go with that Plan." />
+        <p class="aside">
+          The plan he said yes to was words on cards, played on the song. The pictures are what those
+          seconds became. Today the plan is drawn, not written.
+        </p>
+      </div>
+    </section>
+
+    <section class="look" data-at="21:25">
+      <div class="looks">
+        <Clip of="lio" video="making/look-1" alt="The honey letter on a bright green wall with huge dark letters." />
+        <Clip of="lio" video="making/look-2" alt="The same letter on a loud poster in pink, orange and blue." />
+        <Clip of="lio" video="making/look-3" alt="The same letter on a dark red poster with thin lines." />
+        <Said at="21:25" words="Look 1" />
+      </div>
+      <Step
+        n={4}
+        you="Pick one."
+        back="The same seconds of your film in two or three looks, side by side."
+      />
+    </section>
+
+    <section class="big" data-at="22:53">
+      <Clip of="lio" video="making/reveal" alt="The green wall falls like a sheet, and behind it is a hill of yellow flowers." />
+      <Said at="22:09" words="Yeah lets do B." class="first" />
+      <Step
+        n={5}
+        you="Judge the moment the film is made for."
+        back="That moment, finished and with its sound, before the rest is made."
+      />
+      <p class="aside">
+        You think the green is the brand. Then somebody clicks Publish, and it falls like a sheet.
+      </p>
+      <Said at="22:53" words="Wow huge difference" class="second" />
+    </section>
+
+    <section class="film" data-at="23:58">
+      <Step
+        n={6}
+        you="Watch it all. Write on a frame, a scene or a sound, until you have nothing left to write."
+        back="The whole film with its sound, and what became of each of your notes."
+      />
+      <Player of="lio" alt="The finished film: a letter O made of honey." />
+      <Said at="22:42" words="The video is good, I dont have any problem" class="cut" />
+      <Said at="23:58" words="I would give it a 10. Even if is a 10, I have some notes." class="last" />
+    </section>
+
+    <section class="yours" data-at="23:58">
+      <h2>That was one evening. Yours begins with a sentence<i class="dot"></i></h2>
+      <a class="key go" href="/install">Install framevise</a>
+      <a class="key" href="/recipes">Pick a recipe</a>
+    </section>
+
+    {/* The evening as a time line: its clock runs with the page. */}
+    <div class="evening" aria-hidden="true">
+      <b>17:23</b>
+      <div>
+        {YESES.map((at) => <i style={`left: ${share(at)}%`} />)}
+        {ALSO.map((at) => <i class="also" style={`left: ${share(at)}%`} />)}
+        <span></span>
+      </div>
+      <b class="late">23:58</b>
+    </div>
+  </div>
+</Page>
+
+<script>
+  // The clock: between two sections it runs from the time of one to the time of the next.
+  const evening = document.querySelector<HTMLElement>(".evening");
+  const now = evening?.querySelector("b");
+  const parts = [...document.querySelectorAll<HTMLElement>("[data-at]")];
+  const minutes = (at = "0:0") => {
+    const [h = 0, m = 0] = at.split(":").map(Number);
+    return h * 60 + m;
+  };
+  const [first, last] = [minutes("17:23"), minutes("23:58")];
+  let waits = false;
+  const run = () => {
+    waits = false;
+    const line = innerHeight * 0.6;
+    let time = first;
+    parts.forEach((part, i) => {
+      const { top, height } = part.getBoundingClientRect();
+      const from = minutes(parts[i - 1]?.dataset.at ?? "17:23");
+      const gone = Math.min(1, Math.max(0, (line - top) / (height * 0.6)));
+      if (gone > 0) time = from + (minutes(part.dataset.at) - from) * gone;
+    });
+    const whole = Math.round(time);
+    if (now) now.textContent = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+    evening?.style.setProperty("--now", String((time - first) / (last - first)));
+  };
+  const soon = () => {
+    if (!waits) requestAnimationFrame(run);
+    waits = true;
+  };
+  addEventListener("scroll", soon, { passive: true });
+  addEventListener("resize", soon);
+  run();
+
+  // One song at a time.
+  const sound = new Audio();
+  let on: HTMLButtonElement | undefined;
+  const wave = (key?: HTMLElement) => key?.parentElement?.style;
+  for (const key of document.querySelectorAll<HTMLButtonElement>("[data-song]")) {
+    key.addEventListener("click", () => {
+      if (on === key && !sound.paused) {
+        sound.pause();
+        return;
+      }
+      if (on !== key) {
+        wave(on)?.removeProperty("--played");
+        on?.setAttribute("aria-pressed", "false");
+        on = key;
+        sound.src = key.dataset.song ?? "";
+      }
+      sound.play().catch(() => {});
+    });
+  }
+  const follow = () => {
+    if (sound.duration) wave(on)?.setProperty("--played", String(sound.currentTime / sound.duration));
+    if (!sound.paused) requestAnimationFrame(follow);
+  };
+  sound.addEventListener("playing", () => {
+    on?.setAttribute("aria-pressed", "true");
+    follow();
+  });
+  for (const end of ["pause", "ended"]) {
+    sound.addEventListener(end, () => on?.setAttribute("aria-pressed", "false"));
+  }
+</script>
+
+<style>
+  .page {
+    padding-top: 1px;
+  }
+  section {
+    position: relative;
+    padding: 0 var(--side);
+    margin-bottom: clamp(110px, 13vw, 220px);
+  }
+  .aside {
+    font-size: clamp(18px, 1.3vw, 21px);
+    line-height: 1.42;
+    color: var(--text-2);
+    max-width: 27em;
+  }
+  h3 {
+    font-size: clamp(18px, 1.5vw, 24px);
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+  }
+
+  .intro {
+    margin-top: clamp(110px, 10vw, 170px);
+  }
+  .intro h1 {
+    font-size: clamp(54px, 11.4vw, 210px);
+    line-height: 0.88;
+  }
+  .intro p:first-child {
+    max-width: 24em;
+    font-size: clamp(20px, 1.75vw, 28px);
+    line-height: 1.4;
+  }
+  .intro .aside {
+    margin-top: 18px;
+  }
+
+  .paper {
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .paper p {
+    font-size: clamp(32px, 4.7vw, 84px);
+    font-weight: 600;
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+  }
+
+  .song {
+    --played: 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 18px;
+    background: var(--deck);
+    box-shadow: inset 0 1px 0 var(--lip);
+    padding: 14px 18px;
+    color: var(--text-3);
+  }
+  .song .key {
+    width: 48px;
+    padding: 0;
+  }
+  .song .key:disabled {
+    opacity: 0.4;
+  }
+  .rest,
+  [aria-pressed="true"] .go {
+    display: none;
+  }
+  [aria-pressed="true"] .rest {
+    display: inline;
+  }
+  .wave {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: clamp(44px, 4.6vw, 84px);
+    margin-top: 10px;
+  }
+  .wave path {
+    stroke: #5f5a52;
+    stroke-width: 2.4;
+  }
+  .chosen {
+    color: var(--text);
+    background: var(--raise);
+  }
+  .chosen .wave path {
+    stroke: var(--text-3);
+  }
+  .wave .played {
+    stroke: var(--text) !important;
+    clip-path: inset(0 calc(100% - var(--played) * 100%) 0 0);
+  }
+
+  .plan ol {
+    margin-top: 48px;
+  }
+  .plan li {
+    min-width: 0;
+  }
+  .card {
+    position: relative;
+    background: #f3f3ee;
+    color: #161614;
+  }
+  .card span {
+    font: 400 15px "Geist Mono", monospace;
+    color: #5f5e58;
+  }
+  .card p {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  .shot {
+    position: relative;
+    overflow: hidden;
+    background: var(--panel);
+  }
+  .shot img {
+    position: absolute;
+    max-width: none;
+  }
+
+  .looks {
+    position: relative;
+    display: flex;
+  }
+  .yours h2 {
+    max-width: 13em;
+    font-size: clamp(42px, 6.6vw, 118px);
+    letter-spacing: -0.045em;
+    line-height: 0.96;
+  }
+  .yours .key {
+    margin: 36px 14px 0 0;
+    min-height: 54px;
+  }
+
+  .evening {
+    --now: 0;
+    position: sticky;
+    z-index: 4;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    height: 48px;
+    padding: 0 28px;
+    background: var(--panel);
+    box-shadow:
+      inset 0 1px 0 var(--lip),
+      0 0 0 1px var(--deck);
+    font: 500 17px "Geist Mono", monospace;
+  }
+  .evening .late {
+    color: var(--text-3);
+  }
+  .evening div {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    background: linear-gradient(var(--deck), var(--deck)) center / 100% 26px no-repeat;
+  }
+  .evening i {
+    position: absolute;
+    top: 11px;
+    width: 5px;
+    height: 26px;
+    margin-left: -2.5px;
+    border-radius: 1px;
+    background: var(--owner);
+  }
+  .evening .also {
+    top: 27px;
+    height: 10px;
+  }
+  .evening span {
+    position: absolute;
+    inset: 0;
+    transform: translateX(calc(var(--now) * 100%));
+  }
+  .evening span::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 0;
+    width: 2px;
+    height: 100%;
+    background: #fff;
+  }
+  .evening span::after {
+    content: "";
+    position: absolute;
+    left: -7px;
+    top: 0;
+    border: 7px solid transparent;
+    border-top: 10px solid #fff;
+    border-bottom: 0;
+  }
+
+  @media (min-width: 861px) {
+    .intro {
+      min-height: 60vw;
+    }
+    .intro h1 {
+      position: relative;
+      z-index: 1;
+    }
+    .intro :global(.clip) {
+      position: absolute;
+      right: 0;
+      top: 6vw;
+      width: 40vw;
+    }
+    .intro div {
+      margin-top: 4.5vw;
+      width: 43vw;
+    }
+
+    .intent {
+      display: grid;
+      grid-template-columns: 31% 1fr;
+      column-gap: 5vw;
+      padding-right: 0;
+    }
+    .paper {
+      grid-row: 1 / 3;
+      grid-column: 2;
+      padding: 7vw 6vw 9vw 5vw;
+    }
+    .intent > :global(.said) {
+      grid-area: 2 / 1;
+      align-self: end;
+      margin: 0 -9vw 4vw 0;
+      justify-self: end;
+    }
+
+    .explore {
+      display: grid;
+      grid-template-columns: 34% 1fr;
+      column-gap: 7vw;
+      row-gap: 5vw;
+    }
+    .explore > :global(.step) {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 34% 1fr;
+      column-gap: 7vw;
+    }
+    .explore > :global(.step dl) {
+      margin-top: 6px;
+    }
+    .test {
+      margin-left: calc(var(--side) * -1);
+    }
+    .test :global(.said) {
+      margin: -40px 0 0 var(--side);
+    }
+    .songs :global(.said) {
+      margin: -22px 0 0 auto;
+      right: 28px;
+    }
+    .songs .aside {
+      margin-top: 44px;
+    }
+    .songs :global(.said.late) {
+      margin-top: 28px;
+      right: auto;
+      margin-left: 0;
+    }
+
+    .plan {
+      padding: 0;
+    }
+    .plan > :global(.step) {
+      padding: 0 var(--side) 0 calc(var(--side) + 38%);
+    }
+    .plan ol {
+      display: grid;
+      grid-template-columns: var(--columns);
+      gap: 2px;
+    }
+    .card {
+      height: 208px;
+      padding: 14px 4px 14px 11px;
+    }
+    .card p {
+      font-size: 15px;
+    }
+    .card h3 {
+      margin: 4px 0 8px;
+      font-size: clamp(16px, 1.25vw, 23px);
+    }
+    .shot {
+      height: 21.6vw;
+      margin-top: 2px;
+    }
+    .shot img {
+      height: 100%;
+      left: 50%;
+      transform: translateX(calc(-100% * (var(--i) + 0.5) / 9));
+    }
+    .under {
+      display: flex;
+      align-items: start;
+      gap: 5vw;
+      padding: 0 var(--side);
+    }
+    .under :global(.said) {
+      margin-top: -28px;
+      flex: none;
+    }
+    .under .aside {
+      padding-top: 28px;
+    }
+
+    .look {
+      padding: 0;
+    }
+    .looks :global(.clip) {
+      flex: 1;
+      height: 52vw;
+      aspect-ratio: auto;
+    }
+    .looks :global(.clip:first-child) {
+      flex: 2.5;
+    }
+    .looks :global(.said) {
+      position: absolute;
+      left: var(--side);
+      bottom: -26px;
+      font-size: clamp(30px, 3.4vw, 60px);
+    }
+    .look > :global(.step) {
+      margin-left: 52vw;
+      padding: 44px var(--side) 0 0;
+    }
+
+    .big {
+      display: grid;
+      grid-template-columns: 58vw 1fr;
+      column-gap: 5vw;
+      grid-template-rows: auto auto 1fr;
+      padding-left: 0;
+    }
+    .big :global(.clip) {
+      grid-row: 1 / 4;
+      aspect-ratio: 1 / 1.06;
+    }
+    .big > .aside {
+      margin-top: 34px;
+    }
+    .big > :global(.first) {
+      position: absolute;
+      left: calc(58vw - 90px);
+      bottom: 150px;
+    }
+    .big > :global(.second) {
+      position: absolute;
+      left: calc(58vw - 40px);
+      bottom: 36px;
+    }
+
+    .film {
+      display: grid;
+      grid-template-columns: 1fr 45vw;
+      column-gap: 6vw;
+      align-items: start;
+    }
+    .film :global(.player) {
+      grid-area: 1 / 2 / 4 / 3;
+    }
+    .film :global(.player .key) {
+      left: auto;
+      right: 16px;
+    }
+    .film > :global(.said) {
+      grid-column: 1;
+      justify-self: end;
+    }
+    .film > :global(.cut) {
+      margin: 6vw 0 0;
+    }
+    .film > :global(.last) {
+      max-width: none;
+      width: 44vw;
+      margin: 24px -11vw 0 0;
+      padding: 18px 28px 24px;
+      font-size: clamp(30px, 3.9vw, 72px);
+      line-height: 1.02;
+      letter-spacing: -0.035em;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .intro h1 {
+      font-size: 16.4vw;
+    }
+    .intro :global(.clip) {
+      margin: 32px calc(var(--side) * -1) 28px 22vw;
+    }
+    .paper {
+      margin: 32px calc(var(--side) * -1) 0;
+      padding: 36px var(--side) 56px;
+    }
+    .intent > :global(.said) {
+      margin: -30px 0 0 24px;
+    }
+    .test {
+      margin: 32px 24vw 0 calc(var(--side) * -1);
+    }
+    .test :global(.said) {
+      margin: -30px -18vw 0 auto;
+    }
+    .songs {
+      margin: 40px calc(var(--side) * -1) 0;
+    }
+    .songs :global(.said) {
+      margin: -8px var(--side) 0 auto;
+      max-width: 80vw;
+    }
+    .songs .aside {
+      margin: 28px var(--side);
+    }
+    .songs :global(.said.late) {
+      margin: 0 var(--side);
+    }
+    .plan ol {
+      margin: 32px calc(var(--side) * -1) 0;
+      display: grid;
+      gap: 2px;
+    }
+    .plan li {
+      display: grid;
+      grid-template-columns: 1fr 40vw;
+      gap: 2px;
+      min-height: calc(var(--s) * 25px);
+    }
+    .card {
+      padding: 12px 14px 14px var(--side);
+    }
+    .card span {
+      position: absolute;
+      right: 12px;
+      top: 13px;
+    }
+    .card p {
+      margin-top: 4px;
+      font-size: 17px;
+    }
+    .shot img {
+      width: 900%;
+      top: 50%;
+      transform: translate(calc(-100% * var(--i) / 9), -50%);
+    }
+    .under .aside {
+      margin-top: 22px;
+    }
+    .under :global(.said) {
+      margin-top: -14px;
+    }
+    .looks {
+      margin: 0 calc(var(--side) * -1) 40px;
+      flex-wrap: wrap;
+    }
+    .looks :global(.clip) {
+      width: 50%;
+    }
+    .looks :global(.clip:first-child) {
+      width: 100%;
+    }
+    .looks :global(.said) {
+      position: absolute;
+      left: var(--side);
+      bottom: calc(62.5vw - 24px);
+      font-size: 30px;
+    }
+    .big :global(.clip) {
+      margin: 0 calc(var(--side) * -1);
+    }
+    .big > :global(.first) {
+      margin: -30px 0 36px;
+    }
+    .big > .aside {
+      margin: 24px 0 20px;
+    }
+    .big > :global(.second) {
+      margin-left: auto;
+    }
+    .film :global(.player) {
+      margin: 32px calc(var(--side) * -1) 0;
+    }
+    .film > :global(.cut) {
+      margin: 20px 0 16px;
+    }
+    .film > :global(.last) {
+      font-size: 34px;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+    }
+    .evening {
+      height: 40px;
+      padding: 0 20px;
+      gap: 12px;
+      font-size: 15px;
+    }
+    .evening div {
+      background-size: 100% 22px;
+    }
+    .evening i {
+      top: 9px;
+      width: 4px;
+      height: 22px;
+    }
+    .evening .also {
+      top: 21px;
+    }
+  }
+</style>

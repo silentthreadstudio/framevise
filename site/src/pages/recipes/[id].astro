@@ -1,10 +1,11 @@
 ---
 import type { GetStaticPaths } from "astro";
 import Clip from "../../components/Clip.astro";
+import Player from "../../components/Player.astro";
 import { FILMS, type Film } from "../../data/films.ts";
 import { RECIPES } from "../../data/recipes.ts";
 import Page from "../../layouts/Page.astro";
-import { address, shown } from "../../lib/films.ts";
+import { shown } from "../../lib/films.ts";
 
 export const getStaticPaths = (() => {
   const all = RECIPES.filter(({ id }) => shown(id));
@@ -17,7 +18,6 @@ export const getStaticPaths = (() => {
 const { recipe, next } = Astro.props;
 const { id, promise, stays, fresh, never, moves, idea } = recipe;
 const { name, madeWith, credit }: Film = FILMS[id];
-const whole = address(id, `recipes/${id}.mp4`);
 const time = (s: number) => `0:${String(Math.floor(s)).padStart(2, "0")}`;
 
 const line = `Use the framevise recipe ${name} for: `;
@@ -34,18 +34,8 @@ const rest = [
 
 <Page title={`${name}, a recipe. framevise`} description={promise} share="recipes">
   <article>
-    <div class="film" data-film>
-      <Clip of={id} video={`recipes/${id}-loop`} picture={`recipes/${id}`} alt={`A picture from ${name}: ${recipe.line}`} first />
-      {
-        whole && (
-          <a class="key play" href={whole}>
-            <svg viewBox="0 0 12 14" width="12" height="14" aria-hidden="true">
-              <path d="M0 0v14l12-7z" fill="currentColor" />
-            </svg>
-            Play with sound
-          </a>
-        )
-      }
+    <div class="film">
+      <Player of={id} alt={`A picture from ${name}: ${recipe.line}`} first />
     </div>
 
     <h1>{name}<i class="dot"></i></h1>
@@ -112,19 +102,6 @@ const rest = [
 </Page>
 
 <script>
-  const film = document.querySelector<HTMLElement>("[data-film]");
-  const play = film?.querySelector<HTMLAnchorElement>(".play");
-  play?.addEventListener("click", (event) => {
-    event.preventDefault();
-    const video = document.createElement("video");
-    Object.assign(video, { src: play.href, controls: true, playsInline: true, autoplay: true });
-    video.className = "whole";
-    film?.querySelector<HTMLVideoElement>("video")?.pause();
-    film?.append(video);
-    play.remove();
-    video.focus();
-  });
-
   const form = document.querySelector<HTMLFormElement>("form[data-rest]");
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -157,22 +134,8 @@ const rest = [
     padding: clamp(84px, 7.6vw, 130px) var(--side) 0;
   }
   .film {
-    position: relative;
     grid-row: 1 / -1;
     align-self: start;
-  }
-  .play {
-    position: absolute;
-    left: 16px;
-    bottom: 16px;
-    gap: 10px;
-  }
-  .film :global(.whole) {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    background: #000;
   }
   h1 {
     font-size: clamp(52px, 7.8vw, 136px);

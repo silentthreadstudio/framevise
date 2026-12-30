@@ -170,6 +170,14 @@ for (const [name, file, start, seconds, at, w] of /** @type {const} */ ([
   make[`making/${name}.webp`] = (out) =>
     picture({ source: from("LIO_FROM", file), out, at, filter: fit(w, w * 1.25) });
 }
+for (const n of [1, 2, 3]) {
+  make[`making/song-${n}.m4a`] = (out) =>
+    run("ffmpeg", [
+      ...QUIET,
+      ...["-i", from("LIO_FROM", `explore/audition/song-${n}.mp4`), "-vn"],
+      ...["-c:a", "aac", "-b:a", "96k", "-map_metadata", "-1", out],
+    ]);
+}
 // The nine moments of the plan, each as the finished film shows it, in one row.
 make["making/plan.webp"] = (out) => {
   const source = film("lio");

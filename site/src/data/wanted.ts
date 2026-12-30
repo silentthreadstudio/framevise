@@ -41,6 +41,7 @@ export const COPIES: Copy[] = [
       `making/${n}.webp`,
     ]),
     "making/plan.webp",
+    ...[1, 2, 3].map((n) => `making/song-${n}.m4a`),
   ),
 ];
 

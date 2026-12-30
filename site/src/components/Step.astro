@@ -1,0 +1,53 @@
+---
+import { STEPS } from "../site.ts";
+
+interface Props {
+  /** Which of the six, from 1. */
+  n: number;
+  /** What the person does. */
+  you: string;
+  /** What comes back. */
+  back: string;
+  class?: string;
+}
+const { n, you, back, class: more } = Astro.props;
+---
+
+<div class:list={["step", more]}>
+  <h2>{STEPS[n - 1]}</h2>
+  <dl>
+    <dt>You</dt>
+    <dd>{you}</dd>
+    <dt class="back">You get</dt>
+    <dd>{back}</dd>
+  </dl>
+</div>
+
+<style>
+  h2 {
+    font-size: clamp(44px, 6vw, 104px);
+    letter-spacing: -0.045em;
+    line-height: 0.95;
+    margin-left: -0.04em;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 10px 20px;
+    margin: 26px 0 0;
+    max-width: 29em;
+    font-size: clamp(19px, 1.5vw, 24px);
+    line-height: 1.38;
+  }
+  dt {
+    font-weight: 600;
+    color: var(--owner);
+  }
+  .back {
+    color: var(--agent);
+  }
+  dd {
+    margin: 0;
+    text-wrap: pretty;
+  }
+</style>
