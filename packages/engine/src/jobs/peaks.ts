@@ -50,6 +50,15 @@ export const PEAKS = {
       "0.83 GB, ffmpeg's peak footprint encoding a whole film of 60 s at 1080x1920 and 60 pictures " +
       "a second (libx264 slow, crf 22) on 8 cores (2026-12-30), and 0.81 GB at 1920x1080",
   },
+  "marked-copy": {
+    memGb: 2,
+    gpu: "heavy",
+    source:
+      "1.12 GB, all processes of the browser while it draws the outro on a film of 1920x1080, by the " +
+      "sum of their resident memory each 0.7 s; 0.9 GB for ffmpeg with the layers over 60 s of " +
+      "1080x1920 at 60 pictures a second, 0.45 GB to find the words (2026-12-30); one after the " +
+      "other, declared at 2 GB for larger films",
+  },
   "copy-sizes": {
     memGb: 1.25,
     gpu: "none",

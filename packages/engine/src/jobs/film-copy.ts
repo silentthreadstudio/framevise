@@ -1,8 +1,9 @@
 /**
  * The files made from a finished film, each with its index first, so that it starts before it is all
  * there: `publish-copy`, as good to the eye and much smaller, and `phone-copy`, small enough to
- * send. Before both, `copy-sizes` encodes a few short pieces of the film in the same two ways and
- * says what each copy will weigh.
+ * send. Either may carry framevise's watermark and end with its outro (`film-adds.ts`). Before both,
+ * `copy-sizes` encodes a few short pieces of the film in the same two ways and says what each copy
+ * will weigh.
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -16,9 +17,11 @@ import {
   utimesSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import type { ExportAdds } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import { type Exec, run } from "../media/exec.ts";
 import { probe } from "../media/measure.ts";
+import { type Added, addTo, withScratch } from "./film-adds.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import type { Runner } from "./runner.ts";
 
@@ -34,6 +37,8 @@ export interface CopyInput {
   path: string;
   /** The time the copy is given, by which it is known to be of this film. */
   at: number;
+  /** What the copy carries; without it, it is the film alone. */
+  adds?: ExportAdds;
 }
 
 export type SizesInput = Pick<CopyInput, "dir" | "from">;
@@ -53,8 +58,9 @@ interface Source {
   sound: string | undefined;
 }
 
-/** How a copy is encoded, as arguments of ffmpeg. */
+/** How a copy is encoded: a filter of its picture, and arguments of ffmpeg. */
 interface Encoding {
+  filter: string;
   picture: string[];
   sound: string[];
 }
@@ -65,8 +71,9 @@ interface Encoding {
  * in its worst hundredth, at a third of the weight.
  */
 const publishing = ({ sound }: Source): Encoding => ({
+  filter: "scale=out_range=tv",
   picture: [
-    ...["-vf", "scale=out_range=tv", "-c:v", "libx264", "-profile:v", "high"],
+    ...["-c:v", "libx264", "-profile:v", "high"],
     ...["-pix_fmt", "yuv420p", "-color_range", "tv", "-preset", "slow", "-crf", "22"],
   ],
   sound: sound === "aac" ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "256k"],
@@ -81,9 +88,8 @@ const sending = ({ w, h, seconds }: Source): Encoding => {
   const most = Math.min(3e6, Math.max(4e5, (PHONE_BYTES * 8) / seconds - PHONE_SOUND));
   const side = Math.min(1280, Math.max(w, h));
   return {
+    filter: `scale=${side}:${side}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
     picture: [
-      "-vf",
-      `scale=${side}:${side}:force_original_aspect_ratio=decrease:force_divisible_by=2`,
       ...["-fpsmax", "30", "-c:v", "libx264", "-profile:v", "main", "-pix_fmt", "yuv420p"],
       ...["-preset", "medium", "-crf", "23"],
       ...["-maxrate", String(Math.round(most)), "-bufsize", String(Math.round(most * 2))],
@@ -120,33 +126,47 @@ export function copyRunner(kind: keyof typeof COPIES): Runner {
   const { encoding, peak, worth } = COPIES[kind];
   return {
     kind,
-    resources: () => declared(peak),
+    resources: (raw) => declared((raw as CopyInput).adds ? PEAKS["marked-copy"] : peak),
     async run(raw, ctx) {
-      const { dir, from, path, at } = raw as CopyInput;
+      const input = raw as CopyInput;
+      const { dir, from, path, at, adds } = input;
       const file = filmPath(dir, from);
       const source = await sourceOf(file, from, ctx.exec);
-      const { picture, sound } = encoding(source);
       const folder = dirname(path);
       mkdirSync(filmPath(dir, folder), { recursive: true });
       const temp = filmPath(dir, join(folder, `.copy.${randomUUID()}.tmp.mp4`));
-      const exec: Exec = (argv, spawned) =>
-        ctx.exec(argv, {
-          ...spawned,
-          onLine: (line) => {
-            spawned?.onLine?.(line);
-            const done = /^out_time_us=(\d+)$/.exec(line)?.[1];
-            if (done) ctx.progress(Math.min(1, Number(done) / 1e6 / source.seconds));
-          },
-        });
-      try {
+      const encode = async ({ inputs, graph, ...added }: Added) => {
+        // Sound that went through a filter is encoded anew.
+        const heard = added.sound ? "filtered" : source.sound;
+        const how = encoding({ ...source, seconds: added.seconds, sound: heard });
+        const exec: Exec = (argv, spawned) =>
+          ctx.exec(argv, {
+            ...spawned,
+            onLine: (line) => {
+              spawned?.onLine?.(line);
+              const done = /^out_time_us=(\d+)$/.exec(line)?.[1];
+              const share = Math.min(1, Number(done) / 1e6 / added.seconds);
+              if (done) ctx.progress(added.begins + (1 - added.begins) * share);
+            },
+          });
+        const filters = [...graph, `[whole]${how.filter}[picture]`].join(";");
         await run(exec, [
-          ...["ffmpeg", "-v", "error", "-nostats", "-progress", "pipe:1", "-y", "-i", file],
-          ...["-map", "0:v:0", ...(source.sound ? ["-map", "0:a:0"] : [])],
-          ...[...picture, ...(source.sound ? sound : [])],
+          ...["ffmpeg", "-v", "error", "-nostats", "-progress", "pipe:1", "-y", ...inputs],
+          ...["-filter_complex", filters, "-map", "[picture]"],
+          ...(heard ? ["-map", added.sound ?? "0:a:0"] : []),
+          ...[...how.picture, ...(heard ? how.sound : [])],
           ...["-movflags", "+faststart", temp],
         ]);
+      };
+      try {
+        if (adds) {
+          await withScratch(async (scratch) => encode(await addTo(input, adds, scratch, ctx)));
+        } else {
+          const { seconds } = source;
+          await encode({ inputs: ["-i", file], graph: ["[0:v:0]null[whole]"], seconds, begins: 0 });
+        }
         ctx.signal.throwIfAborted();
-        if (worth !== undefined && statSync(temp).size > statSync(file).size * worth) {
+        if (!adds && worth !== undefined && statSync(temp).size > statSync(file).size * worth) {
           // Another encoding of the same film would only cost quality.
           rmSync(temp);
           copyFileSync(file, temp, constants.COPYFILE_FICLONE);
@@ -175,6 +195,7 @@ export function sizesRunner(): Runner {
       const file = filmPath(dir, from);
       const source = await sourceOf(file, from, ctx.exec);
       const { seconds } = source;
+      const [publish, send] = [publishing(source), sending(source)];
       const temp = filmPath(dir, join("finished", `.sizes.${randomUUID()}.tmp`));
       mkdirSync(temp, { recursive: true });
       /** Bytes of the same seconds: as they are in the film, and in each of its copies. */
@@ -186,8 +207,8 @@ export function sizesRunner(): Runner {
           const at = (((i + 0.5) * seconds) / PIECES - length / 2).toFixed(3);
           await run(ctx.exec, [
             ...["ffmpeg", "-v", "error", "-y", "-ss", at, "-t", String(length), "-i", file],
-            ...["-map", "0:v:0", ...publishing(source).picture, outs.publish],
-            ...["-map", "0:v:0", ...sending(source).picture, outs.send],
+            ...["-map", "0:v:0", "-vf", publish.filter, ...publish.picture, outs.publish],
+            ...["-map", "0:v:0", "-vf", send.filter, ...send.picture, outs.send],
           ]);
           const [begins, ends] = [Number(at), Number(at) + length];
           const what = "packet=pts_time,size";
