@@ -24,6 +24,8 @@ Look at the pictures in their order, about two a second, small as on a phone. On
 6. **What did you not understand or could not read?** With the second.
 7. **Did it feel made by a person or by a program?** Where exactly?
 
+Then look at the pictures about 360 pixels wide, as wide as a phone shows them, and say whether every word on them can be read, with the second of each that cannot.
+
 Then look a second time at the places you named, in full size, and say what you see there. Only what is there, not what would be better.
 
 You see pictures and no movement, and you hear nothing. Rhythm, smoothness and sound are not for you: do not judge them.

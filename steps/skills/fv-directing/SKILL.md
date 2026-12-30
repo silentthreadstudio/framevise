@@ -37,7 +37,7 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 - `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took, and is needed wherever there were answers. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
 
-While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." When it takes much longer than you said, say so.
+While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." That line is the whole message: write more only when you need them. When it takes much longer than you said, say so.
 
 **The user can write to the team in the app while it works.** Such a note reaches you by itself, from `framevise` and never from a helper. A like or a no on something in Explore comes the same way. Where `framevise next` says that notes do not come by themselves, keep `framevise wait --notes` running in the background while your team works, and start it again each time it ends. If it concerns the work that is running, use it now and tell the helper it touches; else keep it for the next thing you show. Say in one line in the chat which of the two. It is no yes and no pick.
 
@@ -64,9 +64,13 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `plan` | Film Plan | `moments`, each with its seconds, what one sees and a grey sketch; `rows`; `sound`, the song cut to them. Write it whole first, then the sketches come in one by one. `fv-plan` has the whole sheet |
 | `looks` | Tests: the look | two or three `answers`, each a clip of the same seconds (or a picture) with its `colours` and `letters`: `fv-tests` says how. `"alsoMoment": true` if the same clips also settle the big moment |
 | `moment` | Tests: the big moment | one or two `answers`, each a clip; `title` and `say` as `fv-tests` says |
-| `cut` | Film | `file`: the whole film, one clip with its sound. `say`: two short sentences, the rest belongs in the chat. If they want none, `silent` with their words. `credit`: the line that names the song, on every round, if its licence asks for one. After "change this", `asked`: each thing they asked for, in a few of their words, with `time`, `done`, and `why` if it is not done |
+| `cut` | Film | `file`: the whole film, one clip with its sound. `say`: two short sentences, the rest belongs in the chat. If they want none, `silent` with their words. `credit`: the line that names the song, on every round, if its licence asks for one. What became of their comments is in `came`, as on every step |
+
+**Every comment gets an answer.** From the second round of a step, and in the first after a yes with words, `came` has one entry for each, by the id that `framevise next` gives: `{ "note": "w-1a2b3c4d", "done": true, "what": "The old one walks slower", "at": { "moment": 2 } }`, with `why` where it is not done. `own` lists what you changed without being asked. What you want to ask or tell them about the film goes on the sheet (`say`, `weak`, `ask`), not only into the chat: they read the app.
 
 ## Where to begin
+
+**A series** has `series.md` in the folder that holds its film folders: the order of the next episodes and what is settled about each. Read it before Intent of every episode, and write there what the user settles about a later one.
 
 Begin at the first thing that is missing. One line of an idea: at Intent. If they bring a script, a plan or a chosen look, that step is **brought**: `framevise yes <id> "<their words>" --brought`, with its `.md` page in the folder, and tell them in one line what you skip. The words are from the message that brought it: the one that names the file or holds the text. One message brings one step. The look, the big moment and the film are never brought: show them once more and hear the yes.
 
