@@ -276,211 +276,266 @@
 }
 
 /*
- * The line of a film of the six steps: the steps as words, the film's name and whose turn it is. It
- * lies on the one ground of every page.
+ * The top of a film of the six steps: a film strip, the step now the largest. Its height is one for
+ * the whole of a screen, so that nothing under it moves. All of it drags the window; the buttons do
+ * not, and it keeps clear of the Mac's own.
  */
 .bar[data-steps] {
-  gap: 28px;
-  padding: 0 clamp(24px, 3.9vw, 56px) 0 max(clamp(24px, 3.9vw, 56px), env(titlebar-area-x, 0px));
-  background: var(--panel);
+  gap: 16px;
+  padding: 0 clamp(16px, 1.95vw, 28px) 0 max(clamp(16px, 1.95vw, 28px), env(titlebar-area-x, 0px));
+  background: var(--dock);
   box-shadow: none;
   color: var(--text);
-  font-size: 15px;
-  --turn-dot: var(--stamp);
+  font-size: var(--type-body);
 }
 
-.steps-line {
+.bar[data-strip="big"] {
+  align-items: flex-start;
+}
+
+:root:has(.bar[data-strip="big"]) {
+  --bar-height: 118px;
+}
+
+.film-strip {
   display: flex;
-  flex: none;
-  gap: clamp(2px, 2.6vw - 12px, 26px);
+  flex: 0 1 auto;
+  gap: clamp(6px, 0.7vw, 10px);
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.steps-line li > * {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  border-radius: var(--radius-small);
-  color: var(--text-3);
-  font-size: 15px;
-  white-space: nowrap;
+.film-strip li {
+  flex: 0 1 136px;
+  width: 136px;
+  min-width: 0;
 }
 
-/* A little room round the word to press it, which takes none from the line. */
-.steps-line button.bare {
-  margin: 0 -6px;
-  padding: 0 6px;
+.film-strip li:is([data-state="now"], [data-state="theirs"]) {
+  flex-basis: 190px;
+  width: 190px;
 }
 
-.steps-line li > span {
+.film-strip li > * {
+  display: block;
+  width: 100%;
   padding: 0;
+  color: var(--state-idle);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  text-align: left;
 }
 
-.steps-line .icon {
+.film-strip li:not([data-state="later"]) > * {
+  color: var(--text);
+}
+
+.film-strip button[aria-current] {
+  cursor: default;
+}
+
+.step-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 66px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 2px var(--key);
+}
+
+.step-face :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.step-number {
+  color: var(--state-idle);
+  font-size: var(--type-heading);
+}
+
+.step-tick {
+  position: absolute;
+  z-index: 1;
+  right: 5px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-thumb);
+  background: var(--state-done);
+  color: var(--on-done);
+}
+
+.film-strip .step-tick .icon {
   width: 14px;
   height: 14px;
 }
 
-.steps-line button.bare:hover:not([aria-current]) {
-  color: var(--text);
+.step-words {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  margin-top: 6px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.step-turn {
+  font-style: normal;
+}
+
+.film-strip li[data-state="now"] {
+  --state: var(--state-yours);
+}
+
+.film-strip li[data-state="theirs"] {
+  --state: var(--state-team);
+}
+
+.film-strip li:is([data-state="now"], [data-state="theirs"]) .step-face {
+  box-shadow: 0 0 0 3px var(--state);
+}
+
+/* A picture that is there covers the ring drawn inside; the ring of state lies round it. */
+.film-strip li:is([data-state="now"], [data-state="theirs"]) .step-turn {
+  color: var(--state);
+}
+
+/* The one he looks back at is the selected one. */
+.film-strip li[data-here][data-state="given"] .step-face {
+  box-shadow: 0 0 0 3px var(--state-note);
+}
+
+.film-strip button.bare:not([aria-current]):hover .step-name {
   text-decoration: underline;
-  text-underline-offset: 5px;
+  text-underline-offset: 4px;
 }
 
-.steps-line button[aria-current] {
-  cursor: default;
+.film-strip button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: var(--radius-card);
 }
 
-.steps-line li[data-state="given"] > * {
-  color: var(--text-2);
-}
-
-/* The step on screen. */
-.steps-line li[data-here] > *,
-.steps-line li:is([data-state="now"], [data-state="theirs"]) > * {
-  color: var(--text);
-  font-weight: var(--weight-strong);
-}
-
-/* The open one, seen from one he looks back at. */
-.steps-line li:is([data-state="now"], [data-state="theirs"]):not([data-here]) > * {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 7px;
+.bar[data-strip="big"] .film-strip {
+  padding-top: 14px;
 }
 
 .bar .film-name {
   display: flex;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
   gap: 8px;
-  min-width: 34px;
-  max-width: 260px;
+  min-height: 44px;
   margin-left: auto;
-  color: var(--text-2);
-  font-size: 15px;
-}
-
-.bar .film-name:hover {
+  padding: 0 16px;
+  border-radius: var(--radius-bar);
+  background: var(--raise);
   color: var(--text);
-}
-
-.film-name-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-}
-
-.film-name-icon .icon {
-  width: 16px;
-  height: 16px;
-}
-
-/* How many other films wait for him: beside the sign, with air before the film's name. */
-.film-name .count {
-  width: auto;
-  min-width: 20px;
-  height: 20px;
-  margin-right: 6px;
-  padding: 0 5px;
-  font-size: var(--type-label);
-}
-
-.film-name-words {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Whose turn it is, in two words; what they are at is read out, and shown to a pointer. */
-.who {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 9px;
-  max-width: 320px;
+  font-size: var(--type-body);
   font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 
-.who-dot {
+.bar[data-strip="big"] .film-name {
+  margin-top: 24px;
+}
+
+.bar .film-name:hover {
+  background: var(--key);
+}
+
+/* How many other films wait for him. */
+.film-name .count {
+  width: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  background: var(--state-yours);
+  color: var(--on-stamp);
+  font-size: var(--type-label);
+}
+
+/* Small: the picture beside the name. Also while a clip plays, inside the height it has. */
+.bar[data-strip="small"] .film-strip li,
+html[data-playing] .bar[data-strip="big"] .film-strip li {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.bar[data-strip="small"] .film-strip li > *,
+html[data-playing] .bar[data-strip="big"] .film-strip li > * {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar[data-strip="small"] .step-face,
+html[data-playing] .bar[data-strip="big"] .step-face {
   flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: currentColor;
+  width: 52px;
+  height: 36px;
+  border-radius: var(--radius-thumb);
 }
 
-.who[data-state="yours"] .who-dot {
-  background: var(--turn-dot);
+.bar[data-strip="small"] .step-words,
+html[data-playing] .bar[data-strip="big"] .step-words {
+  margin: 0;
+  font-size: var(--type-label);
 }
 
-.who:is([data-state="unheard"], [data-state="unknown"], [data-state="done"]) .who-dot {
-  background: none;
-  box-shadow: inset 0 0 0 2px currentColor;
+.bar[data-strip="small"] .step-number,
+html[data-playing] .bar[data-strip="big"] .step-number {
+  font-size: var(--type-body);
 }
 
-.who strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.bar[data-strip="small"] .step-tick,
+html[data-playing] .bar[data-strip="big"] .step-tick {
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-mark);
 }
 
-.who-line {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
+/* Narrower: the pictures give way first, then only the step on screen keeps its name. */
+@media (max-width: 1180px) {
+  .film-strip li > *,
+  .bar[data-strip] .step-words {
+    font-size: var(--type-label);
+  }
 
-/* Narrower than the walks' window: the name is its sign, then only the step on screen is a word. */
-@media (max-width: 960px) {
-  .film-name-words {
+  .film-strip li:is([data-state="now"], [data-state="theirs"]) {
+    flex-basis: 156px;
+    width: 156px;
+    flex-shrink: 0;
+  }
+
+  .bar[data-strip="small"] .film-strip li:not([data-here]) .step-words,
+  html[data-playing] .bar[data-strip="big"] .film-strip li:not([data-here]) .step-words {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-
-  .bar[data-steps] {
-    gap: var(--space-3);
   }
 }
 
 @media (max-width: 720px) {
-  .steps-line li:not([data-here]) .step-name {
+  .film-strip li:not([data-here]) .step-words {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-
-  .steps-line li:not([data-here]):not(:has(.icon)) {
-    display: none;
-  }
-
-  .steps-line {
-    gap: var(--space-3);
-  }
-
-  .who > strong {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bar[data-steps] {
-    transition: none;
   }
 }
 

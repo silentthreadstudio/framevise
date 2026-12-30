@@ -114,6 +114,7 @@ export function App({
         films={films}
         gateId={gateId}
         detail={detail}
+        client={state.status === "looking" ? undefined : state.client}
         onFilms={() => route.open(null)}
         onOpen={route.open}
         missing={tools === undefined || toolsUnknown ? undefined : missingNeeded(tools)}

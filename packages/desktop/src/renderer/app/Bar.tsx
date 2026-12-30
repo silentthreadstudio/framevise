@@ -4,6 +4,7 @@
  * its own (StepsBar.tsx).
  */
 import type { RoomApprovals, RoomFilmResponse, RoomFilmSummary } from "@framevise/spec";
+import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
 import { StepsBar } from "./StepsBar.tsx";
 import { type AgentLine, agentLine, approvalName, filmLine, type Status } from "./words.ts";
@@ -13,6 +14,7 @@ export function Bar({
   films,
   gateId,
   detail,
+  client,
   onFilms,
   onOpen,
   missing,
@@ -23,6 +25,8 @@ export function Bar({
   gateId: string | null;
   /** The film on screen in full, where it goes the six steps. */
   detail?: RoomFilmResponse | undefined;
+  /** Where its pictures are loaded from. */
+  client?: RoomClient | undefined;
   onFilms: () => void;
   onOpen: (gateId: string) => void;
   /** How many tools that every film needs are missing, once that is known. */
@@ -42,6 +46,7 @@ export function Bar({
       <StepsBar
         film={film}
         detail={detail}
+        client={client}
         here={gateId.slice(film.film.length + 1)}
         online={status === "online"}
         waiting={waiting - (film.gate ? 1 : 0)}

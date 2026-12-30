@@ -1,21 +1,27 @@
 /**
- * The top line of a film of the six steps: the steps as words, each finished one with a tick and
- * pressed to look back at it, then quietly the film's name, which is the way to all films, and whose
- * turn it is. It lies on the ground of the page under it.
+ * The top of a film of the six steps: a film strip. Each finished step is the picture he approved,
+ * with a tick and its name, pressed to look back; the step now is larger, in the ring of its state,
+ * with whose turn it is; the ones to come are their grey numbers. At the right end, all films.
  */
-import type { RoomFilmResponse, RoomFilmSummary } from "@framevise/spec";
+import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec";
 import { useEffect, useState } from "react";
+import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
+import { type Face, faceOf } from "./faces.ts";
 import { type Lines, whoLines } from "./who.ts";
 import { approvalName } from "./words.ts";
 
 /** How often the minutes are counted again. */
 const COUNT_MS = 20_000;
 
+/** Where what is seen takes the whole page, the strip is small: the picture beside the name. */
+const SMALL = new Set(["explore"]);
+
 export function StepsBar(props: {
   film: RoomFilmSummary;
-  /** The film itself, once it is there: who is at work. */
+  /** The film itself, once it is there: its pictures, and who is at work. */
   detail: RoomFilmResponse | undefined;
+  client?: RoomClient | undefined;
   /** The step on screen. */
   here: string;
   online: boolean;
@@ -24,9 +30,10 @@ export function StepsBar(props: {
   onFilms(): void;
   onOpen(gateId: string): void;
 }) {
-  const { film, detail, here, online, waiting, onFilms, onOpen } = props;
+  const { film, detail, client, here, online, waiting, onFilms, onOpen } = props;
   const { now, steps, done, of } = film.approvals;
-  /** What the small number on the films icon counts, in words. */
+  const own = detail?.film === film.film ? detail : undefined;
+  /** What the number on "All films" counts, in words. */
   const others =
     waiting > 0
       ? `${waiting} ${waiting === 1 ? "other film waits" : "other films wait"} for you`
@@ -36,17 +43,37 @@ export function StepsBar(props: {
       className="bar"
       data-part="bar"
       data-steps=""
+      data-strip={SMALL.has(here) ? "small" : "big"}
       data-engine={online ? "online" : "looking"}
     >
-      <ol className="steps-line" aria-label={`Steps, ${done} of ${of} done`}>
-        {steps.map(({ id, approved }) => {
+      <ol className="film-strip" aria-label={`Steps, ${done} of ${of} done`}>
+        {steps.map(({ id, approved }, i) => {
           const current = id === now;
           const state = current ? (film.gate ? "now" : "theirs") : approved ? "given" : "later";
           const name = approvalName(id);
+          const turn = state === "now" ? "Your turn" : state === "theirs" ? "At work" : undefined;
+          const face = own && client && state !== "later" ? faceOf(own, id as StepId) : undefined;
           const inside = (
             <>
-              {approved && !current && <Icon name="done" />}
-              <span className="step-name">{name}</span>
+              <span className="step-face" aria-hidden="true">
+                <span className="step-number">{i + 1}</span>
+                {face && client && (
+                  <Picture key={face.path} face={face} film={film.film} client={client} />
+                )}
+                {approved && !current && (
+                  <span className="step-tick">
+                    <Icon name="done" />
+                  </span>
+                )}
+              </span>
+              <span className="step-words">
+                <span className="step-name">{name}</span>
+                {turn && (
+                  <em className="step-turn" aria-hidden="true">
+                    {turn}
+                  </em>
+                )}
+              </span>
               <span className="sr-only">
                 {
                   {
@@ -85,24 +112,43 @@ export function StepsBar(props: {
         title={`${film.title}: all films${others ? `. ${others}` : ""}`}
         onClick={onFilms}
       >
-        <span className="film-name-icon">
-          <Icon name="films" />
-          {waiting > 0 && (
-            <span className="count" aria-hidden="true">
-              {waiting}
-            </span>
-          )}
-        </span>
-        <span className="film-name-words" dir="auto">
-          {film.title}
-        </span>
-        <span className="sr-only">, all films{others && `, ${others}`}</span>
+        All films
+        {waiting > 0 && (
+          <span className="count" aria-hidden="true">
+            {waiting}
+          </span>
+        )}
+        <span className="sr-only">{others && `, ${others}`}</span>
       </Button>
       <WhoWorks film={film} detail={detail} online={online} />
     </header>
   );
 }
 
+/** A still, or the frame of a clip's middle; where it does not load, the number stays. */
+function Picture({ face, film, client }: { face: Face; film: string; client: RoomClient }) {
+  const [gone, setGone] = useState(false);
+  if (gone) return null;
+  const src = client.mediaUrl(film, face.path, face.revision);
+  return face.clip ? (
+    <video
+      src={src}
+      crossOrigin="anonymous"
+      muted
+      preload="auto"
+      tabIndex={-1}
+      onLoadedMetadata={({ currentTarget: at }) => {
+        const seconds = face.clip?.seconds ?? at.duration;
+        if (Number.isFinite(seconds)) at.currentTime = seconds / 2;
+      }}
+      onError={() => setGone(true)}
+    />
+  ) : (
+    <img src={src} crossOrigin="anonymous" alt="" draggable={false} onError={() => setGone(true)} />
+  );
+}
+
+/** Who works or waits, said to the screen reader; the strip and the box show it. */
 function WhoWorks(props: {
   film: RoomFilmSummary;
   detail: RoomFilmResponse | undefined;
@@ -119,8 +165,7 @@ function WhoWorks(props: {
     : { state: "unknown", bold: "Connecting", line: "framevise answers in a moment" };
   const { state, bold, line, time } = said;
   return (
-    <div className="who" data-state={state} role="status" title={`${bold}. ${line}${time ?? ""}`}>
-      <span className="who-dot" aria-hidden="true" />
+    <div className="who sr-only" data-state={state} role="status">
       <strong>{bold}</strong>
       <span className="who-line">
         <span dir="auto">{line}</span>
