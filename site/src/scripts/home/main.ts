@@ -188,10 +188,29 @@ function runClips(t: number) {
   else media.sun.rest();
 }
 
-/** Work that would hold up a frame is done bit by bit, before anybody gets there. */
-async function prepare() {
-  const pause = () => new Promise((done) => setTimeout(done, 0));
+/** Seconds of the film that between them show everything once. */
+const EVERYTHING = [
+  4.7, 6.4, 8, 11.8, 12.6, 14.8, 18, 22, 25, 31.5, 36, 38.5, 42.5, 44.5, 47.5, 51.5, 53, 56, 58.6,
+];
+
+/**
+ * Work that would hold up a frame is done bit by bit before anybody gets there: the sheets are cut,
+ * and each scene is drawn once behind the wall, so that its pictures are ready to be shown.
+ */
+async function prepare(behindWall: () => boolean) {
+  const pause = () => new Promise((done) => setTimeout(done, 30));
   while (paper?.cut()) await pause();
+  await media.rest(() => {
+    paper?.cut();
+  });
+  for (const t of EVERYTHING) {
+    if (!behindWall()) return;
+    film.time(t);
+    draw(0);
+    flat.getImageData(0, 0, 1, 1);
+    film.time(PICKUP);
+    await pause();
+  }
 }
 
 function play() {
@@ -276,20 +295,17 @@ function play() {
 
   media
     .first()
-    .then(prepare)
-    .then(() =>
-      media.rest(() => {
-        paper?.cut();
-        dirty = true;
-      }),
-    );
+    .then(() => prepare(() => t < HERO))
+    .then(() => {
+      dirty = true;
+    });
 }
 
 /** Who asks for less motion gets the same words with still pictures between them. */
 async function stills() {
   document.documentElement.classList.remove("film");
   const w = Math.min(document.documentElement.clientWidth - 40, 1000);
-  const h = Math.round(w * 0.62);
+  const h = Math.round(w * (w < 600 ? 1.9 : 0.62));
   await media.first();
   await media.rest(() => {});
   while (paper?.cut());
@@ -307,16 +323,20 @@ async function stills() {
   };
   wall(hung, 0.6, 2, media);
   for (const clip of [media.sun, ...Object.values(media.wall)]) clip.rest();
-  hang(hero, [wallCanvas], [0, 0, w, h]);
+  hang(hero, [wallCanvas], [0, 0, w, Math.min(h, w)]);
   STILLS.forEach((t, i) => {
     film.seek(t, false);
     S.out = 0;
     draw(2.2);
     const r = frame();
-    const [left, top] = [Math.max(0, r.x), Math.max(0, r.y)];
-    const wide = [0, 0, w, h];
-    const framed = [left, top, Math.min(w, r.x + r.w) - left, Math.min(h, r.y + r.h) - top];
-    const crop = i === 1 || i === 8 ? wide : framed;
+    // Opened, the sheets reach far beyond their frame; the time line and the end fill the width.
+    const more = i === 0 ? 0.32 * r.w : 0;
+    const wide = i === 1 || i === 8;
+    const bottom = i === 1 ? where().bottom : i === 8 ? h * (screen.upright ? 0.62 : 1) : r.y + r.h;
+    const left = wide ? 0 : Math.max(0, r.x - more);
+    const top = i === 8 ? 0 : Math.max(0, r.y - 12);
+    const right = wide ? w : Math.min(w, r.x + r.w + more);
+    const crop = [left, top, right - left, Math.min(h, bottom + 12) - top];
     hang(i < 8 ? one(`#say-${i + 1}`) : end, [paperCanvas, flatCanvas], crop);
   });
   gsap.set(["[id^=say-]", ".note", ".note em", "#stamp", "#end", "#foot"], { clearProps: "all" });

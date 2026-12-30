@@ -96,13 +96,12 @@ export class Media {
     return Promise.all([this.sun, ...Object.values(this.wall)].map((clip) => clip.loadStill()));
   }
 
-  /** What comes behind the wall. */
+  /** What comes behind the wall; `done` when the paper world has all of its pictures. */
   async rest(done: () => void) {
     [this.still, this.words] = await Promise.all([get(this.#at.sun.still), get(this.#at.words)]);
     done();
     for (const [i, address] of this.#at.scenes.entries()) this.#sheets[i] = await get(address);
     this.takes = await get(this.#at.takes);
-    done();
   }
 
   /** The film at a second, filling a place; false while its sheet is on its way. */

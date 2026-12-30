@@ -628,6 +628,8 @@ export function paperWorld(canvas: HTMLCanvasElement, words: () => ImageBitmap |
     cut(): boolean {
       const next = waiting.shift();
       next?.();
+      // Sent off now, piece by piece: all at once, they would hold up the first frame that needs them.
+      gl.finish();
       return waiting.length > 0;
     },
     size(w: number, h: number) {

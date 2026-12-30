@@ -8,7 +8,6 @@ import {
   pencil,
   poly,
   ring,
-  shape,
   sheetOf,
   sow,
   write,
@@ -543,11 +542,14 @@ function chips(g: Pen, r: ReturnType<typeof frame>) {
     const far = 260 + q2 * 620;
     g.save();
     g.globalAlpha = 1 - clamp((c - 0.6) / 0.4);
-    g.fillStyle = i % 4 ? CORAL : "#efe7d5";
     const x = 600 + Math.cos(a) * far * c * (1.4 + q2 * 0.4);
     const y = 634 + Math.sin(a) * far * c + 900 * c * c;
-    shape(g, r.x + x * r.k, r.y + y * r.k, (6 + q2 * 12) * r.k, 3, q * 9 + c * 7);
-    g.fill();
+    const size = (6 + q2 * 12) * r.k;
+    const corners = [0, 2.1, 4.2].map((step): Point => {
+      const turn = q * 9 + c * 7 + step;
+      return [r.x + x * r.k + Math.cos(turn) * size, r.y + y * r.k + Math.sin(turn) * size];
+    });
+    poly(g, corners, i % 4 ? CORAL : "#efe7d5");
     g.restore();
   }
 }
