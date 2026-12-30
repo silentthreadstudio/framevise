@@ -119,7 +119,7 @@ module.exports = async ({ electron, app, win }) => {
 
   // Focus is never left on the page's body.
   await click(button("All films"));
-  await until("document.activeElement.textContent === 'Films'", "focus on the films heading");
+  await until("document.activeElement.textContent === 'Your films'", "focus on the films heading");
   await expect("document.title === 'Films · framevise'", "the films title");
   app.emit("open-url", { preventDefault() {} }, "framevise://gate/nobody.research");
   await until(
@@ -261,7 +261,10 @@ module.exports = async ({ electron, app, win }) => {
     await js(`(${tryAgain}).focus(), (${tryAgain}).click()`);
   };
   await click(button("All films"));
-  await until("document.querySelector('.home[data-home=films] .strip-part')", "the films");
+  await until(
+    "document.querySelector('.home[data-home=films] .films-grid .film-open')",
+    "the films",
+  );
   mute = "/room/v0/films/still-film?";
   app.emit("open-url", { preventDefault() {} }, "framevise://gate/still-film.styleframes");
   await until(`${said("The engine did not answer.")} && ${tryAgain}`, "said the engine is silent");
@@ -280,10 +283,10 @@ module.exports = async ({ electron, app, win }) => {
   await until(said("Tried again 1 time."), "the films list answered the second try");
   await answers();
   await until(
-    "document.querySelector('.home[data-home=films] .strip-part')",
+    "document.querySelector('.home[data-home=films] .films-grid .film-open')",
     "listed on the next try",
   );
-  await expect("document.activeElement.textContent === 'Films'", "focus on the films heading");
+  await expect("document.activeElement.textContent === 'Your films'", "focus on the films heading");
 
   // film.json that did not come is said so, and Load again reads it.
   mute = "still-film/film.json";
