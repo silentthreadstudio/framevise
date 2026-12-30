@@ -15,7 +15,7 @@ import { Page } from "../parts/Page.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Said } from "../Said.tsx";
-import { CrewStage } from "../team/Crew.tsx";
+import { isGrowing, STILL_MADE, TeamStage } from "../team/Stage.tsx";
 import { type Item, isClip, ratioOf, useClips } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { GO_ON, LATER } from "../who.ts";
@@ -73,7 +73,7 @@ export function Coming(props: Props) {
             {says.head}
           </h1>
           <p className="see-p">{away ? LATER : says.line}</p>
-          <p className="see-quiet">{says.next}</p>
+          <p className="see-quiet">{!away && isGrowing(detail.work) ? STILL_MADE : says.next}</p>
           {chosen && <Kept {...props} chosen={chosen} name={says.tag} />}
           <YouWrote detail={detail} step={before} />
         </>
@@ -114,6 +114,7 @@ export function BeingMade(props: Props) {
             {idle ? "Nobody works on your film now" : "Your film is being made"}
           </h1>
           <Progress of={work?.making} idle={idle} />
+          {!seen && !idle && isGrowing(work) && <p className="see-quiet">{STILL_MADE}</p>}
           <p className="see-quiet">
             {seen && `Beside it: ${seen.title.toLowerCase()}. `}
             <button type="button" className="bare part-more part-told" onClick={() => onOpen(null)}>
@@ -193,7 +194,7 @@ function Seen(
               </div>
             </div>
           ) : (
-            <CrewStage detail={detail} />
+            <TeamStage detail={detail} />
           )
         }
       >

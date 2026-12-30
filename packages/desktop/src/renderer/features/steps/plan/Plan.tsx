@@ -40,7 +40,7 @@ import { type Part as Place, Strip } from "../parts/Strip.tsx";
 import { changeKey } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
-import { CrewStage } from "../team/Crew.tsx";
+import { isGrowing, STILL_MADE, TeamStage } from "../team/Stage.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { Kept, PLAN_WAITS, stays } from "../watch/Waits.tsx";
 import { LATER } from "../who.ts";
@@ -484,7 +484,7 @@ export function Plan(
         picture={picture}
         instead={
           making && (moments.length === 0 || seen?.of !== undefined) ? (
-            <CrewStage detail={detail} />
+            <TeamStage detail={detail} />
           ) : (
             <p className="page-wait">
               {seen?.of === undefined ? "It is drawn after your yes" : "Its drawing comes here"}
@@ -511,7 +511,7 @@ export function Plan(
             {title(waits.head)}
             <p className="part-see">{away ? LATER : waits.line}</p>
             <YouWrote detail={detail} step="explore" />
-            <p className="part-quiet">{waits.next}</p>
+            <p className="part-quiet">{!away && isGrowing(work) ? STILL_MADE : waits.next}</p>
             <Kept {...{ detail, client, version }} chosen={held} name={waits.tag} />
           </>
         ) : moments.length === 0 ? (

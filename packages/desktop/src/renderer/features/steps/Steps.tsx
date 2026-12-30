@@ -44,6 +44,7 @@ import { StepBar } from "./parts/StepBar.tsx";
 import { Plan } from "./plan/Plan.tsx";
 import { Said } from "./Said.tsx";
 import { Say } from "./Say.tsx";
+import { useReady } from "./team/ready.ts";
 import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
 import { BeingMade, Coming, stays } from "./watch/Waits.tsx";
@@ -149,7 +150,10 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
 
 export function StepView(props: StepViewProps) {
   const { gateId, step, title, client, online, version, onOpen, onRetry } = props;
-  const held = usePen({ ...{ gateId, client, onRetry }, detail: props.detail });
+  /** Words of his are in the field: nothing moves then. */
+  const writes = useRef(false);
+  const given = useReady(props.detail, gateId, writes);
+  const held = usePen({ ...{ gateId, client, onRetry }, detail: given });
   const { detail, draft, update } = held;
   const leads = backTo(props.detail, step);
   // The step he has just said yes to is left by itself, and is not looked back at before that.
@@ -161,6 +165,7 @@ export function StepView(props: StepViewProps) {
     : held.pen;
   // Only words that are still in the field hold him: the talk is there on every page.
   const writing = bar?.open === true && draft.writing !== undefined && says(draft.writing);
+  writes.current = writing;
   useOnward({ gateId, step, detail: props.detail, writing, onOpen });
   const row = detail.gates.find((one) => one.gate.gate_id === gateId);
   const here = row && (row.gate.status !== "pending" || row.submission?.shown) ? row : undefined;
