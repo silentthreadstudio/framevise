@@ -1,16 +1,19 @@
 /**
- * The README's commands. Start and Remove are run as written in a temp HOME with stand-in hosts.
- * Each line is either run here or listed as checked by hand, so a new one cannot go untried.
+ * The commands of the README, of docs/install.md and of CONTRIBUTING.md. Those that set a checkout up,
+ * make a folder for films and remove both are run as written, in a temp HOME with stand-in hosts. Each
+ * line is either run here or listed as checked by hand, so a new one cannot go untried.
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,67 +23,114 @@ import { test } from "../spawning.ts";
 import { script } from "./helpers.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..", "..");
-const README = readFileSync(join(REPO, "README.md"), "utf8");
+const page = (path: string) => readFileSync(join(REPO, path), "utf8");
+const PAGES = {
+  "README.md": page("README.md"),
+  "docs/install.md": page("docs/install.md"),
+  "docs/security.md": page("docs/security.md"),
+  "CONTRIBUTING.md": page("CONTRIBUTING.md"),
+};
+type Page = keyof typeof PAGES;
 
-/** Not run here: they need the network, start a host, install a tool or are the whole gate. */
+const INSTALL =
+  "curl -fsSL https://github.com/silentthreadstudio/framevise/releases/latest/download/install.sh | sh";
+/** `scripts/test/install-command.test.ts` and `everything.test.ts` run what these two lines do. */
+const EVERYTHING = "framevise uninstall --everything";
+
+/** Not run here: they need the network, a release, the app or a person, or are the whole gate. */
 const BY_HAND = [
+  INSTALL,
+  EVERYTHING,
   "git clone https://github.com/silentthreadstudio/framevise.git",
   "cd framevise",
   "bun install",
   "claude",
-  "opencode",
-  "brew install ffmpeg",
-  "brew install uv",
   "bun run gate   # typecheck, lint, dependency rules, every test",
-  "UV_OFFLINE=1 bun run gate",
-  "bun run --cwd workers/capture browser",
+  "shasum -a 256 ~/Downloads/Framevise-<version>-arm64.dmg",
+  "codesign --verify --deep --strict /Applications/Framevise.app",
 ];
 
-/** The lines of the `sh` block under a heading. */
-function block(heading: string): string[] {
-  const found = new RegExp(`\\n## ${heading}\\n[\\s\\S]*?\\n\`\`\`sh\\n([\\s\\S]*?)\\n\`\`\``).exec(
-    README,
-  );
-  assert.ok(found?.[1], `no sh block under ${heading}`);
-  return found[1].split("\n");
-}
+const CHECKOUT = ["cd packages/cli", "bun link", 'export PATH="$(bun pm bin -g):$PATH"'];
+const FOLDER = ["mkdir -p ~/Framevise", "cd ~/Framevise", "framevise install --host claude"];
+const UPDATE = ["cd ~/Framevise", "framevise update"];
+const UNINSTALL = ["cd ~/Framevise", "framevise uninstall"];
+const UNLINK = [
+  '[ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"',
+  "cd /path/to/framevise/packages/cli",
+  "bun unlink",
+];
+const LINK = [
+  "mkdir -p ~/.local/bin",
+  "ln -s /Applications/Framevise.app/Contents/Resources/framevise/bin/framevise ~/.local/bin/framevise",
+];
+const ZPROFILE = `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`;
+const ZSHRC =
+  'bun pm bin -g >/dev/null && echo "export PATH=\\"$(bun pm bin -g):\\$PATH\\"" >> ~/.zshrc';
+const SECRETS = "chmod 600 ~/Library/Application\\ Support/framevise/secrets.env";
 
-const RUN = {
-  Start: [
-    "cd packages/cli",
-    "bun link",
-    'export PATH="$(bun pm bin -g):$PATH"',
-    "mkdir -p ~/framevise-films",
-    "cd ~/framevise-films",
-    "framevise install --host claude",
+/** What of each page is run by the tests below, in the order it stands there. */
+const RUN: Record<Page, string[]> = {
+  "README.md": FOLDER,
+  "docs/install.md": [
+    ...[ZPROFILE, ...LINK, ...FOLDER, ...UPDATE, ...UNINSTALL],
+    ...[...CHECKOUT, ZSHRC, ...UNLINK],
   ],
-  OpenCode: ["framevise install --host opencode"],
-  Develop: [],
-  "Desktop app": ["cd /path/to/framevise/packages/desktop", "bun run start"],
-  Remove: [
-    'export PATH="$(bun pm bin -g):$PATH"',
-    "cd ~/framevise-films",
-    "framevise uninstall",
-    '[ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"',
-    "cd /path/to/framevise/packages/cli",
-    "bun unlink",
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell's ${}, as the README writes it
-    'pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"',
-    '[ -n "$pid" ] && ps -ww -p "$pid" -o command= | grep -qE \'(engine/src/main\\.ts|framevise-engine) serve$\' && kill "$pid"',
-  ],
+  "docs/security.md": [SECRETS],
+  "CONTRIBUTING.md": [],
 };
 
-/** The commands written in the running text of `part`: those in backticks that start as one does. */
-function inline(part: string): string[] {
-  const text = part.replaceAll(/```[\s\S]*?```/g, "");
-  return [...text.matchAll(/`([^`]+)`/g)]
-    .map((found) => (found[1] ?? "").replaceAll(/\s+/g, " "))
-    .filter((code) => /^(framevise install|opencode$|brew |bun |UV_OFFLINE=)/.test(code));
+/** Every line of the `sh` blocks of a page, those in a list too. */
+const written = (text: string): string[] =>
+  [...text.matchAll(/^( *)```sh\n([\s\S]*?)\n\1```$/gm)].flatMap(([, indent = "", lines = ""]) =>
+    lines.split("\n").map((line) => line.slice(indent.length)),
+  );
+
+for (const [path, lines] of Object.entries(RUN)) {
+  test(`every command in ${path} is run here or listed as checked by hand`, () => {
+    const found = written(PAGES[path as Page]);
+    assert.ok(found.length > 0, path);
+    assert.deepEqual(
+      found.filter((line) => !BY_HAND.includes(line)),
+      lines,
+    );
+  });
 }
 
-test("the line that keeps framevise in new terminals does so", () => {
-  const line = /\n {2}```sh\n {2}(bun pm bin -g [^\n]*)\n/.exec(section("Start"))?.[1];
-  assert.ok(line, "no echo line under Start");
+test("the install command is the one that install.sh gives", () => {
+  assert.ok(page("scripts/pack/install.sh").includes(`\n#   ${INSTALL}\n`));
+});
+
+test("every link from page to page leads to a file and a heading that are there", () => {
+  const anchors = (text: string) =>
+    [...text.matchAll(/^#+ (.+)$/gm)].map(([, title = ""]) =>
+      title
+        .toLowerCase()
+        .replaceAll(/[^\w\- ]/g, "")
+        .replaceAll(" ", "-"),
+    );
+  const pages = [...Object.keys(PAGES), "docs/ARCHITECTURE.md"];
+  for (const from of pages) {
+    for (const [, to = ""] of page(from).matchAll(/\]\(([^)\s]+)\)|(?:src|srcset)="[^"]+"/g)) {
+      if (to === "" || /^https?:/.test(to)) continue;
+      const [path, anchor] = to.split("#");
+      const file = path ? join(dirname(from), path) : from;
+      assert.ok(existsSync(join(REPO, file)), `${from}: ${to}`);
+      if (anchor) assert.ok(anchors(page(file)).includes(anchor), `${from}: ${to}`);
+    }
+  }
+  for (const [, picture = ""] of PAGES["README.md"].matchAll(/(?:src|srcset)="([^"]+)"/g)) {
+    assert.ok(existsSync(join(REPO, picture)), picture);
+  }
+});
+
+const BUN = process.versions.bun
+  ? dirname(process.execPath)
+  : ((process.env.PATH ?? "")
+      .split(delimiter)
+      .find((dir) => dir !== "" && existsSync(join(dir, "bun"))) ?? "");
+
+/** Runs `line`, which writes to `profile`, and gives where a new shell then finds framevise. */
+function foundAfter(line: string, profile: string, bin: string[]) {
   // Real: bun answers with the real path, and macOS's own temporary folder is behind a link.
   const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-profile-")));
   try {
@@ -89,70 +139,60 @@ test("the line that keeps framevise in new terminals does so", () => {
       BUN_INSTALL: join(root, ".bun"),
       PATH: [BUN, "/usr/bin", "/bin"].join(delimiter),
     };
-    const bin = join(root, ".bun", "bin");
-    mkdirSync(bin, { recursive: true });
-    script(join(bin, "framevise"), "exit 0");
+    const folder = join(root, ...bin);
+    mkdirSync(folder, { recursive: true });
+    script(join(folder, "framevise"), "exit 0");
     execFileSync("/bin/sh", ["-e", "-c", line], { env });
     // `ls` too: the line adds to PATH and takes nothing from it.
-    const then = '. "$HOME/.zshrc"; command -v framevise; command -v ls >/dev/null';
+    const then = `. "$HOME/${profile}"; command -v framevise; command -v ls >/dev/null`;
     const found = execFileSync("/bin/sh", ["-e", "-c", then], { env, encoding: "utf8" });
-    assert.equal(found.trim(), join(bin, "framevise"));
+    assert.equal(found.trim(), join(folder, "framevise"));
 
-    // Where bun is not found, the line writes nothing.
-    rmSync(join(root, ".zshrc"));
+    // Where bun is not found, the line that asks it writes nothing.
+    if (!line.startsWith("bun ")) return;
+    rmSync(join(root, profile));
     const without = { ...env, PATH: "/usr/bin:/bin" };
     assert.throws(() => execFileSync("/bin/sh", ["-c", line], { env: without, stdio: "pipe" }));
-    assert.ok(!existsSync(join(root, ".zshrc")));
+    assert.ok(!existsSync(join(root, profile)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("the lines that keep framevise in new terminals do so", () => {
+  foundAfter(ZPROFILE, ".zprofile", [".local", "bin"]);
+  foundAfter(ZSHRC, ".zshrc", [".bun", "bin"]);
+});
+
+test("the line for the keys closes the file to others", () => {
+  const root = mkdtempSync(join(tmpdir(), "fv-keys-"));
+  try {
+    const folder = join(root, "Library", "Application Support", "framevise");
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, "secrets.env");
+    writeFileSync(file, "", { mode: 0o644 });
+    execFileSync("/bin/sh", ["-e", "-c", SECRETS], { env: { HOME: root, PATH: "/usr/bin:/bin" } });
+    assert.equal(statSync(file).mode & 0o777, 0o600);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-/** The README from a heading to the next, or the one sentence that gives the OpenCode lines. */
-const section = (heading: string) => README.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
-const openCode = /For OpenCode,[^\n]*\n/.exec(README)?.[0] ?? "";
-
-const WRITTEN: Record<keyof typeof RUN, () => string[]> = {
-  Start: () => block("Start"),
-  OpenCode: () => inline(openCode),
-  Remove: () => block("Remove"),
-  Develop: () => [...block("Develop"), ...inline(section("Develop"))],
-  "Desktop app": () => block("Desktop app"),
-};
-
-for (const [heading, run] of Object.entries(RUN)) {
-  test(`every command under ${heading} is run here or listed as checked by hand`, () => {
-    const written = WRITTEN[heading as keyof typeof RUN]();
-    assert.ok(written.length > 0, heading);
-    assert.deepEqual(
-      written.filter((line) => !BY_HAND.includes(line)),
-      run,
-    );
-  });
-}
-
-test("every command named in What you need is listed as checked by hand", () => {
-  const named = inline(section("What you need"));
-  assert.deepEqual(named, ["brew install uv", "brew install ffmpeg"]);
-  for (const command of named) assert.ok(BY_HAND.includes(command), command);
+test("the lines that link the command by hand make the link the app's own", () => {
+  const root = mkdtempSync(join(tmpdir(), "fv-link-"));
+  try {
+    execFileSync("/bin/sh", ["-e", "-c", LINK.join("\n")], {
+      env: { HOME: root, PATH: "/usr/bin:/bin" },
+    });
+    const to = readlinkSync(join(root, ".local", "bin", "framevise"));
+    const inside = /^inside="(.+)"$/m.exec(page("scripts/pack/install.sh"))?.[1];
+    assert.equal(to, `/Applications/Framevise.app/${inside}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
-/** Waits for the engine to have removed its lock, at most 5 s. */
-async function stopped(lock: string): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  while (existsSync(lock) && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.ok(!existsSync(lock), "the kill line stopped the engine");
-}
-
-const BUN = process.versions.bun
-  ? dirname(process.execPath)
-  : ((process.env.PATH ?? "")
-      .split(delimiter)
-      .find((dir) => dir !== "" && existsSync(join(dir, "bun"))) ?? "");
-
-test("the README's commands set framevise up, and remove it", async () => {
+test("the pages' commands set framevise up from a checkout, and remove it", async () => {
   const root = mkdtempSync(join(tmpdir(), "fv-readme-"));
   try {
     const home = join(root, "home");
@@ -170,86 +210,34 @@ test("the README's commands set framevise up, and remove it", async () => {
       PATH: [fake, BUN, "/usr/bin", "/bin"].join(delimiter),
     };
     const sh = (lines: string[]) =>
-      execFileSync("/bin/sh", ["-e", "-c", lines.join("\n")], {
+      execFileSync("/bin/sh", ["-e", "-c", lines.join("\n").replace("/path/to/framevise", REPO)], {
         cwd: REPO,
         env,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       });
-    const films = join(home, "framevise-films");
+    const films = join(home, "Framevise");
     const bin = join(home, ".bun", "bin");
 
-    const said = sh([
-      ...RUN.Start,
-      ...RUN.OpenCode,
-      "framevise status --json || true",
-      "framevise new a-film",
-    ]);
+    // Both pages give the line for OpenCode in their text.
+    const other = "framevise install --host opencode";
+    for (const path of ["README.md", "docs/install.md"] as const) {
+      assert.ok(PAGES[path].includes(`\`${other}\``), path);
+    }
+    const said = sh([...CHECKOUT, ...FOLDER, other, ...UPDATE, "framevise new a-film"]);
     assert.ok(existsSync(join(films, ".opencode")));
     assert.ok(existsSync(join(films, ".claude", "skills", "fv-directing", "SKILL.md")));
     assert.ok(existsSync(join(bin, "framevise")));
     assert.ok(!said.includes("not on the PATH"), said);
-    assert.match(said, /framevise new <slug>/);
-
     assert.ok(existsSync(join(engine, "engine.lock")), "new started an engine");
-    // `plutil` is macOS's own.
-    const lines = RUN.Remove.filter(
-      (line) => process.platform === "darwin" || !line.includes("plutil"),
-    );
-    sh(lines.map((line) => line.replace("/path/to/framevise", REPO)));
+
+    sh([CHECKOUT[2] ?? "", ...UNINSTALL, ...UNLINK]);
     assert.ok(!existsSync(join(films, ".claude")));
+    assert.ok(existsSync(join(films, "a-film", "film.json")), "the film stays");
     assert.ok(!existsSync(join(bin, "framevise")));
     assert.ok(!existsSync(join(bin, "fv")));
-    if (process.platform === "darwin") {
-      await stopped(join(engine, "engine.lock"));
-    }
   } finally {
     await stopEngine(join(root, "e"));
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-/** The child's end (the ChildProcess typings miss its events under this setup). */
-interface ChildEvents {
-  once(event: "exit", listener: (code: number | null, signal: string | null) => void): void;
-}
-
-/** The lines that stop the engine, as the README prints them: all after `bun unlink`. */
-const STOP = () => block("Remove").slice(block("Remove").indexOf("bun unlink") + 1);
-
-// `plutil` is macOS's own.
-if (process.platform === "darwin") {
-  for (const where of ["FRAMEVISE_HOME", "the default engine folder"]) {
-    test(`a lock left behind in ${where} stops no other program`, async () => {
-      const root = mkdtempSync(join(tmpdir(), "fv-stale-"));
-      // Stands for whatever took the dead engine's number.
-      const other = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
-      const ended = new Promise<string | null>((resolve) => {
-        (other as unknown as ChildEvents).once("exit", (_, signal) => resolve(signal));
-      });
-      try {
-        const standard = join(root, "Library", "Application Support", "framevise");
-        const engine = where === "FRAMEVISE_HOME" ? join(root, "e") : standard;
-        mkdirSync(engine, { recursive: true });
-        writeFileSync(join(engine, "engine.lock"), JSON.stringify({ pid: other.pid }));
-        const env = {
-          HOME: root,
-          PATH: "/usr/bin:/bin",
-          ...(engine === standard ? {} : { FRAMEVISE_HOME: engine }),
-        };
-        for (const shell of ["/bin/bash", "/bin/zsh"]) {
-          try {
-            execFileSync(shell, ["-c", STOP().join("\n")], { env, stdio: "pipe" });
-          } catch {
-            // Nothing to stop: the lines fail, and that is all.
-          }
-        }
-      } finally {
-        // A SIGTERM sent by the lines would have ended it first.
-        other.kill("SIGKILL");
-        assert.equal(await ended, "SIGKILL");
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-  }
-}
