@@ -337,10 +337,11 @@ test("the Director's commands lead a film through Intent, Explore and Film Plan"
     put("show/explore.json", { say: "Three ways.", answers });
     assert.equal((await run("show", "explore")).code, 0);
     await said("no, something quieter");
-    assert.match(
-      (await run("change", "explore", "something quieter")).stdout,
-      /show Explore again/,
-    );
+    const changed = (await run("change", "explore", "something quieter")).stdout;
+    assert.match(changed, /show Explore again/);
+    const [, note] = /\[(w-\w+)\]: no, something quieter/.exec(changed) ?? [];
+    const came = [{ note, done: true, what: "Quieter." }];
+    put("show/explore.json", { say: "Three ways.", answers, came });
     assert.equal((await run("show", "explore")).code, 0);
     const waiting = run("wait");
     await said("b please");
