@@ -1119,7 +1119,7 @@ setInterval(() => {}, 1000);
       journal: f.journal,
       log: () => {},
       ...standIn(f.id),
-      mix: { command: (argv) => [process.execPath, half, ...argv.slice(5)] },
+      mix: { command: (argv) => [process.execPath, half, ...argv.slice(argv.indexOf("mix") + 1)] },
     });
     await click(join(f.dir, "sound/click.wav"), 1800);
     const request = { film: f.dir, format: "9x16" as const, maxMs: 1 };
@@ -1224,7 +1224,7 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
     );
     const command = (argv: readonly string[]) => [
       ...[process.execPath, stub, join(f.dir, "sound/track.wav")],
-      ...argv.slice(5),
+      ...argv.slice(argv.indexOf("mix") + 1),
     ];
     const work = createWork({
       journal: f.journal,
@@ -1357,6 +1357,15 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
       served({ searchPath: tmp }),
       refused("validation", /needs uv.*: ask the user .*`framevise tools install uv`/),
     );
+    // With uv there and none of its packages, it asks for them and installs nothing by itself.
+    const bare = join(tmp, "bare-tools");
+    mkdirSync(bare);
+    for (const name of ["pyproject.toml", "uv"]) writeFileSync(join(bare, name), "");
+    await assert.rejects(
+      served({ worker: bare, searchPath: bare }),
+      refused("validation", /not installed\. Nothing was downloaded: ask the user .*install uv`/),
+    );
+    assert.deepEqual(readdirSync(bare).sort(), ["pyproject.toml", "uv"]);
     const stub = join(tmp, "said-mix.mjs");
     writeFileSync(
       stub,
@@ -1374,7 +1383,7 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
     const said = async (out: object) => {
       const command = (argv: readonly string[]) => [
         ...[process.execPath, stub, JSON.stringify(out)],
-        ...argv.slice(5),
+        ...argv.slice(argv.indexOf("mix") + 1),
       ];
       // A new level each time, so that each answer is a mix of its own.
       const spec = join(f.dir, "film.json");

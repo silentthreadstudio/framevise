@@ -7,15 +7,13 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { audioTools, engineHome, withTools } from "@framevise/engine/client";
+import { audioFault, audioTools, engineHome, withTools } from "@framevise/engine/client";
 import { InstallRecord } from "@framevise/spec";
 import { findFilm } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { EXIT, UsageError } from "../../output/index.ts";
 
 const USAGE = "<script.py> [its own words ...]";
-/** For the tools command, which names this folder. */
-export const TOOLS = audioTools(engineHome());
 
 /** Every script that `framevise install` wrote for the folder `cwd` lies in, or for the user. */
 export function installedScripts(cwd: string, home: string = homedir()): string[] {
@@ -83,10 +81,11 @@ const INSTALL = "framevise tools install uv";
 
 /** Why no script can run here, and what to do. */
 function missing(tools: string): string | undefined {
-  if (existsSync(join(tools, ".venv"))) return undefined;
+  const fault = audioFault(tools);
+  if (fault === undefined) return undefined;
   return (
-    "The audio tools are not installed, so no script can run, and nothing was downloaded. They bring " +
-    `numpy and scipy, about 120 MB. Ask the user to run this in a terminal: ${INSTALL}`
+    `${fault || "The audio tools are not installed."} So no script can run, and nothing was ` +
+    `downloaded. They bring numpy and scipy, about 120 MB. Ask the user to run this in a terminal: ${INSTALL}`
   );
 }
 

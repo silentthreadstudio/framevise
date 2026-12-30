@@ -356,7 +356,19 @@ export async function runMix(
   writeFileSync(jobFile, `${JSON.stringify(job, null, 2)}\n`);
   rmSync(resultFile, { force: true });
   const exit = await exec(
-    ["uv", "run", "--project", options.worker, "mix", "--in", jobFile, "--out", resultFile],
+    [
+      "uv",
+      "run",
+      "--no-sync",
+      "--offline",
+      "--project",
+      options.worker,
+      "mix",
+      "--in",
+      jobFile,
+      "--out",
+      resultFile,
+    ],
     {},
   );
   // A stopped worker can exit 0 and leave a whole result file: `error` alone says it was cut short.

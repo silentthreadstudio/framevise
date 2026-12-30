@@ -53,7 +53,7 @@ function mix(of: MixJobInput, text: string) {
   const script = join(tmp.dir, "worker.mjs");
   writeFileSync(script, WORKER);
   const runner = mixRunner({
-    command: (argv) => [process.execPath, script, text, ...argv.slice(5)],
+    command: (argv) => [process.execPath, script, text, ...argv.slice(argv.indexOf("mix") + 1)],
   });
   return runner.run(of, {
     job: "j1",

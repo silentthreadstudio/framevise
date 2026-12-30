@@ -25,6 +25,7 @@ import {
   RENDER_WAIT_MS,
 } from "@framevise/spec";
 import { asLoudAsClicks } from "../checks/renders.ts";
+import { audioFault } from "../client/fetched.ts";
 import { filmPath } from "../film/confine.ts";
 import { ANIMATIC, CUE_LEFTOVER, DELIVERABLE_RENDERS, fileDigest } from "../film/fingerprint.ts";
 import { keptMix, madeRecord, pictureOf, recordOf, staleDraw, TO_BEATS } from "../film/made.ts";
@@ -382,6 +383,11 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     const places = (audio.searchPath ?? process.env.PATH ?? "").split(delimiter);
     if (!places.some((place) => place !== "" && existsSync(join(place, "uv")))) {
       return `framevise mix needs uv, which runs the audio tools, and it is not on this computer: ${askFor("uv")}`;
+    }
+    // The mix installs nothing by itself, so without its packages it says what to do.
+    const fault = audioFault(worker);
+    if (fault !== undefined) {
+      return `${fault || "The audio tools are not installed."} Nothing was downloaded: ${askFor("uv")}`;
     }
     return undefined;
   };
