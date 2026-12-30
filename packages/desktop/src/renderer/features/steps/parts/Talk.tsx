@@ -63,8 +63,7 @@ export function Talk(props: {
             )}
             {one.own.length > 0 && (
               <p dir="auto" className="talk-quiet">
-                I also changed:{" "}
-                {one.own.map((own) => (/[.!?]$/.test(own) ? own : `${own}.`)).join(" ")}
+                I also changed: {one.own.map(ended).join(" ")}
               </p>
             )}
             {one.shown.weak && (
