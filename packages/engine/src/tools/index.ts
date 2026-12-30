@@ -4,15 +4,7 @@
  * that hangs is killed. An install runs the list's own command, with no shell, and only the room
  * calls it: the request names an id and nothing else.
  */
-import {
-  accessSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import {
   commandLine,
@@ -25,13 +17,14 @@ import {
   type ToolEntry,
   type ToolFolders,
   type ToolId,
+  type ToolPart,
   type ToolsResponse,
   toolSteps,
 } from "@framevise/spec";
 import { librariesFolder } from "../client/paths.ts";
 import type { Exit, Proc, Spawn } from "../jobs/proc/index.ts";
 import { RefusalError } from "../process/refusal.ts";
-import { librariesFault } from "./libraries.ts";
+import { dropKept, keepLibraries, librariesFault, librariesIn, putBack } from "./libraries.ts";
 
 /** How long a program may take to say its version. */
 export const DETECT_MS = 8_000;
@@ -67,6 +60,8 @@ interface Found {
   state: "ready" | "missing" | "failed";
   version?: string;
   why?: string;
+  /** Of an entry that holds several: how each of them stands. */
+  parts?: ToolPart[];
 }
 
 interface Running {
@@ -132,14 +127,20 @@ export function createTools(options: ToolsOptions): Tools {
   const filled = (path: string) =>
     inFolders(path, folders).replace("{models}", join(home, "models"));
 
+  // An engine that ended in the middle of an install left what was there before beside it.
+  putBack(folders.libraries);
+  dropKept(folders.libraries);
+
   const look = async (entry: ToolEntry): Promise<Found> => {
     const { detect } = entry;
     if ("files" in detect) {
       return { state: detect.files.every((f) => there(filled(f))) ? "ready" : "missing" };
     }
     if ("packages" in detect) {
-      const why = librariesFault(filled(detect.packages));
-      return why === undefined ? { state: "ready" } : { state: "missing", ...(why ? { why } : {}) };
+      const parts = librariesIn(filled(detect.packages));
+      const why = librariesFault(parts);
+      if (why === undefined) return { state: "ready", parts };
+      return { state: "missing", parts, ...(why ? { why } : {}) };
     }
     const program = detect.programs.map(locate).find((path) => path !== undefined);
     if (!program) return { state: "missing" };
@@ -184,7 +185,7 @@ export function createTools(options: ToolsOptions): Tools {
     const ended = now.state === "ready" ? undefined : last.get(entry.id);
     const output = job?.output ?? last.get(entry.id)?.output;
     const system = systemOf(entry, platform, arch);
-    const steps = system && toolSteps(system, folders);
+    const steps = system && toolSteps(system, folders, now.parts);
     const [program = ""] = steps?.[0] ?? [];
     const can = system?.button && !job && now.state !== "ready";
     const command = system?.copy ?? (steps && commandLine(steps));
@@ -193,7 +194,7 @@ export function createTools(options: ToolsOptions): Tools {
     return {
       ...{ id: entry.id, name: entry.name, does: entry.does, need: entry.need },
       ...{ licence: entry.licence, site: entry.site },
-      ...(entry.parts ? { parts: [...entry.parts] } : {}),
+      ...(entry.parts ? { parts: now.parts ?? [...entry.parts] } : {}),
       ...(system?.size ? { size: system.size } : {}),
       ...(command ? { command } : {}),
       ...(entry.onlyWhenMissing ? { onlyWhenMissing: true as const } : {}),
@@ -222,12 +223,11 @@ export function createTools(options: ToolsOptions): Tools {
       job.output.push(text);
       if (job.output.length > TOOL_OUTPUT_MAX) job.output.shift();
     };
+    /** The folder it adds to: what is there stays, and is put back when this ends badly. */
+    const kept = "packages" in entry.detect ? filled(entry.detect.packages) : undefined;
     let why: string | undefined;
     try {
-      if (entry.fresh) {
-        rmSync(filled(entry.fresh), { recursive: true, force: true });
-        mkdirSync(filled(entry.fresh), { recursive: true });
-      }
+      if (kept) keepLibraries(kept);
       for (const step of steps) {
         if (job.stopped) break;
         const [name = "", ...words] = step;
@@ -258,6 +258,11 @@ export function createTools(options: ToolsOptions): Tools {
       }
       found.delete(entry.id);
       const now = await state(entry);
+      if (kept && now.state === "ready") dropKept(kept);
+      else if (kept) {
+        putBack(kept);
+        found.delete(entry.id);
+      }
       if (job.stopped) {
         last.set(entry.id, { why: "You stopped it before it finished.", output: job.output });
         return;
@@ -269,6 +274,11 @@ export function createTools(options: ToolsOptions): Tools {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       last.set(entry.id, { why: message, failed: true, output: job.output });
+      if (kept) {
+        putBack(kept);
+        dropKept(kept);
+      }
+      found.delete(entry.id);
     } finally {
       running = undefined;
     }
@@ -287,7 +297,10 @@ export function createTools(options: ToolsOptions): Tools {
           `framevise has no button for ${entry.name} here: copy its command, or get it from its makers.`,
         );
       }
-      const steps = toolSteps(system, folders);
+      // Looked at now: what he has added in a terminal since is not installed again.
+      const parts =
+        "packages" in entry.detect ? librariesIn(filled(entry.detect.packages)) : undefined;
+      const steps = toolSteps(system, folders, parts);
       const [program = ""] = steps[0] ?? [];
       if (!locate(program)) throw refuse(noInstaller(program));
       // Nothing is awaited from here to `running`, so two presses never start two.
@@ -303,6 +316,7 @@ export function createTools(options: ToolsOptions): Tools {
       const job: Running = { id: entry.id, output: [], done: Promise.resolve() };
       running = job;
       last.delete(entry.id);
+      found.delete(entry.id);
       job.done = run(entry, steps, job);
       return told(entry);
     },

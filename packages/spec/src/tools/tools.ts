@@ -19,6 +19,12 @@ export const ToolPart = z.strictObject({
   version: z.string().min(1),
   licence: z.string().min(1),
   site: z.url(),
+  /**
+   * Told by the engine, absent in the list: `ready` is there in the version of the list, `other` is
+   * there in another one, which `found` names. An engine from before this says nothing.
+   */
+  state: z.enum(["ready", "missing", "other"]).optional(),
+  found: z.string().min(1).optional(),
 });
 export type ToolPart = z.infer<typeof ToolPart>;
 
@@ -71,7 +77,10 @@ export interface ToolEntry {
   parts?: readonly ToolPart[];
   darwin?: ToolSystem;
   linux?: ToolSystem;
-  /** A folder of framevise's own that is emptied before an install, so none is left half done. */
+  /**
+   * A folder of framevise's own that the install in a terminal empties first. The engine never does:
+   * it adds what is missing, and puts the folder back as it was when that ends badly.
+   */
   fresh?: string;
   /** Shown only while it is not ready: what everybody who got this far has as a rule. */
   onlyWhenMissing?: true;
@@ -136,9 +145,23 @@ export interface ToolFolders {
 export const inFolders = (word: string, { audio, libraries }: ToolFolders): string =>
   word.replaceAll("{audio}", audio).replaceAll("{libraries}", libraries);
 
-/** The steps of `system` with its folders filled in. */
-export const toolSteps = (system: ToolSystem, folders: ToolFolders): string[][] =>
-  system.steps.map((step) => step.map((word) => inFolders(word, folders)));
+/**
+ * The steps of `system` with its folders filled in. Of `parts` those that are ready are left out, so
+ * that only the missing ones are installed; when all are ready the steps name them all.
+ */
+export function toolSteps(
+  system: ToolSystem,
+  folders: ToolFolders,
+  parts: readonly ToolPart[] = [],
+): string[][] {
+  const ready = parts.filter(({ state }) => state === "ready");
+  const had = new Set(
+    ready.length < parts.length ? ready.map(({ name, version }) => `${name}@${version}`) : [],
+  );
+  return system.steps.map((step) =>
+    step.filter((word) => !had.has(word)).map((word) => inFolders(word, folders)),
+  );
+}
 
 /** Steps as one line that a person copies into a terminal. */
 export const commandLine = (steps: readonly (readonly string[])[]): string =>
