@@ -450,12 +450,53 @@ export type RoomPair = z.infer<typeof RoomPair>;
 export const ExportAs = z.enum(["original", "publish", "send"]);
 export type ExportAs = z.infer<typeof ExportAs>;
 
+/**
+ * framevise's watermark on an exported film: a box that opens over the name and closes again, the
+ * mark with the name, or the mark alone. The first is the one framevise offers.
+ */
+export const WatermarkDesign = z.enum(["moving", "name", "mark"]);
+export type WatermarkDesign = z.infer<typeof WatermarkDesign>;
+
+export const FilmCorner = z.enum(["top-left", "top-right", "bottom-left", "bottom-right"]);
+export type FilmCorner = z.infer<typeof FilmCorner>;
+
+/** What the exported film carries. The film itself, `original`, never carries any of it. */
+export const ExportAdds = z.strictObject({
+  watermark: z.enum([...WatermarkDesign.options, "none"]),
+  /** `auto`: the calmest corner that no words come to. */
+  corner: z.enum(["auto", ...FilmCorner.options]),
+  /** framevise's outro, 2.5 seconds after the last picture of the film. */
+  outro: z.boolean(),
+});
+export type ExportAdds = z.infer<typeof ExportAdds>;
+
+/** Some of them, where the others stay as they were chosen before. */
+export const ExportAddsAsked = ExportAdds.partial();
+export type ExportAddsAsked = z.infer<typeof ExportAddsAsked>;
+
+/** Where a watermark stands on a film. */
+export const MarkLook = z.strictObject({
+  design: WatermarkDesign,
+  /** None where words fill every corner, or the one that was chosen: the film then gets none. */
+  corner: FilmCorner.optional(),
+  /** Why it stands there, and when it steps out, for a person. */
+  why: TextLine,
+  /** A still of the film with it. */
+  path: FilePath.optional(),
+});
+export type MarkLook = z.infer<typeof MarkLook>;
+
 /** A smaller file made from the finished film: there, or how far it is. */
 export const RoomCopy = z.union([
   z.strictObject({ path: FilePath, bytes: z.int().positive() }),
   z.strictObject({
-    /** `waiting`: the computer is busy, or another job is before it. */
-    state: z.enum(["waiting", "making", "failed"]),
+    /**
+     * `waiting`: the computer is busy, or another job is before it. `unmade`: nobody asked for it
+     * yet, which only a copy with a watermark or an outro waits for.
+     */
+    state: z.enum(["unmade", "waiting", "making", "failed"]),
+    /** Why it failed or was stopped, for a copy with a watermark or an outro. */
+    why: z.string().min(1).optional(),
     /** From 0 to 1. */
     done: z.number().min(0).max(1).optional(),
     /** What it will weigh, from a few short pieces made in the same way. */
@@ -481,12 +522,69 @@ export const RoomFinished = z.strictObject({
   publish: RoomCopy,
   /** A smaller picture, for the phone. */
   send: RoomCopy,
+  /** What `publish` and `send` carry, where that was asked for. */
+  adds: ExportAdds.extend({
+    /** Where the watermark stands and why, once the film was looked through. */
+    place: MarkLook.pick({ corner: true, why: true }).optional(),
+    /** Nobody asked for it now: it is as it was chosen for an earlier film, or on this one before. */
+    kept: z.literal(true).optional(),
+  }).optional(),
 });
 export type RoomFinished = z.infer<typeof RoomFinished>;
 
 /** `finished`: the files of a film that has its last yes, for the command that exports one. */
-export const FinishedRequest = z.strictObject({ film: z.string().min(1) });
+export const FinishedRequest = z.strictObject({
+  film: z.string().min(1),
+  /** Set: `publish` and `send` carry this, and the rest as it was chosen before. */
+  adds: ExportAddsAsked.optional(),
+  /** The copy to begin now where it is not there yet; `adds` is then what the next film gets too. */
+  make: ExportAs.exclude(["original"]).optional(),
+  /** Stops the making of the copy that `make` with the same `adds` began. */
+  stop: ExportAs.exclude(["original"]).optional(),
+});
 export type FinishedRequest = z.infer<typeof FinishedRequest>;
+
+/**
+ * `GET /room/v0/films/<id>/export`: what a finished film can carry when it is exported. Asking for
+ * it begins what is to be shown: a still of the film with each watermark, and the outro as a clip.
+ */
+export const RoomExport = z.strictObject({
+  /** What can be chosen, in the order it is offered. */
+  watermarks: z.array(WatermarkDesign).min(1),
+  corners: z.array(ExportAdds.shape.corner).min(1),
+  /** What is chosen: at first the watermark that moves and the outro, then what he chose last. */
+  chosen: ExportAdds,
+  /** He never chose yet, on any film. */
+  first: z.literal(true).optional(),
+  looks: z.union([
+    z.strictObject({
+      /** One for each of `watermarks`, in the chosen corner. */
+      marks: z.array(MarkLook),
+      outro: z.strictObject({ path: FilePath, seconds: z.number().positive() }),
+    }),
+    z.strictObject({
+      state: z.enum(["waiting", "making", "failed"]),
+      done: z.number().min(0).max(1).optional(),
+      why: z.string().min(1).optional(),
+    }),
+  ]),
+  /** The files with what is chosen, and how long they are. */
+  publish: RoomCopy,
+  send: RoomCopy,
+  seconds: z.number().positive().optional(),
+});
+export type RoomExport = z.infer<typeof RoomExport>;
+
+/** `POST /room/v0/films/<id>/export`; it answers the `RoomExport` that comes of it. */
+export const RoomExportRequest = z.strictObject({
+  /** Kept for the next film too. */
+  choose: ExportAddsAsked.optional(),
+  /** Begins the copy with what is chosen, where it is not there yet. */
+  make: ExportAs.exclude(["original"]).optional(),
+  /** Stops it. */
+  stop: ExportAs.exclude(["original"]).optional(),
+});
+export type RoomExportRequest = z.infer<typeof RoomExportRequest>;
 
 /** `GET /room/v0/films/<id>`, where the id is the film's slug. */
 export const RoomFilmResponse = z.strictObject({
