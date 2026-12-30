@@ -25,7 +25,6 @@ const addresses = (end: string) => ({
   takes: address("circle", "home/takes.webp"),
 });
 const films = JSON.stringify({ large: addresses(""), small: addresses("-small") });
-const anyFilm = WALL.some(({ id }) => shown(id));
 ---
 
 <Page
@@ -50,13 +49,6 @@ const anyFilm = WALL.some(({ id }) => shown(id));
       <h1>Directed,<br />not generated<i class="dot"></i></h1>
       <p class="promise">A film studio's process for your coding agent.</p>
       <p>framevise runs the steps. You are the director.</p>
-      {
-        anyFilm && (
-          <p class="fine">
-            Lío and Bricks were made with framevise. The other films you see here were not.
-          </p>
-        )
-      }
     </section>
 
     <section class="say right" id="say-1">
@@ -96,7 +88,6 @@ const anyFilm = WALL.some(({ id }) => shown(id));
     <section class="say right" id="say-6">
       <h2>Films on any subject<i class="dot"></i></h2>
       <p>Motion graphics, films with a voice, and films that explain something true.</p>
-      {anyFilm && <p class="fine">The three films you see here were not made with framevise.</p>}
     </section>
     <section class="say left" id="say-7">
       <h2>The agent can't say yes for you<i class="dot"></i></h2>
@@ -116,7 +107,7 @@ const anyFilm = WALL.some(({ id }) => shown(id));
       </div>
     </section>
     <div id="foot">
-      <Footer>One circle, the film behind these words, was not made with framevise.</Footer>
+      <Footer />
     </div>
   </div>
   <div id="space"></div>
@@ -226,20 +217,6 @@ const anyFilm = WALL.some(({ id }) => shown(id));
     margin-top: 14px;
     font-size: clamp(18px, 1.55vw, 24px);
     text-wrap: balance;
-  }
-  .fine {
-    font-size: 18px !important;
-    color: var(--text-2);
-  }
-  html.film #hero .fine {
-    position: absolute;
-    left: 20px;
-    bottom: 14px;
-    margin: 0;
-    padding: 6px 10px;
-    border-radius: 4px;
-    background: rgb(12 11 11 / 0.86);
-    text-align: left;
   }
 
   .say h2 {
@@ -457,14 +434,6 @@ const anyFilm = WALL.some(({ id }) => shown(id));
     }
     #hero p {
       font-size: clamp(18px, 4.7vw, 26px);
-    }
-    .fine {
-      font-size: 15px !important;
-    }
-    html.film #hero .fine {
-      left: 16px;
-      right: 16px;
-      bottom: 12px;
     }
     html.film .say {
       left: 20px;

@@ -17,7 +17,7 @@ export const getStaticPaths = (() => {
 
 const { recipe, next } = Astro.props;
 const { id, promise, stays, fresh, never, moves, idea } = recipe;
-const { name, madeWith, credit }: Film = FILMS[id];
+const { name, credit }: Film = FILMS[id];
 const time = (s: number) => `0:${String(Math.floor(s)).padStart(2, "0")}`;
 
 const line = `Use the framevise recipe ${name} for: `;
@@ -77,11 +77,6 @@ const rest = [
 
   <div class="after">
     <p>
-      {
-        madeWith
-          ? `${name} was made with framevise.`
-          : `${name} was not made with framevise. The recipe is the way it was made.`
-      }
       {
         credit && (
           <a href={credit.url} class="credit">
