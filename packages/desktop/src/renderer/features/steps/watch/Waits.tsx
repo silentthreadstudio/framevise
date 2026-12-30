@@ -2,7 +2,7 @@
  * The wait for the next thing to judge, and for the film: what he chose or saw last stays large, the
  * words say what happens, and he can still write to the team.
  */
-import { type RoomWork, STEP_IDS, STEP_NAMES, type StepId } from "@framevise/spec";
+import { type RoomWork, STEP_IDS, type StepId } from "@framevise/spec";
 import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useLoads } from "../../../shared/review/loads.ts";
@@ -15,7 +15,6 @@ import { StepBar } from "../parts/StepBar.tsx";
 import { Said } from "../Said.tsx";
 import { held, type Item, isClip, itemsOf, ratioOf, useClips } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
-import { Now, Small } from "./Selected.tsx";
 import { TimeLine } from "./TimeLine.tsx";
 import { filmItem } from "./Watch.tsx";
 
@@ -147,7 +146,7 @@ function Seen(
     children(heading: ReturnType<typeof useHeading>): React.ReactNode;
   },
 ) {
-  const { item, detail, client, version, pen, bar, online, step } = props;
+  const { item, detail, client, version, pen, bar, online } = props;
   const revision = `${version}.${item?.round ?? 0}`;
   const [loads, report] = useLoads(revision);
   const source: Source = { client, film: detail.film, revision, report, loads };
@@ -194,14 +193,9 @@ function Seen(
         <StepBar
           bar={bar}
           {...{ detail, online }}
-          selected={{
-            name: STEP_NAMES[step],
-            ...(moves
-              ? { picture: <Small clips={clips} path={item?.path} />, live: <Now clips={clips} /> }
-              : { icon: "picture" as const }),
-          }}
+          selected={{ name: "all of it" }}
           actions={[]}
-          asks="Write to the team about it"
+          asks="Write a comment"
           onOpen={props.onOpen}
         />
       </div>

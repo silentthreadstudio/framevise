@@ -173,9 +173,6 @@ export const askedFor = ({ decisions }: RoomFilmResponse, gateId: string): Decis
   decisions.findLast((one) => one.gate_id === gateId && one.decision.verdict === "changes")
     ?.decision;
 
-/** His own notes, and not the rows he changed. */
-const notesOf = (marks: readonly Mark[]) => marks.filter(({ was }) => was === undefined);
-
 /** The order one meets them in: by their second, then those on a thing, and last those on all of it. */
 export const inOrder = (marks: readonly Mark[]): Mark[] => {
   const late = (mark: Mark) => mark.time ?? (isWhole(mark) ? Number.POSITIVE_INFINITY : 1e9);

@@ -20,7 +20,7 @@ import { pickOf, question, struck } from "../model.ts";
 import { brief, orderOf, reorder, undo } from "../plan/order.ts";
 import { Thumb } from "../Thumb.tsx";
 import { Keys } from "./Keys.tsx";
-import { type Action, Actions } from "./Menu.tsx";
+import { Over } from "./Over.tsx";
 import type { RoomContext } from "./room.ts";
 import type { Main, StepBarProps, Suggestion } from "./StepBar.tsx";
 
@@ -76,10 +76,6 @@ export function Panel(
   const rows = (draft?.marks ?? []).filter(({ was }) => was !== undefined);
   const drop = (mark: Mark) => bar?.update((d) => writeMark(d, { ...mark, text: "" }));
   const empty = rounds.length === 0 && changes.length === 0 && rows.length === 0;
-  const label = writing
-    ? `${bar?.numbers.get(writing.key) ?? 1}, ${markWhere(writing, sheet, draft?.order)}`
-    : undefined;
-  const onThing = writing && markWhere(writing, sheet, draft?.order) !== "on all of it";
   const ask = sheet.ask && sheet.answers ? sheet.answers : undefined;
 
   /** The Director's question and doubt came with the round on screen: what he says to it is after. */
@@ -331,25 +327,15 @@ export function Panel(
                 ))}
               </div>
             )}
+            <Over
+              {...{ writing, selected, actions }}
+              thumb={
+                writing &&
+                writing.time === undefined && <Thumb mark={writing} detail={detail} url={url} />
+              }
+              where={writing && markWhere(writing, sheet, draft?.order)}
+            />
             <div className="composer" data-writing={props.writing ? "" : undefined}>
-              {writing && onThing && (
-                <p className="composer-on">
-                  <Thumb mark={writing} detail={detail} url={url} />
-                  <b dir="auto">{label}</b>
-                  {selected.onWider && (
-                    <button
-                      type="button"
-                      className="bare composer-wider"
-                      title="Write on more than this"
-                      aria-label="Write on more than this"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={selected.onWider}
-                    >
-                      <Icon name="no" />
-                    </button>
-                  )}
-                </p>
-              )}
               <textarea
                 ref={field}
                 className="bar-text bar-write"
@@ -367,22 +353,18 @@ export function Panel(
                 onKeyDown={props.onKeyDown}
               />
             </div>
-            <p id="side-hint" className="side-hint" data-shown={props.writing ? "" : undefined}>
-              Press a button below to send it. Enter keeps it here and starts the next one.
-            </p>
             <p className="sr-only" role="status">
               {suggestions ? `Return: ${suggestions.items[suggestions.at]?.label}` : ""}
             </p>
-            {actions.length > 0 && (
-              <div className="side-actions">
-                <Actions actions={actions as Action[]} />
-                <span dir="auto">on {selected.name}</span>
-              </div>
-            )}
           </>
         )}
         {back && <p className="box-quiet">Nothing changes here.</p>}
         <Keys keys={keys} />
+        {bar && !back && (
+          <p id="side-hint" className="side-hint" data-shown={props.writing ? "" : undefined}>
+            Enter keeps it here, so you can write another one first.
+          </p>
+        )}
       </div>
     </aside>
   );

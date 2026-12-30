@@ -271,7 +271,7 @@ export function StepView(props: StepViewProps) {
         <StepBar
           bar={bar}
           {...{ detail, online }}
-          selected={{ name: STEP_NAMES[step] }}
+          selected={{ name: "all of it" }}
           asks="Write a comment"
           actions={[]}
           back={goOn}

@@ -31,6 +31,25 @@ export type Action =
     }
   | { id: `rule${string}`; rule: true };
 
+/** One of its own, by its name; where the room is short its sign says it, and the name is read out. */
+export function Own({ action: only }: { action: Extract<Action, { label: string }> }) {
+  return (
+    <button
+      type="button"
+      className={`bare bar-act ${only.className ?? ""}`}
+      disabled={only.disabled}
+      aria-pressed={only.pressed}
+      aria-label={only.label}
+      title={only.label}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={only.onPress}
+    >
+      {only.icon && <Icon name={only.icon} />}
+      <span>{only.label}</span>
+    </button>
+  );
+}
+
 export function Actions({ actions }: { actions: readonly Action[] }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -60,21 +79,7 @@ export function Actions({ actions }: { actions: readonly Action[] }) {
 
   const [only] = actions;
   if (!only) return null;
-  if (!many && "label" in only) {
-    return (
-      <button
-        type="button"
-        className={`bare bar-act ${only.className ?? ""}`}
-        disabled={only.disabled}
-        aria-pressed={only.pressed}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={only.onPress}
-      >
-        {only.icon && <Icon name={only.icon} />}
-        {only.label}
-      </button>
-    );
-  }
+  if (!many && "label" in only) return <Own action={only} />;
   const steer = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.preventDefault();

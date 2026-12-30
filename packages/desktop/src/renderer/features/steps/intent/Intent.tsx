@@ -320,7 +320,7 @@ function cutTo(sheet: Sheet, at: number, draft: Draft, decision: Decision | unde
 
 /** While the Director works: his idea, what happens now, and each sketch as soon as it is saved. */
 export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefined }) {
-  const { step, detail, client, online, version, bar } = props;
+  const { detail, client, online, version, bar } = props;
   const { work, film } = detail;
   const heading = useHeading(undefined);
   const idea = work?.idea;
@@ -377,11 +377,11 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
           bar={bar}
           {...{ detail, online }}
           selected={{
-            name: large?.title ?? "Your film",
+            name: "all of it",
             ...(large ? { src: large.src } : { icon: "picture" as const }),
           }}
           actions={[]}
-          asks="Write to the team about it"
+          asks="Write a comment"
           onOpen={props.onOpen}
         />
       </div>

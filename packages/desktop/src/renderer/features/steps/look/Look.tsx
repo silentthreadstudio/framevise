@@ -20,7 +20,6 @@ import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
 import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
-import { Small } from "../watch/Selected.tsx";
 import { usePlayingStrip } from "../watch/use-playing.ts";
 import { Still, secondsOf } from "./frames.tsx";
 import { Mix } from "./Mix.tsx";
@@ -79,7 +78,6 @@ export function Look(props: PageProps) {
   const given = goesInto(answers, pick, mix, at);
   const ratio = ratioOf(shown);
   const writing = draft.writing;
-  const second = writing?.text.trim() || writing?.region ? writing.time : undefined;
   /** His words are open or half written: the bar says what they are about, and may widen it. */
   const about = writing && (writing.text.trim() || bar?.open) ? writing : undefined;
 
@@ -310,11 +308,7 @@ export function Look(props: PageProps) {
           {...{ detail, back, read }}
           online={props.online}
           selected={{
-            name:
-              several && about && !about.at.answer
-                ? "All of them"
-                : `${letter}, ${name}${second === undefined ? "" : `, ${second.toFixed(1)} s`}`,
-            picture: <Small clips={clips} path={shown?.path} rest={clips.rest(shown)} />,
+            name: several && about && !about.at.answer ? "all of it" : name,
             onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
           }}
           actions={
@@ -335,8 +329,8 @@ export function Look(props: PageProps) {
           }
           asks={
             several
-              ? `Write a note, or: take the movement of ${letter === "B" ? "A" : "B"}`
-              : "Write a note about it"
+              ? `Write a comment, or: take the movement of ${letter === "B" ? "A" : "B"}`
+              : "Write a comment"
           }
           {...(several && shown
             ? { pick: shown.key, yes: mixed ? `Yes, ${mixed}` : `Yes, ${letter}` }

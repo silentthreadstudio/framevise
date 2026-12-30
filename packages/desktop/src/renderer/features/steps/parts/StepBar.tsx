@@ -23,6 +23,7 @@ import { Panel } from "./Panel.tsx";
 import { RoomContext } from "./room.ts";
 
 export interface Selected {
+  /** What a comment that is begun now would be on, after "On". */
   name: string;
   src?: string | undefined;
   icon?: string | undefined;
@@ -31,6 +32,8 @@ export interface Selected {
   live?: ReactNode;
   /** While he writes: makes the comment about more than this. */
   onWider?: (() => void) | undefined;
+  /** And back to the second he stands on. */
+  onSecond?: (() => void) | undefined;
 }
 
 export interface Main {
@@ -141,7 +144,7 @@ function Both(
     readBack(open: boolean): void;
   },
 ) {
-  const { bar, back, detail, online, actions, read, onOpen, step, open, rounds, room } = props;
+  const { bar, back, detail, online, read, onOpen, step, open, rounds, room } = props;
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const draft = bar?.draft;
@@ -353,7 +356,6 @@ function Both(
                 }
               : undefined
           }
-          actions={writing ? actions.filter((one) => "whileWriting" in one) : actions}
         />
       ) : (
         <Box

@@ -6,7 +6,6 @@
  */
 import {
   asPlanned,
-  inSeconds,
   lengthOf,
   MOMENTS_MAX,
   type MomentPut,
@@ -29,7 +28,7 @@ import { count } from "../../../shared/review/model.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
 import { Ask } from "../intent/Ask.tsx";
 import { YouWrote } from "../LookedBack.tsx";
-import { askedFor, spotOf } from "../model.ts";
+import { askedFor } from "../model.ts";
 import { Sentence } from "../page/Sentence.tsx";
 import { ratioOfFormat } from "../page/shown.ts";
 import type { Action } from "../parts/Menu.tsx";
@@ -256,9 +255,6 @@ export function Plan(
   const heading = useHeading(round);
   const drawn = moments.filter(({ file }) => there(file)).length;
   const away = work?.away === true;
-  const mine = detail.notes.filter(({ where, to }) => where.at?.step === step && to !== "team");
-  const of = (at: number | undefined) =>
-    mine.filter(({ where }) => (where.at?.round ?? round) === at);
   const asked = update && askedFor(detail, gateId);
   const before = asked ? row?.earlier?.at(-1)?.shown?.sheet.rows : undefined;
   const rowBefore = (one: SheetRow) => {
@@ -439,23 +435,8 @@ export function Plan(
         begun.fresh === undefined ? of === begun.at.moment : key === `new-${begun.fresh}`,
       )
     : tile;
-  const selected = about_
-    ? {
-        name: `${(about_.at ?? 0) + 1} ${about_.now.title}`,
-        src: about_.now.moment && url(about_.now.moment.file),
-        icon: "picture" as const,
-      }
-    : {
-        name: moments.length === 0 ? "Film Plan" : songs.length > 0 ? "Song" : "All of it",
-        icon: moments.length === 0 || songs.length === 0 ? ("film" as const) : ("song" as const),
-      };
-  const team = bar?.at.turn === "team";
-  const asksFor =
-    draft.writing?.fresh !== undefined
-      ? "What do we see?"
-      : team
-        ? `Write to the team about ${about_ ? "this part" : "the plan"}`
-        : `Write a note about ${about_ ? "this part" : songs.length > 0 ? "the song" : "the film"}`;
+  const selected = { name: about_ ? about_.now.title : "all of it" };
+  const asksFor = draft.writing?.fresh !== undefined ? "What do we see?" : "Write a comment";
 
   /** Words that are one of these actions; the same ones as the menu's, on the same parts. */
   const read = (text: string): Doing | undefined => {
@@ -514,9 +495,7 @@ export function Plan(
         </button>
         <Told stale={props.stale} failed={false} onRetry={props.onRetry} online={online} />
         {back && (
-          <>
-            <p className="part-looked">You look back at the Film Plan. Nothing changes here.</p>
-          </>
+          <p className="part-looked">You look back at the Film Plan. Nothing changes here.</p>
         )}
         {noted}
         {held ? (

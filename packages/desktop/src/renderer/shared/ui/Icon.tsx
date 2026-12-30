@@ -20,6 +20,7 @@ const PATHS = {
   length: "M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5M8 5v3.25l2.25 1.25",
   wide: "M1.75 4.5h12.5v7H1.75z",
   tall: "M5 1.75h6v12.5H5z",
+  whole: "M2 3.5h12v9H2zM5 6.5h6M5 9.5h6",
   square: "M3 3h10v10H3z",
   upright: "M3.5 2h9v12h-9z",
   voice:
