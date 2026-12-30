@@ -15,6 +15,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { type Draft, says } from "../../../shared/review/draft.ts";
+import { move, moved, onTheSpot, still } from "../../../shared/ui/move.ts";
 import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
 import type { Door } from "../compare/use-stage.tsx";
 import { lacksPick, onYes, waiting, yesWords } from "../model.ts";
@@ -136,8 +137,10 @@ export function StepBar(props: StepBarProps) {
   });
   const open = bar ? bar.open : Boolean(back) && (readBack ?? (rounds.length > 0 && roomy()));
   const note = (next: boolean) => {
-    looking = next;
-    setReadBack(next);
+    move("side", () => {
+      looking = next;
+      setReadBack(next);
+    });
   };
   return (
     <Both
@@ -184,7 +187,8 @@ function Both(
     if (bar) bar.close();
     else props.readBack(false);
     // By the keyboard he is back at what opened it. By hand he goes on with the film, and Space plays.
-    if (!byHand) requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+    if (!byHand)
+      moved(() => requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })));
   };
   const look = () => {
     if (bar) bar.look();
@@ -248,7 +252,20 @@ function Both(
       if (on.closest("textarea, input:not([type=range]), select, [role=menu]")) return;
       if (bar.open && bar.draft.writing) field.current?.focus({ preventScroll: true });
       // Before the letter is written, so that it is the first one in the field.
-      else flushSync(() => bar.start());
+      else if (event.key === "Dead" || still()) onTheSpot(() => bar.start());
+      else {
+        // The field comes with the panel, and the letter waits for it.
+        event.preventDefault();
+        const { writing } = bar.draft;
+        const had = writing && says(writing) ? writing.text : "";
+        bar.start();
+        return moved(() => {
+          flushSync(() => latest.current.bar?.type(had + event.key));
+          const at = field.current;
+          at?.focus({ preventScroll: true });
+          at?.setSelectionRange(at.value.length, at.value.length);
+        });
+      }
       field.current?.focus({ preventScroll: true });
     };
     addEventListener("keydown", press);

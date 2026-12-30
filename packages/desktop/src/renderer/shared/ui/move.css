@@ -250,6 +250,176 @@ html[data-move="thing"] .sight-key {
   animation-duration: 0.08s;
 }
 
+/* The bar and the panel: one grows out of the other, and the page gives way with it. */
+
+/* What runs on below goes out as softly as it does when nothing moves. */
+html[data-move="side"]:has(.spot) {
+  --move-edge: linear-gradient(to bottom, var(--dock) calc(100% - 28px), transparent);
+}
+
+html[data-move="side"] {
+  & :is(.box, #side) {
+    view-transition-name: talk;
+  }
+
+  & .step > :not(.step-dock, .spots-bar) {
+    view-transition-name: page;
+    view-transition-group: contain;
+  }
+
+  & .spots-bar {
+    view-transition-name: spots;
+  }
+
+  & :is(.tile .tile-face, .page-picture, .see-card, .crew-stage > ul) {
+    view-transition-name: match-element;
+    view-transition-class: seen;
+  }
+
+  & :is(.topic, .tile > :not(.tile-face), .tile .tile-face button:not(.tile-open), .parts-strip) {
+    view-transition-name: match-element;
+    view-transition-class: words;
+  }
+
+  /* With the panel there it stands somewhere else: it goes here and comes there, and never crosses. */
+  & .ways-side {
+    view-transition-name: aside;
+  }
+
+  &:has(#side) .ways-side {
+    view-transition-name: aside-narrow;
+  }
+
+  & :is(.page-words, .way-name, .done-play) {
+    view-transition-name: match-element;
+    view-transition-class: column;
+  }
+
+  &::view-transition-old(top),
+  &::view-transition-old(page),
+  &::view-transition-old(foot),
+  &::view-transition-old(spots) {
+    display: none;
+  }
+
+  &::view-transition-new(top),
+  &::view-transition-new(page),
+  &::view-transition-new(foot),
+  &::view-transition-new(spots) {
+    animation: none;
+  }
+
+  /* The film that is done gets its table back with the panel, and that comes softly. */
+  &:not([data-stays~="foot"])::view-transition-new(page),
+  &:not([data-stays~="foot"])::view-transition-new(foot) {
+    animation: move-in 0.24s 0.04s ease-out both;
+  }
+
+  &:not([data-stays~="foot"])::view-transition-old(page),
+  &:not([data-stays~="foot"])::view-transition-old(foot) {
+    display: block;
+    animation: move-out 0.16s ease-in both;
+  }
+
+  /* biome-ignore lint/correctness/noUnknownPseudoElement: newer than the linter */
+  /* biome-ignore lint/correctness/noUnknownTypeSelector: the name of the group */
+  &[data-stays~="foot"]::view-transition-group-children(page) {
+    overflow: clip;
+    mask-image: var(--move-edge);
+  }
+}
+
+::view-transition-old(*.seen),
+::view-transition-new(*.seen) {
+  width: 100%;
+  height: 100%;
+}
+
+::view-transition-old(*.words),
+::view-transition-new(*.words),
+::view-transition-old(*.column),
+::view-transition-new(*.column) {
+  animation-duration: 0.12s;
+  width: auto;
+  height: auto;
+  object-fit: none;
+  object-position: left top;
+}
+
+/* Words that go along stay the same ones: what breaks its line anew does so once, as they set off. */
+::view-transition-old(*.words) {
+  display: none;
+}
+
+::view-transition-new(*.words) {
+  animation: none;
+}
+
+::view-transition-old(*.words):only-child {
+  display: block;
+}
+
+::view-transition-new(*.words):only-child {
+  animation: move-in 0.12s ease-out both;
+}
+
+/* A column that breaks its lines anew goes before it comes back: two of them cannot be read. */
+::view-transition-old(*.column) {
+  animation-duration: 0.07s;
+}
+
+::view-transition-new(*.column) {
+  animation: move-in 0.16s 0.06s ease-out both;
+}
+
+::view-transition-old(aside),
+::view-transition-old(aside-narrow) {
+  animation: move-out 0.1s ease-in both;
+}
+
+::view-transition-new(aside),
+::view-transition-new(aside-narrow) {
+  animation: move-in 0.2s 0.16s ease-out both;
+}
+
+/* Beside the film that is done they come once the film has made room for them. */
+html[data-move="side"]:not([data-stays~="foot"])::view-transition-new(*.column) {
+  animation-delay: 0.15s;
+}
+
+::view-transition-group(talk) {
+  z-index: 5;
+}
+
+::view-transition-image-pair(talk) {
+  isolation: auto;
+  overflow: clip;
+  background: var(--dock);
+  box-shadow: 0 0 0 1px var(--lit);
+  animation: move-corner var(--time-move) var(--ease-move) both;
+}
+
+/* Both keep their foot where the box stood: the field he presses becomes the field he writes in. */
+::view-transition-old(talk),
+::view-transition-new(talk) {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: auto;
+  height: auto;
+  object-fit: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(talk) {
+  animation: move-out 0.08s linear both;
+}
+
+::view-transition-new(talk) {
+  animation: move-in 0.18s 0.05s linear both;
+}
+
 @keyframes move-in {
   from {
     opacity: 0;
@@ -285,5 +455,11 @@ html[data-move="thing"] .sight-key {
 @keyframes move-from-right {
   from {
     transform: translateX(100%);
+  }
+}
+
+@keyframes move-corner {
+  from {
+    border-radius: var(--radius-float);
   }
 }

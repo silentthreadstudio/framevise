@@ -35,6 +35,7 @@ import {
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
 import { useMatch } from "../../shared/ui/match.ts";
+import { move } from "../../shared/ui/move.ts";
 import { type Flying, nextNumber, numbersIn, roundNow, threadOf } from "./comments.ts";
 import { withNames } from "./compare/sets.ts";
 import { inOrder, isWatched, pickOf, type Standing, standing, stepOf } from "./model.ts";
@@ -196,8 +197,12 @@ export function usePen(props: {
     at?.turn !== "change";
   const open = kept.get(film) ?? talks;
   const setOpen = (next: boolean) => {
-    kept.set(film, next);
-    redraw();
+    const change = () => {
+      kept.set(film, next);
+      redraw();
+    };
+    if (next === open) change();
+    else move("side", change);
   };
 
   // With nobody to write to there is no bar, and the draft of the screen's own step stays as it is.
