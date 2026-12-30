@@ -224,7 +224,9 @@ describe("the tools", () => {
     expect(all.map(toneOf)).toEqual(["yours", "idle", "done", "yours", "yours"]);
     expect(missingNeeded(all)).toBe(2);
     // None of them there: he has not asked for them yet.
-    expect(missingNeeded([libraries("missing", "missing")])).toBe(0);
+    const none = libraries("missing", "missing");
+    expect(missingNeeded([none])).toBe(0);
+    expect([toolSays(none), toneOf(none)]).toEqual(["2 of 2 missing, optional", "idle"]);
   });
 
   test("an engine that says nothing of a single library is not made to", () => {

@@ -58,8 +58,8 @@ export function says(tool: Tool): string {
   if (tool.state === "failed") return "Did not install";
   if (tool.state === "ready") return "Ready";
   const lacks = lacking(tool).length;
-  if (tool.parts && lacks > 0) return `${lacks} of ${tool.parts.length} missing`;
-  return wanted(tool) ? "Missing" : "Missing, optional";
+  const missing = tool.parts && lacks > 0 ? `${lacks} of ${tool.parts.length} missing` : "Missing";
+  return wanted(tool) ? missing : `${missing}, optional`;
 }
 
 /** The colour of its state: `idle` is one that nothing waits for. */

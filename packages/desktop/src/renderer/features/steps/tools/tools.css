@@ -45,7 +45,7 @@
 
 .tool-head {
   display: grid;
-  grid-template-columns: 172px minmax(0, 1fr) 156px 148px;
+  grid-template-columns: 172px minmax(0, 1fr) clamp(156px, 14vw, 196px) 148px;
   align-items: center;
   gap: 20px;
   min-height: 62px;

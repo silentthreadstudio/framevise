@@ -280,6 +280,7 @@ module.exports = async ({ app, win }) => {
   await toolsAs("other-version");
   await everySize("hm-tools-other-version");
   await toolsAs("none-of-them");
+  same(await text(`${row("film-tools")} .tool-state`), "6 of 6 missing, optional", "it can wait");
   await press(`${row("film-tools")} .tool-name`);
   await everySize("hm-tools-no-library");
   await toolsAs("ffmpeg");
