@@ -533,7 +533,8 @@ function looking(slug: string, before: Step): Film {
         ...{ director: "working", idea: IDEA, files: [] },
         helpers: [
           {
-            ...{ agent: "scout", task: "Looks for one more like the window", since: at },
+            ...{ id: "c1", agent: "scout", since: at },
+            task: "Looks for one more like the window",
             ...{ state: "working", brings: "inspiration", from: "window" },
           },
         ],

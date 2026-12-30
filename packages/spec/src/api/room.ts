@@ -337,11 +337,17 @@ export type RoomGate = z.infer<typeof RoomGate>;
 /** The most helpers and files of the work at hand that the room lists. */
 export const WORK_HELPERS_MAX = 40;
 export const WORK_FILES_MAX = 24;
+/** The most pictures and clips of the open step that the room lists. */
+export const WORK_PICTURES_MAX = 8;
 /** The most characters kept of what the Director wrote. */
 export const WORK_TEXT_MAX = 4_000;
+/** The most characters of what the viewer said, as the Director passes it on. */
+export const FOUND_MAX = 90;
 
 /** One helper that the Director called in the step that is open now. */
 export const RoomHelper = z.strictObject({
+  /** Its own, and the same when it is called again: `RoomWorkPicture` names it by this. */
+  id: z.string().min(1),
   /** The helper's name in the host: `fv-researcher`. */
   agent: z.string().min(1),
   /** What it was asked for, in the few words the Director gave the call; empty when it gave none. */
@@ -361,6 +367,44 @@ export const RoomHelper = z.strictObject({
   question: TextLine.max(QUESTION_MAX).optional(),
 });
 export type RoomHelper = z.infer<typeof RoomHelper>;
+
+/**
+ * A picture or clip of the film that the open step made, as it was saved last. It is whole, and in
+ * the film's own shape: no contact sheet, no part of a picture, no file of a tool. It is the team's
+ * own file and may be saved again at any time, which gives it another `at`.
+ *
+ * It is in the hands of `handed.to`, else of `by`. A helper is named by its `RoomHelper.id`.
+ */
+export const RoomWorkPicture = z.strictObject({
+  /** In the film folder: `/room/v0/media/<film>/<path>` serves it. */
+  path: FilePath,
+  kind: z.enum(["image", "video"]),
+  bytes: z.int().positive(),
+  /** Its own pixels. */
+  w: z.int().positive(),
+  h: z.int().positive(),
+  /** Of a clip: its length. */
+  seconds: z.number().positive().optional(),
+  /** When it was saved. */
+  at: z.iso.datetime({ offset: true }),
+  /** Who saved it; absent where nothing says it for sure. */
+  by: z.string().min(1).optional(),
+  /**
+   * The version of the same thing before it: the same file, or one of the same name with another
+   * ending or number of its version (`moon.png`, `moon.mp4`, `moon-v2.png`). The same file holds the
+   * new version now, so the old one is only where it was loaded before.
+   */
+  replaces: z.strictObject({ path: FilePath, at: z.iso.datetime({ offset: true }) }).optional(),
+  /** Since it was saved, `from` ended and `to` was called with it. */
+  handed: z
+    .strictObject({
+      from: z.string().min(1),
+      to: z.string().min(1),
+      at: z.iso.datetime({ offset: true }),
+    })
+    .optional(),
+});
+export type RoomWorkPicture = z.infer<typeof RoomWorkPicture>;
 
 /** What happens in a new film between a yes and the next thing to judge. */
 export const RoomWork = z.strictObject({
@@ -386,6 +430,22 @@ export const RoomWork = z.strictObject({
    * judges is a gate's `submission`.
    */
   files: z.array(RoomFile.extend({ at: z.iso.datetime({ offset: true }) })).max(WORK_FILES_MAX),
+  /**
+   * What the open step made of the film so far, each thing once, the one saved last first; absent
+   * when nothing. After a restart of the engine it is as it was. New is what has a later `at` than
+   * all that were read before: when a file is deleted, an older one may come back into the list.
+   */
+  pictures: z.array(RoomWorkPicture).min(1).max(WORK_PICTURES_MAX).optional(),
+  /** The last problem that a viewer found in the open step, once somebody was called to mend it. */
+  found: z
+    .strictObject({
+      at: z.iso.datetime({ offset: true }),
+      /** The viewer's `RoomHelper.id`; absent where several came back and nothing says which. */
+      by: z.string().min(1).optional(),
+      /** One sentence in the viewer's words; absent where the Director passed on none. */
+      words: TextLine.max(FOUND_MAX).optional(),
+    })
+    .optional(),
   /** While the whole film is being made: how many of its seconds are drawn, `of` how many. */
   making: z
     .strictObject({
@@ -809,8 +869,8 @@ export const RoomEvent = z.discriminatedUnion("type", [
   GateEvent.extend({ film: Slug }),
   JobEvent.extend({ film: Slug }),
   NoteEvent.extend({ film: Slug }),
-  /** The `work` of a new film changed: a helper was called or came back, the Director wrote, or
-   * nobody works on it any more, or somebody again. */
+  /** The `work` of a new film changed: a helper was called or came back, a picture or clip was
+   * saved, the Director wrote, or nobody works on it any more, or somebody again. */
   z.strictObject({ type: z.literal("work"), film: Slug, seq: z.int().nonnegative() }),
   /** The Director said something: the newest entry of `RoomFilmResponse.talk`. */
   z.strictObject({

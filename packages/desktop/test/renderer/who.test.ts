@@ -9,7 +9,7 @@ const NOW = Date.parse("2026-12-20T20:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
 const film = { stage: "looks", gate: null, job: null };
 const helper = (agent: string, task: string, minutes: number): RoomHelper => ({
-  ...{ agent, task, since: ago(minutes), state: "working" },
+  ...{ id: agent, agent, task, since: ago(minutes), state: "working" },
 });
 const work = (helpers: RoomHelper[], director: RoomWork["director"] = "away") =>
   ({ gates: [], work: { director, helpers, files: [] } }) as unknown as RoomFilmResponse;

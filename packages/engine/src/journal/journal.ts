@@ -14,6 +14,7 @@ import type {
   Job,
   Note,
   RoomFind,
+  RoomWorkPicture,
   ShownMedia,
   StepId,
   Submission,
@@ -65,6 +66,10 @@ export type HostRow =
       from?: string;
       /** The question of Explore that it works on. */
       question?: string;
+      /** The pictures it was called with, whose last holder `from` had ended; `to` is itself. */
+      handed?: { path: string; from: string; to: string }[];
+      /** It was called because a viewer found a problem. */
+      found?: { by?: string; words?: string };
     }
   /** Which helper a call started. */
   | { session: string; what: "runs"; call: string; helper: string }
@@ -73,6 +78,11 @@ export type HostRow =
   | { session: string; what: "told"; text: string; at: string }
   /** What the user wrote that made the Director begin the film. */
   | { session: string; what: "idea"; text: string }
+  /** The team saved a picture or clip of the film. */
+  | ({ session: ""; what: "picture"; step: StepId } & Omit<RoomWorkPicture, "handed">)
+  | { session: ""; what: "removed"; path: string }
+  /** A picture was drawn from a page that sets several side by side, or measures: it is not shown. */
+  | { session: ""; what: "sheet"; path: string; bytes: number; at: string }
   /** A find as its file last said, or that the file is gone. */
   | ({ session: ""; what: "find" } & Pick<RoomFind, "id" | "find" | "media" | "at">)
   /** The page of a find was read for its own picture, and that is kept, or it has none. */

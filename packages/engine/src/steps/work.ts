@@ -3,7 +3,7 @@
  * Director called and those that came back, what it last wrote to the user, and the newest pictures
  * and clips that the team saved. A host tells of it (`host.ts`), and the room shows it.
  */
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, type Stats } from "node:fs";
 import { extname, join } from "node:path";
 import {
   FilePath,
@@ -29,6 +29,8 @@ const PER_FOLDER = 4;
 const NAMES_MAX = 5_000;
 
 export interface Helper {
+  /** The first call of it, which stays when it is called again. */
+  first: string;
   /** The call that started it, as the host names it. */
   call: string;
   /** Its own id, once the host has told it. */
@@ -55,9 +57,9 @@ export function helpersIn(rows: readonly { row: HostRow }[]): Helper[] {
   const early = new Map<string, string>();
   for (const { row } of rows) {
     if (row.what === "called") {
-      const { what: _, helper: id, at: since, ...call } = row;
+      const { what: _, helper: id, at: since, handed: __, found: ___, ...call } = row;
       const known = id === undefined ? undefined : helpers.find((h) => h.id === id);
-      if (!known) helpers.push({ ...call, id, since });
+      if (!known) helpers.push({ ...call, first: call.call, id, since });
       else if (known.until !== undefined || known.step !== call.step) {
         Object.assign(known, { ...call, since, until: undefined });
       }
@@ -99,7 +101,7 @@ export function workOf(
   const helpers = helpersIn(rows)
     .filter((h) => h.step === step)
     .map((h) => ({
-      ...{ agent: h.agent, task: h.task, since: h.since },
+      ...{ id: h.first, agent: h.agent, task: h.task, since: h.since },
       ...stateOf(h, h.id === undefined ? undefined : seen.get(h.id)),
       ...(h.brings ? { brings: h.brings } : {}),
       ...(h.from ? { from: h.from } : {}),
@@ -122,9 +124,11 @@ const KINDS: Record<string, RoomFile["kind"]> = {
   ...{ ".mp4": "video", ".mov": "video", ".webm": "video" },
 };
 
-/** The newest pictures and clips in `within`, folders of the film. */
-function filesIn(dir: string, within: readonly string[]): RoomWork["files"] {
-  const found: RoomWork["files"] = [];
+/** The files in `within`, folders of the film, and in the folders in them: folder by folder. */
+export function* foldersIn(
+  dir: string,
+  within: readonly string[],
+): Generator<{ path: string; stat: Stats }[]> {
   const folders = [...within];
   let names = 0;
   for (let folder = folders.shift(); folder !== undefined; folder = folders.shift()) {
@@ -136,18 +140,29 @@ function filesIn(dir: string, within: readonly string[]): RoomWork["files"] {
     } catch {
       continue;
     }
-    const here: RoomWork["files"] = [];
+    const here: { path: string; stat: Stats }[] = [];
     for (const name of entries) {
       if (++names > NAMES_MAX) break;
       if (name.startsWith(".") || name === "node_modules") continue;
       const path = `${folder}/${name}`;
       const stat = lstatSync(join(dir, path), { throwIfNoEntry: false });
-      const kind = KINDS[extname(name).toLowerCase()];
       if (stat?.isDirectory()) folders.push(path);
-      else if (kind && stat?.isFile() && stat.size > 0 && FilePath.safeParse(path).success) {
-        here.push({ path, kind, bytes: stat.size, at: stat.mtime.toISOString() });
+      else if (stat?.isFile() && stat.size > 0 && FilePath.safeParse(path).success) {
+        here.push({ path, stat });
       }
     }
+    yield here;
+  }
+}
+
+/** The newest pictures and clips in `within`, folders of the film. */
+function filesIn(dir: string, within: readonly string[]): RoomWork["files"] {
+  const found: RoomWork["files"] = [];
+  for (const files of foldersIn(dir, within)) {
+    const here = files.flatMap(({ path, stat }) => {
+      const kind = KINDS[extname(path).toLowerCase()];
+      return kind ? [{ path, kind, bytes: stat.size, at: stat.mtime.toISOString() }] : [];
+    });
     here.sort(newest);
     const pictures = here.filter((f) => f.kind === "image").slice(0, PER_FOLDER);
     found.push(...pictures, ...here.filter((f) => f.kind === "video"));

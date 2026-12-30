@@ -21,12 +21,13 @@ import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../jou
 import { openFinished } from "../steps/finished.ts";
 import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openMaking } from "../steps/making.ts";
+import { openPictures, type Pictures } from "../steps/pictures.ts";
 import type { PictureOf } from "../steps/preview.ts";
 import { openWho, type Who } from "../steps/who.ts";
 import { createTools, type Tools, type ToolsOptions } from "../tools/index.ts";
 import { openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
-import { createPage } from "./page.ts";
+import { createPage, isWhole } from "./page.ts";
 import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
 import { createApi } from "./server.ts";
 import { type Listen, type Listener, runtimeListen } from "./transport/index.ts";
@@ -72,6 +73,8 @@ export interface ServeOptions {
   graceMs?: number;
   /** How long a sign of the team says that it works, where no host tells it. */
   signMs?: number;
+  /** How often the pictures of a new film are looked at while somebody works. */
+  lookMs?: number;
 }
 
 export interface Engine {
@@ -143,6 +146,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   let finish = (_film: string) => {};
   const making = openMaking();
   let who: Who | undefined;
+  let pictures: Pictures | undefined;
   // Every writer goes through this one, so the room hears of every change.
   const journal = publishing(await takeJournal(paths, options.openDb), (event) => {
     events.publish(event);
@@ -156,6 +160,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       if (event.gate.decision.from === "app") who?.answered(event.film);
     }
     who?.look(event.film);
+    pictures?.look(event.film);
   });
   const listeners: Listener[] = [];
   /** The socket, the token and the lock, in the order they are removed. */
@@ -173,6 +178,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const cleanup = async () => {
     unwatch();
     who?.close();
+    pictures?.close();
     events.close();
     memory.team.close();
     await Promise.all(listeners.map((l) => l.stop()));
@@ -234,9 +240,17 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     };
     const workers = openWho({
       ...{ journal, memory, films, graceMs: options.graceMs, signMs: options.signMs },
-      changed: (film) => events.publish({ type: "work", film, seq: journal.lastSeq(film) }),
+      changed: (film) => {
+        events.publish({ type: "work", film, seq: journal.lastSeq(film) });
+        pictures?.look(film);
+      },
     });
     who = workers;
+    const watched = openPictures({
+      ...{ journal, films, memory, whole: isWhole, log, lookMs: options.lookMs },
+      works: (film) => workers.of(film)?.state === "working",
+    });
+    pictures = watched;
     const finished = openFinished({
       home: paths.home,
       journal,
@@ -267,7 +281,8 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       port: () => pagePort,
       maxBody: PAGE_MAX_BODY,
       log,
-      work: (film, away) => workIn(journal, memory, film, making.of(film.slug), away),
+      work: (film, away) =>
+        workIn(journal, memory, film, making.of(film.slug), watched.of(film), away),
       who: workers.of,
       finished,
       tools,

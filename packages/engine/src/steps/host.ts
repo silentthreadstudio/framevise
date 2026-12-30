@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
+  FOUND_MAX,
   type HostAnswer,
   type HostEvent,
   type HostListenRequest,
@@ -25,6 +26,7 @@ import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
 import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
+import { foundIn, handedIn, type Use, useOf } from "./pictures.ts";
 import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
 import { fromTheUser, ideaIn } from "./words.ts";
@@ -36,6 +38,8 @@ export type NewFilm = Film & { steps: StepsFilm };
 /** What is kept, in memory alone, of a conversation that leads no film. */
 const KEPT_WORDS = 20;
 const KEPT_CONVERSATIONS = 50;
+/** The most calls of tools kept of one helper. */
+const KEPT_USES = 60;
 
 interface Unled {
   said: Said[];
@@ -68,6 +72,8 @@ export interface HostMemory {
   led: Map<string, string | undefined>;
   /** When each helper last did something that the host asks about. */
   seen: Map<string, number>;
+  /** What each helper's last calls of a tool say of the pictures it makes. */
+  uses: Map<string, Use[]>;
   team: Team;
 }
 
@@ -75,6 +81,7 @@ export const openMemory = (): HostMemory => ({
   unled: new Map(),
   led: new Map(),
   seen: new Map(),
+  uses: new Map(),
   team: openTeam(),
 });
 
@@ -84,6 +91,7 @@ export function workIn(
   memory: HostMemory,
   film: Film,
   making: RoomWork["making"],
+  pictures: Pick<RoomWork, "pictures" | "found">,
   away: boolean,
 ): RoomWork | undefined {
   const step = film.steps?.now().step;
@@ -96,6 +104,7 @@ export function workIn(
     ...(away ? { away: true } : {}),
     ...(idea?.what === "idea" ? { idea: idea.text } : {}),
     ...workOf(rows, step, film.dir, memory.seen),
+    ...pictures,
     ...(making ? { making } : {}),
   };
 }
@@ -216,6 +225,15 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       : "The message does not say which skills this job needs. Add a line, for example: " +
         "Open: fv-svg and its page on letters. Which skill is for what stands in fv-directing, " +
         "references/team.md. When it needs nothing new: Open: nothing new";
+
+  /** Why the user could not read what the viewer found, as `text` says it. */
+  const tooLong = (text: string): string | undefined => {
+    const { length } = foundIn(text) ?? "";
+    return length <= FOUND_MAX
+      ? undefined
+      : `The line Found: has ${length} letters, and the user reads at most ${FOUND_MAX} in the app. ` +
+          "Say the one thing the viewer did not get, in one sentence of theirs.";
+  };
 
   /** Why a helper may not work on what `text` asks, or undefined. `led`: the caller's own film. */
   const brief = (
@@ -359,7 +377,10 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       if (led || agent?.startsWith("fv-") || /^\s*Video:/.test(said)) {
         const plain = !agent?.startsWith("fv-") && !/^\s*Video:/.test(said);
         if (plain && !led?.steps.now().step) return undefined;
-        return brief(said, agent, led, session, cwd) ?? (led ? unnamed(said, maker) : undefined);
+        return (
+          brief(said, agent, led, session, cwd) ??
+          (led ? (unnamed(said, maker) ?? tooLong(said)) : undefined)
+        );
       }
       return undefined;
     }
@@ -402,10 +423,9 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const { step } = led?.steps.now() ?? {};
     if (!led || !step) return;
     const to = text(input.to);
+    const rows = journal.host(led.slug);
     const known =
-      to === ""
-        ? undefined
-        : helpersIn(journal.host(led.slug)).findLast((h) => h.id === to || h.name === to);
+      to === "" ? undefined : helpersIn(rows).findLast((h) => h.id === to || h.name === to);
     if (to !== "" && !known?.id) return;
     const name = text(input.name) || known?.name;
     const agent = known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper");
@@ -414,16 +434,27 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const brought = step === "explore" ? broughtBy(agent, task, brief) : {};
     const question =
       step === "explore" ? led.steps.questionOf(`${task}\n${brief}`, brought.from) : undefined;
+    const id = call ?? randomUUID();
     journal.appendHost(led.slug, {
       ...{ session, what: "called", step, at: new Date().toISOString() },
-      call: call ?? randomUUID(),
+      call: id,
       agent,
       task: task.slice(0, 200),
       ...(name ? { name } : {}),
       ...(known?.id ? { helper: known.id } : {}),
       ...brought,
       ...(question ? { question } : {}),
+      ...handedIn(rows, step, { to: known?.first ?? id, agent, brief }, memory.seen),
     });
+  };
+
+  /** Remembers what a helper's tool is about to make. */
+  const uses = (helper: string, { tool, input, cwd }: HostEvent & { kind: "may" }) => {
+    const name = tool.toLowerCase();
+    const writes = WRITERS.has(name) ? pathOf(input, cwd) : undefined;
+    if (!SHELLS.has(name) && writes === undefined) return;
+    const use = useOf(cwd, text(input.command), writes);
+    memory.uses.set(helper, [...(memory.uses.get(helper) ?? []), use].slice(-KEPT_USES));
   };
 
   /** Writes down what a host told of helpers and of the Director's last words. */
@@ -475,6 +506,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       if (event.helper) memory.seen.set(event.helper, Date.now());
       const deny = mayRun(event);
       if (deny !== undefined) return { deny };
+      if (event.helper) uses(event.helper, event);
       if (event.who === "main" && HELPERS.has(event.tool.toLowerCase())) calls(event);
       return {};
     }

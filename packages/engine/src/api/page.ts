@@ -557,6 +557,13 @@ function faultIn(
   }
 }
 
+/** Whether the picture or video at `path` of the film in `dir` is surely all there. */
+export function isWhole(dir: string, path: string): boolean {
+  const root = filmRoot(dir);
+  const budget = { bytes: BYTES_MAX, steps: STEPS_MAX };
+  return root !== undefined && faultIn(root, path, budget) === undefined;
+}
+
 /** The names under which a browser shows content of one family: an SVG only as an SVG. */
 const FAMILIES: Record<string, string> = {
   ".png": "picture",
