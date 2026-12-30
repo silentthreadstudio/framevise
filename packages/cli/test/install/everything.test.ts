@@ -34,6 +34,7 @@ interface Rig extends Base {
 interface Said {
   ok: boolean;
   message?: string;
+  would_remove?: { folders: unknown[] };
   removed: string[];
   films: string[];
   stays: { path: string; why: string }[];
@@ -90,8 +91,8 @@ async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
   });
 }
 
-/** In this process, with somebody who answers. */
-function asked(rig: Rig, answer: boolean) {
+/** In this process, with a person at a terminal who answers, or who said `--yes`. */
+function asked(rig: Rig, answer: boolean, yes = false) {
   const questions: string[] = [];
   const lines: string[] = [];
   const ask = async (question: string) => {
@@ -101,10 +102,11 @@ function asked(rig: Rig, answer: boolean) {
   const place = {
     ctx: { ...rig.ctx, ask },
     home: rig.engine,
+    person: true,
     apps: [],
     print: (line: string) => void lines.push(line),
   };
-  return { questions, lines, run: () => everything(place, { yes: false }) };
+  return { questions, lines, run: () => everything(place, { yes }) };
 }
 
 test("--everything takes its own out and leaves films, link targets and what others put there", () =>
@@ -132,15 +134,24 @@ test("--everything takes its own out and leaves films, link targets and what oth
     const [films, outside] = [snapshot(film), snapshot(rig.outside)];
     const all = snapshot(rig.project);
 
-    const refused = await rig.framevise(["uninstall", "--everything", "--json"]);
-    assert.equal(refused.code, 3, refused.stdout);
-    assert.match((refused.json as Said).message ?? "", /Nothing was removed/);
-    assert.deepEqual(snapshot(rig.project), all);
-    assert.ok(process.kill(pid, 0), "the engine was stopped without a yes");
+    // An agent or a script has no terminal: it sees what would go, and `--yes` changes nothing.
+    for (const more of [[], ["--yes"]]) {
+      const refused = await rig.framevise(["uninstall", "--everything", ...more, "--json"]);
+      assert.equal(refused.code, 3, refused.stdout);
+      const { message = "", would_remove: would } = refused.json as Said;
+      assert.match(message, /Nothing was removed.*a person, who types this in their own terminal/);
+      assert.equal(would?.folders.length, 2);
+      assert.deepEqual(snapshot(rig.project), all);
+      assert.ok(snapshot(join(rig.home, ".local"))["bin/framevise"]);
+      assert.ok(process.kill(pid, 0), "the engine was stopped");
+    }
 
-    const done = await rig.framevise(["uninstall", "--everything", "--yes", "--json"]);
-    assert.equal(done.code, 0, done.stdout + done.stderr);
-    const said = done.json as Said;
+    const person = asked(rig, false, true);
+    const done = await person.run();
+    assert.equal(done.exit, 0, JSON.stringify(done.body));
+    assert.deepEqual(person.questions, [], "--yes skips the question");
+    assert.ok(person.lines.some((line) => line.includes(rig.engine)));
+    const said = done.body as Said;
 
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the engine still runs");
     assert.deepEqual(snapshot(film), films);
@@ -176,12 +187,13 @@ test("an engine folder with nothing else in it goes whole, all that a real engin
     const made = await rig.framevise(["new", "a-film", "--json"]);
     assert.equal(made.code, 0, made.stdout);
     const film = snapshot(join(rig.project, "a-film"));
-    const done = await rig.framevise(["uninstall", "--everything", "--yes"]);
-    assert.equal(done.code, 0, done.stdout);
-    assert.equal(existsSync(rig.engine), false, done.stdout);
+    const done = await asked(rig, false, true).run();
+    const text = done.text?.join("\n") ?? "";
+    assert.equal(done.exit, 0, text);
+    assert.equal(existsSync(rig.engine), false, text);
     assert.deepEqual(snapshot(join(rig.project, "a-film")), film);
-    assert.match(done.stdout, /^framevise is removed/);
-    assert.match(done.stdout, /your films, untouched/);
+    assert.match(text, /^framevise is removed/);
+    assert.match(text, /your films, untouched/);
     const again = await rig.framevise(["uninstall", "--everything", "--yes"]);
     assert.equal(again.code, 0);
     assert.match(again.stdout, /nothing of framevise left/);
@@ -281,9 +293,7 @@ test("an engine that does not answer is not killed, and nothing is removed", () 
     await new Promise<void>((done) => server.listen(enginePaths(rig.engine).socket, () => done()));
     try {
       const before = Object.keys(snapshot(join(rig.engine, "tools")));
-      const run = await rig.framevise(["uninstall", "--everything", "--yes", "--json"]);
-      assert.equal(run.code, 5, run.stdout);
-      assert.match((run.json as Said).message ?? "", /does not answer/);
+      await assert.rejects(asked(rig, false, true).run(), /does not answer/);
       assert.deepEqual(Object.keys(snapshot(join(rig.engine, "tools"))), before);
       assert.ok(snapshot(join(rig.home, ".local"))["bin/framevise"]);
     } finally {

@@ -5,7 +5,7 @@
  * link stays: every project on the machine shares it.
  *
  * `--everything` takes all of framevise off this computer (`everything.ts`): it says what goes, asks
- * once and leaves the films; `--yes` is the answer for a script.
+ * once and leaves the films. It is for a person at a terminal alone; `--yes` skips the question there.
  */
 import { homedir } from "node:os";
 import { engineHome } from "@framevise/engine/client";
@@ -36,8 +36,12 @@ const uninstallCommand: Command = {
         const place = {
           ctx: context(values),
           home: engineHome(),
+          person: Boolean(process.stdin.isTTY && process.stdout.isTTY),
           apps: appPlaces(homedir()),
-          print: (line: string) => void process.stdout.write(`${escaped(line)}\n`),
+          print: (line: string) => {
+            // With --json stdout holds the answer alone.
+            if (values.json !== true) process.stdout.write(`${escaped(line)}\n`);
+          },
         };
         return everything(place, { yes: values.yes === true });
       }

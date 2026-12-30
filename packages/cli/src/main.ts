@@ -303,8 +303,8 @@ const OPTIONS: Record<string, string> = {
   "--model": "the model the host's agents use",
   "--no-model": "drop the saved model",
   "--everything":
-    "take all of framevise off this Mac: the engine, the tools it fetched, the command; films stay",
-  "--yes": "do it without the question, for a script",
+    "take all of framevise off this Mac, films aside: for a person at a terminal, others see what would go",
+  "--yes": "skip the question; at a terminal only",
   "--new": "changes nothing: a folder gets the six steps without it",
 };
 

@@ -1,10 +1,12 @@
 /**
  * `framevise uninstall --everything`: takes framevise off this computer. It says first what goes and
- * how big it is, and asks once. What goes is the engine home with the tools framevise fetched into
- * it, the link `~/.local/bin/framevise` when framevise made it, and what `install` added to each
- * folder that was set up. What stays is said at the end: the films always, whatever a person
- * edited or put there, programs that came from elsewhere, and the app, which only its user moves
- * to the Trash. One that
+ * how big it is, and asks once. Only a person at a terminal removes anything, as with
+ * `tools install`: an agent or a script is told what would go, also with `--yes`.
+ *
+ * What goes is the engine home with the tools framevise fetched into it, the link
+ * `~/.local/bin/framevise` when framevise made it, and what `install` added to each folder that was
+ * set up. What stays is said at the end: the films always, whatever a person edited or put there,
+ * programs that came from elsewhere, and the app, which only its user moves to the Trash. One that
  * broke off in the middle is finished by running it again.
  */
 import { existsSync, lstatSync, readFileSync, readlinkSync, unlinkSync } from "node:fs";
@@ -24,13 +26,15 @@ export interface Place {
   ctx: Context;
   /** The engine home. */
   home: string;
+  /** Whether a person types and reads here. */
+  person: boolean;
   /** Where the app may lie, beside the one this program is in. */
   apps: readonly string[];
   print: (line: string) => void;
 }
 
 export interface Options {
-  /** Goes on without asking. */
+  /** Goes on without asking, for a person all the same. */
   yes: boolean;
 }
 
@@ -236,6 +240,10 @@ async function clearFolders({ ctx }: Place, folders: readonly SetUp[]) {
   return { failed, kept };
 }
 
+const FOR_A_PERSON =
+  "Nothing was removed. All of framevise is removed only by a person, who types this in their own " +
+  "terminal: framevise uninstall --everything";
+
 export async function everything(place: Place, { yes }: Options): Promise<Answer> {
   const { ctx, home, print } = place;
   const found = await survey(place);
@@ -250,26 +258,26 @@ export async function everything(place: Place, { yes }: Options): Promise<Answer
     };
   }
   const shown = [...goes(found), ...stays(films, found.left, app)];
-  if (!yes) {
-    const ask = ctx.ask;
-    if (!ask) {
-      const message = "Nothing was removed. With --yes it does this without a question.";
-      return {
-        body: {
-          error: "refused",
-          message,
-          would_remove: plan,
-          films,
-          stays: [...found.left, ...app],
-        },
-        text: [...shown, message],
-        exit: EXIT.refused,
-      };
-    }
-    for (const line of shown) print(line);
-    if (!(await ask("Remove it? [y/N] "))) {
-      return { body: { ok: true, removed: [] }, text: ["Nothing was removed."] };
-    }
+  const { ask } = ctx;
+  if (!place.person || !(yes || ask)) {
+    const message = place.person
+      ? "Nothing was removed. With --yes it goes on without a question."
+      : FOR_A_PERSON;
+    return {
+      body: {
+        error: "refused",
+        message,
+        would_remove: plan,
+        films,
+        stays: [...found.left, ...app],
+      },
+      text: [...shown, message],
+      exit: EXIT.refused,
+    };
+  }
+  for (const line of shown) print(line);
+  if (!yes && !(await ask?.("Remove it? [y/N] "))) {
+    return { body: { ok: true, removed: [] }, text: ["Nothing was removed."] };
   }
 
   // First, since it may refuse, and then all is as it was.
