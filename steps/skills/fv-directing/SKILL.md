@@ -99,7 +99,7 @@ The user saw it and wants something different. In every step the round stays as 
 2. **Small comments go straight.** Something moves, another colour, size or word, louder: whoever made that place changes it, looks at a few pictures before and after, done. No new test, no viewer.
 3. **Two ways to choose from** only where they refuse the thing itself and do not say what they want instead. Send them with `--ideas`. The other comments do not wait for that choice.
 4. **No stranger watches,** unless the story has changed.
-5. **Change everything, then have it filmed once.** If only the sound changed, the Sound maker mixes it and runs the film's command: no picture is filmed.
+5. **Change everything, then have it filmed once.** If only the sound changed, the Sound maker mixes it and runs the film's command: no picture is filmed. A comment that comes while the film is being filmed waits for the next round, unless what is being filmed would be wrong because of it: say so in one line.
 6. **You MUST show it as soon as it holds their comments.** A flaw that you or the team find then stands in `weak`. It is mended only if the user minds, or together with their next comments. Only what is broken is mended before: black, silent, wrong words, or against a rule of the user.
 7. **No rabbit holes.** A change that is not right yet goes back to its maker once, not twice. A flaw that one has to stop the film to see is left.
 

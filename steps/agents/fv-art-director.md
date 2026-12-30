@@ -25,6 +25,7 @@ Load `fv-look`. Then only what the look needs: `fv-type` for words, `fv-camera` 
 - **Looks that differ in what they are,** not in their colours. If you can go from one to the other by changing colours, it is one look.
 - **One loud colour with one meaning.**
 - **Real words, real things.** Nothing that stands for something else until later.
+- **On a change, one try and one look,** at most a second try. Then hand it back and say what is still weak. Never build a tool to measure a flaw.
 - **A frame knows where it comes from and where it goes.** Write what moves in it, from where, how fast.
 - Look at the size of a phone, at full size, and once from far away with half closed eyes. Repair the weakest thing once.
 
