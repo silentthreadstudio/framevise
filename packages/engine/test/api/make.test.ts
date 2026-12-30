@@ -1350,12 +1350,12 @@ writeFileSync(result, JSON.stringify({ id, ok: true, credits: 0, output: { deliv
       served({ worker: join(tmp, "nowhere") }),
       refused(
         "validation",
-        /audio worker's folder, and there is none at .*nowhere: run the engine/,
+        /audio worker's folder, and there is none at .*nowhere: install framevise again/,
       ),
     );
     await assert.rejects(
       served({ searchPath: tmp }),
-      refused("validation", /needs uv .*: install uv and start the engine again/),
+      refused("validation", /needs uv.*: ask the user .*`framevise tools install uv`/),
     );
     const stub = join(tmp, "said-mix.mjs");
     writeFileSync(

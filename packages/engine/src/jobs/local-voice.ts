@@ -27,6 +27,7 @@ import { delimiter, join } from "node:path";
 import {
   AlignOutput,
   type Asset,
+  askFor,
   type HeardLine,
   installCommand,
   type SaidLine,
@@ -34,6 +35,7 @@ import {
   type VoiceLines,
   WorkerResult,
 } from "@framevise/spec";
+import { audioFault } from "../client/fetched.ts";
 import { parseWords } from "../cues/index.ts";
 import { filmPath } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
@@ -111,16 +113,19 @@ export function cannotSpeak(options: LocalVoiceOptions = {}): string | undefined
   if (options.command) return undefined;
   const worker = options.worker ?? AUDIO_WORKER;
   if (!existsSync(join(worker, "pyproject.toml"))) {
-    return `framevise job run voice needs the audio worker's folder, and there is none at ${worker}: run the engine from a framevise checkout`;
+    return `framevise job run voice needs the audio worker's folder, and there is none at ${worker}: install framevise again`;
   }
   const places = (options.searchPath ?? process.env.PATH ?? "").split(delimiter);
   if (!places.some((place) => place !== "" && existsSync(join(place, "uv")))) {
-    return "framevise job run voice needs uv to run the audio worker, and there is none on the engine's PATH: install uv and start the engine again";
+    return `framevise job run voice needs uv, which runs the audio tools, and it is not on this computer: ${askFor("uv")}`;
   }
   // Without it, `uv run` would make an empty one, and fetch a Python for it if none is there.
   if (!existsSync(join(worker, ".venv"))) {
     return `the local voice is not installed, and nothing was downloaded: ${installHelp(worker)}`;
   }
+  // The voice installs nothing by itself, so after an update it says what it needs.
+  const old = audioFault(worker, true);
+  if (old) return `${old} Nothing was downloaded: ${askFor("voices")}`;
   return undefined;
 }
 

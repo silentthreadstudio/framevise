@@ -14,6 +14,7 @@ import {
   type AssembleOutput as AssembleOutputRow,
   type AssembleRequest,
   type AssembleResponse,
+  askFor,
   type BeatFilm,
   type FormatId,
   type MadeFile,
@@ -376,11 +377,11 @@ export function createMake({ journal, scheduler, queue, mix: audio = {} }: MakeO
     if (audio.command) return undefined;
     const worker = audio.worker ?? AUDIO_WORKER;
     if (!existsSync(join(worker, "pyproject.toml"))) {
-      return `framevise mix needs the audio worker's folder, and there is none at ${worker}: run the engine from a framevise checkout`;
+      return `framevise mix needs the audio worker's folder, and there is none at ${worker}: install framevise again`;
     }
     const places = (audio.searchPath ?? process.env.PATH ?? "").split(delimiter);
     if (!places.some((place) => place !== "" && existsSync(join(place, "uv")))) {
-      return "framevise mix needs uv to run the audio worker, and there is none on the engine's PATH: install uv and start the engine again";
+      return `framevise mix needs uv, which runs the audio tools, and it is not on this computer: ${askFor("uv")}`;
     }
     return undefined;
   };

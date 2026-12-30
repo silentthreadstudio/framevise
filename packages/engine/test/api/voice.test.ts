@@ -453,6 +453,23 @@ describe("a voice job that makes no take", () => {
     assert.deepEqual(readdirSync(worker).sort(), ["pyproject.toml", "uv"]);
   });
 
+  test("asks for the packages of this framevise once an update brought others", async () => {
+    const worker = mkdtempSync(join(tmp, "worker-"));
+    const site = join(worker, ".venv/lib/python3.12/site-packages/numpy-1.9.0.dist-info");
+    for (const dir of [site, join(worker, ".venv/bin")]) mkdirSync(dir, { recursive: true });
+    for (const file of ["pyproject.toml", "uv", ".venv/bin/python"]) {
+      writeFileSync(join(worker, file), "");
+    }
+    const own =
+      'name = "fv-audio"\nversion = "0.0.0"\ndependencies = [\n    { name = "numpy" },\n]\n';
+    const numpy = 'name = "numpy"\nversion = "2.0.0"\n';
+    writeFileSync(join(worker, "uv.lock"), `[[package]]\n${own}\n[[package]]\n${numpy}`);
+    const f = await rig("older", { options: { voice: { worker, searchPath: worker } } });
+    const why = /numpy is 1\.9\.0 there, and 2\.0\.0 is wanted.*`framevise tools install voices`/;
+    await assert.rejects(f.ask(), refused("validation", why));
+    assert.deepEqual(f.jobs(), []);
+  });
+
   test("adds the sizes to the worker's own word of a missing group or model", async () => {
     const f = await rig("group");
     const error = "speak needs the speaking install group, which is not installed: run `uv sync …`";
