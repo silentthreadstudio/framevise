@@ -18,6 +18,7 @@ import {
   type Sound,
   type Stretch,
   Timeline,
+  type Tracks,
 } from "../../../shared/player/Timeline.tsx";
 import { useStanding } from "../../../shared/player/use-transport.ts";
 import type { Stands } from "../compare/use-together.ts";
@@ -72,6 +73,7 @@ export function Player(props: {
   stands?: Stands | undefined;
   chips?: readonly PlaceChip[] | undefined;
   onScene?: ((scene: Scene) => void) | undefined;
+  tracks?: Tracks | undefined;
   /** The scene that he writes on. */
   about?: string | undefined;
 }) {
@@ -131,6 +133,7 @@ export function Player(props: {
         selected={props.selected}
         chips={props.chips}
         onScene={props.onScene}
+        tracks={props.tracks}
         about={props.about}
         lit={props.asks && { lane: props.asks.lane, says: props.asks.says ? ASKS : undefined }}
         onPick={pin}

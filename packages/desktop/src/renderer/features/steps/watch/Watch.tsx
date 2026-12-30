@@ -34,6 +34,7 @@ import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-cli
 import { Player, scenesFrom } from "./Player.tsx";
 import { Now } from "./Selected.tsx";
 import { useLanes } from "./use-lanes.ts";
+import { useTracks } from "./use-tracks.ts";
 import { aroundOf, pinsOf, stretchesOf } from "./yours.ts";
 
 type View = "before" | "now" | "both";
@@ -131,6 +132,12 @@ export function Watch(props: PageProps) {
   const shape = ratioOf(item);
   const [way, setWay] = useState<Way>("video");
   const { lanes, pictures } = useLanes(source, item);
+  const own = film && view === "before" ? last?.shown?.sheet.sounds : sheet.sounds;
+  const tracks = useTracks({
+    ...{ clips, source },
+    item: view === "both" ? undefined : item,
+    sounds: several ? undefined : own,
+  });
   const canFrame = item !== undefined && view !== "both" && clips.clipOf(item) !== undefined;
   const marks = pen.write && !decision && view !== "before" && !back;
   const stage = useStage({
@@ -376,6 +383,7 @@ export function Watch(props: PageProps) {
           chips={view === "before" ? undefined : stage.chips}
           onScene={onScene}
           about={aboutId}
+          tracks={stage.stands || view === "both" ? undefined : tracks}
           stretches={stretchesOf(said, round, open)}
           onStretch={marks ? onStretch : undefined}
           onPlayStretch={({ from, to }) => around(from, to)}

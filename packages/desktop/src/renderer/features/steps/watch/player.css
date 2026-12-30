@@ -295,6 +295,32 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   opacity: 0.62;
 }
 
+/* Beside its name: whether he hears it. */
+.player button.lane-on {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: var(--radius-small);
+  color: var(--text-2);
+}
+
+.player button.lane-on:hover {
+  background: var(--key);
+  color: var(--text);
+}
+
+.player .tl-lane[data-off] .lane-label,
+.player .tl-lane[data-off] button.lane-on:not(:hover) {
+  color: var(--text-3);
+}
+
+.player .tl-lane[data-off] :is(.unplayed, .played) {
+  opacity: 0.28;
+}
+
 /* The sound that he writes on. */
 .player .tl-lane[data-lit] .tl-name {
   color: var(--state-note);

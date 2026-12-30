@@ -85,6 +85,9 @@ export interface Clips {
   rate: number;
   /** The clip he hears; none while it is quiet. */
   heard: Item | undefined;
+  /** The clip whose sound comes from separate files now: its own is quiet. */
+  instead: string | undefined;
+  onInstead(key: string | undefined): void;
   /** Hears this one, or nothing when it is the one he hears. */
   onHear(item: Item): void;
   /** Hears the one with this key. */
@@ -179,6 +182,7 @@ export function useClips(props: {
 
   const [asked, setAsked] = useState<string>();
   const [quiet, setQuiet] = useState(false);
+  const [apart, onInstead] = useState<string>();
   const sounding = clips.filter((item) => item.media?.sound !== false && inView(item));
   const leads = sounding.find(({ key }) => key === (asked ?? props.first)) ?? sounding[0];
   useEffect(() => group.lead(leads?.key), [group, leads?.key]);
@@ -397,7 +401,7 @@ export function useClips(props: {
               label={item.answer ? `Clip: ${title}` : `The film, ${title}`}
               revision={revision}
               active={inView(item)}
-              muted={heard?.key !== key}
+              muted={heard?.key !== key || apart === key}
               report={report}
               onSeen={onSeen}
               onElement={onElement}
@@ -465,6 +469,7 @@ export function useClips(props: {
       setAsked(key);
     },
     about: aboutIt,
+    ...{ instead: apart, onInstead },
     onPin: ({ note }) => {
       const at = order.find(({ mark }) => mark.key === note.id);
       if (!at) return;

@@ -55,6 +55,13 @@ export interface Stretch {
   label: string;
 }
 
+/** Parts of the sound that are on or off; `onTrack` turns one. */
+export interface Tracks {
+  parts: ReadonlySet<string>;
+  off: ReadonlySet<string>;
+  onTrack(lane: string): void;
+}
+
 /** Something that a place of the film has more of. */
 export interface PlaceChip {
   key: string;
@@ -100,6 +107,8 @@ export function Timeline(props: {
   onScene?: ((scene: Scene) => void) | undefined;
   /** The scene that he writes on. */
   about?: string | undefined;
+  /** The parts of the sound that he can leave out, while the lanes are open. */
+  tracks?: Tracks | undefined;
   /** Signs on the scenes that a place in them has versions; a press opens them. */
   chips?: readonly PlaceChip[] | undefined;
   /** The lane that he writes on, and what it says to him until he marks a part of it. */
@@ -476,6 +485,7 @@ export function Timeline(props: {
           onPlay={props.onPlayStretch}
           marks={props.onStretch !== undefined}
           lit={props.lit?.lane}
+          tracks={props.tracks}
           says={drawing ? undefined : props.lit?.says}
         />
       )}
@@ -647,9 +657,10 @@ const Lanes = memo(
     onPlay: ((stretch: Stretch) => void) | undefined;
     marks: boolean;
     lit: string | undefined;
+    tracks: Tracks | undefined;
     says: string | undefined;
   }) {
-    const { sound, rows, folded, total, stretches, drawing, onPlay, marks } = props;
+    const { sound, rows, folded, total, stretches, drawing, onPlay, marks, tracks } = props;
     const lanes = sound.lanes;
     const all = drawing ? [...stretches.filter(({ open }) => !open), drawing] : stretches;
     const on = (lane: string) => all.filter((one) => one.lane === lane && total > 0);
@@ -674,9 +685,23 @@ const Lanes = memo(
               className="tl-row tl-lane"
               data-dim={lane.dim ? "" : undefined}
               data-lit={props.lit === lane.key ? "" : undefined}
+              data-off={tracks?.off.has(lane.key) ? "" : undefined}
             >
               <span className="tl-name" title={lane.label}>
                 <span className="lane-label">{lane.label}</span>
+                {!folded && tracks?.parts.has(lane.key) && (
+                  <button
+                    type="button"
+                    className="bare lane-on"
+                    aria-pressed={!tracks.off.has(lane.key)}
+                    aria-label={`Hear: ${lane.label}`}
+                    title={`${tracks.off.has(lane.key) ? "Off. Press to hear it" : "On. Press to leave it out"}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => tracks.onTrack(lane.key)}
+                  >
+                    <Icon name={tracks.off.has(lane.key) ? "muted" : "sound"} />
+                  </button>
+                )}
               </span>
               <div className="tl-track" data-lane={marks ? lane.key : undefined}>
                 <Wave peaks={lane.peaks} dim={lane.dim ?? false} />
@@ -731,6 +756,8 @@ const Lanes = memo(
     a.total === b.total &&
     a.marks === b.marks &&
     a.lit === b.lit &&
+    a.tracks?.off === b.tracks?.off &&
+    a.tracks?.parts === b.tracks?.parts &&
     a.says === b.says &&
     a.drawing === b.drawing &&
     a.stretches === b.stretches &&
