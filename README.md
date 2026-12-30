@@ -1,190 +1,119 @@
-# framevise
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/logo-on-dark.svg">
+    <img src="docs/pictures/logo-on-light.svg" alt="framevise" width="360">
+  </picture>
+</h1>
 
-framevise is being built to take an idea to a crafted, published film, without slop.
+**Directed, not generated.**
 
-It is not an AI video generator. It ships the process: research, a concept with a feeling as a storyboard, an
-animatic, style frames, a motion test and then the whole film, in 9:16, 16:9, 1:1 or 4:5, with the director's
-approval along the way. You bring the host (Claude Code or OpenCode) and the model.
+A film is not one prompt. framevise gives you a Director and a small team of agents, inside the Claude Code or
+OpenCode you already have. They take your idea through six steps, and each step waits for your yes in the app.
 
-> **Status: pre-alpha.** It runs from a source checkout and changes often. No new film has yet gone from an
-> idea to a finished film.
+No video model makes the picture. The team writes each scene as code and framevise's own render engine draws it:
+motion graphics, films with a voice, films that explain something true. What you do not like can be changed.
 
-- **How far it has been taken:** in a test, a new film from a clean install has passed the research approval,
-  which was then the first.
-- **In place:** the `framevise` command and its engine, the approvals, the setup for Claude Code and OpenCode,
-  rendering with HyperFrames, the checks and the sound mix.
-- **Voice:** a local voice, Kokoro, speaks the lines, or you bring a recording.
-- **Not proven:** the example film in `skills/fv-films` went through every step up to the finished film, but
-  its makers worked on framevise. No normal session has done that yet.
-- **Not ready:** nothing packages or publishes a film.
-- **Not published:** no package and no app download; the command and the app run from your checkout.
-- **Tested on:** a Mac with Apple silicon. Other machines are untested.
+This is 0.1, a beta, for Macs with an Apple chip.
 
-## What you need
+## How a film goes
 
-- git, to get the source.
-- [Bun](https://bun.sh) 1.5 or later, which runs framevise.
-- [Node](https://nodejs.org) 24 or later, which runs HyperFrames, the renderer. The first render fetches
-  HyperFrames from npm.
-- [uv](https://docs.astral.sh/uv/), which runs the audio worker that mixes the sound. On a Mac with
-  [Homebrew](https://brew.sh): `brew install uv`.
-- `ffmpeg`, which reads and writes picture and sound. On a Mac with Homebrew: `brew install ffmpeg`.
-- [Claude Code](https://claude.com/claude-code) or [OpenCode](https://opencode.ai) 2.6.4 or later, which does
-  the work with the model you choose. Sign in to it before you start.
+| Step              | What you get to see                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **1. Intent**     | Your film in one or two sentences, with quick grey sketches. A raw idea comes back as up to three ways it could go. |
+| **2. Explore**    | What the team found: songs, looks, facts with their sources, first tests. Then two or three films it could be.      |
+| **3. Film Plan**  | The whole film in grey sketches, with its real seconds and its sound.                                               |
+| **4. Look**       | The same seconds in two or three looks, side by side.                                                               |
+| **5. Big moment** | The moment the film is made for, with its sound, before the rest is made.                                           |
+| **6. Film**       | All of it.                                                                                                          |
 
-`framevise tools`, once you have started below, says which of the tools films use are on your computer and how
-to get the others ([security.md](docs/security.md#installing-tools)).
+Write on a frame, a scene or a sound what bothers you, and the team works on that part. The next step opens only
+after your yes, and framevise takes it from the app, or from words you really wrote in the chat.
 
-## Start
+## Install
 
-From the source to the first approval. The repository is private for now, so cloning it needs access.
+You need Claude Code, or OpenCode 2.6.4 or later, signed in. Then, in a terminal:
 
 ```sh
-git clone https://github.com/silentthreadstudio/framevise.git
-cd framevise
-bun install
-cd packages/cli
-bun link
-export PATH="$(bun pm bin -g):$PATH"
-mkdir -p ~/framevise-films
-cd ~/framevise-films
-framevise install --host claude
-claude
+curl -fsSL https://github.com/silentthreadstudio/framevise/releases/latest/download/install.sh | sh
 ```
 
-For OpenCode, the last two lines are `framevise install --host opencode` and `opencode`.
+It puts Framevise into Applications and the `framevise` command into `~/.local/bin`. It asks for no password and
+changes none of your settings. If your terminal does not look in that folder yet, it prints the line that adds it.
 
-- `bun link` puts `framevise` in Bun's global bin folder as a link to your checkout, so keep the checkout. It
-  ends by suggesting `bun link @framevise/cli`: ignore that, the command is already linked.
-- The `export` line lasts for that terminal. To have `framevise` in new terminals too, add it to your shell's
-  profile, which framevise never edits itself. With zsh, the Mac's default, run this once:
+You can read [the script](scripts/pack/install.sh) first, or
+[download the app](docs/install.md#the-download) yourself.
 
-  ```sh
-  bun pm bin -g >/dev/null && echo "export PATH=\"$(bun pm bin -g):\$PATH\"" >> ~/.zshrc
-  ```
+## Make your first film
 
-- Start `claude` or `opencode` in a terminal where `framevise --help` works, or it cannot run framevise.
-- `framevise install` writes the agents and skills into the folder you are in. Claude Code asks whether you
-  trust the folder; until you do, it asks before each `framevise` call.
+1. Open Framevise. Under **Tools** it shows what a film needs and is not on your Mac yet. Each part has a button.
+2. Set up a folder for your films, and start your agent in it:
 
-Then tell the host your idea, in your own words. It makes a folder for the film with `framevise new`, does the
-research, talks the idea over with you and draws it as a storyboard, the first approval. It gives you a link:
-open it in a browser, watch the storyboard, and approve it or ask for changes. Nothing moves on until you do.
-The approvals come in this order: storyboard, animatic, style frames, motion test, film. A film started before
-this order keeps its own.
+   ```sh
+   mkdir -p ~/Framevise
+   cd ~/Framevise
+   framevise install --host claude
+   claude
+   ```
 
-`framevise status --film <film folder>` shows where a film stands, `framevise --help` lists the commands and
-`framevise --version` says which version you have. Most answers are JSON, which your agent reads.
+   For OpenCode, the last two lines are `framevise install --host opencode` and `opencode`. Claude Code asks whether
+   you trust the folder. Until you say yes, it asks again before each thing framevise does.
+3. Say what you want, in your own words: _Make a 30 second video about why bread smells so good._
 
-## Desktop app
+The film appears in the app by itself. From there you look and decide.
 
-A window for reviewing your films. It is optional: every approval also opens in a browser. On a Mac with Apple
-silicon, start it from your checkout:
+## What it needs
+
+- A Mac with an Apple chip and macOS 13 or later. The free voice needs macOS 15.
+- Your own Claude Code or OpenCode account. The team works on it, and a film counts against its limits.
+- About 1.1 GB of disk for the app and its tools. The voice takes 1.8 GB more.
+
+framevise brings none of these tools itself. It fetches each from its makers when you press its button:
+
+| Tool                             | What for                                         | From                                 | To fetch |
+| -------------------------------- | ------------------------------------------------ | ------------------------------------ | -------- |
+| ffmpeg                           | Joins pictures and sound into a video            | Martin Riedl, who builds it for Macs | 57 MB    |
+| Headless Chrome                  | Draws every picture, without a window            | Google                               | 105 MB   |
+| uv, with Python, numpy and scipy | Mixes the sound                                  | Astral and pypi.org                  | 72 MB    |
+| Film tools, optional             | Six small libraries for 3D, movement and letters | npm                                  | 36 MB    |
+| Voices, optional                 | A free English voice that runs on your Mac       | Hugging Face, pypi.org and GitHub    | 1.8 GB   |
+
+An ffmpeg or uv you already have is used. Your own Chrome is not touched.
+
+## What works, and what does not yet
+
+**Works:** films in 16:9, 9:16, 1:1 and 4:5, with a song, effects and a voice. Notes on what you see and hear. Export
+as the original, a file to publish and a small one to send. The app offers framevise's watermark and outro on the last
+two. Both are on until you switch them off. The original never has them.
+
+**Not yet:**
+
+- Windows and Linux.
+- Updates by themselves. Run the install command again.
+- Other languages for the free voice, and any paid voice.
+- A yes from the chat in OpenCode. There, say it in the app. In Claude Code both work.
+- Blender. The app can install it, and framevise does not drive it.
+- Publishing. You get a file, and you post it.
+
+framevise has been tested on macOS 26 only. Apple has not checked the app:
+[what that means](docs/security.md#apple-has-not-checked-the-app).
+
+## Remove it
+
+Quit Framevise, then type this yourself in a terminal:
 
 ```sh
-cd /path/to/framevise/packages/desktop
-bun run start
+framevise uninstall --everything
 ```
 
-The first run downloads Electron, about 115 MB. The window lists your films, shows what waits for your
-approval, plays videos frame by frame, takes your notes and records your decision. If it says that framevise is
-not running, press **Start framevise**; before your first film the list is then empty.
+It says what goes and what stays, and asks once. Then drag the app to the Trash. Your films stay.
+[More on removing](docs/install.md#remove).
 
-The command returns and the window stays open. Quitting the app leaves the engine, the part that keeps and
-renders your films, running until you stop it (see [Remove](#remove)). To build an app you can open from
-Finder, see [docs/install.md](docs/install.md).
+## More
 
-Before you start a newer version of the app, quit any Framevise that is open. Your unsent notes are taken into
-the app's own folder once; notes written after that in an older version are not carried over.
-
-## Remove
-
-```sh
-export PATH="$(bun pm bin -g):$PATH"
-cd ~/framevise-films
-framevise uninstall
-[ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"
-cd /path/to/framevise/packages/cli
-bun unlink
-pid="$(plutil -extract pid raw "${FRAMEVISE_HOME:-$HOME/Library/Application Support/framevise}/engine.lock")"
-[ -n "$pid" ] && ps -ww -p "$pid" -o command= | grep -qE '(engine/src/main\.ts|framevise-engine) serve$' && kill "$pid"
-```
-
-`uninstall` removes what `install` wrote and leaves your films. The `[` line removes the short name `fv`, if
-`install` made it. If you added the `export` line to your shell's profile, take it out yourself.
-
-For the desktop app, quit it. If you copied a built **Framevise** into Applications, move it to the Trash.
-Then delete its own folder, `~/Library/Application Support/Framevise App`, which holds the notes you have not
-sent. Builds under `packages/desktop/out` go with the checkout. An app you ran before it had that folder left
-its browser files in the engine's folder, `~/Library/Application Support/framevise`, and they go with it.
-
-The engine is a program that starts with your first film and keeps running until it is stopped: the last two
-lines stop it. They read its number from `engine.lock` and stop that process only if it is a framevise engine.
-A lock can be left behind by a crash, so a lock does not mean that an engine is running; with none to stop, the
-lines stop nothing, and may print an error. What stays is your films, and the engine's folder,
-`~/Library/Application Support/framevise` (or `FRAMEVISE_HOME`): its journal of every film's steps and
-approvals, its list of films, its log and the film libraries you installed. Delete the folder yourself if you want none of it.
-
-## What is in it
-
-- **The `framevise` CLI.** It drives the process through a local engine that keeps one journal of every stage,
-  gate and job, and never lets a gate pass silently.
-- **The desktop app.** The director's room, for review and direction: it lists your films, shows what waits
-  for approval, plays videos frame by frame, takes notes marked on a region of a still and records your
-  decision. It is not an editor.
-- **Host adapters** for Claude Code and OpenCode: the agents and skills a host needs, generated from one source.
-- **Workers** the engine runs as separate programs: HyperFrames, ffmpeg and a Python audio worker. Workers for
-  ComfyUI and Blender are planned, not built.
-
-How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## Develop
-
-Requires [Bun](https://bun.sh) 1.5 or later, Node 24 or later, [uv](https://docs.astral.sh/uv/) and `ffmpeg`
-on the PATH.
-
-```sh
-bun install
-bun run gate   # typecheck, lint, dependency rules, every test
-```
-
-The gate stops at the first step that fails, and its last lines name everything that did not run and why, one
-tab-separated line each:
-
-```text
-did-not-run	test	<runner>	<file>	<test>	<reason>
-did-not-run	step	<step>	-	-	<reason>
-gate: passed; did not run: 3 tests, 0 steps
-```
-
-A focused test (`only`) fails the gate, and so does a node test file that calls `process.exit(0)`. SIGINT or
-SIGTERM to the gate stops what it is running and ends with the same lines, with `FAILED`.
-
-What the gate fetches, each at its locked version and once per machine (later runs use the cache):
-
-- **On macOS, the Electron binary** (about 115 MB), by Electron's own installer, which checks its checksum. The
-  desktop app's built tests run a copy of it, with no window and no Dock icon; they also need `ffmpeg`.
-- **On Apple silicon, the audio worker's speaking group** (see [workers/audio](workers/audio/README.md)).
-
-What this adds to a run, measured on an Apple silicon Mac that was busy with other work: the desktop app's
-built tests 2 to 3 minutes; the speaking group and its tests 25 to 65 s; the Electron step 2 to 6 s on a new
-checkout (unpacking) and 0.1 s after. The first download of each comes on top.
-
-Offline, once a first run has filled the caches, run it as `UV_OFFLINE=1 bun run gate`: without it uv asks for
-one of the audio worker's packages by URL and the step fails.
-
-It never downloads a model. The two tests that load one run when the engine home already holds both (set
-`FV_AUDIO_MODELS` to use another folder) and memory pressure is at level 1. The capture tests need the headless
-browser, which `bun run --cwd workers/capture browser` fetches.
-
-A clean Linux machine needs Bun, Node, uv and `ffmpeg`, and network access for the first install. uv fetches the
-Python the audio worker pins when the machine has none. For the capture tests, also fetch the headless browser
-and install the system libraries it needs. The desktop app tests and the speaking group are for macOS, so the
-gate lists them as not run there.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+[Install, update, remove](docs/install.md) · [Security](docs/security.md) · [How it is built](docs/ARCHITECTURE.md) ·
+[Contributing](CONTRIBUTING.md)
 
 ## Licence
 
-Apache-2.0 ([LICENSE](LICENSE)), except [`workers/blender`](workers/blender), the place of the planned Blender
-worker, which is GPL-3.0-or-later because it is to drive Blender's Python API as a separate program.
+Apache-2.0 ([LICENSE](LICENSE)), except [`workers/blender`](workers/blender), which is GPL-3.0-or-later. What
+framevise is made with keeps its own licences: [NOTICES.md](NOTICES.md).

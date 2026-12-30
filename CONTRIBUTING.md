@@ -1,16 +1,51 @@
 # Contributing
 
-framevise is pre-alpha. The architecture is still being proven, so expect large changes.
+framevise is a 0.1 beta. Expect large changes, and open an issue before you build something big.
 
 ## Set up
 
+You need:
+
+- git and [Bun](https://bun.sh) 1.5 or later;
+- [Node](https://nodejs.org) 24 or later, on which many tests run a second time;
+- [uv](https://docs.astral.sh/uv/) and `ffmpeg` on the PATH.
+
 ```sh
 bun install
-bun run gate
+bun run gate   # typecheck, lint, dependency rules, every test
 ```
 
-`bun run gate` runs the TypeScript build check, Biome, the dependency rules and the tests. It must pass before
-a change is merged.
+The gate must pass before a change is merged. To use framevise from your checkout, see
+[Run from source](docs/install.md#run-from-source).
+
+## The gate
+
+It stops at the first step that fails, and its last lines name everything that did not run and why, one tab-separated
+line each:
+
+```text
+did-not-run	test	<runner>	<file>	<test>	<reason>
+did-not-run	step	<step>	-	-	<reason>
+gate: passed; did not run: 3 tests, 0 steps
+```
+
+A focused test (`only`) fails the gate, and so does a node test file that calls `process.exit(0)`. SIGINT or SIGTERM to
+the gate stops what it is running and ends with the same lines, with `FAILED`.
+
+What it fetches, each at its locked version and once per machine:
+
+- **On macOS, the Electron binary** (about 115 MB), by Electron's own installer, which checks its checksum. The desktop
+  app's built tests run a copy of it, with no window and no Dock icon.
+- **On Apple silicon, the audio worker's speaking group** (see [workers/audio](workers/audio/README.md)).
+
+It never downloads a model. The two tests that load one run when the engine home already holds both (set
+`FV_AUDIO_MODELS` to use another folder) and memory pressure is at level 1. The capture tests need a headless browser of
+their own, which `bun run --cwd workers/capture browser` fetches.
+
+Offline, once a first run has filled the caches, run it as `UV_OFFLINE=1 bun run gate`: without it uv asks for one of the
+audio worker's packages by URL and the step fails.
+
+The desktop app's tests and the speaking group are for macOS. Elsewhere the gate lists them as not run.
 
 ## Rules
 
