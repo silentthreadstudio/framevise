@@ -8,6 +8,9 @@ import { BETWEEN, LOOKS } from "./moves.ts";
 import type { Member } from "./team.ts";
 import { useMoves } from "./use-moves.ts";
 
+/** The ball needs its room only for the large leap: small it is seen from nearer. */
+const BALL = "13 22 74 74";
+
 const look = (who: Member): CSSProperties => {
   const [x, y] = LOOKS[who];
   return { transform: `translate(${x}px, ${y}px)` };
@@ -176,7 +179,7 @@ export function Figure(props: {
       data-who={who}
       data-works={works ? "" : undefined}
       data-large={large ? "" : undefined}
-      viewBox="-4 -4 108 108"
+      viewBox={!large && who === "animator" ? BALL : "-4 -4 108 108"}
       aria-hidden="true"
     >
       {DRAWN[who]}

@@ -76,33 +76,53 @@ export function CrewLines({ detail }: { detail: RoomFilmResponse }) {
 
 const MOVE = { duration: 520, easing: "cubic-bezier(0.45, 0, 0.2, 1)" };
 
-/** Whoever is there already goes over to his new place; whoever comes does so once there is room. */
+/**
+ * Whoever is there already goes over to his new place and size, whoever comes does so once there is
+ * room, and whoever goes fades where he stood.
+ */
 function useRoom(keys: string) {
   const list = useRef<HTMLUListElement>(null);
-  const were = useRef(new Map<string, DOMRect>());
+  const were = useRef(new Map<string, { one: HTMLElement; at: DOMRect; size: number }>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: when somebody comes or goes
   useLayoutEffect(() => {
     const items = [...(list.current?.children ?? [])] as HTMLElement[];
-    const moves = !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const had = were.current;
     were.current = new Map(
-      items.map((one) => [one.dataset.key ?? "", one.getBoundingClientRect()]),
+      items.map((one) => {
+        const size = one.querySelector("svg")?.getBoundingClientRect().width ?? 1;
+        return [one.dataset.key ?? "", { one, at: one.getBoundingClientRect(), size }];
+      }),
     );
-    if (!moves || had.size === 0) return;
-    for (const one of items) {
-      const key = one.dataset.key ?? "";
-      const [was, now] = [had.get(key), were.current.get(key)];
-      const drawing = one.querySelector("svg");
-      if (!now || !drawing) continue;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || had.size === 0) return;
+    const stay = [...were.current.keys()].some((key) => had.has(key));
+    for (const [key, { one, at, size }] of were.current) {
+      const was = had.get(key);
       if (!was) {
         const from = { opacity: 0, transform: "translateY(14px)" };
-        const comes = { ...MOVE, duration: 420, delay: 260, fill: "backwards" } as const;
+        const comes = {
+          ...MOVE,
+          duration: 420,
+          delay: stay ? 260 : 60,
+          fill: "backwards",
+        } as const;
         one.animate([from, { opacity: 1, transform: "none" }], comes);
         continue;
       }
-      const x = was.x + was.width / 2 - now.x - now.width / 2;
-      const y = was.y - now.y;
-      one.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], MOVE);
+      const x = was.at.x + was.at.width / 2 - at.x - at.width / 2;
+      const from = `translate(${x}px, ${was.at.y - at.y}px) scale(${was.size / size})`;
+      one.animate([{ transform: from }, { transform: "none" }], MOVE);
+    }
+    const stage = list.current?.parentElement;
+    const ground = stage?.getBoundingClientRect();
+    for (const [key, { one, at, size }] of had) {
+      if (were.current.has(key) || !stage || !ground) continue;
+      const gone = one.cloneNode(true) as HTMLElement;
+      gone.className = "crew-gone";
+      gone.setAttribute("aria-hidden", "true");
+      gone.style.cssText = `--size:${size}px;left:${at.x - ground.x}px;top:${at.y - ground.y}px;width:${at.width}px`;
+      stage.append(gone);
+      const goes = gone.animate([{ opacity: 1 }, { opacity: 0 }], { ...MOVE, duration: 220 });
+      goes.finished.catch(() => {}).finally(() => gone.remove());
     }
   }, [keys]);
   return list;

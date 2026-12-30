@@ -145,9 +145,9 @@
 }
 
 /* Small: one line for each at work. */
-.crew-lines {
+.box .crew-lines {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
   padding: 10px 14px 10px 10px;
   border-radius: var(--radius-bar);
@@ -161,7 +161,7 @@
   display: none;
 }
 
-.crew-lines[data-still] {
+.box .crew-lines[data-still] {
   background: var(--raise);
   color: var(--text);
 }
@@ -203,8 +203,27 @@
   font-size: var(--type-label);
 }
 
+/* Several have a line each: what they work on keeps its room. */
 .crew-lines[data-many] .crew {
-  width: 34px;
+  width: 30px;
+}
+
+.crew-lines[data-many] li {
+  gap: 9px;
+}
+
+.crew-lines[data-many] li > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.crew-lines[data-many] strong {
+  flex: none;
+}
+
+.crew-lines[data-many] small {
+  min-width: 0;
 }
 
 /* Large: they have the place of what they make, until it is there. */
@@ -215,13 +234,33 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-bar);
-  background: var(--tint-team);
+  background: var(--raise);
   container-type: size;
   animation: page-in var(--time-page) ease-out both;
 }
 
-.crew-stage[data-still] {
-  background: var(--raise);
+/* The blue of work comes and goes with it. */
+.crew-stage::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--tint-team);
+  content: "";
+  transition: opacity 0.42s ease-out;
+}
+
+.crew-stage[data-still]::before {
+  opacity: 0;
+}
+
+.crew-stage > :is(ul, .crew-gone) {
+  position: relative;
+}
+
+/* Who goes, for the moment he needs. */
+.crew-stage > .crew-gone {
+  position: absolute;
+  list-style: none;
 }
 
 .crew-stage ul {
@@ -243,6 +282,7 @@
   align-items: center;
   min-width: 0;
   text-align: center;
+  transform-origin: top;
 }
 
 .crew-stage ul[data-n="2"] li {
