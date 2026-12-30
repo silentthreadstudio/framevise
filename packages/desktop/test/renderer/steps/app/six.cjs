@@ -57,7 +57,7 @@ module.exports = async ({ app, win }) => {
   /** One command of the Director, with its hook. */
   const director = async (...args) => {
     console.log(`STEP framevise ${args.join(" ")}`);
-    const command = `framevise ${args.join(" ")}`;
+    const command = `framevise ${args.map((a) => (/ /.test(a) ? `'${a}'` : a)).join(" ")}`;
     if ((await hook("PreToolUse", "Bash", { command })) !== undefined) {
       const again = await hook("PreToolUse", "Bash", { command });
       if (again !== undefined) throw new Error(`${command} is refused: ${again}`);
@@ -291,8 +291,8 @@ module.exports = async ({ app, win }) => {
   await shot("six-plan-moved", ...size);
   // One comment is kept and one only stands in the field: both answers are there, and yes sends both.
   await type("Rain on it.");
-  await until("document.querySelectorAll('.key-yes, .key-again').length === 2", "the answers");
-  same(await keys(), ["Yes, with my notes", "Another round"], "the two answers");
+  await until("document.querySelectorAll('.key-yes, .key-send').length === 2", "the answers");
+  same(await keys(), ["Yes, go on, with my notes", "Send"], "the two answers");
   await shot("six-plan-typed", ...size);
   await press(".key-yes");
   same(
@@ -356,28 +356,50 @@ module.exports = async ({ app, win }) => {
   await key("T", "T");
   await type("oo dark.");
   await key("Enter");
-  same(await keys(), ["Yes, with my note", "Another round"], "the two answers");
-  // Another round sends what only stands in the field too.
+  // While a comment is not sent the film cannot be ended by accident.
+  same(await keys(), ["The film is done", "Send"], "the yes and the one Send");
+  await expect("document.querySelector('.key-yes').disabled", "no yes over a comment");
+  // Send takes what only stands in the field too.
   await type("And quieter.");
   await shot("six-film-note", ...size);
-  await press(".key-again");
+  await press(".key-send");
   await until(
     "document.querySelector('.side li[data-state=sent], .side li[data-state=onit]')",
     "said to be sent",
   );
   await shot("six-film-sent", ...size);
-  const changed = await heard();
-  same(changed[0], "Film: change this, in the app.", "the change");
+  await expect("document.querySelector('.see-card video')", "the film stays while they work");
+  // The hook on his next command tells the Director at once; he need not wait for it.
+  const before = told.length;
+  await director("next");
+  const changed = told.slice(before).join("\n");
+  for (const [, id] of changed.matchAll(/ \[([nw]-[\w-]+)\]/g)) owed.add(id);
   for (const words of ["Too dark.", "And quieter."]) {
-    if (!changed.join("\n").includes(words)) throw new Error(changed.join("\n"));
+    if (!changed.includes(words)) throw new Error(changed);
   }
+  if (changed.includes("change this")) throw new Error(`a message is no answer: ${changed}`);
+  // He answers one of them with a promise, and it grows in below while the film stays.
+  await director("answer", [...owed][0], "It gets a lighter sky.", "--now");
+  await until(
+    "document.querySelector('.side')?.textContent.includes('It gets a lighter sky.')",
+    "his answer is in the app",
+  );
+  await expect("document.querySelector('.see-card video')", "and the film is still there");
+  await pause(400);
+  await shot("six-film-promised", ...size);
   page("film/index.html", "#4a6aa5");
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];
   await show("cut", { say: "The sky is lighter.", ...cut, asked });
+  // It never comes under his hands: the keyboard is in the field, so he brings it.
+  await until(
+    "document.querySelector('.box-arrived')?.textContent.startsWith('Round 2 is here')",
+    "round 2 is said",
+  );
+  await press(".box-arrived .box-see");
   // His comment has its answer under it, in the panel and in words.
   await until(
-    "document.querySelector('.theirs[data-state=done]')?.textContent.includes('The sky is lighter now.')",
+    "document.querySelector('.talk-result[data-state=done]')?.textContent.includes('The sky is lighter now.')",
     "what came of the comment",
   );
   await shot("six-film-answered", ...size);

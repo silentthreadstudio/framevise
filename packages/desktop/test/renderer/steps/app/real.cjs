@@ -57,9 +57,15 @@ module.exports = async ({ app, win }) => {
     const lines = stdout.trim().split("\n").slice(0, -1);
     return lines.map((line) => line.replace(/ \[[nw]-[\w-]+\]/g, ""));
   };
+  /** A yes ends the step; Send leaves it where it is, and his words are the team's. */
   const send = async (button) => {
-    await press(button === "yes" ? ".key-yes" : ".key-again");
-    await until("!document.querySelector('.key-yes, .key-again')", "the answer sent");
+    await press(button === "yes" ? ".key-yes" : ".key-send");
+    await until(
+      button === "yes"
+        ? "!document.querySelector('.key-yes')"
+        : "!document.querySelector('.key-send:not(:disabled)') && document.querySelector('.key-yes')",
+      "sent",
+    );
   };
 
   await make("words");
@@ -102,12 +108,11 @@ module.exports = async ({ app, win }) => {
   await until(writing, "the panel on the second moment");
   await type("Leave the light on.");
   await key("Enter");
-  await send("change");
-  same(
-    await heard("table"),
-    ["Film Plan: change this, in the app.", "Note on moment 2 (It sleeps): Leave the light on."],
-    "a note on a moment, as the Director hears it",
-  );
+  await send("send");
+  const told = (await heard("table")).join("\n");
+  if (!told.includes("moment 2 (It sleeps): Leave the light on.") || told.includes("change this")) {
+    throw new Error(`a message on a moment, as the Director hears it: ${told}`);
+  }
 
   // Three looks as pictures: a place on one, without a second.
   await make("looks");
@@ -117,7 +122,7 @@ module.exports = async ({ app, win }) => {
   await until("document.activeElement.matches('.bar-text')", "a note beside the place");
   await type("More flour in this light.");
   await key("Enter");
-  await expect("!document.querySelector('.look-play')", "no player for pictures");
+  await expect("!document.querySelector('.player')", "no player for pictures");
   // A place is no pick: he takes one by its number.
   await key("Escape");
   await key("1", "1");

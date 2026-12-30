@@ -16,6 +16,7 @@ import {
   ROOM_ORIGIN,
   RoomDecideRequest,
   RoomFilmsResponse,
+  RoomMessageRequest,
   RoomNoteRequest,
   STEP_IDS,
   type StepId,
@@ -144,6 +145,32 @@ async function answer(request: Request, path: string): Promise<Response | undefi
       }, 2_000);
     }
     return Response.json(note);
+  }
+  if (head === "messages") {
+    const { film: slug, id, notes } = RoomMessageRequest.parse(body);
+    const to = bySlug(slug)?.answer;
+    if (notes.some(({ text }) => text?.includes("refuse"))) {
+      return Response.json({ error: "out_of_order", message: "nobody took this" }, { status: 409 });
+    }
+    const taken = notes.map(({ text = "", ...where }): Note => {
+      const row = to?.gates.find(({ gate }) => gate.stage === where.at?.step);
+      const round = row?.submission?.shown?.round;
+      return {
+        id: `n-${++seq}`,
+        kind: "text",
+        where: { ...where, ...(where.at && round ? { at: { ...where.at, round } } : {}) },
+        text,
+        state: "open",
+        to: "team",
+        message: id,
+        sent: at(),
+      };
+    });
+    for (const note of taken) {
+      to?.notes.push(note);
+      say({ type: "note", film: slug, note });
+    }
+    return Response.json({ notes: taken });
   }
   // Not the engine's: the scenario says when the team has something to show.
   if (head === "show" && film?.next && film.answer.stage) {

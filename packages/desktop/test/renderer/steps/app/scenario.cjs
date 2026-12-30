@@ -164,7 +164,7 @@ module.exports = async ({ app, win }) => {
     "kept over a reload",
   );
   await user.tabTo(".key-yes");
-  await expect(`${yes}.textContent === 'Yes, with my notes'`, "both go with his yes");
+  await expect(`${yes}.textContent === 'Yes, this one, with my notes'`, "both go with his yes");
   await shot("keyboard-wide", WIDE, HIGH);
   await key("Enter");
   await until("!document.querySelector('.key-yes')", "sent");
@@ -225,18 +225,17 @@ module.exports = async ({ app, win }) => {
   await size(WIDE);
   await press(".side li[data-state=unsent]:last-child .mine-keys button:last-child");
   await until(`${unsent} === 1`, "one deleted");
-  await press(".key-again");
-  await until("!document.querySelector('.key-again')", "the change sent");
+  await press(".key-send");
+  await until(`${unsent} === 0 && ${yes}`, "sent, and the step still waits for his yes");
+  const { path, body } = sent().at(-1);
   same(
-    sent().slice(-2),
-    [
-      {
-        path: "notes",
-        body: { film: "plan", text: "One second less.", at: { step: "plan", row: 7, round: 1 } },
-      },
-      { path: "gates/plan.plan/decide", body: { verdict: "changes", round: 1 } },
-    ],
-    "a change with a note on a row",
+    { path, film: body.film, notes: body.notes },
+    {
+      path: "messages",
+      film: "plan",
+      notes: [{ text: "One second less.", at: { step: "plan", row: 7, round: 1 } }],
+    },
+    "a message with a note on a row",
   );
   await shot("changed-wide", WIDE, HIGH);
 
@@ -256,7 +255,7 @@ module.exports = async ({ app, win }) => {
   await key("Enter");
   await press(".key-send");
   await until(`${unsent} === 0`, "taken");
-  same(sent().at(-1).body.text, "Quiet at the end.", "a note to the team");
+  same(sent().at(-1).body.notes[0].text, "Quiet at the end.", "a message to the team");
   // The step becomes ready while he writes: nothing moves, and his comment waits for his answer.
   await key("L", "L");
   await type("ike a kitchen at night");
@@ -265,16 +264,19 @@ module.exports = async ({ app, win }) => {
   );
   await fetch(`http://127.0.0.1:${page}/room/v0/show/making`, { method: "POST", body: "{}" });
   await until(
-    "document.querySelector('.box-trouble')?.textContent.startsWith('Film Plan is ready')",
+    "document.querySelector('.box-arrived')?.textContent.startsWith('Film Plan is here')",
     "said",
   );
   await expect(`!document.querySelector('.plan-row') && ${writing}`, "nothing moved");
   await shot("ready-writing-wide", WIDE, HIGH);
-  await key("Enter");
+  // It comes when he brings it, and his words are still in the field.
+  await press(".box-arrived .box-see");
   await until(
-    `document.querySelector('.plan-row') && ${yes}?.textContent.startsWith('Yes, with my note')`,
-    "in",
+    `document.querySelector('.plan-row') && ${field}?.value === 'Like a kitchen at night'`,
+    "in, with his words",
   );
+  await key("Enter");
+  await until(`${yes}?.textContent === 'Yes, go on, with my note'`, "kept");
   await opened("making", "intent");
   await until("document.querySelector('.key-back')", "a look back");
   await press(".key-back");

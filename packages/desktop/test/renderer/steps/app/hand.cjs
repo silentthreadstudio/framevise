@@ -149,13 +149,13 @@ module.exports = async (window, pause) => {
   };
   /**
    * Every control of the page could be pressed. What moves in a world of its own is left out, and
-   * what only the keyboard brings up: the link to the answer, and Look's key to mark an area, and the place's to move it.
+   * what only the keyboard brings up: the link to the answer, and the place's to move it.
    */
   const allInReach = async (what) => {
     const code = `(() => {
       const [x, y] = [scrollX, scrollY];
       const bad = [...document.querySelectorAll(${JSON.stringify(CONTROLS)})].flatMap((e) => {
-        if (e.disabled || e.closest('.world, .step-skip, .area-key, .mark-move, [inert], [hidden]') || !e.checkVisibility({ visibilityProperty: true })) return [];
+        if (e.disabled || e.closest('.world, .step-skip, .mark-move, [inert], [hidden]') || !e.checkVisibility({ visibilityProperty: true })) return [];
         const now = (${pressable})(e);
         return now.why ? [now.name + ' ' + now.why] : [];
       });
