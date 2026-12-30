@@ -221,13 +221,15 @@ function Result(props: {
           {of.state === "done" && <Icon name="done" />}
           {STATE_WORDS[of.state]}
         </b>{" "}
-        {of.what}
-        {of.why && ` ${of.why}`}
+        {of.why ? [of.what, of.why].map(ended).join(" ") : of.what}
       </p>
       {of.at && see && <See at={of.at} see={see} name={of.what ?? ""} />}
     </div>
   );
 }
+
+/** Two sentences beside each other are two sentences. */
+const ended = (words = "") => (/[.!?…]$/.test(words) || !words ? words : `${words}.`);
 
 function See({ at, see, name }: { at: CameAt; see(at: CameAt): void; name: string }) {
   const says = at.time === undefined ? "See it" : `See it at ${second(at.time)}`;

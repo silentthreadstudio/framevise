@@ -365,22 +365,35 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   }
 }
 
-@container (max-width: 560px) {
+/* Nor is there room for names under the scenes: their pictures take it, and the box says them. */
+@container (max-width: 700px) {
+  .player .tl-scenes {
+    --strip-name: 0px;
+    height: 56px;
+  }
+
+  .player .tl-scenes button.scene span {
+    display: none;
+  }
+
   .player :is(.steps, .transport-end) button {
     width: 38px;
     min-width: 38px;
   }
 
-  .player .steps button.play {
-    width: 52px;
-  }
-
-  .player .length {
-    display: none;
+  .player .steps button.play,
+  .player .steps button.play:hover:not(:disabled) {
+    width: 56px;
   }
 
   .player .timeline {
-    --names: 66px;
+    --names: 72px;
+  }
+}
+
+@container (max-width: 520px) {
+  .player .length {
+    display: none;
   }
 }
 
