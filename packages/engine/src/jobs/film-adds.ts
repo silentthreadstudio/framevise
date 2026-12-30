@@ -265,7 +265,7 @@ const fitted = ({ w, h }: Size, side: number): Size => {
 export function looksRunner(): Runner {
   return {
     kind: LOOKS_KIND,
-    resources: () => declared(PEAKS["marked-copy"]),
+    resources: () => declared(PEAKS["mark-looks"]),
     async run(raw, ctx) {
       const input = raw as LooksInput;
       const { dir, at, corner } = input;

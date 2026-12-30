@@ -59,6 +59,16 @@ export const PEAKS = {
       "1080x1920 at 60 pictures a second, 0.45 GB to find the words (2026-12-30); one after the " +
       "other, declared at 2 GB for larger films",
   },
+  // Seconds of work that somebody waits for on the export page: they start on a busy Mac too.
+  "mark-looks": {
+    memGb: 1,
+    gpu: "light",
+    source:
+      "0.52 GB, all processes together by the sum of their resident memory each 0.7 s, for a film of " +
+      "60 s at 1080x1920 and 60 pictures a second (2026-12-30): 20 s the first time, when the whole " +
+      "film is looked through, and 1 s for the stills of another corner; declared at 1 GB for larger " +
+      "films",
+  },
   "copy-sizes": {
     memGb: 1.25,
     gpu: "none",

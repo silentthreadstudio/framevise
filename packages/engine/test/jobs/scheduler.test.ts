@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { Job, JobRequest } from "@framevise/spec";
+import { looksRunner } from "../../src/jobs/film-adds.ts";
+import { copyRunner, PUBLISH_KIND } from "../../src/jobs/film-copy.ts";
 import {
   createScheduler,
   type Exit,
@@ -612,6 +614,28 @@ for (const { name, spawn } of SPAWNS) {
         assert.deepEqual(
           s.rec.runs.map((r) => r.label),
           ["cpu#1"],
+        );
+      } finally {
+        await s.teardown();
+      }
+    });
+
+    test("the stills with a watermark start while the machine is loaded; the marked film pauses", async () => {
+      const adds = { watermark: "moving", corner: "auto", outro: true };
+      const looks = fakeRunner("fake.looks", looksRunner().resources({}));
+      const marked = fakeRunner("fake.marked", copyRunner(PUBLISH_KIND).resources({ adds }));
+      const s = setup(spawn, {
+        runners: [looks, marked],
+        headroom: { read: async () => ({ load: 25, freePct: 80 }), recheckMs: 30 },
+      });
+      try {
+        const stills = s.scheduler.submit(req("fake.looks", { label: "stills", ms: 10 }));
+        const film = s.scheduler.submit(req("fake.marked", { label: "film", ms: 10 }));
+        assert.notEqual(await within(stills.done, 2_000), "timeout", "the stills never ran");
+        assert.ok(await until(() => s.latest(film.id)?.reason?.startsWith("paused") === true));
+        assert.deepEqual(
+          s.rec.runs.map((r) => r.label),
+          ["stills#1"],
         );
       } finally {
         await s.teardown();
