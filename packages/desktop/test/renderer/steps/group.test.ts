@@ -229,13 +229,13 @@ test("clips that play round and round rest at the end and begin again together",
   expect(group.current()).toMatchObject({ playing: true, wanted: 29 });
   a.video.seeking = false;
   a.show(29);
-  await Bun.sleep(REST_MS + 60);
+  await new Promise((done) => setTimeout(done, REST_MS + 60));
   expect(a.did.at(-1)).toBe("at 0");
   a.show(0);
   expect(a.did.at(-1)).toBe("play");
   // A press on Pause holds them, also while they rest.
   a.show(29);
   group.toggle();
-  await Bun.sleep(REST_MS + 60);
+  await new Promise((done) => setTimeout(done, REST_MS + 60));
   expect(group.current().playing).toBe(false);
 });
