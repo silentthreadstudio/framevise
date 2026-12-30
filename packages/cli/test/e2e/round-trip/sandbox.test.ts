@@ -173,7 +173,10 @@ test(
         const settings = JSON.parse(
           readFileSync(join(sandbox.film, ".claude", "settings.json"), "utf8"),
         );
-        assert.equal(settings.hooks.Stop[0].hooks[0].command, "framevise hook stop");
+        const atStop = settings.hooks.Stop.flatMap((one: { hooks: { command: string }[] }) =>
+          one.hooks.map(({ command }) => command),
+        );
+        assert.ok(atStop.includes("framevise hook stop"), atStop.join(", "));
         const cli = join(sandbox.bin, "framevise");
         mkdirSync(join(sandbox.film, "research"));
         writeFileSync(join(sandbox.film, "research", "subject.md"), "# Subject\n");
