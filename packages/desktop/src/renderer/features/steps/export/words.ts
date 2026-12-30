@@ -52,6 +52,9 @@ export function sizeOf(file: RoomCopy): string {
 export const isSame = ({ original, publish }: RoomFinished): boolean =>
   "path" in publish && publish.bytes === original.bytes;
 
+/** One heavy piece of work is done at a time on a computer, whoever asked for it. */
+export const QUEUED = "Waits until your computer is free";
+
 /** Never all of it while it is still being made. */
 export const percent = (done: number) => `${Math.min(99, Math.floor(done * 100))}\u00a0%`;
 

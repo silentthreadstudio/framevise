@@ -396,7 +396,7 @@
 
 @media (max-height: 740px) {
   /* The film keeps its size: only the air over and under the page goes. */
-  .step:has(> .page[data-done] .adds-designs) {
+  .step:has(> .page[data-done] :is(.adds-designs, .export-there)) {
     padding-top: 8px;
     padding-bottom: 6px;
   }
@@ -414,8 +414,8 @@
   }
 
   .adds-designs {
-    gap: 8px 14px;
-    padding-top: 8px;
+    gap: 6px 14px;
+    padding-top: 6px;
   }
 
   .export-adds:not([data-tall]) .adds-film {

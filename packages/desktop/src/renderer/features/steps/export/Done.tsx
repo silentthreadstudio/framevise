@@ -6,7 +6,8 @@ import type { StepViewProps } from "../Around.tsx";
 import { AddToIt } from "./Adds.tsx";
 import type { Done } from "./use-done.ts";
 import type { Exporting } from "./use-export.ts";
-import { FILES, gives, isSame, kept, percent, placeOf, sizeOf } from "./words.ts";
+import { useLong } from "./use-long.ts";
+import { FILES, gives, isSame, kept, percent, placeOf, QUEUED, sizeOf } from "./words.ts";
 
 export function DonePage(props: {
   page: StepViewProps;
@@ -94,6 +95,7 @@ function Go(props: {
   const { files, as, seconds, out, online } = props;
   const { state, asking } = out;
   const box = useRef<HTMLDivElement>(null);
+  const queued = useLong(state?.state === "waiting" && state.done === undefined);
   const now = asking && !state ? "asking" : (state?.state ?? "");
   // What he pressed went away with it: the keyboard goes on at what stands there now.
   const was = useRef(now);
@@ -115,7 +117,7 @@ function Go(props: {
         <div className="export-far">
           <p>
             <strong role="status">
-              {waits ? "The file is being made" : `Exporting to ${folder}`}
+              {queued ? QUEUED : waits ? "The file is being made" : `Exporting to ${folder}`}
             </strong>
             <b aria-hidden="true">{percent(done)}</b>
           </p>

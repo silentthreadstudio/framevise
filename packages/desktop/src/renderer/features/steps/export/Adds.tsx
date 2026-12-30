@@ -9,7 +9,8 @@ import { Icon } from "../../../shared/ui/index.ts";
 import { reload } from "../../../shared/ui/loads.ts";
 import { Picture } from "../../../shared/ui/Picture.tsx";
 import type { Done } from "./use-done.ts";
-import { CORNER, DESIGN, percent } from "./words.ts";
+import { useLong } from "./use-long.ts";
+import { CORNER, DESIGN, percent, QUEUED } from "./words.ts";
 
 /** What the watermark is put back to when it is switched on again. */
 const FIRST: WatermarkDesign = "moving";
@@ -102,7 +103,9 @@ function Where(props: {
   chosen: ExportAdds;
 }) {
   const { has, making, mark, chosen } = props;
+  const queued = useLong(making?.state === "waiting");
   if (!has) return <small>Off</small>;
+  if (queued) return <small data-making="">{QUEUED}</small>;
   if (making && making.state !== "failed") {
     const done = making.done ? `, ${percent(making.done)}` : "";
     return (
@@ -286,7 +289,12 @@ function Designs({
             corner(one, { "data-now": mark?.corner === one ? "" : undefined }, <i />),
           )}
         </div>
-        <p>{mark?.why ?? "The watermark is off. Choose one to put it on."}</p>
+        <p>
+          {mark?.why ??
+            (chosen.watermark === "none"
+              ? "The watermark is off. Choose one to put it on."
+              : "It goes where the fewest words come.")}
+        </p>
       </div>
     </div>
   );
