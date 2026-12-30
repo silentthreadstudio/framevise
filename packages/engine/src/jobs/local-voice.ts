@@ -28,6 +28,7 @@ import {
   AlignOutput,
   type Asset,
   type HeardLine,
+  installCommand,
   type SaidLine,
   SpeakOutput,
   type VoiceLines,
@@ -97,9 +98,11 @@ export function installHelp(worker: string): string {
   const uv = (rest: string) => rest.replace("@", quoted(worker));
   return (
     "to install the local voice (Apple silicon, macOS 15 or later; about 1.6 GB of models, once, " +
-    `and Python packages), run: ${uv("uv sync --project @ --inexact --group speaking")}; ` +
-    `${uv("uv run --project @ fetch-models speaking")} (342 MB); ` +
-    `${uv("uv run --project @ fetch-models aligning")} (1277 MB)`
+    `and Python packages), run \`${installCommand("voices")}\` in a terminal, or press Install in the ` +
+    "app under Tools. It runs: " +
+    `${uv("uv sync --project @ --inexact --frozen --no-dev --group speaking")}; ` +
+    `${uv("uv run --no-sync --project @ fetch-models speaking")} (342 MB); ` +
+    `${uv("uv run --no-sync --project @ fetch-models aligning")} (1277 MB)`
   );
 }
 

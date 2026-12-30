@@ -11,13 +11,22 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { TOOLS, type ToolPart } from "@framevise/spec";
+import { dirname, join } from "node:path";
+import { TOOLS, type ToolFile, type ToolPart } from "@framevise/spec";
+
+/** What npm's file says; undefined where it is not there or not whole. */
+function read(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
 
 /** A version in one of npm's files; undefined where the file is not there or says none. */
 function versionIn(file: string, of: (json: unknown) => unknown): string | undefined {
   try {
-    const version = of(JSON.parse(readFileSync(file, "utf8")));
+    const version = of(read(file));
     return typeof version === "string" && version ? version : undefined;
   } catch {
     return undefined;
@@ -67,6 +76,43 @@ export function librariesFault(parts: readonly ToolPart[]): string | undefined {
       ? [`${missing.length} of ${parts.length} ${missing.length === 1 ? "is" : "are"} not there.`]
       : []),
   ].join(" ");
+}
+
+/**
+ * Puts the packages of `files`, unpacked in `from`, into `folder` beside what is there, and writes
+ * down what npm would: a later `npm install` there goes on from it, and `librariesIn` reads it.
+ */
+export function placeLibraries(from: string, files: readonly ToolFile[], folder: string): void {
+  const list = join(folder, "node_modules", ".package-lock.json");
+  const had = (read(list) ?? {}) as { packages?: Record<string, unknown> };
+  const packages = { ...had.packages };
+  const own = join(folder, "package.json");
+  const project = (read(own) ?? {}) as { dependencies?: Record<string, string> };
+  const dependencies = { ...project.dependencies };
+  rmSync(list, { force: true });
+  // Of what npm had resolved, which the packages are no longer.
+  rmSync(join(folder, "package-lock.json"), { force: true });
+  for (const { to = "", url, sum, part } of files) {
+    const about = (read(join(from, to, "package.json")) ?? {}) as {
+      version?: string;
+      dependencies?: Record<string, string>;
+    };
+    const { version, dependencies: needs } = about;
+    if (version === undefined) throw new Error(`${to} was fetched and is no library.`);
+    rmSync(join(folder, to), { recursive: true, force: true });
+    mkdirSync(dirname(join(folder, to)), { recursive: true });
+    renameSync(join(from, to), join(folder, to));
+    // With what it needs: npm takes out what nothing needs.
+    packages[to] = {
+      ...{ version, resolved: url, integrity: sum },
+      ...(needs ? { dependencies: needs } : {}),
+    };
+    if (part && to === `node_modules/${part}`) dependencies[part] = version;
+  }
+  writeFileSync(own, `${JSON.stringify({ ...project, dependencies }, null, 2)}\n`);
+  // Last, as npm does: what it names is finished.
+  const lock = { name: "libraries", lockfileVersion: 3, requires: true, packages };
+  writeFileSync(list, `${JSON.stringify(lock, null, 2)}\n`);
 }
 
 /**

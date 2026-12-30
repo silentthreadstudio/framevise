@@ -442,7 +442,8 @@ describe("a voice job that makes no take", () => {
     for (const part of [
       /nothing was downloaded/,
       /about 1\.6 GB of models/,
-      /uv sync --project '.*' --inexact --group speaking/,
+      /`framevise tools install voices`/,
+      /uv sync --project '.*' --inexact --frozen --no-dev --group speaking/,
       /fetch-models speaking \(342 MB\)/,
       /fetch-models aligning \(1277 MB\)/,
     ]) {

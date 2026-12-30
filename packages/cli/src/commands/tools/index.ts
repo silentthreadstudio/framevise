@@ -1,9 +1,10 @@
 /**
  * `framevise tools`: the programs films need that framevise does not ship, and which are here.
- * `framevise tools install <id>` is for a person at a terminal alone: it shows the command of the
- * list, asks once and runs it in that terminal, where Ctrl-C stops it. It takes an id, never a
- * command, and the engine has no route that would let an agent do the same. Of the film libraries
- * it adds those that are missing, as the engine does, and leaves the others as they are.
+ * `framevise tools install <id>` is for a person at a terminal alone: it shows what would be fetched
+ * and run, asks once and does it in that terminal, where Ctrl-C stops it. It takes an id, never a
+ * command, and the engine has no route that would let an agent do the same. It does what the app's
+ * button does (`getTool`): of the film libraries it adds those that are missing, and leaves the
+ * others as they are.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
@@ -11,29 +12,31 @@ import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
-  dropKept,
+  audioTools,
   engineHome,
-  keepLibraries,
+  getTool,
   librariesFault,
   librariesFolder,
   librariesIn,
   putBack,
+  toolPlan,
+  withTools,
 } from "@framevise/engine/client";
 import {
   commandLine,
-  inFolders,
-  TOOLS as LIST,
+  fetchSays,
+  installCommand,
   noInstaller,
   systemOf,
+  TOOLS,
   type Tool,
+  type ToolEntry,
   type ToolNeed,
-  toolSteps,
 } from "@framevise/spec";
 import { quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import type { Answer, Command } from "../../main.ts";
 import { EXIT, UsageError } from "../../output/index.ts";
-import { TOOLS as AUDIO } from "../python/index.ts";
 
 const USAGE = "[install <id>]";
 
@@ -42,15 +45,17 @@ export interface Terminal {
   person: () => boolean;
   ask: (question: string) => Promise<string>;
   /** Runs `argv` in this terminal and gives its exit code. */
-  run: (argv: readonly string[]) => Promise<number>;
+  run: (argv: readonly string[], env: NodeJS.ProcessEnv) => Promise<number>;
   locate: (program: string) => string | undefined;
   platform: string;
   arch: string;
   print: (line: string) => void;
   /** The tools as the engine sees them now. */
   list: () => Promise<Tool[]>;
-  /** framevise's home, which keeps the film libraries. */
+  /** framevise's home, which keeps all that is installed. */
   home: () => string;
+  /** What there is to install. */
+  tools: readonly ToolEntry[];
 }
 
 /** The child's events; with two @types/node versions installed, ChildProcess loses them. */
@@ -69,20 +74,17 @@ const real: Terminal = {
       lines.close();
     }
   },
-  run: ([program = "", ...args]) => {
+  run: ([program = "", ...args], env) => {
     // In the home folder: a film's own folder gives an installer nothing.
-    const child = spawn(program, args, { cwd: homedir(), stdio: "inherit" });
+    const child = spawn(program, args, { cwd: homedir(), stdio: "inherit", env });
     const events = child as unknown as ChildEvents;
-    // Ctrl-C reaches the installer by itself; this process stays to put back what it changed.
-    const stay = () => {};
-    process.on("SIGINT", stay);
     return new Promise<number>((done) => {
       events.once("error", () => done(EXIT.internal));
       events.once("exit", (code) => done(code ?? EXIT.internal));
-    }).finally(() => process.off("SIGINT", stay));
+    });
   },
   locate: (program) =>
-    (process.env.PATH ?? "")
+    (withTools(process.env, engineHome()).PATH ?? "")
       .split(delimiter)
       .filter((dir) => isAbsolute(dir))
       .map((dir) => join(dir, program))
@@ -99,6 +101,7 @@ const real: Terminal = {
   print: (line) => void process.stdout.write(`${line}\n`),
   list: async () => (await (await linkEngine()).tools({ again: true })).tools,
   home: () => engineHome(),
+  tools: TOOLS,
 };
 
 const NEEDS: Record<ToolNeed, string> = {
@@ -115,17 +118,19 @@ function lines(tool: Tool): string[] {
   return [
     first,
     ...[tool.why, tool.blocked, tool.size].flatMap((line) => (line ? [`  ${line}`] : [])),
-    ...(tool.command ? [`  copy: ${tool.command}`] : []),
     ...(tool.where ? [`  ${tool.where}`] : []),
+    ...(tool.command ? [`  copy: ${tool.command}`] : []),
+    ...(tool.install && tool.command !== installCommand(tool.id)
+      ? [`  or: ${installCommand(tool.id)}`]
+      : []),
     `  from its makers: ${tool.site}`,
-    ...(tool.install ? [`  or: framevise tools install ${tool.id}`] : []),
   ];
 }
 
 async function install(id: string, terminal: Terminal): Promise<Answer> {
-  const entry = LIST.find((t) => t.id === id);
+  const entry = terminal.tools.find((t) => t.id === id);
   if (!entry) {
-    const ids = LIST.map((t) => t.id).join(", ");
+    const ids = terminal.tools.map((t) => t.id).join(", ");
     throw new UsageError(`there is no tool ${quoted(id)}: it is one of ${ids}`);
   }
   const not = (message: string, exit: number): Answer => ({
@@ -147,53 +152,68 @@ async function install(id: string, terminal: Terminal): Promise<Answer> {
       EXIT.refused,
     );
   }
-  const folders = { audio: AUDIO, libraries: librariesFolder(terminal.home()) };
-  /** The folder it adds to, as it stands now; what an install that was cut off left is put right. */
-  const kept = "packages" in entry.detect ? inFolders(entry.detect.packages, folders) : undefined;
+  const home = terminal.home();
+  const folders = { audio: audioTools(home), libraries: librariesFolder(home) };
+  /** The film libraries as they stand now; what an install that was cut off left is put right. */
+  const kept = "packages" in entry.detect ? folders.libraries : undefined;
   if (kept) putBack(kept);
   const parts = kept ? librariesIn(kept) : undefined;
-  if (parts && librariesFault(parts) === undefined) {
-    return {
-      body: { tool: (await terminal.list()).find((t) => t.id === id) ?? null },
-      text: [`${entry.name} is ready. Nothing was run.`],
-    };
+  // As the engine sees it, so that the app and this command never tell two things.
+  const now = async () => (await terminal.list()).find((t) => t.id === id);
+  const before = await now();
+  if (before?.state === "ready" || (parts && librariesFault(parts) === undefined)) {
+    return { body: { tool: before ?? null }, text: [`${entry.name} is ready. Nothing was run.`] };
   }
-  const steps = toolSteps(system, folders, parts);
-  const [program = ""] = steps[0] ?? [];
-  if (!terminal.locate(program)) return not(noInstaller(program), EXIT.misses);
-  terminal.print(`${entry.name} is not part of framevise. This runs on this computer:`);
-  terminal.print(`  ${commandLine(steps)}`);
+  if (before?.state === "installing") {
+    return not(`${entry.name} is being installed in the app. Nothing was run.`, EXIT.refused);
+  }
+  const { locate } = terminal;
+  const broken = before?.state === "failed";
+  const place = { entry, system, home, folders, locate, broken };
+  const plan = toolPlan(place, parts);
+  if (plan.lacks !== undefined) return not(noInstaller(plan.lacks), EXIT.misses);
+  if (plan.files.length + plan.steps.length === 0) {
+    const why = before?.why ?? `${entry.name} is on this computer already.`;
+    return not(`${why} Nothing was run.`, EXIT.misses);
+  }
+  terminal.print(`${entry.name} is not part of framevise.`);
+  if (system.fetch && plan.files.length > 0) {
+    terminal.print(fetchSays(entry, system.fetch, plan.files, plan.to));
+  }
+  if (plan.steps.length > 0) {
+    terminal.print("This runs on this computer:");
+    terminal.print(`  ${commandLine(plan.steps)}`);
+  }
   if (system.size) terminal.print(system.size);
-  if (!/^y(es)?$/i.test((await terminal.ask("Run it? [y/N] ")).trim())) {
+  if (!/^y(es)?$/i.test((await terminal.ask("Install it? [y/N] ")).trim())) {
     return not("Nothing was run.", EXIT.ok);
   }
+  // Ctrl-C reaches a program that runs by itself; this process stays to put back what it changed.
+  const stop = new AbortController();
+  const stopped = () => stop.abort(new Error("You stopped it before it finished."));
+  process.on("SIGINT", stopped);
   try {
-    if (kept) keepLibraries(kept);
+    await getTool(place, plan, {
+      signal: stop.signal,
+      say: terminal.print,
+      env: process.env,
+      run: async (argv, env) => {
+        const code = await terminal.run(argv, env);
+        return code === 0 ? undefined : `code ${code}`;
+      },
+    });
   } catch (e) {
-    return not(`${e instanceof Error ? e.message : String(e)} Nothing was run.`, EXIT.refused);
-  }
-  let whole = false;
-  try {
-    for (const step of steps) {
-      const code = await terminal.run(step);
-      if (code !== 0)
-        return not(`“${commandLine([step])}” ended with code ${code}.`, EXIT.internal);
-    }
-    whole = !kept || librariesFault(librariesIn(kept)) === undefined;
+    return not(e instanceof Error ? e.message : String(e), EXIT.internal);
   } finally {
-    if (kept && whole) dropKept(kept);
-    else if (kept) putBack(kept);
-  }
-  if (!whole) {
-    return not(
-      `The command ran, and framevise still cannot find ${entry.name}. What was there is as before.`,
-      EXIT.internal,
-    );
+    process.off("SIGINT", stopped);
   }
   // The engine looks again, so that the app tells the same.
-  const now = (await terminal.list()).find((t) => t.id === id);
-  const said = now?.state === "ready" ? `${entry.name} is ready.` : "The command ran.";
-  return { body: { tool: now ?? null }, text: [said] };
+  const after = await now();
+  if (after?.state === "missing" || after?.state === "failed") {
+    const why = after.why ? ` ${after.why}` : "";
+    return not(`It ran, and framevise still cannot find ${entry.name}.${why}`, EXIT.internal);
+  }
+  return { body: { tool: after ?? null }, text: [`${entry.name} is ready.`] };
 }
 
 export function tools(terminal: Terminal = real): Extract<Command, { usage: string }> {

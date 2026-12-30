@@ -2,11 +2,19 @@
  * The programs and libraries that films need and framevise does not ship: what each is, and what the
  * engine tells of it. The list itself is `list.ts`. A person installs one by copying its command,
  * from its makers' site, or by a press of the app's own button or a yes in a terminal; nobody else
- * names a command, only an id.
+ * names a command or an address, only an id.
  */
 import { z } from "zod";
 
-export const ToolId = z.enum(["ffmpeg", "film-tools", "voices", "blender", "uv", "node"]);
+export const ToolId = z.enum([
+  "ffmpeg",
+  "browser",
+  "uv",
+  "film-tools",
+  "voices",
+  "blender",
+  "node",
+]);
 export type ToolId = z.infer<typeof ToolId>;
 
 /** `needed` for every film, `voice` if the user wants one, `used` only if they use it. */
@@ -28,15 +36,55 @@ export const ToolPart = z.strictObject({
 });
 export type ToolPart = z.infer<typeof ToolPart>;
 
+/** One archive that framevise fetches from a maker. */
+export interface ToolFile {
+  /** What it holds, as a person reads it: `ffmpeg 9.1`. */
+  name: string;
+  url: string;
+  /** `sha256-` in hex or `sha512-` in base64, as its makers write each; nothing else is installed. */
+  sum: string;
+  /** Its exact size. */
+  bytes: number;
+  /** The folder it is unpacked into, below the tool's own; absent for that one. */
+  to?: string;
+  /** How many of the outer folders in the archive are left out. */
+  strip?: number;
+  /** The one of the entry's `parts` it belongs to: fetched only while that one is not ready. */
+  part?: string;
+}
+
+/** What framevise fetches itself, on a press: from whom, and which files. */
+export interface ToolFetch {
+  /** Who made or gives out these files, in a sentence's words. */
+  by: string;
+  /** Their own page. */
+  site: string;
+  files: readonly ToolFile[];
+  /** Runs of the fetched programs, by their paths in the tool's folder: all must end well. */
+  tries?: readonly (readonly string[])[];
+  /** What the steps after it fetch in turn, and from whom, in a sentence. */
+  after?: string;
+  /** The only processor the files are for. */
+  arch?: "arm64";
+}
+
+/** Programs with their words, run in this order with no shell. */
+export type ToolSteps = readonly (readonly string[])[];
+
 /** How one system gets a tool. */
 export interface ToolSystem {
+  /** What the button fetches first, where the program is not on the computer yet. */
+  fetch?: ToolFetch;
   /**
-   * The command, as programs with their words, run in this order with no shell. `{audio}` stands for
-   * the folder of framevise's audio tools, `{libraries}` for the one that keeps the film libraries.
+   * What the button runs then, and the command to copy. `{audio}` stands for the folder of
+   * framevise's audio tools, `{libraries}` for the one that keeps the film libraries.
    */
-  steps: readonly (readonly string[])[];
-  /** A command to copy that needs a shell, and so is never run: in place of `steps`. */
-  copy?: string;
+  steps: ToolSteps;
+  /**
+   * The command to copy where it is another one than `steps`. As a line it may need a shell. The
+   * button never runs it.
+   */
+  copy?: string | ToolSteps;
   /** framevise may run it on a press. Absent: it is only copied. */
   button?: true;
   /** Where the user runs the copied command, when that matters. */
@@ -55,10 +103,20 @@ export type ToolDetect =
       args: readonly string[];
       /** Its first group is the version; absent where the version says nothing of the tool. */
       version?: string;
+      /** Other programs that have to be there too. */
+      also?: readonly string[];
+      /** A folder of Python tools whose packages have to be there, as its `uv.lock` names them. */
+      python?: string;
     }
   | {
       /** All have to be there. `{audio}`, `{models}` and `*` for one folder of any name. */
       files: readonly string[];
+      /** As above. */
+      python?: string;
+    }
+  | {
+      /** The page version whose browser has to be there. */
+      draws: string;
     }
   | {
       /** The folder whose `node_modules` holds each of the entry's `parts` at its version. */
@@ -106,8 +164,29 @@ export const Tool = z.strictObject({
   where: z.string().optional(),
   state: ToolState,
   version: z.string().optional(),
-  /** Present where a press can install it now: exactly what the press runs. */
+  /**
+   * Present where a press can install it now: exactly what the press runs, or the command that does
+   * the same where framevise fetches the files itself.
+   */
   install: z.strictObject({ runs: z.string().min(1) }).optional(),
+  /** Present where a press would fetch files from their makers: which, and where they go. */
+  fetch: z
+    .strictObject({
+      /** All of it in plain sentences. */
+      says: z.string().min(1),
+      by: z.string().min(1),
+      site: z.url(),
+      files: z
+        .array(z.strictObject({ name: z.string().min(1), url: z.url(), bytes: z.number() }))
+        .min(1),
+      /** Of all files together. */
+      bytes: z.number(),
+      /** The folder they go into. */
+      to: z.string().min(1),
+    })
+    .optional(),
+  /** While its files are being fetched: how much of them is here. */
+  progress: z.strictObject({ bytes: z.number(), of: z.number() }).optional(),
   /** Why there is no button although there would be one, in a sentence. */
   blocked: z.string().optional(),
   /** One plain sentence on what went wrong. */
@@ -140,40 +219,92 @@ export interface ToolFolders {
 export const inFolders = (word: string, { audio, libraries }: ToolFolders): string =>
   word.replaceAll("{audio}", audio).replaceAll("{libraries}", libraries);
 
+/** Whether a press leaves `part` as it is: it is ready, and another one is not. */
+const isKept = (part: string, parts: readonly ToolPart[]) =>
+  parts.some(({ state }) => state !== "ready") &&
+  parts.some(({ name, state }) => name === part && state === "ready");
+
 /**
- * The steps of `system` with its folders filled in. Of `parts` those that are ready are left out, so
- * that only the missing ones are installed; when all are ready the steps name them all.
+ * `steps` with its folders filled in. Of `parts` those that are ready are left out, so that only
+ * the missing ones are installed; when all are ready the steps name them all.
  */
 export function toolSteps(
-  system: ToolSystem,
+  steps: ToolSteps,
   folders: ToolFolders,
   parts: readonly ToolPart[] = [],
 ): string[][] {
-  const ready = parts.filter(({ state }) => state === "ready");
-  const had = new Set(
-    ready.length < parts.length ? ready.map(({ name, version }) => `${name}@${version}`) : [],
+  const kept = new Set(
+    parts.filter(({ name }) => isKept(name, parts)).map((p) => `${p.name}@${p.version}`),
   );
-  return system.steps.map((step) =>
-    step.filter((word) => !had.has(word)).map((word) => inFolders(word, folders)),
+  return steps.map((step) =>
+    step.filter((word) => !kept.has(word)).map((word) => inFolders(word, folders)),
   );
 }
 
+/** The files a press fetches: those of the parts that are ready are left out in the same way. */
+export const toolFiles = (fetch: ToolFetch, parts: readonly ToolPart[] = []): ToolFile[] =>
+  fetch.files.filter(({ part }) => part === undefined || !isKept(part, parts));
+
 /** Steps as one line that a person copies into a terminal. */
-export const commandLine = (steps: readonly (readonly string[])[]): string =>
+export const commandLine = (steps: ToolSteps): string =>
   steps.map((step) => step.map(shellWord).join(" ")).join(" && ");
+
+/** The command to copy; undefined where there is none. */
+export function commandToCopy(
+  { steps, copy = steps }: ToolSystem,
+  folders: ToolFolders,
+  parts?: readonly ToolPart[],
+): string | undefined {
+  if (typeof copy !== "string") return commandLine(toolSteps(copy, folders, parts)) || undefined;
+  const { audio, libraries } = folders;
+  return inFolders(copy, { audio: shellWord(audio), libraries: shellWord(libraries) });
+}
+
+/** The command of framevise itself that does what the button does. */
+export const installCommand = (id: ToolId): string => `framevise tools install ${id}`;
+
+/** What an agent does about a tool that is not there: it cannot install one itself. */
+export const askFor = (id: ToolId): string =>
+  "ask the user to install it, in the app under Tools or in a terminal with " +
+  `\`${installCommand(id)}\`, then try again`;
+
+export const megabytes = (bytes: number): string => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+
+export const bytesOf = (files: readonly ToolFile[]): number =>
+  files.reduce((sum, { bytes }) => sum + bytes, 0);
+
+/** What a press fetches, from whom, how much and where to, for a person to read before it. */
+export function fetchSays(
+  { licence }: ToolEntry,
+  fetch: ToolFetch,
+  files: readonly ToolFile[],
+  to: string,
+): string {
+  const names = [...new Set(files.map(({ name, part }) => part ?? name))];
+  const what = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  return [
+    `framevise fetches ${what}, ${megabytes(bytesOf(files))}, from ${fetch.by} ` +
+      `(${new URL(fetch.site).host}), and puts it into ${to}.`,
+    ...(fetch.after ? [fetch.after] : []),
+    `Licence: ${licence}.`,
+  ].join(" ");
+}
 
 /** What installs `entry` on this computer; undefined where nothing is known for it. */
 export function systemOf(entry: ToolEntry, platform: string, arch: string): ToolSystem | undefined {
   const system =
     platform === "darwin" ? entry.darwin : platform === "linux" ? entry.linux : undefined;
-  return system?.arch && system.arch !== arch ? undefined : system;
+  if (!system || (system.arch && system.arch !== arch)) return undefined;
+  if (!system.fetch?.arch || system.fetch.arch === arch) return system;
+  // Its files are not for this processor: the command to copy is what is left.
+  const { fetch: _, button: __, ...rest } = system;
+  return rest;
 }
 
 /** The programs that run installs, as a sentence names them. */
 const INSTALLERS: Record<string, string> = {
   brew: "Homebrew (brew.sh)",
-  uv: "uv (docs.astral.sh/uv)",
-  npm: "Node (nodejs.org), which brings npm,",
+  uv: "uv (in this list too)",
 };
 
 /** Said where the program that would install is not there. */

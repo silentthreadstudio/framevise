@@ -6,7 +6,9 @@
 import { accessSync, constants, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
+import { askFor } from "@framevise/spec";
+import { toolFolder } from "../../client/fetched.ts";
+import { engineHome } from "../../client/paths.ts";
 import { type Exec, execSignal, withSignal } from "../../media/exec.ts";
 import type { Exit } from "../proc/index.ts";
 import { childEnv } from "../proc/port.ts";
@@ -14,27 +16,47 @@ import { childEnv } from "../proc/port.ts";
 /** The Chrome each page version is drawn in: another one draws other pixels. */
 const BUILDS: Record<string, string> = { "1.0.0": "158.0.8127.107" };
 
-/** Where the pinned HyperFrames keeps the browsers it downloads, below the person's home. */
-const KEPT = [".cache", "hyperframes", "chrome", "chrome-headless-shell"];
+/** The folder in Google's own archive, on every system. */
+const isShell = (name: string) => name.startsWith("chrome-headless-shell-");
+
+/**
+ * Where that Chrome may lie: where framevise puts the one it fetched, then where the pinned
+ * HyperFrames keeps those it downloads, below the person's home.
+ */
+const places = (build: string, person: string, engine: string) => [
+  { kept: toolFolder(engine, "browser"), fits: (name: string) => name === build },
+  {
+    kept: join(person, ".cache", "hyperframes", "chrome", "chrome-headless-shell"),
+    fits: (name: string) => name.endsWith(`-${build}`),
+  },
+];
+
+const foldersIn = (dir: string, fits: (name: string) => boolean) => {
+  try {
+    return readdirSync(dir)
+      .filter(fits)
+      .map((name) => join(dir, name));
+  } catch {
+    return [];
+  }
+};
+
+/** The build that draws pages of `version`. */
+export const buildFor = (version: string): string | undefined => BUILDS[version];
 
 /** The program that draws pages of `version`, or why there is none and what to do. */
-export function chromeFor(version: string, home = homedir()): string | { why: string } {
-  const build = BUILDS[version];
+export function chromeFor(
+  version: string,
+  person = homedir(),
+  engine = engineHome(),
+): string | { why: string } {
+  const build = buildFor(version);
   if (!build) {
     return { why: `this framevise does not know pages of version ${version}: update framevise` };
   }
-  const kept = join(home, ...KEPT);
-  const folders = (dir: string, fits: (name: string) => boolean) => {
-    try {
-      return readdirSync(dir)
-        .filter(fits)
-        .map((name) => join(dir, name));
-    } catch {
-      return [];
-    }
-  };
-  const found = folders(kept, (name) => name.endsWith(`-${build}`))
-    .flatMap((dir) => folders(dir, (name) => name.startsWith("chrome-headless-shell-")))
+  const found = places(build, person, engine)
+    .flatMap(({ kept, fits }) => foldersIn(kept, fits))
+    .flatMap((dir) => foldersIn(dir, isShell))
     .map((dir) => join(dir, "chrome-headless-shell"))
     .find((file) => {
       try {
@@ -47,8 +69,8 @@ export function chromeFor(version: string, home = homedir()): string | { why: st
   return (
     found ?? {
       why:
-        `the browser that draws this page (Chrome ${build}) is not on this Mac: run ` +
-        `\`bunx hyperframes@${DEFAULT_HYPERFRAMES_VERSION} browser ensure\`, then try again`,
+        `the browser that draws this page (Chrome ${build}) is not on this computer: ` +
+        askFor("browser"),
     }
   );
 }
