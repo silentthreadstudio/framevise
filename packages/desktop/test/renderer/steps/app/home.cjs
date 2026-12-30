@@ -10,10 +10,14 @@ const hand = require("./hand.cjs");
 const fakes = require("./home-fakes.cjs");
 
 const { ROOT } = process.env;
-const HEIGHTS = { 1000: 720, 1440: 900 };
+const SIZES = [
+  [1000, 700],
+  [1440, 900],
+  [1728, 1080],
+];
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, go, shot, pause } = lib({ app, win });
+  const { js, until, expect, shot, pause } = lib({ app, win });
   const same = (seen, wanted, what) => {
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) {
       throw new Error(`${what}: ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`);
@@ -22,17 +26,31 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, press, allInReach, home } = await hand(win(), pause);
+  const { type, press, hover, tabTo, key, allInReach, home } = await hand(win(), pause);
   await home();
-  const both = async (name, reach = true) => {
-    for (const width of [1000, 1440]) {
-      win().setContentSize(width, HEIGHTS[width]);
-      await until(`innerWidth === ${width}`, `${width} wide`);
+
+  /** Words that do not fit where they stand: nothing on these pages is cut. */
+  const CUT = `[...document.querySelectorAll('.home *, .bar *')].filter((e) => {
+    if (e.closest('.sr-only, svg, .tool-output') || !e.checkVisibility()) return false;
+    const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    return own && (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline');
+  }).map((e) => e.className + ': ' + e.textContent.slice(0, 50))`;
+  const everySize = async (name) => {
+    for (const [width, height] of SIZES) {
+      win().setContentSize(width, height);
+      await until(`innerWidth === ${width}`, `${name}, ${width} wide`);
       await pause(350);
       const over = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
       same(await js(over), 0, `${name} slides sideways at ${width}`);
-      if (reach) await allInReach(name);
-      await shot(`${name}-${width}`, width, HEIGHTS[width]);
+      const longer = "document.documentElement.scrollHeight - innerHeight";
+      same(await js(longer), 0, `${name}, the window scrolls beside its page at ${width}`);
+      const unseen = `[...document.querySelectorAll('.tool-output')].filter((e) =>
+        e.scrollHeight - e.scrollTop - e.clientHeight > 2).length`;
+      same(await js(unseen), 0, `${name}, the last line is out of view at ${width}`);
+      same(await js(CUT), [], `${name}, words cut at ${width}`);
+      await allInReach(name);
+      await js("document.querySelector('.step.home')?.scrollTo(0, 0)");
+      await shot(`${name}-${width}`, width, height);
     }
     await home();
   };
@@ -42,7 +60,7 @@ module.exports = async ({ app, win }) => {
       "window.__clip = ''; navigator.clipboard.writeText = async (t) => { window.__clip = t; }; 0",
     );
   const text = (selector) => js(`document.querySelector('${selector}')?.textContent ?? ''`);
-  const ground = () => js("getComputedStyle(document.querySelector('.step')).backgroundColor");
+  const colour = (selector) => js(`getComputedStyle(document.querySelector('${selector}')).color`);
 
   await run(join(__dirname, "../../data/start.ts"));
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "online");
@@ -50,44 +68,37 @@ module.exports = async ({ app, win }) => {
 
   // The first screen, over the real engine.
   await clipboard();
-  await expect("document.activeElement.matches('.bar-write')", "the field has the keyboard");
-  await both("page-first-empty");
-  await type("A film about why ice floats");
-  await both("page-first-writing");
-  await press(".bar-act");
-  await expect("document.querySelector('.bar-act').textContent === 'Use Claude Code'", "OpenCode");
-  await press(".bar-main");
-  await until("window.__clip", "copied");
+  await expect("!document.querySelector('.home :is(textarea, input)')", "nothing to write in");
+  same(await js("document.querySelectorAll('.team li').length"), 7, "the team");
+  await expect("!document.querySelector('.team :is(button, a, [data-works])')", "they rest");
+  await everySize("hm-first");
+  await press(".snippet button");
+  same(await js("window.__clip"), "framevise install --host claude", "the command");
+  await until("document.querySelector('.snippet button').textContent === 'Copied'", "says so");
+  await press(".first-hosts button", { nth: 1 });
+  same(await text(".snippet code"), "framevise install --host opencode", "for OpenCode");
+  await everySize("hm-first-opencode");
+  await press(".first-hosts button", { nth: 0 });
+  await press(".snippet button", { nth: 1 });
   same(
     await js("window.__clip"),
-    "Make a video with framevise: A film about why ice floats",
-    "line",
+    "Make a 30 second video about why bread smells so good.",
+    "the example",
   );
-  await both("page-first-copied-opencode");
-  await press(".bar-act");
-  // New words that are not copied: the first film does not take the window from him.
-  await press(".bar-write");
-  await type(", and fish");
   await run(join(__dirname, "real-films.ts"), "look-tall", ROOT);
-  await until("document.querySelector('.first-title')?.dataset.state === 'here'", "told of it");
-  await pause(5_000);
-  await expect("location.hash === '' || location.hash === '#'", "not opened while he writes");
-  await both("page-first-film-here");
-  // Back to the copied words: nothing is in the way, so it opens by itself.
-  await press(".bar-write");
-  for (const _ of ", and fish") await key("Backspace", "");
   await until("location.hash.startsWith('#gate/look-tall.')", "the first film opened by itself");
 
   // Real films on the films page: the pictures are read from the engine, a clip among them.
-  app.emit("open-url", { preventDefault() {} }, "framevise://gate/look-tall.looks");
-  await pause(300);
   await press(".film-name");
-  await until("document.querySelector('.home[data-home=films] .strip-part video')", "its clip");
-  await pause(1_500);
-  await both("page-films-real-one");
+  await until("document.querySelector('.home[data-home=films] .film video')", "its clip");
+  await until(
+    "(() => { const v = document.querySelector('.film video'); return v.style.opacity === '' && v.currentTime > v.duration * 0.15; })()",
+    "a frame from inside the clip",
+  );
+  await everySize("hm-films-real-one");
 
   // From here the answers are invented.
-  const state = { films: [], unopened: undefined, tools: "ffmpeg", silent: false, sketches: false };
+  const state = { films: [], unopened: undefined, tools: "ffmpeg", silent: false };
   const posts = [];
   const { debugger: debug } = win().webContents;
   const answer = (requestId, body, type = "application/json", code = 200) =>
@@ -109,9 +120,10 @@ module.exports = async ({ app, win }) => {
       if (request.method === "OPTIONS") return answer(requestId, "", "text/plain", 204);
       if (request.method === "POST") {
         posts.push({ path, body: request.postData });
+        const [, id, what] = path.split("/");
         if (path.startsWith("tools/")) {
-          const [, id, what] = path.split("/");
-          state.tools = what === "stop" ? "stopped" : "installing";
+          state.tools =
+            what === "stop" ? "stopped" : id === "ffmpeg" ? "installing" : "libraries-installing";
           return answer(
             requestId,
             JSON.stringify(fakes.tools(state.tools).find((t) => t.id === id)),
@@ -129,19 +141,12 @@ module.exports = async ({ app, win }) => {
         return answer(requestId, JSON.stringify({ films, ...(unopened ? { unopened } : {}) }));
       }
       if (path.startsWith("films/")) {
-        const slug = path.split("/")[1];
-        return answer(requestId, JSON.stringify(fakes.detail(slug, state.sketches)));
+        return answer(requestId, JSON.stringify(fakes.detail(path.split("/")[1])));
       }
       if (path.startsWith("media/")) {
-        const [, slug, file] = path.split("/");
-        const [w, h, ground, one, two, kind] = fakes.PICTURES[slug] ?? fakes.PICTURES.loaf;
-        const turned = file.match(/pic-(\d)/)?.[1];
-        const shapes = ["boat", "pool", "kite"];
-        return answer(
-          requestId,
-          fakes.art(w, h, ground, one, two, turned ? shapes[turned] : kind),
-          "image/svg+xml",
-        );
+        const [, slug] = path.split("/");
+        const drawn = fakes.art(...(fakes.PICTURES[slug] ?? fakes.PICTURES.loaf));
+        return answer(requestId, drawn, "image/svg+xml");
       }
       return debug.sendCommand("Fetch.continueRequest", { requestId });
     };
@@ -149,182 +154,156 @@ module.exports = async ({ app, win }) => {
   });
   await debug.sendCommand("Fetch.enable", { patterns: [{ urlPattern: "*/room/v0/*" }] });
 
-  /** Leaves for the tools and comes back: all is read again. */
+  /** The page is loaded again, so that the row at the top reads the invented films too. */
   const visit = async (films, unopened) => {
     Object.assign(state, { films, unopened });
-    app.emit("open-url", { preventDefault() {} }, "framevise://gate/tools");
-    await until("document.querySelector('.home[data-home=tools]')", "away");
-    await press(".home-films");
-    const part = films.length ? "films" : "first";
-    await until(`document.querySelector('.home[data-home=${part}]')`, `the ${part}`);
+    await js("history.replaceState(null, '', '#')");
+    win().webContents.reload();
+    await pause(300);
+    const cards = films.length + (unopened?.length ?? 0) + 1;
+    await until(`document.querySelectorAll('.film').length === ${cards}`, `${cards} cards`);
     await until("[...document.images].every((i) => i.complete && i.naturalWidth)", "drawn");
     await pause(500);
   };
 
+  state.tools = "ffmpeg";
   await visit([fakes.ONE]);
-  await both("page-films-one");
-  await visit(fakes.THREE);
-  await until("document.querySelector('.home .strip-part[aria-selected=true] img')", "faces");
-  await pause(400);
-  await both("page-films-three");
-  const first = await ground();
-  await press(".home .strip-part", { nth: 1 });
-  await pause(900);
-  if ((await ground()) !== first) throw new Error("the ground changed with the chosen film");
-  await both("page-films-three-wide-chosen");
-  await visit(fakes.MANY, fakes.GONE);
-  await pause(600);
-  await both("page-films-many", false);
-  // Tall, wide and square thumbnails keep their shapes.
-  const shapes = await js(
-    "[...document.querySelectorAll('.home .strip-part')].map((p) => Math.round(p.querySelector('img,video,.strip-blank').getBoundingClientRect().width))",
-  );
-  console.log(`MEASURE thumbnail widths ${shapes.join(" ")}`);
-  await home();
-  await press(".home .strip-part", { nth: 0 });
-  for (let i = 1; i < 7; i++) await key("ArrowRight");
-  await pause(900);
-  await both("page-films-gone", false);
-  await key("ArrowLeft");
-  await pause(900);
-  await both("page-films-done", false);
-  for (let i = 0; i < 5; i++) {
-    const name = await text(".home-title");
-    if (name.startsWith("A very long")) break;
-    await key("ArrowLeft");
-  }
-  await pause(900);
-  await both("page-films-long-name", false);
-  for (let i = 0; i < 6 && (await text(".home-title")) !== "Stuck"; i++) await key("ArrowRight");
-  await pause(900);
-  await both("page-films-stopped", false);
-  await visit(fakes.THIRTY);
-  await pause(900);
-  await expect("document.querySelector('.film-more')", "says that there are more");
-  await both("page-films-thirty", false);
-  await home();
-  await press(".film-more");
-  await pause(900);
-  await both("page-films-thirty-scrolled", false);
-
-  // Finding, and a search without a hit.
-  await visit(fakes.MANY);
-  await type("kit");
-  await until("document.querySelectorAll('.home .strip-part').length === 1", "one found");
-  await both("page-films-find");
-  for (const _ of "kit") await key("Backspace", "");
-  await type("a film about why ice floats");
-  await until("document.querySelector('.home-line')", "a new idea");
-  await both("page-films-no-hit");
-  await clipboard();
-  await key("Enter");
-  await until("window.__clip", "copied");
+  await everySize("hm-films-one");
+  await visit(fakes.STATES);
   same(
-    await js("window.__clip"),
-    "Make a video with framevise: a film about why ice floats",
-    "line",
+    await js("[...document.querySelectorAll('.film-state')].map((e) => e.textContent)"),
+    ["Your turn, Big moment", "At work, Explore", "Done", "Paste it in Claude Code, add your idea"],
+    "the states in words",
   );
-  await both("page-films-no-hit-copied");
+  await expect("document.querySelector('[data-lead] .film').dataset.state === 'waiting'", "first");
+  await expect("document.querySelector('.crew[data-works][data-who=scout]')", "the scout works");
+  await expect("!document.querySelector('.home-find')", "no search for three films");
+  // A film is being made, and ffmpeg is needed for it.
+  same(await text(".home-tools"), "1 tool is missing", "what is missing");
+  same(await colour(".home-tools"), await colour(".film-state"), "coral, as his turn");
+  await everySize("hm-films-three-states");
+  // Who asked his computer for less movement sees none.
+  const moving = "document.querySelector('.step.home').getAnimations({ subtree: true }).length";
+  if (!(await js(moving))) throw new Error("nobody moves while the team works");
+  const still = (value) =>
+    debug.sendCommand("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+  await still("reduce");
+  await until(`${moving} === 0`, "all stand still");
+  await still("");
+  await visit([fakes.STATES[2]]);
+  await expect("!document.querySelector('.home-tools').hasAttribute('data-now')", "it can wait");
+  await expect("!document.querySelector('[data-lead]')", "nothing waits, so none is large");
+  await everySize("hm-films-all-done");
+  await visit(fakes.MANY, fakes.GONE);
+  await everySize("hm-films-many");
+  await visit(fakes.NINE);
+  await everySize("hm-films-nine");
+
+  // Finding, only with more than eight.
+  await press(".home-find input");
+  await type("boat");
+  await until("document.querySelectorAll('.film').length === 2", "two found");
+  await everySize("hm-films-find");
   await key("Escape");
-  await press(".bar-act");
-  await both("page-films-actions", false);
+  await type("nothing like it");
+  await until("document.querySelector('.home-none')", "says that there is none");
   await key("Escape");
+  await until("document.querySelectorAll('.film').length === 10", "all again");
+  await visit(fakes.THIRTY);
+  await everySize("hm-films-thirty");
+
+  // The keyboard goes to the first film and opens it.
+  await visit(fakes.STATES);
+  await tabTo("[data-lead] button.film");
+  await shot("hm-films-focus", 1440, 900);
+  await key("Enter");
+  await until("location.hash === '#gate/kite.moment'", "opened with the keyboard");
 
   // The tools.
-  const toolsAs = async (what, sel = "") => {
+  const toolsAs = async (what, ready = "document.querySelector('.tool')") => {
     state.tools = what;
-    app.emit("open-url", { preventDefault() {} }, "framevise://gate/look-tall.looks");
+    app.emit("open-url", { preventDefault() {} }, "framevise://gate/kite.moment");
     await pause(300);
     app.emit("open-url", { preventDefault() {} }, "framevise://gate/tools");
-    await until(
-      `document.querySelector('.home[data-home=tools] .tool-name') ${sel}`,
-      `tools ${what}`,
-    );
+    await until(`document.querySelector('.home[data-home=tools]') && ${ready}`, `tools ${what}`);
     await pause(500);
   };
-  await toolsAs("ffmpeg");
-  await both("page-install-ffmpeg-missing");
-  await clipboard();
-  await press(".tool-command button");
-  same(await js("window.__clip"), "brew install ffmpeg", "the command");
-  // Nothing was asked to install by looking.
-  same(posts.filter((p) => p.path.startsWith("tools/")).length, 0, "no install without a press");
-  await press(".bar-main");
-  await until("document.querySelector('.tool-output')", "its output");
-  same(posts.at(-1), { path: "tools/ffmpeg/install", body: "{}" }, "the press");
-  await both("page-install-installing");
-  state.tools = "done";
-  await until("document.querySelector('.tool-ready')", "installed");
-  await press(".tool-more");
-  await both("page-install-done");
-  await toolsAs("ffmpeg");
-  await press(".bar-main");
-  await until("document.querySelector('.bar-main').textContent === 'Stop'", "can stop");
-  await press(".bar-main");
-  await until("document.querySelector('.tool-state')", "stopped");
-  same(posts.at(-1).path, "tools/ffmpeg/stop", "the stop");
-  await both("page-install-stopped");
-  await toolsAs("failed");
-  await both("page-install-failed");
-  await toolsAs("no-brew");
-  await both("page-install-no-homebrew");
-  await toolsAs("several");
-  await both("page-install-several-missing");
-  await press(".home .strip-part", { nth: 1 });
-  await both("page-install-film-tools");
-  await clipboard();
-  await press(".tool-command button");
-  await expect(
-    "window.__clip.endsWith('animejs@5.1.0') && window.__clip.startsWith('npm install')",
-    "copied whole",
-  );
-  await press(".home .strip-part", { nth: 2 });
-  await both("page-install-voices");
-  await press(".home .strip-part", { nth: 3 });
-  await both("page-install-blender");
-  await press(".home .strip-part", { nth: 4 });
-  await both("page-install-uv");
+  const row = (id) => `[data-tool=${id}]`;
   await toolsAs("all-there");
-  await both("page-install-all-there");
-  await press(".bar-write");
-  await type("blend");
-  await key("Enter");
-  await until("document.querySelector('.tool-name').textContent === 'Blender'", "found by name");
-  state.silent = true;
-  await toolsAs(
-    "ffmpeg",
-    "&& document.querySelector('.tool-name').textContent.includes('did not')",
-  );
-  await both("page-install-no-answer");
-  state.silent = false;
-  await press(".bar-main");
-  await until("document.querySelector('.tool-name').textContent === 'ffmpeg'", "answered again");
+  await expect("document.querySelectorAll('.tool').length === 6", "one list of all");
+  await expect("!document.querySelector('.tool .home-key')", "nothing to install");
+  await expect("!document.querySelector('.home :is(textarea, input)')", "nothing to write in");
+  await everySize("hm-tools-all-ready");
 
-  // A note on one sketch of an intent.
-  Object.assign(state, { films: fakes.THREE, unopened: undefined, sketches: true });
-  await go("kite.intent", "document.querySelector('.step[data-step=intent] .strip-part img')");
-  await press(".parts-strip .strip-part", { nth: 1 });
-  await type("More light here");
+  await toolsAs("two-missing");
+  same(await text(`${row("film-tools")} .tool-state`), "2 of 6 missing", "how many");
+  same(
+    await js(`[...document.querySelectorAll('.part-state')].map((e) => e.textContent)`),
+    ["Ready", "Ready", "Ready", "Ready", "Missing", "Missing"],
+    "each library",
+  );
+  same(
+    await js("new Set([...document.querySelectorAll('.tool-parts a')].map((a) => a.host)).size"),
+    6,
+    "six websites",
+  );
+  const command = await text(`${row("film-tools")} .snippet code`);
+  same(command.match(/@\d/g)?.length, 2, "only the missing ones are named");
+  await everySize("hm-tools-two-missing");
+  await clipboard();
+  await press(`${row("film-tools")} .snippet button`);
+  same(await js("window.__clip"), command, "copied whole");
+  // Nothing was asked to install by looking.
+  same(posts.length, 0, "no install without a press");
+  // A closed row opens first, and shows what would run.
+  await press(`${row("blender")} .home-key`);
+  await until(`document.querySelector('${row("blender")} .snippet')`, "shows the command");
+  same(posts.length, 0, "not installed by opening");
+  await press(`${row("voices")} .tool-name`);
+  await everySize("hm-tools-three-open");
+  await hover(`${row("film-tools")} .snippet code`);
+  await pause(300);
+  await expect("!document.querySelector('.full-name, .tool [title]')", "no words float about");
+  await press(`${row("film-tools")} .tool-head .home-key`);
+  await until(`document.querySelector('${row("film-tools")}[data-tone=team] pre')`, "it runs");
+  same(posts.at(-1), { path: "tools/film-tools/install", body: "{}" }, "the press");
+  await everySize("hm-tools-libraries-installing");
+  state.tools = "none-installing";
+  await until("document.querySelector('[data-tool=film-tools][data-tone=done]')", "ready");
   await expect(
-    "document.querySelector('.bar-sel b').textContent === 'The middle'",
-    "names the sketch",
+    "document.querySelector('.home > main > [role=status]').textContent === 'Film tools: Ready.'",
+    "the end is told",
   );
-  await both("page-note-on-sketch", false);
-  await home();
-  await key("Enter");
-  await until("document.querySelector('.bar-waiting')", "the note waits");
-  await press(".bar-waiting");
-  await until(
-    "document.querySelector('.waits').textContent.includes('On The middle')",
-    "on the sketch",
+
+  await toolsAs("other-version");
+  await everySize("hm-tools-other-version");
+  await toolsAs("none-of-them");
+  await press(`${row("film-tools")} .tool-name`);
+  await everySize("hm-tools-no-library");
+  await toolsAs("ffmpeg");
+  await everySize("hm-tools-ffmpeg-missing");
+  await press(`${row("ffmpeg")} .tool-head .home-key`);
+  await until("document.querySelector('.tool-output')", "its output");
+  await everySize("hm-tools-installing");
+  await press(`${row("ffmpeg")} .tool-head .home-key`);
+  await until("document.querySelector('[data-tool=ffmpeg][data-tone=yours]')", "stopped");
+  same(posts.at(-1).path, "tools/ffmpeg/stop", "the stop");
+  await everySize("hm-tools-stopped");
+  await toolsAs("done");
+  await toolsAs("failed");
+  await expect(
+    "document.querySelector('.tool-wrong').textContent.includes('Look at your connection')",
+    "says what to try",
   );
-  await key("Escape");
-  await press(".bar-main");
-  await pause(600);
-  console.log(
-    `MEASURE sent ${posts
-      .filter((p) => !p.path.startsWith("tools/"))
-      .map((p) => `${p.path} ${p.body}`)
-      .join(" | ")}`,
-  );
+  await everySize("hm-tools-failed");
+  await toolsAs("no-brew");
+  await everySize("hm-tools-no-homebrew");
+  state.silent = true;
+  await toolsAs("ffmpeg", "document.querySelector('.tools-none button')");
+  await everySize("hm-tools-no-answer");
+  state.silent = false;
+  await press(".tools-none button");
+  await until("document.querySelector('.tool')", "answered again");
 };
