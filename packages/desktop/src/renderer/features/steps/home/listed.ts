@@ -121,3 +121,8 @@ export function found(all: readonly Listed[], query: string): Listed[] {
     return words.every((word) => name.includes(word));
   });
 }
+
+const HAD = "framevise-had-film";
+/** Whether there was a film here before: the first steps are for the first one only. */
+export const hadFilm = () => globalThis.localStorage?.getItem(HAD) === "1";
+export const keepHadFilm = () => globalThis.localStorage?.setItem(HAD, "1");

@@ -4,7 +4,7 @@
  */
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { electronWithoutDockIcon, removeElectronCopy } from "../electron-app.ts";
@@ -30,8 +30,15 @@ test.skipIf(!runnable)(
     const electron = electronWithoutDockIcon(root);
     expect(spawnSync("bun", ["run", "build"], { cwd: DESKTOP }).status).toBe(0);
     mkdirSync(join(root, "tmp"));
+    // A home of its own: the first steps write into it, and find a chat there.
+    const home = join(root, "me");
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    writeFileSync(join(home, ".local/bin/claude"), "#!/bin/sh\necho '2.1.0 (Claude Code)'\n", {
+      mode: 0o755,
+    });
     const env = {
       ...process.env,
+      HOME: home,
       ROOT: root,
       SHOTS: process.env.FRAMEVISE_SHOTS ?? "",
       DESKTOP,

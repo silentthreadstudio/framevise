@@ -11,7 +11,6 @@ export const readHost = (): Host =>
 export const keepHost = (host: Host) => globalThis.localStorage?.setItem(KEY, host);
 
 /** Brings the six steps into the folder it is run in, for one of the two. */
-export const installLine = (host: Host) => `framevise install --host ${host}`;
 
 /** An idea as he could say it, to try with. The Director takes every new film from its first line. */
 export const EXAMPLE = "Make a 30 second video about why bread smells so good.";

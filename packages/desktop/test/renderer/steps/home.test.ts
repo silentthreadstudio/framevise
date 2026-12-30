@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, Tool } from "@framevise/spec";
 import { questionFor } from "../../../src/renderer/features/steps/explore/regions.ts";
 import { faceOf } from "../../../src/renderer/features/steps/home/face.ts";
-import { installLine } from "../../../src/renderer/features/steps/home/host.ts";
 import { found, listed, says, waitsFor } from "../../../src/renderer/features/steps/home/listed.ts";
 import { memberOf } from "../../../src/renderer/features/steps/team/team.ts";
 import {
@@ -85,11 +84,6 @@ describe("all films", () => {
     expect(waitsFor(first)).toBe("Film is ready for you to look at.");
     expect(waitsFor(first, 2)).toBe("Film is ready. There are two to choose from.");
     expect(waitsFor(second, 2)).toStartWith("The team is on the step Look.");
-  });
-
-  test("the command brings the six steps by itself", () => {
-    expect(installLine("claude")).toBe("framevise install --host claude");
-    expect(installLine("opencode")).toBe("framevise install --host opencode");
   });
 
   test("who works is drawn as who it is, and nobody is made up", () => {

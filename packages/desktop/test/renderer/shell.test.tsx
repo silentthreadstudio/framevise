@@ -23,6 +23,7 @@ function harness(hash = "") {
     onCommand: () => () => {},
     setMenu: () => {},
     startEngine: async () => ({ failed: "No." }),
+    setup: () => new Promise<never>(() => {}),
     export: async () => null,
     onExport: () => () => {},
   };

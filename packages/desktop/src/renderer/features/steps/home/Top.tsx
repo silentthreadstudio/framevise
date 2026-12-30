@@ -61,7 +61,8 @@ export function Top(props: {
           )
         )}
       </div>
-      {!inTools && lacks && (
+      {/* The first steps say it themselves, one thing at a time. */}
+      {!inTools && lacks && films.length > 0 && (
         <button
           type="button"
           className="bare home-tools"

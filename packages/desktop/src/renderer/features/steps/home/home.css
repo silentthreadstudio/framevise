@@ -3,6 +3,7 @@
  * tabs over it, and no writing field: what is written is written in the chat, or in a film's step.
  */
 @import "./older.css";
+@import "./first/first.css";
 
 :root:has(.bar[data-home]) {
   --bar-height: 84px;
@@ -491,213 +492,23 @@
   align-self: stretch;
 }
 
-/* The first time */
-
-.first {
-  display: grid;
-  grid-template-columns: minmax(0, 660px) minmax(0, 560px);
-  justify-content: space-between;
-  align-items: center;
-  gap: 40px 60px;
-  max-width: 1500px;
-  min-height: 100%;
-  padding-inline: clamp(24px, 5vw, 80px);
-}
-
-.first h1 {
-  max-width: 10em;
-  margin-bottom: clamp(24px, 5vh, 48px);
-  font-size: var(--type-hero);
-  line-height: 1;
-  text-wrap: balance;
-}
-
-.first-steps {
-  display: grid;
-  gap: clamp(18px, 3.2vh, 30px);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: first;
-}
-
-.first-steps li {
-  position: relative;
-  min-width: 0;
-  padding-left: 56px;
-  counter-increment: first;
-}
-
-.first-steps li::before {
-  content: counter(first);
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-card);
-  background: var(--lit);
-  font-size: var(--type-lead);
-  font-weight: var(--weight-strong);
-}
-
-/* As high as its number, so that both stand on one line. */
-.first-steps h2 {
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  line-height: 1.25;
-}
-
-.first-steps p:not([role]) {
-  color: var(--text-2);
-  text-wrap: pretty;
-}
-
-.first-steps .snippet {
-  margin-top: 10px;
-}
-
-.first-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 16px;
-}
-
-/* Which chat: the chosen one is light, as everywhere. */
-.first-hosts {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: var(--radius-card);
-  background: var(--dock);
-}
-
-.home .first-hosts button {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-thumb);
-  color: var(--text-2);
-  font-size: var(--type-label);
-  font-weight: var(--weight-strong);
-}
-
-.home .first-hosts button:hover {
-  color: var(--text);
-}
-
-.home .first-hosts button[aria-pressed="true"] {
-  background: var(--lit);
-  color: var(--text);
-}
-
-/* The team */
-
-.team ul {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 30px 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.team li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 128px;
-  text-align: center;
-}
-
-.team .crew {
-  width: 88px;
-  margin-bottom: 12px;
-}
-
-.team b {
-  font-weight: var(--weight-strong);
-}
-
-.team li span {
-  color: var(--text-2);
-  font-size: var(--type-label);
-  text-wrap: balance;
-}
-
-.team > p {
-  margin-top: 32px;
-  font-size: var(--type-lead);
-  text-align: center;
-}
-
 @media (min-width: 1900px) {
   .films-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 
-/* Narrower: three films in a row, and the team under the three steps. */
+/* Narrower: three films in a row. */
 @media (max-width: 1240px) {
   .films-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 22px;
-  }
-
-  .first {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    gap: 20px;
-    padding-block: 20px 16px;
-  }
-
-  .first h1 {
-    max-width: none;
-    margin-bottom: 14px;
-    font-size: var(--type-display);
-  }
-
-  .first-steps {
-    gap: 14px;
-  }
-
-  .team ul {
-    flex-wrap: nowrap;
-    justify-content: space-between;
-  }
-
-  .team li {
-    flex: 1;
-    width: auto;
-  }
-
-  .team .crew {
-    width: 52px;
-    margin-bottom: 8px;
-  }
-
-  .team > p {
-    margin-top: 12px;
-    font-size: var(--type-body);
   }
 }
 
 @media (max-width: 760px) {
   .films-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .team ul {
-    flex-wrap: wrap;
-  }
-
-  .team li {
-    flex: 0 0 128px;
   }
 }
 

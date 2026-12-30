@@ -3,17 +3,14 @@
  * get it. It runs an install only on his press, and only once the command stands under his eyes.
  */
 import type { Tool, ToolId } from "@framevise/spec";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import {
-  type Connection,
-  type RoomClient,
-  useConnection,
-  useResource,
-} from "../../../shared/engine/index.ts";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { type Connection, type RoomClient, useConnection } from "../../../shared/engine/index.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { Snippet } from "../home/Snippet.tsx";
+import { getterOf } from "./all.ts";
 import {
   FOR,
+  lies,
   partDoes,
   partName,
   partState,
@@ -24,36 +21,16 @@ import {
   tryNext,
   wanted,
 } from "./model.ts";
+import { Own } from "./Own.tsx";
+import { useTools } from "./use-tools.ts";
 
-/** How often the output of an install is read. */
-const POLL_MS = 700;
 /** The button that opens a row becomes the one that installs: a double press does not do both. */
-const DOUBLE_MS = 600;
+export const DOUBLE_MS = 600;
 
 export function Tools({ connection }: { connection: Connection; onOpen(to: null): void }) {
   const state = useConnection(connection);
   const client = state.status === "looking" ? undefined : state.client;
-  /** The next reading looks at the computer again, and does not answer from what it knows. */
-  const again = useRef(false);
-  const { data, error, reload } = useResource(
-    connection,
-    "tools",
-    (engine) => {
-      const fresh = again.current;
-      again.current = false;
-      return engine.tools(fresh);
-    },
-    () => false,
-  );
-  const look = useCallback(() => {
-    again.current = true;
-    reload();
-  }, [reload]);
-  // He installs in his terminal and comes back: it is looked at again, with nothing to press.
-  useEffect(() => {
-    addEventListener("focus", look);
-    return () => removeEventListener("focus", look);
-  }, [look]);
+  const { data, error, reload, look, installing, getting } = useTools(connection);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
 
@@ -65,14 +42,6 @@ export function Tools({ connection }: { connection: Connection; onOpen(to: null)
   const start = useRef<ToolId>(undefined);
   if (data && start.current === undefined) start.current = data.find(wanted)?.id;
   const isOpen = (id: ToolId) => opened[id] ?? id === start.current;
-
-  const installing = data?.find((one) => one.state === "installing");
-  const installingId = installing?.id;
-  useEffect(() => {
-    if (!installingId) return;
-    const timer = setInterval(reload, POLL_MS);
-    return () => clearInterval(timer);
-  }, [installingId, reload]);
 
   /** How the one that was being installed ended, for who does not see the list. */
   const [ended, setEnded] = useState("");
@@ -127,7 +96,12 @@ export function Tools({ connection }: { connection: Connection; onOpen(to: null)
                 trouble={trouble?.id === tool.id ? trouble.why : undefined}
                 onToggle={(open) => setOpened((all) => ({ ...all, [tool.id]: open }))}
                 onInstall={() => act(tool.id, (engine) => engine.install(tool.id))}
-                onStop={() => act(tool.id, (engine) => engine.stop(tool.id))}
+                // One of several for one press: the others are not begun either.
+                onStop={() =>
+                  getting.now === tool.id
+                    ? getterOf(connection).stop()
+                    : act(tool.id, (engine) => engine.stop(tool.id))
+                }
               />
             ))}
           </ul>
@@ -143,6 +117,7 @@ export function Tools({ connection }: { connection: Connection; onOpen(to: null)
             Looking at your computer.
           </p>
         )}
+        <Own />
       </main>
     </div>
   );
@@ -158,7 +133,7 @@ interface RowProps {
   trouble: string | undefined;
   onToggle(open: boolean): void;
   onInstall(): void;
-  onStop(): void;
+  onStop(): unknown;
 }
 
 function Row(props: RowProps) {
@@ -214,7 +189,7 @@ function Press({ tool, open, other, busy, onToggle, onInstall, onStop }: RowProp
         className="bare home-key"
         aria-label={`Stop installing ${tool.name}`}
         aria-disabled={busy || undefined}
-        onClick={onStop}
+        onClick={() => onStop()}
       >
         Stop
       </button>
@@ -254,10 +229,27 @@ function Press({ tool, open, other, busy, onToggle, onInstall, onStop }: RowProp
   );
 }
 
-function Inside({ tool, trouble }: RowProps) {
+/** How far it is: a line that fills while its files come, and its last words after that. */
+export function Meter({ tool }: { tool: Tool }) {
+  const { progress } = tool;
+  const part = progress && progress.of > 0 ? Math.min(1, progress.bytes / progress.of) : undefined;
+  // Fetched whole, it is still unpacked and tried.
+  const fetching = part !== undefined && part < 1;
+  return (
+    <span className="meter">
+      <span>{fetching ? `${Math.floor(part * 100)}%` : "Setting it up"}</span>
+      <progress max={1} aria-label={tool.name} {...(fetching ? { value: part } : {})} />
+    </span>
+  );
+}
+
+/** Who makes it, the command to copy and what happened last. */
+export function Inside(props: Pick<RowProps, "tool" | "trouble"> & { all?: boolean }) {
+  const { tool, trouble, all } = props;
   const { state, output, parts } = tool;
   const failed = state === "failed" || trouble !== undefined;
   const why = trouble ?? tool.why;
+  const remove = lies(tool);
   return (
     <div className="tool-inside" data-parts={parts ? "" : undefined}>
       <div className="tool-get">
@@ -275,6 +267,7 @@ function Inside({ tool, trouble }: RowProps) {
         )}
         {state === "installing" && (
           <>
+            {tool.progress && <Meter tool={tool} />}
             <h3>What it does now</h3>
             <Output lines={output ?? []} name={tool.name} />
           </>
@@ -290,7 +283,7 @@ function Inside({ tool, trouble }: RowProps) {
             {tool.command && (
               <>
                 <h3>
-                  {tool.install
+                  {tool.install && !all
                     ? "Or copy this into your terminal"
                     : "Copy this into your terminal"}
                 </h3>
@@ -299,11 +292,13 @@ function Inside({ tool, trouble }: RowProps) {
             )}
             <p className="tool-note" id={`tool-${tool.id}-runs`}>
               {tool.blocked ??
-                (tool.install
-                  ? tool.install.runs === tool.command
-                    ? "The button runs exactly this command."
-                    : `The button runs: ${tool.install.runs}`
-                  : "framevise has no button for this one here.")}
+                (all && tool.install
+                  ? "You do not need it: the button below gets this one for you."
+                  : tool.install
+                    ? tool.install.runs === tool.command
+                      ? "The button runs exactly this command."
+                      : `The button runs: ${tool.install.runs}`
+                    : "framevise has no button for this one here.")}
             </p>
           </>
         )}
@@ -327,6 +322,11 @@ function Inside({ tool, trouble }: RowProps) {
         )}
         {state !== "ready" && [tool.size, tool.where].some(Boolean) && (
           <p className="tool-note">{[tool.size, tool.where].filter(Boolean).join(" ")}</p>
+        )}
+        {remove && (
+          <p className="tool-note">
+            To remove it, delete <span className="tool-to">{remove}</span>
+          </p>
         )}
       </div>
     </div>

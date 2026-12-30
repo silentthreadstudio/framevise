@@ -18,8 +18,10 @@ export function Snippet(props: {
   what: string;
   /** Words for the chat are set as words; a command as a command. */
   words?: boolean;
+  /** Copying it is what the page is for. */
+  go?: boolean;
 }) {
-  const { text, what, words } = props;
+  const { text, what, words, go } = props;
   const [state, setState] = useState<"done" | "by-hand">();
   const box = useRef<HTMLElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another text is not copied yet
@@ -46,6 +48,7 @@ export function Snippet(props: {
         className="bare home-key"
         aria-label={state === "done" ? undefined : `Copy ${what}`}
         data-done={state === "done" ? "" : undefined}
+        data-tone={go && state !== "done" ? "go" : undefined}
         onClick={copy}
       >
         <Icon name={state === "done" ? "done" : "copy"} />
