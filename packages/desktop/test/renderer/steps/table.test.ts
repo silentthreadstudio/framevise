@@ -172,6 +172,8 @@ describe("one question to a page", () => {
     expect(comesTo({ at: "canvas", ways: 1 }, now)).toBe("ways");
     // Here with these ways before: where he left.
     expect(comesTo({ at: "canvas", ways: 2 }, now)).toBe("canvas");
+    // Here before, and never gone from one to the other.
+    expect(comesTo({ ways: 2 }, now)).toBe("ways");
     // The team makes new ones, or there are none yet.
     expect(comesTo({ at: "canvas", ways: 1 }, { ...now, pending: false })).toBe("canvas");
     expect(comesTo({ at: "ways" }, { ...now, ways: 0, round: undefined })).toBe("canvas");

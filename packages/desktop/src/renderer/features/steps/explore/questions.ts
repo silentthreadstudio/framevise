@@ -52,5 +52,5 @@ export function comesTo(
 ): "canvas" | "ways" {
   if (now.ways === 0) return "canvas";
   if (now.back || (now.pending && kept?.ways !== now.round)) return "ways";
-  return kept?.at ?? "canvas";
+  return kept?.at ?? (now.pending ? "ways" : "canvas");
 }

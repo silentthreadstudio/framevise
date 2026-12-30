@@ -256,6 +256,7 @@ export function Explore(props: ExploreProps) {
     />
   );
 
+  const findsThere = things.filter((one) => one.kind !== "yours" && isThere(one));
   const writing = draft.writing;
   const table = !way && place === ALL;
   let page: React.ReactNode;
@@ -304,7 +305,7 @@ export function Explore(props: ExploreProps) {
         onComment={comment}
       />
     );
-  } else if (places.length === 0 && !things.some(({ found }) => found)) {
+  } else if (places.length === 0 && findsThere.length === 0) {
     // Before the first find there is no canvas: only that somebody is at it.
     page = (
       <main className="spot">
@@ -337,7 +338,6 @@ export function Explore(props: ExploreProps) {
     );
   }
 
-  const findsThere = things.filter((one) => one.kind !== "yours" && isThere(one));
   const topics: Part[] =
     way || places.length === 0
       ? []

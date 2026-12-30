@@ -705,7 +705,12 @@ button.way-name:hover b {
   font-size: var(--type-label);
 }
 
-/* The foot: the topics, or the line of time */
+/* The foot: the topics, or the line of time. Its edge lies over the table. */
+
+.explore-dock {
+  position: relative;
+  z-index: 1;
+}
 
 .step[data-film] .step-dock > .dock-slot:empty {
   display: none;
