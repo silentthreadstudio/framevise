@@ -19,7 +19,7 @@ import { firstFrame, type Scene, sceneBeside } from "../../shared/player/scenes.
 import type { Pin } from "../../shared/player/Timeline.tsx";
 import type { Player as Playing } from "../../shared/player/transport.ts";
 import { useStanding } from "../../shared/player/use-transport.ts";
-import type { About, Mark } from "../../shared/review/draft.ts";
+import { type About, type Mark, placesOf } from "../../shared/review/draft.ts";
 import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
 import { Telling } from "../../shared/ui/Telling.tsx";
 import { Frame, type Marked } from "./Frame.tsx";
@@ -59,6 +59,11 @@ export const ratioOf = (item: Item | undefined) => {
   const { w, h } = item ? sizeOf(item) : { w: 16, h: 9 };
   return w / h;
 };
+
+/** What stands between the key of a comment and the number of a further place of it. */
+const MORE = "~";
+/** The comment that a place on the picture or the line of time belongs to. */
+export const ownKey = (key: string) => key.split(MORE)[0] ?? key;
 
 /** The second a note is on, or where its stretch begins. */
 const startOf = ({ time, range }: Pick<Mark, "time" | "range">) => time ?? range?.[0];
@@ -179,13 +184,20 @@ export function useClips(props: {
   const open = pen.open?.at.step === step ? pen.open : undefined;
   const openKey = open?.key;
   const own = pen.marks.filter(({ key, at }) => at.step === step && key !== openKey);
-  const all = [
+  const each = [
     ...[...own, ...(open ? [open] : [])].map((mark) => ({ mark, round })),
     ...props.notes.map((note) => ({
       mark: { key: note.id, text: note.text, ...note.where, at: note.where.at ?? { step } },
       round: note.where.at?.round ?? round,
     })),
   ];
+  // A comment in several places lies in each of them, with its one number.
+  const all = each.flatMap(({ mark, round }) => [
+    { mark, round },
+    ...placesOf(mark)
+      .slice(1)
+      .map((place, i) => ({ mark: { ...mark, ...place, key: `${mark.key}${MORE}${i}` }, round })),
+  ]);
   const lies = (item: Item) =>
     all.filter((one) => one.round === item.round && one.mark.at.answer === item.answer);
   // Counted in the order one meets them: by their second, over all that is on screen.
@@ -193,9 +205,13 @@ export function useClips(props: {
     .flatMap((item) => lies(item).map((one) => ({ ...one, item })))
     .sort((a, b) => (startOf(a.mark) ?? -1) - (startOf(b.mark) ?? -1));
   // Those that wait have the numbers of his list; those the team has are counted on after them.
-  const numberOf = new Map(pen.numbers);
+  const numbered_ = new Map(pen.numbers);
+  const numberOf = { get: (key: string) => numbered_.get(ownKey(key)) };
   let next = Math.max(0, ...pen.numbers.values());
-  for (const { mark } of order) if (!numberOf.has(mark.key)) numberOf.set(mark.key, ++next);
+  for (const { mark } of order) {
+    const key = ownKey(mark.key);
+    if (!numbered_.has(key)) numbered_.set(key, ++next);
+  }
   /** Those whose second is on screen, as one word, so that playing draws nothing anew. */
   const near = useStanding(group, ({ wanted }) =>
     order
@@ -240,6 +256,10 @@ export function useClips(props: {
     // What he writes on is what he sees: the picture that stood for all of it goes.
     if (about.time !== undefined) wake();
     return about;
+  };
+  pen.goTo.current = (time) => {
+    group.go(frameOf(time));
+    wake();
   };
   // A note opened from the bar brings its picture and its second with it.
   const follow = useRef<() => void>(() => {});
@@ -307,14 +327,14 @@ export function useClips(props: {
     const clip = isClip(item);
     const file = fileOf(item.files, path);
     const marks = lies(item).flatMap(({ mark }): Marked[] =>
-      mark.region && (near.includes(mark.key) || mark.key === openKey)
+      mark.region && (near.includes(mark.key) || (mark.key === openKey && !mark.also))
         ? [
             {
               key: mark.key,
               number: numberOf.get(mark.key) ?? 1,
               region: mark.region,
               text: mark.text,
-              open: mark.key === openKey,
+              open: ownKey(mark.key) === openKey,
             },
           ]
         : [],
@@ -334,7 +354,10 @@ export function useClips(props: {
         }}
         onNudge={props.onNudge}
         onPress={(wasPlaying) => {
-          if (onPress) onPress(item);
+          if (pen.adding) {
+            group.go(pressed.current);
+            pen.write?.(aboutIt(item));
+          } else if (onPress) onPress(item);
           else if (!wasPlaying && clip) group.toggle();
         }}
         onPlace={
@@ -349,7 +372,8 @@ export function useClips(props: {
           const mark = lies(item).find((one) => one.mark.key === id)?.mark;
           if (!mark) return;
           go(mark, item);
-          if (own.some((one) => one.key === mark.key)) pen.edit(mark);
+          const mine = own.find((one) => one.key === ownKey(mark.key));
+          if (mine) pen.edit(mine);
         }}
       >
         {clip ? (
@@ -402,11 +426,14 @@ export function useClips(props: {
 
   const pins = order.flatMap(({ mark, item }): Pin[] => {
     const from = startOf(mark);
-    if (from === undefined || !inView(item) || !mark.text.trim()) return [];
+    if (from === undefined || !inView(item) || !(mark.text.trim() || mark.also)) return [];
     const { key: id, text, time, range } = mark;
     const where = range ? { range: [...range] as [number, number] } : { time };
     const note: Note = { id, kind: "frame", where, text, state: "open" };
-    return [{ note, number: numberOf.get(id) ?? 1, from, ...(range ? { to: range[1] } : {}) }];
+    const tie = mark.also || id !== ownKey(id) ? { tie: ownKey(id) } : {};
+    return [
+      { note, number: numberOf.get(id) ?? 1, from, ...tie, ...(range ? { to: range[1] } : {}) },
+    ];
   });
 
   return {
@@ -431,7 +458,8 @@ export function useClips(props: {
       const at = order.find(({ mark }) => mark.key === note.id);
       if (!at) return;
       go(at.mark, at.item);
-      if (own.some(({ key }) => key === note.id)) pen.edit(at.mark);
+      const mine = own.find(({ key }) => key === ownKey(note.id));
+      if (mine) pen.edit(mine);
     },
   };
 }

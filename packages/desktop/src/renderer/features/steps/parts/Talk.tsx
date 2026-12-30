@@ -18,6 +18,7 @@ import type { BarState } from "../use-pen.ts";
 import { aroundOf } from "../watch/yours.ts";
 import { GO_ON } from "../who.ts";
 import { CopyKey } from "./CopyKey.tsx";
+import { PlacesSaid } from "./Places.tsx";
 
 export function Talk(props: {
   said: readonly Said[];
@@ -156,12 +157,26 @@ function Mine(props: {
     >
       <div className="mine">
         <p className="mine-where">
-          {one.on && !idea && <Thumb mark={one.on} detail={detail} url={url} />}
+          {one.on && !idea && !one.on.also && <Thumb mark={one.on} detail={detail} url={url} />}
           <b dir="auto">
             {one.number}, {idea ? `${one.on?.at.use ? "use" : "on"} “${idea.title}”` : one.where}
           </b>
-          {!idea && <PlayAround of={one.on} around={around} />}
+          {!idea && !one.on?.also && <PlayAround of={one.on} around={around} />}
         </p>
+        {one.on?.also && (
+          <PlacesSaid
+            on={one.on}
+            pictures={one.on.pictures ?? []}
+            {...{ detail, url }}
+            onPlay={
+              around &&
+              ((time) => {
+                const place = aroundOf({ time });
+                if (place) around(...place);
+              })
+            }
+          />
+        )}
         {one.text && (
           <p className="mine-text" dir="auto">
             {one.text}

@@ -75,7 +75,15 @@ export interface Comment {
   /** Written about a version that is gone. */
   before?: boolean | undefined;
   /** What it is on, for its picture. */
-  on?: (Place & { at: NoteAt; region?: Box | undefined }) | undefined;
+  on?:
+    | (Place & {
+        at: NoteAt;
+        region?: Box | undefined;
+        also?: Mark["also"];
+        /** Small pictures of its places, where there are any. */
+        pictures?: readonly (string | undefined)[] | undefined;
+      })
+    | undefined;
 }
 
 export interface Round {
@@ -148,8 +156,10 @@ export function where(
     part,
     region,
     on,
+    also,
   }: Place & {
     region?: unknown;
+    also?: Mark["also"];
     on?: string | undefined;
   },
   sheet: Sheet,
@@ -161,7 +171,9 @@ export function where(
     ...(named && named !== second(time ?? -1) ? [`on ${named}`] : []),
     ...(region ? ["on one area"] : []),
   ];
-  return parts.join(", ") || "on all of it";
+  const more = also?.length ?? 0;
+  const places = more > 0 ? ` and ${more} more ${more === 1 ? "place" : "places"}` : "";
+  return parts.length > 0 ? `${parts.join(", ")}${places}` : "on all of it";
 }
 
 /** Where a comment of his that waits is. */
@@ -176,7 +188,7 @@ export function markWhere(mark: Mark, sheet: Sheet, order?: Draft["order"]): str
   if (mark.at.moment !== undefined && mark.on) return `at ${mark.on}`;
   // With one clip on screen its second says it all.
   if (mark.time !== undefined && (sheet.answers?.length ?? 0) < 2) {
-    return where({ time: mark.time, region: mark.region }, sheet);
+    return where({ time: mark.time, region: mark.region, also: mark.also }, sheet);
   }
   return mark.region ? `on ${mark.on ?? "this"}` : lower(`On ${mark.on ?? "this"}`);
 }
@@ -246,12 +258,13 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
     const sheet = sheetOf(round);
     const own = notes.filter((note) => roundOf(note) === round);
     for (const note of own) {
-      const { at, time, range, part, region } = note.where;
+      const { at, time, range, part, region, picture, also } = note.where;
+      const pictures = [picture, ...(also ?? []).map((one) => one.picture)];
       put(round, {
         key: note.id,
-        where: where({ at, time, range, part, region }, sheet),
+        where: where({ at, time, range, part, region, also }, sheet),
         text: note.text,
-        on: at && { at, time, range, part, region },
+        on: at && { at, time, range, part, region, also, pictures },
         ...stateOf(note),
       });
     }

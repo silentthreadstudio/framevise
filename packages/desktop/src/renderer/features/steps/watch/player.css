@@ -314,6 +314,28 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   font: var(--weight-strong) var(--type-label) / 1 var(--font);
 }
 
+/* The places of one comment hang on one line. */
+.player .pin-tie {
+  position: absolute;
+  z-index: 1;
+  top: 16px;
+  height: 2px;
+  background: var(--state-note);
+  pointer-events: none;
+}
+
+.player .pin-tie[data-tone="team"] {
+  background: var(--state-team);
+}
+
+.player .pin-tie[data-tone="done"] {
+  background: var(--state-done);
+}
+
+.player .pin-tie[data-tone="said"] {
+  background: var(--text-3);
+}
+
 /* The whole height of the row takes the press. */
 .player .pin::after {
   position: absolute;

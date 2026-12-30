@@ -22,6 +22,7 @@ import type { RoomClient } from "../../shared/engine/index.ts";
 import {
   type About,
   addNote,
+  addPlace,
   begin,
   bringBack,
   changeDraft,
@@ -30,10 +31,12 @@ import {
   isWhole,
   type Mark,
   messageNote,
+  placesOf,
   says,
   takeAlong,
   type Update,
   useDraft,
+  withPlaces,
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
 import { type Flying, nextNumber, numbersIn, roundNow, threadOf } from "./comments.ts";
@@ -54,6 +57,10 @@ export interface Pen {
   open: Mark | undefined;
   /** What a note is on when he just starts to write: the screen's own idea of what he looks at. */
   chosen: RefObject<(() => About | undefined) | undefined>;
+  /** He adds places to the words that are open: a press on the picture is one more. */
+  adding: boolean;
+  /** Brings a second on screen; the step that has one says how. */
+  goTo: RefObject<((time: number) => void) | undefined>;
 }
 
 export interface BarState {
@@ -85,6 +92,11 @@ export interface BarState {
   answer(verdict: Verdict, shown?: string): void;
   /** Sends all that he wrote to the team, also what is still in the field. It answers nothing. */
   tell(): void;
+  /** One comment in many places: whether he adds some now. */
+  adding: boolean;
+  addPlaces(on: boolean): void;
+  dropPlace(at: number): void;
+  goTo(time: number): void;
   /** Takes one of the ideas: at once, or with words of his that he writes first. */
   take(idea: Idea, words: boolean): void;
   /** Sends one wish at once; words of his on the same version go in it. */
@@ -233,7 +245,33 @@ export function usePen(props: {
   }, [news]);
 
   const show = () => setOpen(true);
+  const [asksPlaces, addPlaces] = useState(false);
+  const adding = asksPlaces && open && draft.writing?.time !== undefined;
+  const writingKey = draft.writing?.key;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: other words have their own places
+  useEffect(() => addPlaces(false), [writingKey, open]);
+  const goTo = useRef<(time: number) => void>(undefined);
+  const dropPlace = (at: number) =>
+    update((d) =>
+      d.writing
+        ? {
+            ...d,
+            writing: withPlaces(
+              d.writing,
+              placesOf(d.writing).filter((_, i) => i !== at),
+            ),
+          }
+        : d,
+    );
   const write = (about: About) => {
+    const { time, region } = about;
+    const own = draft.writing?.at;
+    if (adding && time !== undefined && own?.step === about.at.step) {
+      if (own.answer !== about.at.answer) return;
+      return update((d) =>
+        d.writing ? { ...d, writing: addPlace(d.writing, { time, region }) } : d,
+      );
+    }
     update((d) => begin(d, about, true));
     show();
   };
@@ -260,9 +298,11 @@ export function usePen(props: {
   };
   const type = (text: string) => {
     setError(undefined);
+    addPlaces(false);
     // The first letter stops what plays, and the comment is on the second he sees then.
     const { writing } = draft;
-    const begins = writing?.time !== undefined && !writing.region && !writing.text.trim();
+    const begins =
+      writing?.time !== undefined && !writing.region && !writing.also && !writing.text.trim();
     const own = begins && text.trim() ? chosen.current?.() : undefined;
     const seen = own?.at.step === writing?.at.step && own?.time !== undefined ? own : undefined;
     update((d) => (d.writing ? { ...d, writing: { ...d.writing, ...seen, text } } : d));
@@ -476,7 +516,7 @@ export function usePen(props: {
     marks: draft.marks ?? [],
     numbers,
     open: open ? draft.writing : undefined,
-    chosen,
+    ...{ chosen, adding, goTo },
   };
   const held = holds ? { step: now.step, round: roundOf(props.detail, now) } : undefined;
   const see = () => {
@@ -493,6 +533,7 @@ export function usePen(props: {
           bar: {
             ...{ at, draft, update, open, sending, error, flying, held, news, numbers },
             ...{ start, look, see, type, close, add, edit, answer, tell, take, ask, mark },
+            ...{ adding, addPlaces, dropPlace, goTo: (time: number) => goTo.current?.(time) },
           },
         }
       : {}),

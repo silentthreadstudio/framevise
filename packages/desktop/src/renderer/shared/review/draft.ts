@@ -11,6 +11,7 @@ import {
   type MomentPut,
   momentChanges,
   type NoteAt,
+  PLACES_MAX,
   type RoomFilmResponse,
   type RoomMessageNote,
   type RoomNoteRequest,
@@ -56,11 +57,57 @@ export interface Mark {
   part?: SoundLane | undefined;
   /** In the picture's own pixels. */
   region?: Box | undefined;
+  /** The same thing in other places of the clip, beside `time`. */
+  also?: readonly Place[] | undefined;
   text: string;
   /** Of a row he changed: what it was. `text` is the value he took instead, and no words of his. */
   was?: string | undefined;
   /** Not on a moment of the plan but what we see in one he added: which of these, from 1. */
   fresh?: number | undefined;
+}
+
+/** One place of a comment: a second, and a part of the picture there. */
+export interface Place {
+  time: number;
+  region?: Box | undefined;
+}
+
+/** All places of a comment, the first first; none where it is on no second. */
+export const placesOf = ({
+  time,
+  region,
+  also,
+}: Pick<Mark, "time" | "region" | "also">): Place[] =>
+  time === undefined ? [] : [{ time, region }, ...(also ?? [])];
+
+/** A second alone says nothing new where he marked a part of its picture. */
+const samePlace = (had: Place, next: Place) =>
+  Math.abs(had.time - next.time) < 1e-3 &&
+  (!next.region || JSON.stringify(had.region) === JSON.stringify(next.region));
+
+/** One more place for the words that are open. The same place twice is one. */
+export function addPlace(mark: Mark, place: Place): Mark {
+  const all = placesOf(mark);
+  if (all.length === 0 || all.length > PLACES_MAX || all.some((one) => samePlace(one, place))) {
+    return mark;
+  }
+  // A part marked in a picture that was meant as a whole says more of the same place.
+  const at = place.region
+    ? all.findIndex((one) => !one.region && Math.abs(one.time - place.time) < 1e-3)
+    : -1;
+  return withPlaces(mark, at < 0 ? [...all, place] : all.map((one, i) => (i === at ? place : one)));
+}
+
+/** The first of them is where the comment is; without any it stays where it was. */
+export function withPlaces(mark: Mark, places: readonly Place[]): Mark {
+  const [first, ...also] = places;
+  if (!first) return mark;
+  const { also: _, region: __, ...rest } = mark;
+  return {
+    ...{ ...rest, time: first.time },
+    ...(first.region ? { region: first.region } : {}),
+    ...(also.length > 0 ? { also } : {}),
+  };
 }
 
 /** What the plan takes of a moment. */
@@ -290,13 +337,21 @@ export function bringBack(draft: Draft, key: string): Draft {
   return writeMark({ ...draft, earlier }, { key, at: { step }, text: named(word) });
 }
 
-const placeOf = ({ at, time, range, part, region }: About, round: number | undefined) => ({
+const placeOf = ({ at, time, range, part, region, also }: About, round: number | undefined) => ({
   ...(range
     ? { range: [...range] as [number, number], ...(part ? { part } : {}) }
     : time === undefined
       ? {}
       : { time }),
   ...(region ? { region } : {}),
+  ...(time !== undefined && !range && also?.length
+    ? {
+        also: also.map((one) => ({
+          time: one.time,
+          ...(one.region ? { region: one.region } : {}),
+        })),
+      }
+    : {}),
   at: round === undefined ? at : { ...at, round },
 });
 

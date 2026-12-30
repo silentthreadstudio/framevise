@@ -5,6 +5,7 @@ import type { Mark } from "../../../shared/review/draft.ts";
 import { second } from "../../../shared/words.ts";
 import { type AnswerAt, LANES, type State } from "../comments.ts";
 import type { Said } from "../talk.ts";
+import { ownKey } from "../use-clips.tsx";
 
 type Tone = NonNullable<Pin["tone"]>;
 
@@ -44,8 +45,8 @@ export function pinsOf(of: {
     ...own.map((pin): Pin => {
       const { id, text } = pin.note;
       return {
-        ...{ ...pin, number: numbers.get(id) ?? pin.number, words: text },
-        tone: tones.get(id) ?? "his",
+        ...{ ...pin, number: numbers.get(ownKey(id)) ?? pin.number, words: text },
+        tone: tones.get(ownKey(id)) ?? "his",
       };
     }),
     ...came.map(

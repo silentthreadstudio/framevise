@@ -37,6 +37,8 @@ export interface Pin extends Numbered {
   to?: number;
   /** What it is, in its colour: his, being worked on, done, or only said. */
   tone?: "his" | "team" | "done" | "said";
+  /** The comment that it is one of several places of: they are held together by a line. */
+  tie?: string;
   /** Its words, for the box over the timeline and for who listens. */
   words?: string;
 }
@@ -470,11 +472,23 @@ export function Timeline(props: {
       >
         <span className="tl-name">{props.names?.notes ?? "Notes"}</span>
         <div className="tl-track" ref={notes}>
+          {tied(placed).map(({ key, from, to, tone }) => (
+            <span
+              key={key}
+              className="pin-tie"
+              data-tone={tone}
+              aria-hidden="true"
+              style={{ left: percent(from), width: percent(to - from) }}
+            />
+          ))}
           {stacked(placed, total, width).map((group) => {
             const [{ pin, from }, ...rest] = group as [(typeof placed)[0], ...typeof placed];
             const many = rest.length > 0;
             const to = many ? undefined : pin.to;
-            const current = group.some((p) => p.pin.note.id === props.selected);
+            const current = group.some(
+              ({ pin }) =>
+                props.selected !== undefined && (pin.tie ?? pin.note.id) === props.selected,
+            );
             const tones = new Set(group.map((p) => p.pin.tone));
             // A pile has the colour of the one among them that is furthest from done.
             const tone = many ? (["his", "team", "said"] as const).find((t) => tones.has(t)) : null;
@@ -525,6 +539,20 @@ export function Timeline(props: {
       </div>
     </section>
   );
+}
+
+/** From the first to the last place of each comment that has several. */
+function tied(placed: readonly { pin: Pin; from: number }[]) {
+  const ties = new Map<string, { key: string; from: number; to: number; tone: Pin["tone"] }>();
+  for (const { pin, from } of placed) {
+    if (!pin.tie) continue;
+    const had = ties.get(pin.tie);
+    ties.set(pin.tie, {
+      ...{ key: pin.tie, tone: pin.tone },
+      ...{ from: Math.min(had?.from ?? from, from), to: Math.max(had?.to ?? from, from) },
+    });
+  }
+  return [...ties.values()];
 }
 
 const NONE: readonly Stretch[] = [];

@@ -21,6 +21,7 @@ import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
+import { Adding } from "../parts/Places.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Say } from "../Say.tsx";
@@ -309,9 +310,20 @@ export function Watch(props: PageProps) {
                   disabled={!canFrame}
                   more={view === "now" ? stage.tab : undefined}
                 />
-                {stage.on
-                  ? stage.over
-                  : before && now && <Rounds {...{ before, now, view, show }} />}
+                {bar && pen.adding && item ? (
+                  <Adding
+                    group={clips.group}
+                    onAdd={() => pen.write?.(clips.about(item))}
+                    onDone={() => {
+                      bar.addPlaces(false);
+                      document.querySelector<HTMLElement>(".bar-write")?.focus();
+                    }}
+                  />
+                ) : stage.on ? (
+                  stage.over
+                ) : (
+                  before && now && <Rounds {...{ before, now, view, show }} />
+                )}
               </div>
             )}
           </>

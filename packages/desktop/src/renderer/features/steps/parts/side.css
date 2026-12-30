@@ -1010,6 +1010,151 @@ button.copy-key[data-done] {
   object-fit: cover;
 }
 
+.place-small {
+  display: contents;
+}
+
+/* The part he marked, as large as the small picture. */
+.place-small[style] > .bar-thumb > * {
+  object-view-box: var(--part);
+}
+
+/* One comment in several places */
+
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 176px;
+  overflow-y: auto;
+}
+
+.places > ul,
+.places-said {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.places-said {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.places li,
+.places-said li {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-key);
+  background: var(--tint-note);
+}
+
+.places-said li {
+  background: var(--shade-page);
+}
+
+button.place-see {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px 4px 4px;
+  border-radius: inherit;
+  color: var(--state-note);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.places button.place-see {
+  padding-right: 2px;
+}
+
+button.place-see:hover:not(:disabled) {
+  background: var(--lit);
+}
+
+button.place-drop {
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 40px;
+  border-radius: inherit;
+  color: var(--text-2);
+}
+
+button.place-drop:hover {
+  color: var(--text);
+}
+
+button.place-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  color: var(--text);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+}
+
+button.place-add:hover {
+  background: var(--lit);
+}
+
+button.place-add[aria-pressed="true"] {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.places > p {
+  flex-basis: 100%;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+/* Over the picture while he adds places. */
+.adding {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-key);
+  background: var(--on-dock-raise);
+}
+
+.adding button {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-small);
+  color: var(--on-dock);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.adding button:hover {
+  background: var(--lit);
+}
+
+.adding button.adding-add {
+  min-width: 104px;
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.adding button.adding-add:hover {
+  filter: brightness(1.1);
+}
+
+/* The picture that takes the press has the colour of his comments. */
+.page-see:has(.adding) .see-one[data-on] {
+  box-shadow: 0 0 0 3px var(--owner);
+}
+
 /*
  * The foot of a step is as low as what is in it, and the page has the rest. The box stands beside
  * what the step shows there, never over it: one row, and over it a line where there is news.

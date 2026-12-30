@@ -22,6 +22,7 @@ import type { Said } from "../talk.ts";
 import { type Arrived, Arrives } from "./Box.tsx";
 import { Keys } from "./Keys.tsx";
 import { Over } from "./Over.tsx";
+import { Places } from "./Places.tsx";
 import type { RoomContext } from "./room.ts";
 import type { Main, StepBarProps, Suggestion } from "./StepBar.tsx";
 import { AtIt, Talk } from "./Talk.tsx";
@@ -259,6 +260,9 @@ export function Panel(
               }
               where={writing && markWhere(writing, sheet, draft?.order)}
             />
+            {writing && !writing.at.idea && !writing.range && (
+              <Places {...{ bar, writing, detail, url }} />
+            )}
             <div className="composer" data-writing={props.writing ? "" : undefined}>
               <textarea
                 ref={field}

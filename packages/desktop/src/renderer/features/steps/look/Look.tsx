@@ -18,6 +18,7 @@ import { StripClip } from "../page/StripClip.tsx";
 import { type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
 import { Page } from "../parts/Page.tsx";
+import { Adding } from "../parts/Places.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
@@ -199,7 +200,18 @@ export function Look(props: PageProps) {
                   disabled={!canFrame}
                   more={stage.tab}
                 />
-                {stage.over}
+                {bar && pen.adding ? (
+                  <Adding
+                    group={clips.group}
+                    onAdd={() => pen.write?.(clips.about(shown))}
+                    onDone={() => {
+                      bar.addPlaces(false);
+                      document.querySelector<HTMLElement>(".bar-write")?.focus();
+                    }}
+                  />
+                ) : (
+                  stage.over
+                )}
               </div>
             )}
           </>
