@@ -408,7 +408,8 @@ export function useStage(props: {
   const count = here?.versions.length ?? 0;
   /** One of them is there only while the film stands where it has something. */
   const tabs: Tab[] = [
-    ...(here
+    // Two rounds have their own place in the film: the versions of another are not offered there.
+    ...(here && !pair
       ? [
           {
             label: count === 1 ? "1 version" : `${count} versions`,

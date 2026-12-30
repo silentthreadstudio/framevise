@@ -170,12 +170,15 @@ button.board-sound[aria-pressed="true"] {
 /* Before and after: a name, and the round it is of. */
 .board-words > b:first-child {
   display: flex;
+  flex-wrap: wrap;
   grid-column: 1 / -1;
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
+  overflow-wrap: normal;
 }
 
 .board-words small {
+  white-space: nowrap;
   color: var(--text-2);
   font-size: var(--type-label);
   font-weight: var(--weight-plain);

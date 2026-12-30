@@ -19,6 +19,7 @@ fieldset.stage-ways {
   color: var(--on-dock-2);
   font-size: var(--type-label);
   font-weight: var(--weight-strong);
+  white-space: nowrap;
   transition:
     background 0.16s ease-out,
     color 0.16s ease-out;
@@ -31,6 +32,12 @@ fieldset.stage-ways {
 .stage-ways button.bare[aria-pressed="true"] {
   background: var(--play-top);
   color: var(--deck);
+}
+
+@container (max-width: 700px) {
+  .see-over .stage-ways button.bare {
+    padding-inline: 12px;
+  }
 }
 
 /* What he sees, at the left, and which round of it, at the right. */
