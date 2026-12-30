@@ -1,0 +1,71 @@
+---
+import { SITE } from "../site";
+
+const links = [
+  { name: "Recipes", href: "/recipes" },
+  { name: "How it works", href: "/how-it-works" },
+  { name: "Install", href: "/install" },
+];
+const here = Astro.url.pathname.replace(/\.html$/, "");
+---
+
+<header>
+  <a class="name" href="/" aria-current={here === "/" || here === "/index" ? "page" : undefined}>{SITE.name}</a>
+  <nav aria-label="Pages">
+    {
+      links.map(({ name, href }) => (
+        <a
+          href={href}
+          class:list={[{ on: here.startsWith(href) }]}
+          aria-current={here === href ? "page" : undefined}
+        >
+          {name}
+        </a>
+      ))
+    }
+  </nav>
+</header>
+
+<style>
+  header {
+    position: absolute;
+    z-index: 5;
+    inset: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 28px;
+    font-size: 17px;
+    line-height: 1.2;
+  }
+  a {
+    padding: 12px 0;
+    text-decoration: none;
+  }
+  .name {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  nav {
+    display: flex;
+    gap: 30px;
+    color: var(--text-2);
+  }
+  nav a:hover,
+  .on {
+    color: var(--text);
+  }
+  .on {
+    font-weight: 600;
+  }
+  @media (max-width: 560px) {
+    header {
+      padding: 4px 20px;
+      font-size: 15px;
+    }
+    nav {
+      gap: 16px;
+    }
+  }
+</style>

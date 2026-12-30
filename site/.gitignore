@@ -1,0 +1,10 @@
+# The films, their pictures and their sound: made by scripts/films.mjs, never committed.
+films/
+
+node_modules/
+dist/
+.astro/
+.vercel/
+.env
+.env.*
+!.env.example

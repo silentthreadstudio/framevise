@@ -1,0 +1,65 @@
+---
+import type { FilmId } from "../data/films.ts";
+import { address } from "../lib/films.ts";
+
+interface Props {
+  of: FilmId;
+  /** The names of the copies, without their ending: `recipes/lio-loop`. */
+  video: string;
+  picture?: string;
+  /** What one sees, for who cannot. Empty where the words beside it say it already. */
+  alt: string;
+  /** The first picture of a page, wanted at once. */
+  first?: boolean;
+  class?: string;
+}
+
+const { of, video, picture = video, alt, first = false, class: more } = Astro.props;
+const poster = address(of, `${picture}.webp`);
+const source = address(of, `${video}.mp4`);
+---
+
+{/* A silent clip that runs while it is in sight. Without its files, a still surface. */}
+<span class:list={["clip", more]}>
+  {
+    poster && (
+      <img
+        src={poster}
+        alt={alt}
+        loading={first ? "eager" : "lazy"}
+        fetchpriority={first ? "high" : "auto"}
+        decoding="async"
+      />
+    )
+  }
+  {source && <video data-clip={source} muted loop playsinline preload="none" aria-hidden="true" tabindex="-1" />}
+</span>
+
+<script>
+  import { runClips } from "../scripts/clips.ts";
+  runClips();
+</script>
+
+<style>
+  .clip {
+    position: relative;
+    display: block;
+    aspect-ratio: 4 / 5;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  img,
+  video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  video {
+    opacity: 0;
+  }
+  video:global(.runs) {
+    opacity: 1;
+  }
+</style>

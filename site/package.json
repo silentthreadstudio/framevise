@@ -1,0 +1,25 @@
+{
+  "name": "framevise-site",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "The public website of framevise.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "films": "node scripts/films.mjs",
+    "build": "astro check && astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "7.5.5",
+    "gsap": "3.15.1"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "typescript": "6.0.3"
+  }
+}
