@@ -24,12 +24,13 @@ It fetches about 185 MB. In this order it
 3. puts `Framevise.app` into Applications, or into the Applications folder of your home when you may not write to the
    Mac's;
 4. links the command, `~/.local/bin/framevise`, to the program inside the app;
-5. opens the app.
+5. opens the app, which goes on with the [first steps](#first-steps).
 
 It asks for no password and refuses `sudo`. A program of yours that is already called `framevise` is left alone.
 
 **If your terminal does not find `framevise`,** it does not look in `~/.local/bin` yet. framevise edits none of your
-shell's settings, so the script prints the line that does it. With zsh, the Mac's default:
+shell's settings, so the script prints the line that does it, and the app shows you one too. With zsh, the Mac's
+default:
 
 ```sh
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
@@ -39,19 +40,14 @@ Then open a new terminal window. Claude Code or OpenCode has to be started in on
 
 ## The download
 
-The same app, without a terminal.
+The same app, fetched with a browser.
 
 1. Get `Framevise-<version>-arm64.dmg` from the
    [newest release](https://github.com/silentthreadstudio/framevise/releases/latest).
-2. Open it and drag **Framevise** onto **Applications**. It has to lie there: opened from the disk image, it asks to be
-   moved first.
+2. Open it and drag **Framevise** onto **Applications**. It cannot work from the disk image. If you open it there, it
+   offers to move itself: **Move it for me**. An older Framevise in Applications then goes to the Trash.
 3. Open Framevise from Applications. Your Mac warns you once, as described below.
-4. Your agent needs the `framevise` command too. If it is not there, link it in a terminal:
-
-   ```sh
-   mkdir -p ~/.local/bin
-   ln -s /Applications/Framevise.app/Contents/Resources/framevise/bin/framevise ~/.local/bin/framevise
-   ```
+4. Go on with the [first steps](#first-steps). The app adds the `framevise` command there.
 
 ### Why your Mac warns you
 
@@ -87,29 +83,45 @@ If one character differs, delete the file. The sum shows that the file arrived w
 
 ## First steps
 
-1. **Open Framevise.** It starts framevise's engine by itself. The first start after an install or an update can take a
-   minute, because your Mac then checks all of the program.
-2. **Get the tools.** Under **Tools** you see what a film needs and how it stands. Open a part to read what it is, how
-   large it is, who makes it and what the button does, then press **Install for me**. Needed for every film: ffmpeg,
-   the browser that draws the pictures, and uv, which runs the sound tools. The rest can wait until you want it.
+Open Framevise. It starts framevise's engine by itself. The first start after an install or an update can take a minute,
+because your Mac then checks all of the program.
 
-   In a terminal, `framevise tools` shows the same list and `framevise tools install ffmpeg` gets one of them.
-3. **Set up a folder for your films.** Give them one of their own, since the Director answers you in it:
+As long as you have no film, the app takes you through four steps. What is done already it passes over.
 
-   ```sh
-   mkdir -p ~/Framevise
-   cd ~/Framevise
-   framevise install --host claude
-   ```
+1. **Command.** Claude Code and OpenCode call `framevise` to make your film. **Add it for me** links it at
+   `~/.local/bin/framevise`. After the install command it is there already. If your terminal does not look in that
+   folder, the app shows a line to paste once, and goes on when it works.
+2. **Folder.** One folder for all your films, `~/Framevise` unless you choose another. **Use this folder** makes it and
+   writes the agents, the skills and a few settings into it ([which ones](security.md#what-the-agents-may-do)). If you
+   have both Claude Code and OpenCode, you say which one makes your films.
+3. **Tools.** **Get all** fetches the four a first film works with, one after the other, about 270 MB: Headless Chrome,
+   ffmpeg, uv and the film tools. Open one to read what it is, who makes it and where it comes from. Keep Framevise open
+   until all are there.
+4. **First film.** The app shows two things to copy: the line that starts your agent in the folder, such as
+   `cd ~/Framevise && claude`, and a sentence to try. Say that one, or your own idea.
 
-   For OpenCode it is `framevise install --host opencode`. This writes the agents, the skills and a few settings into
-   that folder ([which ones](security.md#what-the-agents-may-do)).
-4. **Start `claude` or `opencode` there and say what you want.** Claude Code asks whether you trust the folder. Until
-   you say yes, it asks before each `framevise` call.
-5. **Look and decide in the app.** The film opens there by itself. When a step waits for you, your Mac tells you with
-   a notification, if you allow it.
+Claude Code asks whether you trust the folder. Until you say yes, it asks before each `framevise` call.
 
-You may close the app while the team works. The engine goes on until you shut down or restart the Mac.
+The film then opens in the app by itself, and there you look and decide. When a step waits for you, your Mac tells you
+with a notification, if you allow it. You may close the app while the team works. The engine goes on until you shut down
+or restart the Mac.
+
+Later you find the command, the folder and all tools under **Tools**, with the voices and Blender, which can wait until a
+film asks for them.
+
+### In the terminal
+
+The same without the app's steps. For OpenCode, write `opencode` in place of `claude`, so
+`framevise install --host opencode`:
+
+```sh
+mkdir -p ~/Framevise
+cd ~/Framevise
+framevise install --host claude
+```
+
+`framevise tools` lists the tools, and `framevise tools install <id>` gets one of them: `browser`, `ffmpeg`, `uv` or
+`film-tools`. It says what it fetches and asks once.
 
 ## Update
 
@@ -135,14 +147,17 @@ cd ~/Framevise
 framevise uninstall
 ```
 
-**All of it.** Quit Framevise. Then type this yourself in a terminal, before you delete the app, because the command
-lies inside it:
+**All of it.** Quit Framevise. Then type this in a terminal, before you delete the app, because the command lies inside
+it:
 
 ```sh
 framevise uninstall --everything
 ```
 
-It says what goes and how much that is, and asks once. At the end it says what is left.
+It says what goes, how much that is and what stays, and asks once. This is for a person at a terminal. An agent or a
+script that runs it is told what would go, and nothing is removed. If the engine is making something, that is stopped.
+
+If you moved a folder for films after it was set up, run `framevise uninstall` in it first.
 
 | Goes                                                          | Stays                                                                   |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -178,9 +193,9 @@ ones too, with zsh:
 bun pm bin -g >/dev/null && echo "export PATH=\"$(bun pm bin -g):\$PATH\"" >> ~/.zshrc
 ```
 
-From here [First steps](#first-steps) holds, with two differences. The app starts with `bun run start` in
-`packages/desktop`; the first time, that downloads Electron, about 115 MB. And it does not start the engine by itself:
-press **Start framevise**.
+From here [First steps](#first-steps) holds, with three differences. The app starts with `bun run start` in
+`packages/desktop`; the first time, that downloads Electron, about 115 MB. It does not start the engine by itself: press
+**Start framevise**. And it has no step for the command, which you have just linked.
 
 A checkout and an installed Framevise share one engine and its folder. To keep them apart, set `FRAMEVISE_HOME` to
 another folder in the terminal you work in. Keep its path short, since the engine's socket lies in it.

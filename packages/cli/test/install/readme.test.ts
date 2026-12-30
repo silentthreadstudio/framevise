@@ -10,7 +10,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -59,10 +58,10 @@ const UNLINK = [
   "cd /path/to/framevise/packages/cli",
   "bun unlink",
 ];
-const LINK = [
-  "mkdir -p ~/.local/bin",
-  "ln -s /Applications/Framevise.app/Contents/Resources/framevise/bin/framevise ~/.local/bin/framevise",
-];
+/** As the app shows it when all is set up (`opens` in the desktop app's `setup/index.ts`). */
+const OPEN = ["cd ~/Framevise && claude"];
+/** A folder that was set up already is asked about again. */
+const ASKED = "framevise install --host claude --no-permissions";
 const ZPROFILE = `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`;
 const ZSHRC =
   'bun pm bin -g >/dev/null && echo "export PATH=\\"$(bun pm bin -g):\\$PATH\\"" >> ~/.zshrc';
@@ -70,9 +69,9 @@ const SECRETS = "chmod 600 ~/Library/Application\\ Support/framevise/secrets.env
 
 /** What of each page is run by the tests below, in the order it stands there. */
 const RUN: Record<Page, string[]> = {
-  "README.md": FOLDER,
+  "README.md": OPEN,
   "docs/install.md": [
-    ...[ZPROFILE, ...LINK, ...FOLDER, ...UPDATE, ...UNINSTALL],
+    ...[ZPROFILE, ...FOLDER, ...UPDATE, ...UNINSTALL],
     ...[...CHECKOUT, ZSHRC, ...UNLINK],
   ],
   "docs/security.md": [SECRETS],
@@ -178,20 +177,6 @@ test("the line for the keys closes the file to others", () => {
   }
 });
 
-test("the lines that link the command by hand make the link the app's own", () => {
-  const root = mkdtempSync(join(tmpdir(), "fv-link-"));
-  try {
-    execFileSync("/bin/sh", ["-e", "-c", LINK.join("\n")], {
-      env: { HOME: root, PATH: "/usr/bin:/bin" },
-    });
-    const to = readlinkSync(join(root, ".local", "bin", "framevise"));
-    const inside = /^inside="(.+)"$/m.exec(page("scripts/pack/install.sh"))?.[1];
-    assert.equal(to, `/Applications/Framevise.app/${inside}`);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test("the pages' commands set framevise up from a checkout, and remove it", async () => {
   const root = mkdtempSync(join(tmpdir(), "fv-readme-"));
   try {
@@ -219,10 +204,11 @@ test("the pages' commands set framevise up from a checkout, and remove it", asyn
     const films = join(home, "Framevise");
     const bin = join(home, ".bun", "bin");
 
-    // Both pages give the line for OpenCode in their text.
+    // These stand in the text of a page and in no block of it.
     const other = "framevise install --host opencode";
-    for (const path of ["README.md", "docs/install.md"] as const) {
-      assert.ok(PAGES[path].includes(`\`${other}\``), path);
+    const inText = { "docs/install.md": other, "docs/security.md": ASKED };
+    for (const [path, line] of Object.entries(inText)) {
+      assert.ok(PAGES[path as Page].includes(`\`${line}\``), path);
     }
     const said = sh([...CHECKOUT, ...FOLDER, other, ...UPDATE, "framevise new a-film"]);
     assert.ok(existsSync(join(films, ".opencode")));
@@ -230,6 +216,17 @@ test("the pages' commands set framevise up from a checkout, and remove it", asyn
     assert.ok(existsSync(join(bin, "framevise")));
     assert.ok(!said.includes("not on the PATH"), said);
     assert.ok(existsSync(join(engine, "engine.lock")), "new started an engine");
+
+    assert.match(sh(OPEN), /Claude Code/);
+
+    const settings = () => readFileSync(join(films, ".claude", "settings.json"), "utf8");
+    assert.match(settings(), /Bash\(framevise/);
+    sh([CHECKOUT[2] ?? "", "cd ~/Framevise", ASKED]);
+    assert.doesNotMatch(settings(), /Bash\(framevise/);
+
+    // Nobody is at a terminal here, so all of framevise stays.
+    assert.throws(() => sh([CHECKOUT[2] ?? "", EVERYTHING]), { stdout: /only by a person/ });
+    assert.ok(existsSync(join(films, ".claude")) && existsSync(join(bin, "framevise")));
 
     sh([CHECKOUT[2] ?? "", ...UNINSTALL, ...UNLINK]);
     assert.ok(!existsSync(join(films, ".claude")));
