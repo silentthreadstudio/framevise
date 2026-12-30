@@ -97,8 +97,15 @@ module.exports = async ({ app, win }) => {
       `the top line says: ${words}`,
     );
   };
+  /** The comments the Director has heard and not yet answered, by their ids. */
+  const owed = new Set();
   const show = async (step, sheet) => {
-    put(`show/${step}.json`, JSON.stringify(sheet));
+    // What is shown next says what became of each, or the engine refuses it.
+    const came = [...owed].map((note) => ({
+      ...{ note, done: true, what: "The sky is lighter now.", at: { time: 0 } },
+    }));
+    owed.clear();
+    put(`show/${step}.json`, JSON.stringify(came.length > 0 ? { ...sheet, came } : sheet));
     await director("show", step);
     // Nobody leads him there: the page went on after his last yes, and fills in.
     if (step === "intent") await go("rain.intent", "document.querySelector('.step')");
@@ -107,8 +114,14 @@ module.exports = async ({ app, win }) => {
     await allInReach(step);
     await shot(`six-${step}`, ...size);
   };
-  /** What the Director hears, without the line that names the next command. */
-  const heard = async () => (await director("wait")).slice(0, -1);
+  /** What the Director hears, without the line that names the next command and the ids. */
+  const heard = async () =>
+    (await director("wait")).slice(0, -1).map((line) =>
+      line.replace(/ \[([nw]-[\w-]+)\]/g, (_, id) => {
+        owed.add(id);
+        return "";
+      }),
+    );
   const answers = (ids, file) =>
     ids.map((id, i) => ({
       ...{
@@ -325,6 +338,12 @@ module.exports = async ({ app, win }) => {
   await clip("film/index.html", "film/film.mp4");
   const asked = [{ time: 0, what: "Too dark", done: true }];
   await show("cut", { say: "The sky is lighter.", ...cut, asked });
+  // His comment has its answer under it, in the panel and in words.
+  await until(
+    "document.querySelector('.theirs[data-state=done]')?.textContent.includes('The sky is lighter now.')",
+    "what came of the comment",
+  );
+  await shot("six-film-answered", ...size);
   await press(".see-it");
   await until("document.querySelectorAll('.see-card video').length === 2", "both rounds");
   await press(".side-close");
