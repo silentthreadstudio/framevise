@@ -23,7 +23,10 @@ test("a message holds one or several notes, with words or with a version he take
   assert.equal(sent(), false);
   assert.equal(sent({ text: " " }), false);
   assert.equal(sent({ at }), false, "a version without a word says nothing");
-  assert.equal(sent({ text: "Louder", part: "music" }), false, "a sound needs its stretch");
+  assert.equal(sent({ text: "Louder", part: "music" }), false, "a sound needs its place");
+  assert.ok(
+    sent({ text: "Louder", time: 3, part: "voice" }, { text: "x", time: 3, part: "picture" }),
+  );
   assert.equal(sent({ text: "Same", also: [{ time: 4 }] }), false, "no first place");
   const region = { x: 1, y: 1, w: 9, h: 9 };
   const bare = RoomMessageRequest.safeParse({

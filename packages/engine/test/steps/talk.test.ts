@@ -357,6 +357,15 @@ test("a note on a part of the sound needs that part", async () => {
     const waiting = waits(r);
     await sent(r, on("sound"));
     assert.match(notesOf(await waiting), /on the sound, from second 0 to 0\.5: Quieter/);
+    const both = waits(r);
+    await sent(
+      r,
+      { text: "Darker", time: 0.5, part: "picture" },
+      { text: "Softer", time: 0.5, part: "sound", also: [{ time: 0.8 }] },
+    );
+    const said = notesOf(await both);
+    assert.match(said, /on the picture alone, at second 0\.5: Darker/);
+    assert.match(said, /on the sound, at second 0\.5, and the same at second 0\.8: Softer/);
   } finally {
     await r.close();
   }

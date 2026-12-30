@@ -20,6 +20,7 @@ import {
   GateId,
   GateOption,
   Note,
+  NotePart,
   NotePlace,
   PLACES_MAX,
   SoundLane,
@@ -529,8 +530,8 @@ const NOTE_PLACE = {
   format: FormatId.optional(),
   /** In the format's source pixels. */
   region: Box.optional(),
-  /** On a new film: the part of the sound that the stretch in `range` is of. */
-  part: SoundLane.optional(),
+  /** On a new film: the one thing that it is about at that time or range, and nothing else there. */
+  part: NotePart.optional(),
   /** On a new film: the same thing in other places; the engine makes the small picture of each. */
   also: z
     .array(NotePlace.omit({ picture: true }))
@@ -555,8 +556,11 @@ const REGION_OF: Rule = [
   },
 ];
 const PART_OF: Rule = [
-  ({ part, range }) => part === undefined || range !== undefined,
-  { path: ["part"], message: "a note on a sound needs a range, from and to" },
+  ({ part, time, range }) => part === undefined || time !== undefined || range !== undefined,
+  {
+    path: ["part"],
+    message: "a note on the picture or on a sound alone needs a time, or a range from and to",
+  },
 ];
 const ALSO_OF: Rule = [
   ({ also, time, range }) => !also || time !== undefined || range !== undefined,

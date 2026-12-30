@@ -1295,7 +1295,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     const { media } = placeIn(shown, at);
     const { part, also = [] } = where;
-    if (part) {
+    if (part && part !== "picture") {
       const { sounds = {}, sound } = shown.sheet;
       const all = sound !== undefined || (media?.seconds !== undefined && media.sound !== false);
       const has = [

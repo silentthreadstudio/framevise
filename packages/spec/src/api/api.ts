@@ -191,6 +191,10 @@ export type Decision = z.infer<typeof Decision>;
 export const SoundLane = z.enum([...SoundPart.options, "sound"]);
 export type SoundLane = z.infer<typeof SoundLane>;
 
+/** The one thing a note is about, where it is not all that is seen and heard there. */
+export const NotePart = z.enum([...SoundLane.options, "picture"]);
+export type NotePart = z.infer<typeof NotePart>;
+
 /** The most places a note has beside its first. */
 export const PLACES_MAX = 12;
 
@@ -205,7 +209,7 @@ export type NotePlace = z.infer<typeof NotePlace>;
 
 /**
  * Where a note is pinned: a frame time, a time range, a format, a region in source pixels and the
- * part of the sound it is about. A note with `at` is on what a new film's step showed: its times are
+ * one thing it is about: the picture, or a part of the sound. A note with `at` is on what a new film's step showed: its times are
  * of that clip and its region is in the pixels of that picture.
  */
 export const NoteWhere = z.strictObject({
@@ -213,7 +217,7 @@ export const NoteWhere = z.strictObject({
   range: z.tuple([z.number().nonnegative(), z.number().nonnegative()]).optional(),
   format: FormatId.optional(),
   region: Box.optional(),
-  part: SoundLane.optional(),
+  part: NotePart.optional(),
   at: NoteAt.optional(),
   /** As `NotePlace.picture`, of the first place. */
   picture: FilePath.optional(),
