@@ -335,7 +335,7 @@ export function createApi(options: ApiOptions): Handler {
 
   if (finished) {
     routes.finished = (body): RoomFinished => {
-      const { film: dir } = parseRecord(FinishedRequest, body, "request");
+      const { film: dir, ...asked } = parseRecord(FinishedRequest, body, "request");
       const film = films.byDir(dir);
       if (stepsOf(dir).now().state !== "done") {
         throw new RefusalError({
@@ -344,7 +344,7 @@ export function createApi(options: ApiOptions): Handler {
         });
       }
       finished.make(film);
-      const files = finished.of(film);
+      const files = finished.asked(film, asked);
       if (files) return files;
       throw new RefusalError({
         error: "not_found",

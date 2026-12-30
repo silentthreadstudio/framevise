@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe } from "node:test";
-import type { Job, RoomFinished } from "@framevise/spec";
+import { type Job, RoomExport, type RoomFinished } from "@framevise/spec";
 import {
   type CopySizes,
   copyRunner,
@@ -75,6 +75,24 @@ test("the film judged round by round, and its files once it has its yes", async 
       readFileSync(join(r.dir, files.publish.path)),
       readFileSync(join(r.dir, files.original.path)),
     );
+    // Nothing is put on a film until somebody asks for it, and then it is another file.
+    const nothing = await r.client.finished({ film: r.dir, adds: {}, make: "publish" });
+    assert.deepEqual(nothing.publish, files.publish);
+    assert.deepEqual(nothing.adds, { watermark: "none", corner: "auto", outro: false });
+    const ending = await r.client.finished({ film: r.dir, adds: { outro: true } });
+    assert.deepEqual(ending.publish, { state: "unmade", about: files.publish.bytes });
+    const page = await r.app("films/lio/export");
+    assert.equal(page.status, 200, JSON.stringify(page.body));
+    const offered = RoomExport.parse(page.body);
+    assert.deepEqual(offered.chosen, { watermark: "moving", corner: "auto", outro: true });
+    assert.equal(offered.first, true);
+    assert.equal("state" in offered.publish && offered.publish.state, "unmade");
+    const choose = { watermark: "none", outro: false };
+    const chosen = RoomExport.parse((await r.app("films/lio/export", { choose })).body);
+    assert.deepEqual([chosen.publish, chosen.first], [files.publish, undefined]);
+    assert.equal((await r.app("films/lio/export", { choose: { watermark: "big" } })).status, 422);
+    assert.equal((await r.app("films/none/export")).status, 404);
+
     // One that he threw away is made anew.
     rmSync(join(r.dir, files.send.path));
     await film();

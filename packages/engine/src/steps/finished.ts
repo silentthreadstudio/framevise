@@ -2,7 +2,8 @@
  * What is there once the film has its last yes: `finished/` with the film under its own name, a much
  * smaller file to publish and a small one for the phone. All are of the round that got the yes, not
  * of what the team went on with, and carry the second of that yes as their time, by which a later
- * one makes them anew.
+ * one makes them anew. A copy with framevise's watermark or outro is another file beside them, made
+ * once somebody asks for it (`mark/exports.ts`).
  */
 import {
   chmodSync,
@@ -16,10 +17,17 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { RoomCopy, RoomFinished } from "@framevise/spec";
+import type {
+  FinishedRequest,
+  RoomCopy,
+  RoomExport,
+  RoomExportRequest,
+  RoomFinished,
+} from "@framevise/spec";
 import type { Film } from "../api/films.ts";
 import { filmPath } from "../film/confine.ts";
 import { readFilmJson } from "../film/read.ts";
+import { placeIn } from "../jobs/film-adds.ts";
 import {
   type CopyInput,
   type CopySizes,
@@ -30,15 +38,18 @@ import {
 } from "../jobs/film-copy.ts";
 import type { Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
+import { type Copy, copyPath, openExports, sizeAt } from "../mark/exports.ts";
+import { OUTRO_SECONDS } from "../mark/outro.ts";
 
 export const FINISHED = "finished";
 
 /** The files that are made from the film, and the job that makes each. */
 const COPIES = { publish: PUBLISH_KIND, send: PHONE_KIND } as const;
-type Copy = keyof typeof COPIES;
 const NAMES = Object.keys(COPIES) as Copy[];
 
 export interface FinishedOptions {
+  /** The engine home. */
+  home: string;
   journal: Journal;
   scheduler: () => Pick<Scheduler, "submit"> | undefined;
   log: (message: string) => void;
@@ -49,6 +60,10 @@ export interface Finished {
   make(film: Film): void;
   /** What is there; undefined while the film has no last yes. */
   of(film: Film): RoomFinished | undefined;
+  /** What the command asked for: the copies with a watermark or an outro, and one of them begun. */
+  asked(film: Film, request: Omit<FinishedRequest, "film">): RoomFinished | undefined;
+  /** What the app's page offers for the export, once it did what was asked there. */
+  page(film: Film, request?: RoomExportRequest): Promise<RoomExport | undefined>;
 }
 
 /** What this engine makes for one yes: the jobs of its copies, and what each will weigh. */
@@ -60,8 +75,9 @@ interface Making {
   about?: CopySizes;
 }
 
-export function openFinished({ journal, scheduler, log }: FinishedOptions): Finished {
+export function openFinished({ home, journal, scheduler, log }: FinishedOptions): Finished {
   const makings = new Map<string, Making>();
+  const exports = openExports({ home, journal, scheduler, log });
 
   /** The film as it got its yes: what was shown, its names, and the second of the yes. */
   const approved = (film: Film) => {
@@ -73,21 +89,16 @@ export function openFinished({ journal, scheduler, log }: FinishedOptions): Fini
     const from = shown?.sheet.file;
     if (!from || !shown) return undefined;
     const { title } = readFilmJson(film.dir, "film.json") as { title?: unknown };
-    const name = fileName(title) || film.slug;
+    const name = `${FINISHED}/${fileName(title) || film.slug}`;
     const at = Math.floor(Date.parse(gate.decision.at) / 1_000);
     return {
       ...{ from, at, seconds: shown.media.find(({ path }) => path === from)?.seconds },
-      original: `${FINISHED}/${name}.mp4`,
-      publish: `${FINISHED}/${name}, to publish.mp4`,
-      send: `${FINISHED}/${name}, small.mp4`,
+      ...{ dir: film.dir, slug: film.slug, name },
+      original: `${name}.mp4`,
+      publish: copyPath(name, "publish"),
+      send: copyPath(name, "send"),
       key: `${film.slug} ${at}`,
     };
-  };
-
-  /** The size of `path` when it is there and of this yes. */
-  const there = ({ dir }: Film, path: string, at: number): number | undefined => {
-    const stat = statSync(join(dir, path), { throwIfNoEntry: false });
-    return stat?.isFile() && Math.floor(stat.mtimeMs / 1_000) === at ? stat.size : undefined;
   };
 
   /** What the copies will weigh comes first, and then they are made, side by side. */
@@ -119,7 +130,7 @@ export function openFinished({ journal, scheduler, log }: FinishedOptions): Fini
   };
 
   const copyOf = (film: Film, copy: Copy, path: string, one: { at: number; key: string }) => {
-    const bytes = there(film, path, one.at);
+    const bytes = sizeAt(film.dir, path, one.at);
     if (bytes !== undefined) return { path, bytes } satisfies RoomCopy;
     const making = makings.get(one.key);
     if (making?.failed.has(copy)) return { state: "failed" } satisfies RoomCopy;
@@ -133,7 +144,23 @@ export function openFinished({ journal, scheduler, log }: FinishedOptions): Fini
     } satisfies RoomCopy;
   };
 
+  const of = (film: Film): RoomFinished | undefined => {
+    const one = approved(film);
+    const bytes = one && sizeAt(film.dir, one.original, one.at);
+    if (!one || bytes === undefined) return undefined;
+    const { seconds } = one;
+    const person = homedir();
+    const folder = join(film.dir, FINISHED);
+    return {
+      folder: folder.startsWith(`${person}/`) ? `~${folder.slice(person.length)}` : folder,
+      original: { path: one.original, bytes, ...(seconds === undefined ? {} : { seconds }) },
+      publish: copyOf(film, "publish", one.publish, one),
+      send: copyOf(film, "send", one.send, one),
+    };
+  };
+
   return {
+    of,
     make(film) {
       const one = approved(film);
       if (!one) return;
@@ -141,7 +168,7 @@ export function openFinished({ journal, scheduler, log }: FinishedOptions): Fini
       const { dir, slug } = film;
       const lost = !statSync(join(dir, from), { throwIfNoEntry: false })?.isFile();
       if (lost) return log(`${slug}: ${from} is gone, so its files cannot be made`);
-      if (there(film, original, at) === undefined) {
+      if (sizeAt(film.dir, original, at) === undefined) {
         mkdirSync(filmPath(dir, FINISHED), { recursive: true });
         const temp = filmPath(dir, `${FINISHED}/.film.tmp.mp4`);
         rmSync(temp, { force: true });
@@ -150,13 +177,14 @@ export function openFinished({ journal, scheduler, log }: FinishedOptions): Fini
         chmodSync(temp, 0o644);
         utimesSync(temp, at, at);
         renameSync(temp, filmPath(dir, original));
+        exports.clear(one);
       }
       const jobs = scheduler();
       const making = makings.get(key) ?? { busy: false, jobs: {}, failed: new Set() };
       if (!jobs || making.busy) return;
       // One that was there and is gone is made anew, and one that failed is not.
       const missing = NAMES.filter(
-        (copy) => !making.failed.has(copy) && there(film, one[copy], at) === undefined,
+        (copy) => !making.failed.has(copy) && sizeAt(film.dir, one[copy], at) === undefined,
       );
       if (missing.length === 0) return;
       makings.set(key, making);
@@ -171,18 +199,43 @@ export function openFinished({ journal, scheduler, log }: FinishedOptions): Fini
         });
     },
 
-    of(film) {
+    asked(film, { adds: asked, make, stop }) {
       const one = approved(film);
-      const bytes = one && there(film, one.original, one.at);
-      if (!one || bytes === undefined) return undefined;
-      const { seconds } = one;
-      const home = homedir();
-      const folder = join(film.dir, FINISHED);
+      const files = of(film);
+      if (!one || !files || !asked) return files;
+      const { adds, kept } = exports.asked(asked);
+      if (make) {
+        if (Object.keys(asked).length > 0) exports.keep(adds);
+        exports.make(one, make, adds);
+      }
+      if (stop) void exports.stop(one, stop, adds);
+      const place = placeIn(one, adds);
       return {
-        folder: folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder,
-        original: { path: one.original, bytes, ...(seconds === undefined ? {} : { seconds }) },
-        publish: copyOf(film, "publish", one.publish, one),
-        send: copyOf(film, "send", one.send, one),
+        ...files,
+        publish: exports.copyOf(one, "publish", adds, files.publish),
+        send: exports.copyOf(one, "send", adds, files.send),
+        adds: { ...adds, ...(place ? { place } : {}), ...(kept ? { kept: true as const } : {}) },
+      };
+    },
+
+    async page(film, { choose, make, stop } = {}) {
+      const one = approved(film);
+      if (!one || !of(film)) return undefined;
+      if (choose) exports.choose(choose);
+      const { chosen } = exports.page(one, choose !== undefined);
+      if (stop) await exports.stop(one, stop, chosen);
+      if (make) {
+        exports.choose(chosen);
+        exports.make(one, make, chosen);
+      }
+      const files = of(film);
+      if (!files) return undefined;
+      const { seconds } = files.original;
+      return {
+        ...exports.page(one),
+        publish: exports.copyOf(one, "publish", chosen, files.publish),
+        send: exports.copyOf(one, "send", chosen, files.send),
+        ...(seconds === undefined ? {} : { seconds: seconds + (chosen.outro ? OUTRO_SECONDS : 0) }),
       };
     },
   };

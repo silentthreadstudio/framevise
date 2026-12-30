@@ -462,7 +462,15 @@ export function clientOn(paths: EnginePaths): EngineClient {
     stepWait: async (request) => StepWaitResponse.parse(await added("steps/wait", request)),
     stepAnswer: async (request) => TeamAnswered.parse(await added("steps/answer", request)),
     stepWhich: async (request) => StepWhichResponse.parse(await added("steps/which", request)),
-    finished: async (request) => RoomFinished.parse(await added("finished", request)),
+    finished: async (request) => {
+      try {
+        return RoomFinished.parse(await added("finished", request));
+      } catch (e) {
+        // An older engine knows no more than the film.
+        const refused = e instanceof EngineError && e.body.error === "validation";
+        throw refused && Object.keys(request).length > 1 ? await outdated() : e;
+      }
+    },
     makePicture: async (request) => MakeStarted.parse(await added("make/picture", request)),
     makeClip: async (request) => MakeStarted.parse(await added("make/clip", request)),
     makeSay: async (request) => MakeStarted.parse(await added("make/say", request)),

@@ -92,6 +92,7 @@ import {
 } from "../film/picture.ts";
 import { readFilm, readFilmJson } from "../film/read.ts";
 import { assembleRunner } from "../jobs/assemble.ts";
+import { looksRunner } from "../jobs/film-adds.ts";
 import { copyRunner, PHONE_KIND, PUBLISH_KIND, sizesRunner } from "../jobs/film-copy.ts";
 import { drawnWith, FONTS_ASKED, replacedSince } from "../jobs/fonts/record.ts";
 import type { Headroom } from "../jobs/headroom.ts";
@@ -254,6 +255,7 @@ export function createWork({
       sizesRunner(),
       copyRunner(PUBLISH_KIND),
       copyRunner(PHONE_KIND),
+      looksRunner(),
       localVoiceRunner(options.voice),
     ],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.

@@ -18,6 +18,8 @@ import {
   ROOM_TITLE_MAX,
   type RoomApprovals,
   RoomDecideRequest,
+  type RoomExport,
+  RoomExportRequest,
   type RoomFile,
   type RoomFilmResponse,
   type RoomFilmSummary,
@@ -260,6 +262,15 @@ export function createRoom(options: RoomOptions): Handler {
     return film.process.putNote({ id, kind, where, text, state: "open" });
   };
 
+  /** What a finished film can carry when it is exported, once what is asked there was done. */
+  const exported = async (slug: string, body?: unknown): Promise<RoomExport> => {
+    const film = bySlug(slug);
+    const request = body === undefined ? {} : parseRecord(RoomExportRequest, body, "request");
+    const page = film.steps && (await finished?.page(film, request));
+    if (page) return page;
+    throw notFound(`${slug} has no finished file to export`);
+  };
+
   /** The answer to one request that passed the guards, or undefined when there is no such route. */
   const route = async (request: Request, path: string): Promise<Response | undefined> => {
     const [head = "", ...rest] = path.slice(ROOM_PREFIX.length).split("/");
@@ -270,6 +281,9 @@ export function createRoom(options: RoomOptions): Handler {
       }
       if (head === "films" && rest.length === 0) return json(200, list());
       if (head === "films" && rest.length === 1) return json(200, await detail(decoded(rest[0])));
+      if (head === "films" && rest.length === 2 && rest[1] === "export") {
+        return json(200, await exported(decoded(rest[0])));
+      }
       if (head === "events" && rest.length === 0) {
         return new Response(events.stream(), {
           headers: { "content-type": "text/event-stream" },
@@ -306,6 +320,11 @@ export function createRoom(options: RoomOptions): Handler {
         const body = await readBody(request, maxBody);
         if (body === undefined) return tooLarge(maxBody);
         return json(200, await decide(decoded(rest[0]), parseJson(body)));
+      }
+      if (head === "films" && rest.length === 2 && rest[1] === "export") {
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        return json(200, await exported(decoded(rest[0]), parseJson(body)));
       }
       if (head === "notes" && rest.length === 0) {
         const body = await readBody(request, maxBody);

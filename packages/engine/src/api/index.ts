@@ -237,7 +237,12 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       changed: (film) => events.publish({ type: "work", film, seq: journal.lastSeq(film) }),
     });
     who = workers;
-    const finished = openFinished({ journal, log, scheduler: () => work?.scheduler });
+    const finished = openFinished({
+      home: paths.home,
+      journal,
+      log,
+      scheduler: () => work?.scheduler,
+    });
     finish = (slug) => finished.make(films.byGate(`${slug}.cut`));
     const spawn = writtenDown(options.work?.spawn ?? runtimeSpawn, running);
     // Only now, with the journal ours, so that of two engines started at once one does it.
