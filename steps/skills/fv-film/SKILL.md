@@ -14,8 +14,8 @@ Most of the film exists already: the approved movements, frames and sounds. This
 ## The moves
 
 1. **Join.** Put the approved pieces at their seconds in one scene, and make the easy moves between them. An approved piece goes in as it is; if a join needs a change, change its first or last moment only, never what the user liked, and tell them. See [joining](references/joining.md).
-2. **First cut.** The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. Then render it once in full size, a draft cannot be shown, as one clip from second 0 into `film/film.mp4`, so that the user sees how many of its seconds are ready, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
-3. **Repair.** The user's notes first, then the weakest seconds you see yourself. Nothing else is touched.
+2. **First cut.** The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. A stranger (`fv-viewer`) watches this draft. Then render it once in full size, a draft cannot be shown, as one clip from second 0 into `film/film.mp4`, so that the user sees how many of its seconds are ready, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
+3. **Repair.** What the user's comments ask, as a round of changes (`fv-directing`). Nothing else is touched.
 4. **Finish.** Light, small details, final mix. Only when they said that the whole holds. Say on the sheet of the first cut what is still missing: a yes there ends the film, "good, now finish it" is a change.
 5. **Deliver.** Check the file before you show it, not the project: a yes ends the film. After it framevise itself puts the film, a much smaller file to publish and a small one to send into `finished/`. The user exports them in the app; if they ask you, run `framevise export --to <folder>`, with `--as original` or `--as send` for the other two. A small watermark of framevise and its outro after the film are switches on that page and the user's own choice: never switch them on or off, nor speak for or against them. See [the last check](references/last-check.md).
 
@@ -37,10 +37,9 @@ Read the first cut for these seven before anything else:
 - Write each one down with its second and their words. Ask only if two readings make two different repairs.
 - The sheet of the next round says in `came` what came of every one. "Not done" always has a reason they can judge: what you tried, and what was worse. Never leave one out.
 - A changed line of the voice or on screen is read again with the two before it and the two after it: does one still follow from the other?
-- Change that, and compare with the version they saw. If the new one is not clearly better, the old one stays.
 - The same place refused twice: stop repairing and change what it is.
 - The whole refused: do not polish. Go back to the plan, or to the direction.
-- "Good" to the whole film means that the film is fixed. Repairs of your own after that must not change its character, and you tell the user what they are.
+- "Good" to the whole film means that the film is fixed. After that you mend only what is broken, and tell the user what it was.
 
 ## What you send
 
@@ -54,7 +53,7 @@ So that the user can hear, mute and point at one sound or one scene, the sheet o
 
 ## What you save
 
-`film/` with the scene and one command that renders it again from nothing; each version that was shown keeps its number. The line that must be published with the song stands in `credit` on the sheet. `finished/` is framevise's own: put nothing there. In `plan.md`: what was approved, in the user's words. For the next film: what they liked, what they refused, and why.
+`film/` with the scene and the one command that films it, always into `film/film.mp4`: framevise keeps every version that was shown. The line that must be published with the song stands in `credit` on the sheet. `finished/` is framevise's own: put nothing there. In `plan.md`: what was approved, in the user's words. For the next film: what they liked, what they refused, and why.
 
 ## How it goes wrong
 

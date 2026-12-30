@@ -36,7 +36,8 @@ Say what it is for, **never how it should look or move**, and never "like this v
 
 - For the look, the character and the big moment, ask two makers, or one maker twice, for **two different answers.** They do not see each other's work. Both go to the user.
 - Two makers at once is plenty, and one that renders.
-- Somebody who made something goes on with it: write to them again, with your notes. A new one starts from nothing.
+- Somebody who made or judged something goes on with it: write to them again (in Claude Code `SendMessage`, not a new `Agent`). A new one starts from nothing.
+- **For a change, that message says three things:** which seconds changed or have to, what the user said, what to judge. Give those seconds and two before and after, not the film.
 
 ## Which model
 
@@ -50,7 +51,7 @@ You hold the whole video, and that needs the strongest model. A helper has one c
 
 ## When something comes back
 
-You did not make it, so you can judge it. Look at the strips and the frames, large and at phone size, and answer in writing:
+A change you only hold against the user's words. For something new: you did not make it, so you can judge it. Look at the strips and the frames, large and at phone size, and answer in writing:
 
 1. What is it about, with the sound off, for somebody who read nothing?
 2. **Is there one moment I would show to a friend?** At which second?
@@ -60,6 +61,6 @@ You did not make it, so you can judge it. Look at the strips and the frames, lar
 6. Have I seen this before?
 7. Does the picture change? The same things in the same places for more than ten seconds tire the eye. The same joke or trick a third time needs a reason.
 
-A weak answer goes back to the maker with the second and the reason, before the user sees it. Twice weak: the idea of that moment is wrong. Change the idea.
+Something new that is weak goes back to the maker with the second and the reason, before the user sees it. Twice weak: the idea of that moment is wrong. Change the idea.
 
-The Viewer gets the clip and nothing else. "I do not get it" counts more than your "but it means". Tell the user what the stranger said, also when it speaks against the answer you like.
+A stranger gets the clip and nothing else. "I do not get it" counts more than your "but it means". Tell the user what the stranger said, also when it speaks against the answer you like.
