@@ -35,9 +35,8 @@ export function Everything(props: {
   onSeen(id: string): void;
   onOpen(id: string): void;
   onMark?: ((id: string, mark: FindMark) => void) | undefined;
-  /** The way to the films to choose from. */
-  back?: (() => void) | undefined;
-  children?: ReactNode;
+  comments: ReadonlyMap<string, number>;
+  onComment?: ((id: string) => void) | undefined;
 }) {
   const { detail, working, things, grown, fresh, source, onMark } = props;
   const { film } = detail;
@@ -91,7 +90,7 @@ export function Everything(props: {
     const at = room.current;
     if (!at) return;
     const look = () => {
-      setNarrow(innerWidth < NARROW);
+      setNarrow((at.parentElement?.clientWidth ?? innerWidth) < NARROW);
       // Hidden under what he opened it has no size, and keeps its place.
       if (at.clientWidth === 0) return;
       eye.start(opening(came, at.clientWidth));
@@ -157,16 +156,15 @@ export function Everything(props: {
           }}
           onOnly={pickOut}
           onRegion={go}
-          back={props.back}
-        >
-          {props.children}
-        </Side>
+        />
       )}
       <Canvas
         {...{ layout, eye, source, room, fresh }}
         onRegion={more}
         hidden={Boolean(props.opened)}
         sample={props.sample}
+        comments={props.comments}
+        onComment={props.onComment}
         onSeen={props.onSeen}
         onOpen={props.onOpen}
         onSay={onMark && ((id, says) => onMark(id, says ?? "none"))}

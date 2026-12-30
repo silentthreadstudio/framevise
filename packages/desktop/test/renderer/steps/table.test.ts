@@ -6,7 +6,7 @@ import {
   layOut,
   type Places,
 } from "../../../src/renderer/features/steps/explore/places.ts";
-import { gridOf, placesOf } from "../../../src/renderer/features/steps/explore/questions.ts";
+import { comesTo, placesOf } from "../../../src/renderer/features/steps/explore/questions.ts";
 import { ranksOf, regionsOf } from "../../../src/renderer/features/steps/explore/regions.ts";
 import {
   countOf,
@@ -165,16 +165,16 @@ describe("one question to a page", () => {
     expect(placesOf([thing("a")], undefined)).toEqual([]);
   });
 
-  test("few finds stand large, and more than twelve run on below", () => {
-    expect([1, 2, 3, 4, 6, 9, 12, 20].map((n) => gridOf(n))).toEqual([
-      { cols: 1, rows: 1 },
-      { cols: 2, rows: 1 },
-      { cols: 3, rows: 1 },
-      { cols: 2, rows: 2 },
-      { cols: 3, rows: 2 },
-      { cols: 3, rows: 3 },
-      { cols: 4, rows: 3 },
-      { cols: 4, rows: 3 },
-    ]);
+  test("he comes to the ways once they are ready, and else to where he was", () => {
+    const now = { ways: 3, round: 2, pending: true, back: false };
+    // Never here since they are ready.
+    expect(comesTo(undefined, now)).toBe("ways");
+    expect(comesTo({ at: "canvas", ways: 1 }, now)).toBe("ways");
+    // Here with these ways before: where he left.
+    expect(comesTo({ at: "canvas", ways: 2 }, now)).toBe("canvas");
+    // The team makes new ones, or there are none yet.
+    expect(comesTo({ at: "canvas", ways: 1 }, { ...now, pending: false })).toBe("canvas");
+    expect(comesTo({ at: "ways" }, { ...now, ways: 0, round: undefined })).toBe("canvas");
+    expect(comesTo({ at: "canvas", ways: 2 }, { ...now, pending: false, back: true })).toBe("ways");
   });
 });

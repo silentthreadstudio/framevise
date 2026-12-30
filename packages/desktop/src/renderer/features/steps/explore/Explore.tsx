@@ -1,7 +1,8 @@
 /**
- * Explore: what the team looks for, one question to a page, and "Everything" on one table. In the end
- * the two or three films it could be. The page, the strip and the one bar, as in every step. What he
- * opens, likes or leaves is his; nothing moves by itself.
+ * Explore: the canvas with all that the team found, and the ways to choose from. Both are always
+ * there and named at the top, and he alone goes from one to the other. On the canvas a topic has a
+ * page, and "Everything" is one table. What he likes, refuses or writes on stays open to him until
+ * he answers.
  */
 import type { FindMark, RoomGate, Sheet } from "@framevise/spec";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,14 +10,12 @@ import { flushSync } from "react-dom";
 import type { Draft, Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
-import { FullName, Icon } from "../../../shared/ui/index.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
-import { type Files, fileOf } from "../files.ts";
-import { useLookedBack } from "../LookedBack.tsx";
+import { onFinds, threadOf } from "../comments.ts";
+import type { Files } from "../files.ts";
 import { letterOf } from "../mix.ts";
 import { widen } from "../page/area.ts";
 import { SkipToAnswer } from "../page/Words.tsx";
-import type { Action } from "../parts/Menu.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";
 import { Said } from "../Said.tsx";
@@ -26,15 +25,13 @@ import { keep, readKept } from "./kept.ts";
 import { Opened } from "./Opened.tsx";
 import { faceOf, Mosaic, Thumb } from "./Parts.tsx";
 import { Question } from "./Question.tsx";
-import { ALL, type Asked, LOOSE, placesOf } from "./questions.ts";
+import { ALL, comesTo, placesOf } from "./questions.ts";
+import { type Spot, Two } from "./Two.tsx";
 import { atWork, isThere, type Thing } from "./things.ts";
 import { still } from "./view.ts";
 import { Ways } from "./Ways.tsx";
 
-/** How long he sees that his answer was taken. */
-const TAKEN_MS = 450;
-/** Keys of the two places of the strip that are no question. */
-const [FILMS, FINDS] = ["films", "finds"];
+const COUNTS = ["", "the way", "the two ways", "the three ways"];
 
 export interface ExploreProps extends StepViewProps {
   row: RoomGate | undefined;
@@ -49,14 +46,11 @@ export interface ExploreProps extends StepViewProps {
   onMark?: ((id: string, mark: FindMark) => void) | undefined;
   opened: string | undefined;
   onOpened(id: string | undefined): void;
-  /** The round of films that he put aside to look at what was found again. */
-  aside: number | undefined;
-  onAside(round: number | undefined): void;
 }
 
 export function Explore(props: ExploreProps) {
-  const { gateId, step, title, detail, client, online, version, row, things, onMark } = props;
-  const { aside, onAside, opened, onOpened, draft, update, pen, bar, back } = props;
+  const { step, title, detail, client, online, version, row, things, onMark } = props;
+  const { opened, onOpened, draft, update, pen, bar, back } = props;
   const { film } = detail;
   const [first] = useState(() => readKept(film));
   // Whoever comes to a table for the first time has it all before him: new is what comes then.
@@ -86,9 +80,15 @@ export function Explore(props: ExploreProps) {
   );
   const decision = gate?.status === "decided" ? gate.decision : undefined;
   const pending = gate?.status === "pending";
-  /** The films to choose from stand first, until he wants to look at what was found again. */
-  const ready = answers.length > 0 && !working;
-  const films = ready && aside !== round;
+
+  const [spot, setSpot] = useState<Spot>(() =>
+    comesTo(first, { ways: answers.length, round, pending, back: back !== undefined }),
+  );
+  // He is here with these ways, so he comes back to where he leaves.
+  const ready = pending && answers.length > 0;
+  useEffect(() => {
+    if (ready) keep(film, { ways: round });
+  }, [film, ready, round]);
 
   const places = useMemo(
     () => placesOf(things, detail.table?.questions),
@@ -103,19 +103,22 @@ export function Explore(props: ExploreProps) {
   useEffect(() => {
     if (!known && places.length > 0) setKept(place);
   }, [known, places.length, place]);
+  const question = places.find(({ key }) => key === place);
+  /** What he has looked at is new no more once he leaves it. */
+  const left = () => {
+    if (spot === "canvas") see(...(question?.finds.map(({ id }) => id) ?? []));
+  };
   const goTo = (key: string) => {
-    // What he has looked at is new no more once he leaves it.
-    see(...(places.find((one) => one.key === place)?.finds.map(({ id }) => id) ?? []));
+    left();
     setKept(key);
     keep(film, { place: key });
   };
-  const at = places.findIndex(({ key }) => key === place);
-  const question: Asked | undefined = places[at];
-  const [picks, setPicks] = useState<Record<string, string>>({});
-  const selected =
-    question?.finds.find(({ id }) => id === picks[question.key]) ??
-    question?.finds.find(({ mark }) => mark !== "no") ??
-    question?.finds[0];
+  const goSpot = (next: Spot) => {
+    left();
+    onOpened(undefined);
+    setSpot(next);
+    keep(film, { at: next });
+  };
 
   const grown = useMemo(() => new Set(answers.flatMap(({ from }) => from ?? [])), [answers]);
   const thing = things.find(({ id }) => id === opened);
@@ -125,27 +128,47 @@ export function Explore(props: ExploreProps) {
     0,
     answers.findIndex(({ id }) => id === (looked ?? pick)),
   );
-  const way = films ? answers[wayAt] : undefined;
+  const way = spot === "ways" ? answers[wayAt] : undefined;
+  const several = answers.length > 1;
   const choose = (id: string) => {
     setLooked(id);
     if (pending) update((d) => ({ ...d, pick: id }));
   };
   const stage = useRef<HTMLDivElement>(null);
-  useNumberKeys(stage, films ? answers.map(({ id }) => id) : [], pending ? choose : undefined);
+  useNumberKeys(
+    stage,
+    way && !thing && several ? answers.map(({ id }) => id) : [],
+    pending ? choose : undefined,
+  );
 
-  const about = thing ?? (films || place === ALL ? undefined : selected);
-  // He just starts to write: on what he has open or picked out, else on the film that is large.
+  // He just starts to write: on what he has open, else on the way he looks at.
   pen.chosen.current = () =>
-    about
-      ? { at: { step, find: about.id }, on: about.title }
+    thing
+      ? { at: { step, find: thing.id }, on: thing.title }
       : way
         ? { at: { step, answer: way.id }, on: way.title }
         : undefined;
+  const comments = useMemo(
+    () => onFinds(threadOf({ detail, step, draft, flying: bar?.flying })),
+    [detail, step, draft, bar?.flying],
+  );
+  const { write } = pen;
+  /** Opens the panel on that find, and brings what he wrote on it into sight. */
+  const comment =
+    write &&
+    ((id: string) => {
+      const one = things.find((thing) => thing.id === id);
+      if (!one) return;
+      flushSync(() => write({ at: { step, find: id }, on: one.title }));
+      const own = document.querySelectorAll(`.side li[data-find="${CSS.escape(id)}"]`);
+      [...own].at(-1)?.scrollIntoView({ block: "nearest" });
+    });
 
   const source: Source = { client, film, revision: version, report: () => {}, loads: new Map() };
   const heading = useHeading(round);
-  const lookedBack = useLookedBack();
   const main = useRef<HTMLDivElement>(null);
+  /** The foot, where a clip that is large has its line of time. */
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
   const face = (id: string, part: string) =>
     main.current?.querySelector<HTMLElement>(`[data-thing="${CSS.escape(id)}"] ${part}`);
   /** Grows out of its place, or goes back into it. */
@@ -171,38 +194,30 @@ export function Explore(props: ExploreProps) {
       if (last) last.style.viewTransitionName = "";
     });
   };
+  /** Where the page was scrolled to, so that he comes back to the same place. */
+  const scrolled = useRef(0);
+  const room = () => main.current?.querySelector<HTMLElement>(".spot");
   const open = (id: string) => {
     see(id);
-    if (question?.finds.some((one) => one.id === id)) {
-      setPicks((all) => ({ ...all, [question.key]: id }));
-    }
+    scrolled.current = room()?.scrollTop ?? 0;
     over(id, () => onOpened(id));
   };
-  const said = thing?.mark;
   const goBack = useRef(() => {});
   goBack.current = () => {
     if (!opened) return;
     over(
       opened,
       () => onOpened(undefined),
-      // One that he left lies there no more.
-      () =>
-        (
-          (said !== "leave" && face(opened, ":is(.card-open, .tile-open)")) ||
-          heading.current
-        )?.focus({ preventScroll: true }),
+      () => {
+        room()?.scrollTo(0, scrolled.current);
+        const from =
+          face(opened, ":is(.card-open, .tile-open)") ??
+          main.current?.querySelector<HTMLElement>(`button[data-thing="${CSS.escape(opened)}"]`);
+        (from ?? heading.current)?.focus({ preventScroll: true });
+      },
     );
   };
   const [leave] = useState(() => () => goBack.current());
-  // A yes or a no is all that was wanted of it: he sees it taken, and is where he was.
-  const before = useRef({ id: opened, said });
-  useEffect(() => {
-    const last = before.current;
-    before.current = { id: opened, said };
-    if (!opened || last.id !== opened || last.said === said || !said) return;
-    const timer = setTimeout(leave, TAKEN_MS);
-    return () => clearTimeout(timer);
-  }, [opened, said, leave]);
 
   const above = (
     <>
@@ -211,10 +226,16 @@ export function Explore(props: ExploreProps) {
     </>
   );
   const files: Files = { files: submission?.files ?? [], media: shown?.media ?? [] };
+  const mark = (id: string) =>
+    onMark && ((says: "like" | "no" | undefined) => onMark(id, says ?? "none"));
+  const inside = way?.from?.flatMap((id) => things.find((one) => one.id === id && !one.gone) ?? []);
   const openThing = thing && (
     <Opened
-      {...{ thing, source, above }}
-      same={things.filter((one) => one.kind === thing.kind && isThere(one))}
+      {...{ thing, source, above, pen, foot }}
+      notes={detail.notes}
+      comments={comments.get(thing.id) ?? 0}
+      // From a way he goes through what is inside it, in its order.
+      same={inside ?? things.filter((one) => one.kind === thing.kind && isThere(one))}
       parent={things.find(({ id }) => id === thing.from)}
       sample={title}
       onOpen={(id) => {
@@ -222,7 +243,9 @@ export function Explore(props: ExploreProps) {
         onOpened(id);
       }}
       onBack={leave}
-      to={place === ALL ? "Back to the table" : "Back to the question"}
+      to={way ? (several ? "Back to the ways" : "Back to the way") : "Back to the canvas"}
+      onSay={thing.found && !thing.failed ? mark(thing.id) : undefined}
+      onComment={comment && (() => comment(thing.id))}
       onAnswer={
         onMark &&
         ((mark) => {
@@ -233,267 +256,191 @@ export function Explore(props: ExploreProps) {
     />
   );
 
+  const writing = draft.writing;
+  const table = !way && place === ALL;
   let page: React.ReactNode;
   // Over the table of everything it lies on the table, which keeps its place under it.
-  if (thing && place !== ALL) {
+  if (thing && !table) {
     page = <main className="step-page two explore">{openThing}</main>;
-  } else if (way && !thing) {
+  } else if (way) {
     page = (
       <Ways
-        {...{ answers, things, files, heading }}
+        key={round}
+        {...{ answers, things, files, heading, pen, update, foot, above, pick }}
         at={wayAt}
+        round={round ?? 1}
+        onChoose={choose}
         source={{ ...source, revision: `${version}.${round ?? 0}` }}
+        notes={detail.notes.filter(({ where }) => where.at?.step === step)}
         sample={title}
         say={sheet.say}
         weak={sheet.weak}
         onOpen={open}
-        above={above}
-        looked={lookedBack || undefined}
         answered={
-          decision &&
-          !lookedBack && (
-            <Said decision={decision} picked={answers.find(({ id }) => id === pick)?.title}>
-              <Onward {...props} sheet={sheet} verdict={decision.verdict} />
-            </Said>
+          back ? (
+            <p className="part-looked">
+              You look back at Explore. Nothing changes here.
+              {pick && !several && " You chose this way."}
+            </p>
+          ) : (
+            decision && (
+              <Said decision={decision} picked={answers.find(({ id }) => id === pick)?.title}>
+                <Onward {...props} sheet={sheet} verdict={decision.verdict} />
+              </Said>
+            )
           )
         }
       />
     );
-  } else if (place !== ALL && question && !thing) {
+  } else if (question && !table) {
     page = (
       <Question
         asked={question}
-        at={at + 1}
-        of={places.filter(({ key }) => key !== LOOSE).length}
-        {...{ things, source, working, helpers, fresh, heading, onMark }}
+        {...{ things, source, working, helpers, fresh, heading, comments, above, onMark }}
         sample={title}
         away={detail.work?.away === true}
-        selected={selected?.id}
-        onSelect={(id) => {
-          see(id);
-          setPicks((all) => ({ ...all, [question.key]: id }));
-        }}
+        selected={writing?.at.find}
         onOpen={open}
-        above={
-          <>
-            {above}
-            {lookedBack}
-          </>
-        }
+        onComment={comment}
       />
+    );
+  } else if (places.length === 0 && !things.some(({ found }) => found)) {
+    // Before the first find there is no canvas: only that somebody is at it.
+    page = (
+      <main className="spot">
+        {above}
+        <header className="topic">
+          <h1 ref={heading} tabIndex={-1} className="topic-title">
+            The team looks for ideas
+          </h1>
+          <p className="topic-answer" role="status">
+            {detail.work?.away
+              ? "Nobody works on it now. Go on in the chat."
+              : "Nothing for you to do yet. What it finds arrives here by itself."}
+          </p>
+        </header>
+      </main>
     );
   } else {
     page = (
       <main className="step-page two explore">
         <Everything
-          {...{ detail, working, things, grown, fresh, source, heading, onMark }}
+          {...{ detail, working, things, grown, fresh, source, heading, comments, onMark }}
           sample={title}
           opened={openThing}
           above={above}
           onSeen={see}
           onOpen={open}
-          back={ready ? () => onAside(undefined) : undefined}
+          onComment={comment}
         />
       </main>
     );
   }
 
   const findsThere = things.filter((one) => one.kind !== "yours" && isThere(one));
-  const parts: Part[] = way
-    ? [
-        ...answers.map((one, i): Part => {
-          const has = one.file !== undefined && files.media.some(({ path }) => path === one.file);
-          const n = one.from?.length ?? 0;
-          const sub = [
-            pick === one.id ? "Your pick" : "",
-            n === 0 ? "" : n === 1 ? "From 1 find" : `From ${n} finds`,
-          ]
-            .filter(Boolean)
-            .join(", ");
-          const video = has && fileOf(files, one.file as string).kind === "video";
-          const src = has
-            ? client.mediaUrl(film, one.file as string, `${version}.${round}`)
-            : undefined;
-          return {
-            key: one.id,
-            label: `${letterOf(i)}, ${one.title}. ${sub}`,
-            name: `${letterOf(i)}, ${one.title}`,
-            sub,
-            ...(video
-              ? {
-                  node: (
-                    <video src={`${src}#t=1`} crossOrigin="anonymous" muted preload="metadata" />
-                  ),
-                }
-              : src
-                ? { src }
-                : {
-                    node: (
-                      <span className="strip-blank">
-                        <b>{letterOf(i)}</b>
-                      </span>
-                    ),
-                  }),
-          };
-        }),
-        {
-          key: FINDS as string,
-          label: "What we found",
-          name: "What we found",
-          sub: findsThere.length === 1 ? "1 find" : `${findsThere.length} finds`,
-          place: "",
-          node: <Mosaic things={findsThere} source={source} />,
-        },
-      ]
-    : [
-        {
-          key: ALL,
-          label: `Everything. ${findsThere.length} found`,
-          name: "Everything",
-          sub: `${findsThere.length} found`,
-          node: <Mosaic things={things.filter(isThere)} source={source} />,
-        },
-        ...places.map((one): Part => {
-          const count = one.liked
-            ? `${one.liked} liked`
-            : one.found
-              ? `${one.found} found`
-              : working
-                ? "Looking"
-                : "Nothing";
-          const theirs = helpers.filter(({ question }) => question === one.question).length;
-          const sub = theirs ? (one.found ? `At work, ${count}` : "At work") : count;
-          return {
-            key: one.key,
-            label: `${one.question} ${sub}`,
-            name: one.question,
-            sub,
-            ...(theirs ? { tone: "agent" as const } : {}),
-            node: <Thumb thing={faceOf(one.finds)} source={source} />,
-          };
-        }),
-        ...(ready
-          ? [
-              {
-                key: FILMS as string,
-                label: "The films to choose from",
-                name: "The films",
-                sub: `${answers.length} to choose`,
-                node: (
-                  <span className="strip-blank">
-                    <Icon name="film" />
-                  </span>
-                ),
-              },
+  const topics: Part[] =
+    way || places.length === 0
+      ? []
+      : [
+          {
+            key: ALL,
+            label: `Everything. ${findsThere.length} found`,
+            name: "Everything",
+            node: <Mosaic things={things.filter(isThere)} source={source} />,
+          },
+          ...places.map((one): Part => {
+            const theirs = helpers.some(({ question }) => question === one.question);
+            const news = one.finds.filter(({ id }) => fresh.has(id)).length;
+            const looks = working && !one.found && !one.answer;
+            const sub = [
+              theirs ? "At work" : looks ? "Looking" : "",
+              news && one.key !== place ? `${news} new` : "",
             ]
-          : []),
-      ];
+              .filter(Boolean)
+              .join(", ");
+            const held = one.found ? `${one.found} found` : one.answer ? "Answered" : "";
+            return {
+              key: one.key,
+              label: [one.question, held, sub].filter(Boolean).join(" "),
+              name: one.question,
+              sub,
+              ...(theirs || looks ? { tone: "agent" as const } : {}),
+              ...(one.finds.length > 0
+                ? { node: <Thumb thing={faceOf(one.finds)} source={source} /> }
+                : { node: <span className="strip-none" /> }),
+            };
+          }),
+        ];
+  /** A clip that is large has its line of time in the foot, and the topics give way to it. */
+  const plays = thing && !thing.failed && thing.files.some(({ kind }) => kind === "video");
 
-  const like = (one: Thing, says: "like" | "no", id: string, label: string): Action => ({
-    id,
-    icon: says === "like" ? "heart" : "no",
-    label,
-    pressed: one.mark === says,
-    className: `bar-${says}`,
-    onPress: () => onMark?.(one.id, one.mark === says ? "none" : says),
-  });
-  const actions: Action[] = [];
-  if (about && onMark && about.found && about.failed) {
-    if (about.mark !== "again") {
-      actions.push(
-        {
-          id: "again",
-          icon: "reload",
-          label: "Try again",
-          onPress: () => onMark(about.id, "again"),
-        },
-        { id: "leave", icon: "no", label: "Leave it", onPress: () => onMark(about.id, "leave") },
-      );
-    }
-  } else if (about && onMark && about.found) {
-    actions.push(
-      like(about, "like", "like", about.mark === "like" ? "Take back the like" : "Like"),
-      like(about, "no", "no", about.mark === "no" ? "Take back the no" : "Not this"),
-    );
-  }
-  if (about && !thing) {
-    actions.push({
-      id: "open",
-      icon: "large",
-      label: "Open it",
-      className: "bar-open",
-      onPress: () => open(about.id),
-    });
-  }
-
-  const writing = draft.writing;
   const wide = writing?.text.trim() && !writing.at.find && !writing.at.answer;
-  const selectedName = wide
-    ? "All of Explore"
-    : (about?.title ?? way?.title ?? (place === ALL ? "Everything" : "This question"));
-
+  const named = wide
+    ? "all of Explore"
+    : thing
+      ? thing.title
+      : way
+        ? several
+          ? `way ${letterOf(wayAt)}`
+          : "this way"
+        : "the canvas";
   return (
     <>
-      <FullName />
+      <Two
+        at={spot}
+        finds={findsThere.length}
+        fresh={fresh.size}
+        ways={answers.length}
+        yours={ready}
+        old={working && answers.length > 0}
+        likes={things.filter((one) => one.mark === "like" && !one.gone).length}
+        onGo={goSpot}
+      />
       <div ref={main} className="explore-page" data-place={thing ? "opened" : way ? "ways" : place}>
         <div ref={stage} className="explore-stage">
           {page}
         </div>
       </div>
       <div className="step-dock explore-dock">
-        <Strip
-          label={way ? "The films it could be" : "What the team looks for"}
-          ratio={16 / 9}
-          chosen={way ? way.id : place}
-          parts={parts}
-          onChoose={(key) => {
-            if (opened) onOpened(undefined);
-            if (key === FILMS) return onAside(undefined);
-            if (key === FINDS) return onAside(round);
-            if (way) return choose(key);
-            goTo(key);
-          }}
-        />
+        <div ref={setFoot} className="dock-slot" />
+        {topics.length > 0 && !plays && (
+          <Strip
+            label="What the team looked for"
+            ratio={16 / 9}
+            chosen={place}
+            parts={topics}
+            onChoose={(key) => {
+              if (opened) onOpened(undefined);
+              goTo(key);
+            }}
+          />
+        )}
         <StepBar
           bar={back ? undefined : bar}
           {...{ detail, back, online }}
           selected={{
-            name: selectedName,
-            ...(way && !about && !wide && way.file && files.media.some((m) => m.path === way.file)
-              ? { src: client.mediaUrl(film, way.file, `${version}.${round}`) }
-              : {}),
-            ...(about && !wide
-              ? {
-                  picture: (
-                    <span className="bar-thing">
-                      <Thumb thing={about} source={source} />
-                    </span>
-                  ),
-                }
-              : {}),
+            name: named,
             onWider: writing?.at.find || writing?.at.answer ? () => widen(update, step) : undefined,
           }}
-          actions={actions}
-          asks={
-            about
-              ? "Write a note about this find"
-              : way
-                ? "Write a note about it"
-                : "Write what the team should look for"
-          }
+          actions={[]}
+          asks="Write a comment"
           {...(way && pending
-            ? {
-                pick: way.id,
-                ...(answers.length > 1 ? { yes: `Yes, ${letterOf(wayAt)}` } : {}),
-              }
+            ? { pick: way.id, ...(several ? { yes: `Yes, ${letterOf(wayAt)}` } : {}) }
             : {})}
           onward={
-            ready && !films
-              ? { label: "Choose the film", tone: "light", onPress: () => onAside(undefined) }
+            ready && !way
+              ? {
+                  label: `See ${COUNTS[answers.length] ?? "the ways"}`,
+                  tone: "go",
+                  className: "key-ways",
+                  onPress: () => goSpot("ways"),
+                }
               : undefined
           }
           see={({ answer }) => {
-            if (answer !== undefined) choose(answer);
+            if (answer === undefined) return;
+            goSpot("ways");
+            choose(answer);
           }}
           onOpen={props.onOpen}
         />

@@ -279,7 +279,8 @@ function Both(
       className: "key-send",
     });
   } else if (bar && owed > 0) {
-    if (turn === "answer" && shown) {
+    if (props.onward) keys.push(props.onward);
+    else if (turn === "answer" && shown) {
       const changes = owed - comments;
       const along = comments > 0 ? note : `${changes} ${changes === 1 ? "change" : "changes"}`;
       keys.push({

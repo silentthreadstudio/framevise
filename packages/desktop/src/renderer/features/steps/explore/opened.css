@@ -147,6 +147,43 @@
   overflow-y: auto;
 }
 
+/* A clip, in the player of Look: its line of time is in the foot */
+.explore > .open-clip {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  container-type: size;
+}
+
+.open-clip .see-card {
+  --room: calc(100cqh - 44px);
+  width: min(100cqw - 60px, var(--room) * var(--ratio));
+}
+
+.open-beyond > button.sight-key {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  padding: 0;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  box-shadow: none;
+}
+
+.open-beyond > button.sight-key:last-child {
+  right: 16px;
+  left: auto;
+}
+
+.open-beyond > button.sight-key:hover:not(:disabled) {
+  background: var(--lit);
+}
+
 .open-wave {
   position: relative;
   padding-top: 34px;

@@ -53,7 +53,7 @@
   pointer-events: none;
 }
 
-.page .look-more {
+:is(.page, .spot) .look-more {
   min-height: 44px;
   margin-top: 8px;
   color: var(--text);
@@ -64,7 +64,7 @@
 }
 
 /* The one key over the video: square, in its middle; while it plays it stands back. */
-.page .look-play {
+:is(.page, .spot, .explore) .look-play {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -88,12 +88,12 @@
   fill: currentcolor;
 }
 
-.page .look-play[data-playing] {
+:is(.page, .spot, .explore) .look-play[data-playing] {
   opacity: 0;
 }
 
-.page .see-card:hover .look-play[data-playing],
-.page .look-play[data-playing]:focus-visible {
+:is(.page, .spot, .explore) .see-card:hover .look-play[data-playing],
+:is(.page, .spot, .explore) .look-play[data-playing]:focus-visible {
   opacity: 1;
 }
 

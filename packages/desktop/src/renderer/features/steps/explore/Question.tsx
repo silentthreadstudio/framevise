@@ -1,49 +1,32 @@
 /**
- * One question of the team on a page: the question at the left with what is known so far, and all
- * that was found for it, large, at the right.
+ * One topic of the canvas: what the team wanted to know, what it knows so far, and under it all that
+ * was found for it. A question of the team is never put to him.
  */
 import type { FindMark, RoomHelper } from "@framevise/spec";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
-import { Page } from "../parts/Page.tsx";
-import { type Asked, gridOf, LOOSE } from "./questions.ts";
+import { type Asked, LOOSE } from "./questions.ts";
 import { Tile } from "./Tile.tsx";
 import { type Thing, teamName } from "./things.ts";
 
-/**
- * Who is at work on `question`: those whose brief says it. Those whose brief says none stand on every
- * question, and none of them is said to be on this one.
- */
-export function AtWork({
-  helpers: all,
-  question,
-}: {
-  helpers: readonly RoomHelper[];
-  question?: string | undefined;
-}) {
-  const own = all.filter((one) => question !== undefined && one.question === question);
+/** Who is on `question`: those whose brief says it, else those whose brief says none. */
+function AtWork({ helpers: all, question }: { helpers: readonly RoomHelper[]; question: string }) {
+  const own = all.filter((one) => one.question === question);
   const helpers = own.length > 0 ? own : all.filter((one) => one.question === undefined);
   if (helpers.length === 0) return null;
-  const where = own.length > 0 ? " on this question" : " now";
   return (
-    <section className="ask-work" aria-label="The team at work">
-      <h2>{helpers.length === 1 ? `At work${where}` : `${helpers.length} at work${where}`}</h2>
-      <ul>
-        {helpers.slice(0, 3).map((one) => (
-          <li key={`${one.agent} ${one.since}`} dir="auto">
-            <b>{teamName(one.agent)}</b> {one.task}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className="ask-work" aria-label="The team at work">
+      {helpers.slice(0, 3).map((one) => (
+        <li key={`${one.agent} ${one.since}`} dir="auto">
+          <b>{teamName(one.agent)}</b> {one.task}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export function Question(props: {
   asked: Asked;
-  /** Which it is of how many questions. */
-  at: number;
-  of: number;
   things: readonly Thing[];
   source: Source;
   sample: string;
@@ -51,94 +34,73 @@ export function Question(props: {
   away: boolean;
   helpers: readonly RoomHelper[];
   fresh: ReadonlySet<string>;
+  /** The find that his words are on. */
   selected: string | undefined;
+  comments: ReadonlyMap<string, number>;
   heading: React.RefObject<HTMLHeadingElement | null>;
-  onSelect(id: string): void;
   onOpen(id: string): void;
   onMark?: ((id: string, mark: FindMark) => void) | undefined;
+  onComment?: ((id: string) => void) | undefined;
   /** What stands over the question. */
   above: ReactNode;
-  children?: ReactNode;
 }) {
-  const { asked, things, source, working, fresh, onMark } = props;
+  const { asked, things, source, working, away, fresh, comments, onMark, onComment } = props;
   const { finds, question, answer, key } = asked;
   const n = finds.length;
-  const grid = gridOf(n || 6);
-  const count = n === 1 ? "One find" : `${n} finds`;
+  const looking = working && key !== LOOSE;
   return (
-    <Page
-      see={
-        <div
-          className="tiles-room"
-          style={{ "--cols": grid.cols, "--rows": grid.rows } as CSSProperties}
-          data-cols={grid.cols}
-          data-more={n > grid.cols * grid.rows || n > 9 ? "" : undefined}
-        >
-          {n === 0 ? (
-            // The places where the finds will stand.
-            <ul className="tiles" aria-hidden="true">
-              {Array.from({ length: 6 }, (_, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: six places, always the same
-                <li key={i} className="tile" data-empty="">
-                  <div className="tile-face" />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ul className="tiles" aria-label={`Found for: ${question}`}>
-              {finds.map((thing) => (
-                <Tile
-                  key={thing.id}
-                  {...{ thing, source }}
-                  sample={props.sample}
-                  selected={thing.id === props.selected}
-                  isNew={fresh.has(thing.id)}
-                  parent={things.find(({ id }) => id === thing.from)?.title}
-                  onSelect={() => props.onSelect(thing.id)}
-                  onOpen={() => props.onOpen(thing.id)}
-                  onSay={onMark && ((says) => onMark(thing.id, says ?? "none"))}
-                  onAnswer={onMark && ((mark) => onMark(thing.id, mark))}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
-      }
-    >
+    <main className="spot">
       {props.above}
-      {key !== LOOSE && (
-        <p className="see-n">
-          {props.at} of {props.of} {props.of === 1 ? "question" : "questions"}
-        </p>
+      <header className="topic">
+        {looking ? (
+          <h1 ref={props.heading} tabIndex={-1} className="topic-team" dir="auto">
+            <span className="state-dot" aria-hidden="true" />
+            <span>
+              {answer ? "The team found out: " : "The team is finding out: "}
+              {question}
+            </span>
+          </h1>
+        ) : (
+          <h1 ref={props.heading} tabIndex={-1} className="topic-title" dir="auto">
+            {question}
+          </h1>
+        )}
+        {answer && (
+          <p className="topic-answer" data-large={looking ? "" : undefined} dir="auto">
+            {answer}
+          </p>
+        )}
+        {looking && !answer && n === 0 && (
+          <p className="topic-quiet">
+            {away
+              ? "Nobody works on it now. Go on in the chat."
+              : "Nothing for you to do here yet. What the team finds arrives by itself."}
+          </p>
+        )}
+        {looking && !away && <AtWork helpers={props.helpers} question={question} />}
+        {!looking && n === 0 && (
+          <p className="topic-quiet">The team found no picture for this one.</p>
+        )}
+      </header>
+      {n > 0 && (
+        <ul className="tiles" data-few={n < 3 ? "" : undefined} aria-label={`Found: ${question}`}>
+          {finds.map((thing) => (
+            <Tile
+              key={thing.id}
+              {...{ thing, source }}
+              sample={props.sample}
+              selected={thing.id === props.selected}
+              isNew={fresh.has(thing.id)}
+              parent={things.find(({ id }) => id === thing.from)?.title}
+              comments={comments.get(thing.id) ?? 0}
+              onOpen={() => props.onOpen(thing.id)}
+              onSay={onMark && ((says) => onMark(thing.id, says ?? "none"))}
+              onComment={onComment && (() => onComment(thing.id))}
+              onAnswer={onMark && ((mark) => onMark(thing.id, mark))}
+            />
+          ))}
+        </ul>
       )}
-      <h1
-        ref={props.heading}
-        tabIndex={-1}
-        className="see-title"
-        data-long={question.length > 48 ? "" : undefined}
-        dir="auto"
-      >
-        {question}
-      </h1>
-      {answer && (
-        <p className="see-p" dir="auto">
-          {answer}
-        </p>
-      )}
-      <p className="see-quiet">
-        {n === 0
-          ? working
-            ? "Nothing here yet. What the team finds arrives by itself."
-            : "Nothing was found for this one."
-          : onMark
-            ? `${count}. Like what belongs in your film, and the team follows it.`
-            : `${count}.`}
-      </p>
-      {working && props.away && (
-        <p className="see-quiet">Nobody works on it now. Go on in the chat.</p>
-      )}
-      {working && !props.away && <AtWork helpers={props.helpers} question={question} />}
-      {props.children}
-    </Page>
+    </main>
   );
 }

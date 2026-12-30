@@ -45,7 +45,7 @@ export function Asks(props: {
     );
   return (
     <>
-      {list("The team asks", asked)}
+      {list("What the team looked for", asked)}
       {list(all ?? (asked.length > 0 ? "Also on the table" : "On the table"), rest)}
     </>
   );
@@ -66,10 +66,7 @@ export function Side(props: {
   onShut(shut: boolean): void;
   onOnly(only: Only): void;
   onRegion(key: string): void;
-  /** The way back to the films to choose from. */
-  back?: (() => void) | undefined;
   above: ReactNode;
-  children: ReactNode;
 }) {
   const { detail, working, things, regions, fresh, only, shut, heading } = props;
   const { onShut, onOnly, onRegion } = props;
@@ -121,7 +118,7 @@ export function Side(props: {
   return (
     <div className="table-side pane">
       {props.above}
-      <div className="side-head">
+      <div className="table-head">
         <h1 ref={heading} tabIndex={-1}>
           {head}
         </h1>
@@ -144,11 +141,6 @@ export function Side(props: {
           We look for: {table.look}
         </p>
       )}
-      {props.back && (
-        <Button variant="light" className="side-back" onClick={props.back}>
-          Choose the film
-        </Button>
-      )}
       {working && work?.away && (
         <p className="side-soon">Nobody works on it now. Go on in the chat.</p>
       )}
@@ -165,7 +157,6 @@ export function Side(props: {
           </ul>
         </section>
       )}
-      {props.children}
     </div>
   );
 }

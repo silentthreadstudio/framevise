@@ -735,6 +735,9 @@ html[data-side] .step[data-film] .step-dock {
 
 .box > button.box-write {
   flex: 1 1 130px;
+  /* Its words stand in one line. */
+  min-width: 178px;
+  padding-inline: 12px;
   min-height: 56px;
 }
 

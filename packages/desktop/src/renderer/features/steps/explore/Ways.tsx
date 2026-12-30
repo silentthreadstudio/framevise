@@ -1,151 +1,186 @@
 /**
- * The two or three films it could be, shown like the looks: one large, the others in the strip,
- * each with what it grew from.
+ * The ways to choose from, side by side: the one he takes has the yellow ring, and over them stands
+ * what it is. Beside them, or under them, is what is inside it, picture by picture.
  */
-import type { SheetAnswer } from "@framevise/spec";
+import type { Note, SheetAnswer } from "@framevise/spec";
 import { type CSSProperties, type ReactNode, useState } from "react";
+import type { Update } from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
-import { Icon } from "../../../shared/ui/index.ts";
-import { type Files, fileOf } from "../files.ts";
+import { useLoads } from "../../../shared/review/loads.ts";
+import type { Files } from "../files.ts";
 import { letterOf } from "../mix.ts";
-import { Page } from "../parts/Page.tsx";
 import { Say } from "../Say.tsx";
-import { Sight } from "../Stage.tsx";
-import { Letters, Look } from "./Look.tsx";
-import { fontOf, looksOf, signOf, type Thing } from "./things.ts";
-
-const COUNTS = ["one", "two", "three"];
+import { isClip, itemsOf, ratioOf, useClips } from "../use-clips.tsx";
+import type { Pen } from "../use-pen.ts";
+import { ClipStill } from "./ClipFace.tsx";
+import { BigPlay, InFoot } from "./Player.tsx";
+import { Face, looksSmall } from "./Tile.tsx";
+import type { Thing } from "./things.ts";
 
 export function Ways(props: {
   answers: readonly SheetAnswer[];
-  /** The one that is large. */
+  /** The one that is chosen, or looked at. */
   at: number;
+  /** His pick, once he pressed one or answered. */
+  pick: string | undefined;
+  onChoose(id: string): void;
   things: readonly Thing[];
   files: Files;
+  round: number;
   source: Source;
+  pen: Pen;
+  update: Update;
+  notes: readonly Note[];
   sample: string;
   say: string;
   weak: string | undefined;
   heading: React.RefObject<HTMLHeadingElement | null>;
   onOpen(id: string): void;
   above: ReactNode;
-  /** How he answered, or what he asked for. */
+  /** How he answered, or that he looks back. */
   answered: ReactNode;
-  /** He looks back: only what was answered stands here. */
-  looked: ReactNode;
+  foot: HTMLElement | null;
 }) {
-  const { answers, at, things, files, source, heading } = props;
+  const { answers, at, pick, things, files, round, source, pen, update, onChoose } = props;
   const [told, setTold] = useState(false);
-  /** The picture's own shape, once it is here: what was measured of it can be missing. */
-  const [own, setOwn] = useState<{ of: string; ratio: number }>();
+  const [loads, report] = useLoads(source.revision);
   const one = answers[at] as SheetAnswer;
-  const { id, title, line, file, suggested, weak } = one;
-  const media = files.media.find(({ path }) => path === file);
-  const there = media !== undefined;
-  const url = there ? source.client.mediaUrl(source.film, media.path, source.revision) : undefined;
-  const measured = media?.w && media.h ? media.w / media.h : undefined;
-  const ratio = own && own.of === url ? own.ratio : measured;
-  const shaped = (of: Element) => {
-    const w =
-      of instanceof HTMLVideoElement ? of.videoWidth : (of as HTMLImageElement).naturalWidth;
-    const h =
-      of instanceof HTMLVideoElement ? of.videoHeight : (of as HTMLImageElement).naturalHeight;
-    if (url && w && h) setOwn({ of: url, ratio: w / h });
-  };
-  const found = media === undefined ? undefined : fileOf(files, media.path);
-  const from = (one.from ?? []).flatMap(
+  const several = answers.length > 1;
+  const items = itemsOf(answers, files, round).filter(({ media }) => media !== undefined);
+  const clips = useClips({
+    ...{ step: "explore", round, items, pen },
+    source: { ...source, loads, report },
+    notes: props.notes.filter(({ where }) => !where.at?.find),
+    telling: true,
+    inView: () => true,
+    first: one.id,
+    chosen: one.id,
+    onPress: several
+      ? (item) => {
+          if (item.key !== one.id) {
+            onChoose(item.key);
+            clips.hear(item.key);
+          } else if (isClip(item)) clips.group.toggle();
+        }
+      : undefined,
+    onNudge: (region) =>
+      update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d)),
+  });
+  const inside = (one.from ?? []).flatMap(
     (id) => things.find((thing) => thing.id === id && !thing.gone) ?? [],
   );
+  const known = items.find(({ media }) => media?.w && media.h);
+  const shape = known ? ratioOf(known) : 16 / 9;
+  const head = (
+    <header className="topic">
+      <h1 ref={props.heading} tabIndex={-1} className="topic-title" dir="auto">
+        {one.title}
+      </h1>
+      {one.line && (
+        <p className="topic-answer" dir="auto">
+          {one.line}
+        </p>
+      )}
+    </header>
+  );
   return (
-    <Page
-      see={
-        <div
-          className="way-see"
-          key={id}
-          style={ratio ? ({ "--ratio": ratio } as CSSProperties) : undefined}
-          onLoadCapture={({ target }) => shaped(target as Element)}
-          onLoadedMetadataCapture={({ target }) => shaped(target as Element)}
-        >
-          {url && found ? (
-            found.kind === "image" ? (
-              <img src={url} crossOrigin="anonymous" alt={`The sketch of ${title}`} />
-            ) : (
-              <Sight file={found} url={url} />
-            )
-          ) : (
-            <p dir="auto">
-              <b>{title}</b>
-              {file !== undefined && <span>The sketch comes here</span>}
-            </p>
-          )}
-        </div>
-      }
-    >
+    <main className="spot ways">
       {props.above}
       {props.answered}
-      {props.looked ?? (
-        <>
-          <p className="see-n">
-            {answers.length > 1
-              ? `Way ${letterOf(at)} of ${COUNTS[answers.length - 1] ?? answers.length}`
-              : "One way to tell it"}
-            {suggested && <b>Suggested</b>}
-          </p>
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="see-title"
-            data-long={title.length > 28 ? "" : undefined}
-            dir="auto"
-          >
-            {title}
-          </h1>
-          {line && (
-            <p className="see-p" dir="auto">
-              {line}
-            </p>
-          )}
-          {from.length > 0 && (
-            <section className="way-grew" aria-label="It grew from">
-              <h2>It grew from</h2>
-              <ul>
-                {from.map((thing) => {
-                  const [look] = looksOf(thing);
-                  const font = fontOf(thing);
+      {several && head}
+      <div className="ways-row" data-one={several ? undefined : ""}>
+        <ul
+          className="ways-list"
+          aria-label={several ? "The ways" : "The way"}
+          style={{ "--n": answers.length, "--ratio": shape } as CSSProperties}
+        >
+          {answers.map((way, i) => {
+            const item = items.find(({ key }) => key === way.id);
+            const on = i === at;
+            const letter = letterOf(i);
+            return (
+              <li key={way.id} className="way" data-answer={way.id} data-on={on ? "" : undefined}>
+                <div
+                  className="see-card"
+                  style={{ "--ratio": item ? ratioOf(item) : shape, "--n": 1 } as CSSProperties}
+                >
+                  <div className="see-one" data-on="">
+                    {item ? (
+                      clips.picture(item)
+                    ) : (
+                      <p className="way-blank">The sketch comes here</p>
+                    )}
+                  </div>
+                  {item && isClip(item) && on && <BigPlay clips={clips} name={way.title} />}
+                </div>
+                {several && (
+                  <button
+                    type="button"
+                    className="bare way-name"
+                    aria-pressed={on}
+                    aria-keyshortcuts={String(i + 1)}
+                    onClick={() => onChoose(way.id)}
+                  >
+                    <b dir="auto">
+                      {letter}. {way.title}
+                    </b>
+                    <small>
+                      {pick === way.id ? "Your pick" : way.suggested ? "Suggested" : ""}
+                    </small>
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="ways-side">
+          {!several && head}
+          {inside.length > 0 && (
+            <section className="inside" aria-labelledby="inside">
+              <h2 id="inside">What is inside</h2>
+              <ol>
+                {inside.map((thing, i) => {
+                  const [look] = looksSmall(thing);
+                  const ratio = look?.w && look.h ? look.w / look.h : 16 / 10;
                   return (
-                    <li key={thing.id}>
+                    <li key={thing.id} style={{ "--ratio": ratio } as CSSProperties}>
                       <button
                         type="button"
                         className="bare"
-                        title={thing.title}
-                        data-like={thing.mark === "like" ? "" : undefined}
+                        data-thing={thing.id}
+                        data-tall={ratio < 1 ? "" : undefined}
+                        aria-label={`${i + 1}, ${thing.title}. ${look?.kind === "video" ? "A clip. " : ""}See it large`}
                         onClick={() => props.onOpen(thing.id)}
                       >
-                        <span className="way-grew-face" aria-hidden="true">
-                          {look ? (
-                            <Look file={look} version={thing.version} source={source} w={160} />
-                          ) : font ? (
-                            <Letters {...{ thing, source }} sample={props.sample} file={font} />
+                        <span className="inside-face tile-face" aria-hidden="true">
+                          {look?.kind === "video" ? (
+                            <ClipStill
+                              url={source.client.mediaUrl(source.film, look.path, thing.version)}
+                              seconds={look.seconds}
+                              sign
+                            />
                           ) : (
-                            <Icon name={signOf(thing.kind)} />
+                            <Face {...{ thing, source }} sample={props.sample} />
                           )}
                         </span>
-                        <b dir="auto">{thing.title}</b>
+                        <span dir="auto">
+                          {i + 1}. {thing.title}
+                        </span>
                       </button>
                     </li>
                   );
                 })}
-              </ul>
+              </ol>
             </section>
           )}
-          {weak && (
-            <p className="see-quiet" dir="auto">
-              Not sure yet: {weak}
+          {one.weak && (
+            <p className="topic-quiet" dir="auto">
+              <strong>Not sure yet:</strong> {one.weak}
             </p>
           )}
           {props.weak && (
-            <p className="see-quiet" dir="auto">
-              The Director is not sure: {props.weak}
+            <p className="topic-quiet" dir="auto">
+              <strong>The Director is not sure:</strong> {props.weak}
             </p>
           )}
           {props.say && (
@@ -159,8 +194,9 @@ export function Ways(props: {
             </button>
           )}
           {told && <Say text={props.say} />}
-        </>
-      )}
-    </Page>
+        </div>
+      </div>
+      {clips.moving && <InFoot foot={props.foot} clips={clips} name={one.title} />}
+    </main>
   );
 }

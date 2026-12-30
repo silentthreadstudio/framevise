@@ -177,7 +177,7 @@ export function Panel(
               {round.round === says && director}
               <ul>
                 {round.comments.map((one) => (
-                  <li key={one.key} data-state={one.state}>
+                  <li key={one.key} data-find={one.on?.at.find} data-state={one.state}>
                     <div className="mine">
                       <p className="mine-where">
                         {one.on && <Thumb mark={one.on} detail={detail} url={url} />}

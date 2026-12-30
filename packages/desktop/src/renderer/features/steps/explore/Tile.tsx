@@ -1,39 +1,49 @@
 /**
- * One find of a question, large: what there is to see or to hear, the heart and the cross on it, and
- * its name under it. A press picks it for the bar, and a second one opens it.
+ * One find of a question, large: what there is to see or to hear, its name under it, and what he can
+ * say of it. A press opens it; a clip plays right where it stands.
  */
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Icon } from "../../../shared/ui/index.ts";
 import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { NUMBER } from "./Card.tsx";
+import { ClipStill, PlayHere } from "./ClipFace.tsx";
 import { Letters, Look, Wave } from "./Look.tsx";
+import { Says } from "./Says.tsx";
 import { fontOf, groupName, looksOf, signOf, soundOf, type Thing } from "./things.ts";
 
 /** About as wide as a picture stands here: its small copy is made for that. */
-const WIDE = 320;
+const WIDE = 400;
 
 export interface TileProps {
   thing: Thing;
   source: Source;
   /** What a font writes: the film's own name. */
   sample: string;
+  /** What he writes in the field is on this one. */
   selected: boolean;
   isNew: boolean;
   /** The find that it was looked for because of. */
   parent?: string | undefined;
-  onSelect(): void;
+  comments: number;
   onOpen(): void;
   onSay?: ((says: "like" | "no" | undefined) => void) | undefined;
+  onComment?: (() => void) | undefined;
   onAnswer?: ((mark: "again" | "leave") => void) | undefined;
 }
 
-/** The picture itself, or what stands in its place. */
-function Face({ thing, source, sample }: Pick<TileProps, "thing" | "source" | "sample">) {
-  const { kind, title, line, by, version, failed } = thing;
+/** What is seen of it small: its pictures, up to four, or its clip. */
+export function looksSmall(thing: Thing) {
   const all = looksOf(thing);
   const stills = all.filter((file) => file.kind === "image");
-  const looks = stills.length > 0 ? stills.slice(0, 4) : all.slice(0, 1);
+  return stills.length > 0 ? stills.slice(0, 4) : all.slice(0, 1);
+}
+
+/** The picture itself, or what stands in its place. */
+export function Face(props: Pick<TileProps, "thing" | "source" | "sample">) {
+  const { thing, source, sample } = props;
+  const { kind, title, line, by, version, failed } = thing;
+  const looks = looksSmall(thing);
   const font = fontOf(thing);
   const sound = soundOf(thing);
   if (failed) {
@@ -45,13 +55,21 @@ function Face({ thing, source, sample }: Pick<TileProps, "thing" | "source" | "s
       </span>
     );
   }
-  if (looks.length > 0) {
-    const [one] = looks;
+  const [one] = looks;
+  if (one?.kind === "video") {
+    return (
+      <ClipStill
+        url={source.client.mediaUrl(source.film, one.path, version)}
+        seconds={one.seconds}
+      />
+    );
+  }
+  if (one) {
     return (
       <span
         className="tile-looks"
         data-n={looks.length}
-        data-tall={one?.w && one.h && one.h > one.w * 1.1 ? "" : undefined}
+        data-tall={one.w && one.h && one.h > one.w * 1.1 ? "" : undefined}
       >
         {looks.map((file) => (
           <Look key={file.path} {...{ file, source, version }} w={WIDE} />
@@ -76,10 +94,11 @@ function Face({ thing, source, sample }: Pick<TileProps, "thing" | "source" | "s
     );
   }
   if (kind === "fact") {
+    const number = title.length <= NUMBER;
     return (
       <span className="tile-words" data-fact="">
-        <b data-number={title.length <= NUMBER ? "" : undefined} dir="auto">
-          {title}
+        <b data-number={number ? "" : undefined} dir="auto">
+          {number ? title : (line ?? title)}
         </b>
       </span>
     );
@@ -93,79 +112,63 @@ function Face({ thing, source, sample }: Pick<TileProps, "thing" | "source" | "s
 }
 
 export function Tile(props: TileProps) {
-  const { thing, source, selected, isNew, parent, onSelect, onOpen, onSay, onAnswer } = props;
+  const { thing, source, selected, isNew, parent, comments } = props;
+  const { onOpen, onSay, onComment, onAnswer } = props;
   const { id, kind, title, line, mark, failed, found, elsewhere } = thing;
+  const looks = looksSmall(thing);
   const sound = soundOf(thing);
-  const fact = kind === "fact" && looksOf(thing).length === 0;
-  // Of a fact the picture is its own words: under it stands what they count.
-  const name = fact ? (line ?? sourceOf(thing.source)?.site ?? "") : title;
+  const fact = kind === "fact" && looks.length === 0;
+  const clip = !failed && looks[0]?.kind === "video" ? looks[0] : undefined;
+  // A number stands large in the place of the picture: under it stands what it counts.
+  const large = fact && (title.length <= NUMBER || !line);
+  const name = large ? (line ?? sourceOf(thing.source)?.site ?? "") : title;
   const site = elsewhere ? sourceOf(thing.source)?.site : undefined;
-  const key = (says: "like" | "no", label: string) => (
-    <button
-      type="button"
-      className="bare"
-      data-says={says}
-      aria-label={`${label} ${title}`}
-      title={label === "Like" ? "Like" : "Not this"}
-      aria-pressed={mark === says}
-      onClick={() => onSay?.(mark === says ? undefined : says)}
-    >
-      <Icon name={says === "like" ? "heart" : "no"} />
-    </button>
-  );
+  const url = (path: string) => source.client.mediaUrl(source.film, path, thing.version);
   return (
     <li
       className="tile"
       data-thing={id}
       data-said={mark === "like" || mark === "no" ? mark : undefined}
       data-selected={selected ? "" : undefined}
-      data-full={name}
+      data-words={looks.length === 0 ? "" : undefined}
     >
       <div className="tile-face">
         <button
           type="button"
           className="bare tile-open"
-          aria-current={selected || undefined}
-          aria-label={`${title}. ${groupName(kind)}${selected ? ". Press again to open it" : ""}`}
-          onClick={selected ? onOpen : onSelect}
-          onDoubleClick={onOpen}
+          aria-label={`${title}. ${groupName(kind)}. Open it`}
+          onClick={onOpen}
         >
           <Face {...{ thing, source }} sample={props.sample} />
         </button>
         <span className="tile-tags">
           {isNew && !mark && <span data-new="">New</span>}
-          {parent && <span dir="auto">From {parent}</span>}
           {site && <span>{site}</span>}
         </span>
-        {sound && !failed && (
-          <PlayKey
-            url={source.client.mediaUrl(source.film, sound.path, thing.version)}
-            name={title}
-          />
-        )}
-        {failed
-          ? onAnswer &&
-            mark !== "again" && (
-              <span className="tile-keys" data-words="">
-                <button type="button" className="bare" onClick={() => onAnswer("again")}>
-                  Try again
-                </button>
-                <button type="button" className="bare" onClick={() => onAnswer("leave")}>
-                  Leave it
-                </button>
-              </span>
-            )
-          : found &&
-            onSay && (
-              <span className="tile-keys">
-                {key("like", "Like")}
-                {key("no", "No to")}
-              </span>
-            )}
+        {clip && <PlayHere url={url(clip.path)} name={title} />}
+        {sound && !failed && <PlayKey url={url(sound.path)} name={title} />}
       </div>
-      <p className="tile-name" dir="auto" aria-hidden={fact ? undefined : true}>
+      <p className="tile-name" dir="auto" aria-hidden={large ? undefined : true}>
         {name}
       </p>
+      {parent && (
+        <p className="tile-from" dir="auto">
+          Because of: {parent}
+        </p>
+      )}
+      {failed
+        ? onAnswer &&
+          mark !== "again" && (
+            <span className="tile-keys">
+              <button type="button" onClick={() => onAnswer("again")}>
+                Try again
+              </button>
+              <button type="button" onClick={() => onAnswer("leave")}>
+                Leave it
+              </button>
+            </span>
+          )
+        : found && <Says {...{ thing, comments, onSay, onComment }} />}
     </li>
   );
 }

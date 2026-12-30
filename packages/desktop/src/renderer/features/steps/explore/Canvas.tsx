@@ -33,6 +33,8 @@ export interface CanvasProps {
   fresh: ReadonlySet<string>;
   onSeen(id: string): void;
   onOpen(id: string): void;
+  comments: ReadonlyMap<string, number>;
+  onComment?: ((id: string) => void) | undefined;
   /** "N more", and back. */
   onRegion(key: string): void;
   onSay?: ((id: string, says: "like" | "no" | undefined) => void) | undefined;
@@ -229,8 +231,9 @@ export function Canvas(props: CanvasProps) {
 
 /** One question, or one kind of find, with its finds. */
 function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
-  const { laid, at, source, sample, fresh, onOpen, onRegion, onSay, onAnswer } = props;
-  const { region, x, y, w, h, lines, list, more, open, next } = laid;
+  const { laid, at, source, sample, fresh, comments, onComment } = props;
+  const { onOpen, onRegion, onSay, onAnswer } = props;
+  const { region, x, y, w, h, list, more, open, next } = laid;
   const { key, title, said, things, helpers } = region;
   const [helper] = helpers;
   const news = things.filter(({ id }) => fresh.has(id) && !at.has(id)).length;
@@ -244,7 +247,7 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
       aria-labelledby={id}
     >
       <header>
-        <h2 id={id} dir="auto" style={{ WebkitLineClamp: lines.title }}>
+        <h2 id={id} dir="auto">
           {title}
         </h2>
         {(more > 0 || open) && (
@@ -263,7 +266,7 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
         )}
       </header>
       {said && (
-        <p className="quest-said" dir="auto" title={said}>
+        <p className="quest-said" dir="auto">
           {said}
         </p>
       )}
@@ -277,6 +280,8 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
             box={{ ...box, x: box.x - x, y: box.y - y }}
             row={list}
             isNew={fresh.has(thing.id)}
+            comments={comments.get(thing.id) ?? 0}
+            onComment={onComment && (() => onComment(thing.id))}
             onOpen={() => onOpen(thing.id)}
             onSay={onSay && ((says) => onSay(thing.id, says))}
             onAnswer={onAnswer && thing.found ? (mark) => onAnswer(thing.id, mark) : undefined}

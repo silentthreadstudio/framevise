@@ -6,7 +6,7 @@
   --side: clamp(280px, calc(100vw - 946px), 432px);
 }
 
-.explore[data-shut] {
+.step-page.explore:has(> .table-side[data-shut]) {
   --side: 52px;
 }
 
@@ -15,7 +15,7 @@
   font-size: var(--type-body);
 }
 
-.side-head {
+.table-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -230,13 +230,11 @@ button.side-key {
 }
 
 .quest h2 {
-  display: -webkit-box;
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: var(--type-heading);
   line-height: 26px;
-  -webkit-box-orient: vertical;
 }
 
 .quest button.quest-more {
@@ -264,16 +262,13 @@ button.side-key {
 }
 
 .quest-said {
-  display: -webkit-box;
   position: relative;
   margin: 2px 16px 0;
   padding-left: 18px;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--agent);
   font-size: var(--type-label);
   line-height: 20px;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .quest-said::before {

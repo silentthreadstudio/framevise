@@ -4,11 +4,13 @@
  */
 import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
-import { Button, LikeNo, Card as Part, Tag } from "../../../shared/ui/index.ts";
+import { Button, Card as Part, Tag } from "../../../shared/ui/index.ts";
 import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
+import { ClipStill, PlayHere } from "./ClipFace.tsx";
 import { Letters, Look, Wave } from "./Look.tsx";
 import { type Box, SHORT } from "./places.ts";
+import { Says, type SaysProps } from "./Says.tsx";
 import { fontOf, groupName, looksOf, soundOf, type Thing } from "./things.ts";
 
 export const cardId = (id: string) => `thing-${id}`;
@@ -21,6 +23,16 @@ function Looks({ thing, source, w }: { thing: Thing; source: Source; w: number }
   const all = looksOf(thing);
   const stills = all.filter(({ kind }) => kind === "image");
   const some = stills.length > 0 ? stills.slice(0, 4) : all.slice(0, 1);
+  const [one] = some;
+  if (one?.kind === "video") {
+    const url = source.client.mediaUrl(source.film, one.path, thing.version);
+    return (
+      <span className="find-looks">
+        <ClipStill url={url} seconds={one.seconds} />
+        <PlayHere url={url} name={thing.title} />
+      </span>
+    );
+  }
   return (
     <span className="find-looks" data-n={some.length}>
       {some.map((file) => (
@@ -41,6 +53,8 @@ export interface CardProps {
   sample: string;
   /** He has not looked at it yet. */
   isNew: boolean;
+  comments: number;
+  onComment?: SaysProps["onComment"];
   onOpen(): void;
   /** His like or no. Absent where it would reach nobody. */
   onSay?: ((says: "like" | "no" | undefined) => void) | undefined;
@@ -49,7 +63,8 @@ export interface CardProps {
 }
 
 export function Card(props: CardProps) {
-  const { thing, box, row, source, sample, isNew, onOpen, onSay, onAnswer } = props;
+  const { thing, box, row, source, sample, isNew, comments } = props;
+  const { onOpen, onSay, onComment, onAnswer } = props;
   const { kind, title, line, by, mark, failed, found } = thing;
   const sound = soundOf(thing);
   const font = fontOf(thing);
@@ -92,12 +107,8 @@ export function Card(props: CardProps) {
         <Button onClick={() => onAnswer("leave")}>Leave it</Button>
       </>
     ) : undefined
-  ) : found && onSay ? (
-    <LikeNo name={title} says={says} onSay={onSay} />
-  ) : says ? (
-    <Tag tone={says === "like" ? "owner" : "light"} icon={says === "like" ? "heart" : "no"}>
-      {says === "like" ? "You like it" : "You said no"}
-    </Tag>
+  ) : found ? (
+    <Says {...{ thing, comments, onSay, onComment }} />
   ) : undefined;
   return (
     <div
@@ -119,7 +130,7 @@ export function Card(props: CardProps) {
         refused={says === "no"}
         onOpen={onOpen}
       >
-        {sound && !failed && (
+        {sound && !failed && !looks && (
           <PlayKey
             url={source.client.mediaUrl(source.film, sound.path, thing.version)}
             name={title}

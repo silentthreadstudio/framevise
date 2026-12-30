@@ -37,7 +37,7 @@ export interface Layout {
 }
 
 /** One card with its picture, its name and the two keys. */
-export const TILE = { w: 160, h: 210 };
+export const TILE = { w: 196, h: 262 };
 const GAP = 14;
 /** One card in a list: a few words, or as many as there may be. */
 const LOW = 64;
@@ -57,8 +57,10 @@ const FEW = 4;
 /** What "12 more" takes beside the question. */
 const KEY = 104;
 
+/** The words over a region are never cut: so many lines hold the longest there may be. */
+const MOST_LINES = 8;
 const linesOf = (text: string, letter: number, w: number) =>
-  Math.min(2, Math.max(1, Math.ceil((text.length * letter) / w)));
+  Math.min(MOST_LINES, Math.max(1, Math.ceil((text.length * letter) / w)));
 
 function headOf({ title, said, things }: Region, w: number) {
   const beside = things.length > w / TILE.w ? KEY : 0;
@@ -72,7 +74,10 @@ const high = ({ title, said }: Laid["lines"]) => 14 + title * 26 + (said ? 2 + s
 
 /** The most that stands over the cards: the answer may become longer. */
 const headMost = (region: Region, w: number) =>
-  high({ title: headOf(region, w).lines.title, said: region.kind && !region.said ? 0 : 2 });
+  high({
+    title: headOf(region, w).lines.title,
+    said: region.kind && !region.said ? 0 : Math.max(2, headOf(region, w).lines.said),
+  });
 
 const isList = ({ things }: Region) =>
   things.length > 0 && things.every((one) => looksOf(one).length === 0 && !fontOf(one));
@@ -259,11 +264,4 @@ export function around(boxes: readonly Box[]): Box {
     w: Math.max(...boxes.map((b) => b.x + b.w)) - x,
     h: Math.max(...boxes.map((b) => b.y + b.h)) - y,
   };
-}
-
-/** Where a find is, or the region that has it behind "more". */
-export function spotsIn({ laid, at }: Layout): ReadonlyMap<string, Box> {
-  return new Map(
-    laid.flatMap((one) => one.region.things.map(({ id }) => [id, at.get(id) ?? one] as const)),
-  );
 }

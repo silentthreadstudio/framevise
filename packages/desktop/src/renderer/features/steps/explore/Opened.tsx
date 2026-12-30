@@ -1,4 +1,5 @@
 /** One thing of the table, over all of the window: large, with where it is from. */
+import type { Note } from "@framevise/spec";
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
@@ -6,10 +7,13 @@ import { clock } from "../../../shared/words.ts";
 import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { Stage } from "../Stage.tsx";
+import type { Pen } from "../use-pen.ts";
 import { useSpace } from "../use-space.ts";
 import { NUMBER } from "./Card.tsx";
 import { Letters, Wave } from "./Look.tsx";
 import { fewer, useWave } from "./media.ts";
+import { FindPlayer } from "./Player.tsx";
+import { Says, type SaysProps } from "./Says.tsx";
 import { fontOf, looksOf, soundOf, type Thing, type ThingFile, teamName } from "./things.ts";
 
 export interface OpenedProps {
@@ -25,6 +29,13 @@ export interface OpenedProps {
   /** Where Back leads, in words. */
   to: string;
   onAnswer?: ((mark: "again" | "leave") => void) | undefined;
+  onSay?: SaysProps["onSay"];
+  onComment?: SaysProps["onComment"];
+  comments: number;
+  pen: Pen;
+  notes: readonly Note[];
+  /** Where a clip has its line of time. */
+  foot: HTMLElement | null;
 }
 
 export function Opened(props: OpenedProps & { above: React.ReactNode }) {
@@ -57,6 +68,12 @@ export function Opened(props: OpenedProps & { above: React.ReactNode }) {
         <h1 ref={heading} tabIndex={-1} dir="auto">
           {title}
         </h1>
+        <Says
+          thing={thing}
+          comments={props.comments}
+          onSay={props.onSay}
+          onComment={props.onComment}
+        />
         {thing.elsewhere && page && (
           <p>
             <a href={page.href} target="_blank" rel="noreferrer">
@@ -154,6 +171,19 @@ function Large(props: OpenedProps) {
     if (next) onOpen(next.id);
   };
   const looks = looksOf(thing);
+  const clip = thing.failed ? undefined : looks.find((file) => file.kind === "video");
+  if (clip) {
+    const { pen, notes, foot } = props;
+    return (
+      <FindPlayer
+        key={`${thing.id} ${clip.path}`}
+        {...{ thing, source, pen, notes, foot }}
+        file={clip}
+      >
+        {same.length > 1 && <Beyond onGo={beyond} />}
+      </FindPlayer>
+    );
+  }
   if (looks.length > 0) {
     // The clip first, and then its moments.
     return (
@@ -163,7 +193,6 @@ function Large(props: OpenedProps) {
         source={{ ...source, revision: thing.version }}
         ratio={16 / 9}
         empty="It comes here"
-        plays
         onBeyond={same.length > 1 ? beyond : undefined}
       />
     );
@@ -217,6 +246,20 @@ function Large(props: OpenedProps) {
       )}
       {some}
     </section>
+  );
+}
+
+/** To the one before and the next: beside a clip the arrow keys go through its pictures. */
+function Beyond({ onGo }: { onGo(by: number): void }) {
+  return (
+    <div className="open-beyond">
+      <Button className="sight-key" aria-label="Before" onClick={() => onGo(-1)}>
+        <Icon name="left" />
+      </Button>
+      <Button className="sight-key" aria-label="Next" onClick={() => onGo(1)}>
+        <Icon name="right" />
+      </Button>
+    </div>
   );
 }
 

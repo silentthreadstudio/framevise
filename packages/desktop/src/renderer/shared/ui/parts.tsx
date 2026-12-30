@@ -8,7 +8,7 @@ type Sign = ComponentProps<typeof Icon>["name"];
 /**
  * A picture, a name under it and one line. `picture` is an address, or what is shown in its place
  * (a video, a specimen). With `onOpen` the whole card is pressed; `children` lie on the picture (a
- * `Tag`, a large `Play`) and `foot` under the words (`LikeNo`, a button), and both take their own
+ * `Tag`, a large `Play`) and `foot` under the words (a button), and both take their own
  * press.
  */
 export function Card(props: {
@@ -180,32 +180,5 @@ export function Choose(props: {
     >
       {chosen ? tag : word}
     </button>
-  );
-}
-
-/** Like or no, on the thing itself. Pressed again, it says neither. */
-export function LikeNo(props: {
-  /** What it is said of. */
-  name: string;
-  says: "like" | "no" | undefined;
-  onSay(says: "like" | "no" | undefined): void;
-}) {
-  const { name, says, onSay } = props;
-  return (
-    <span className="like-no">
-      {(["like", "no"] as const).map((one) => (
-        <button
-          key={one}
-          type="button"
-          className="bare like-no-key"
-          data-says={one}
-          aria-pressed={says === one}
-          aria-label={one === "like" ? `Like ${name}` : `Say no to ${name}`}
-          onClick={() => onSay(says === one ? undefined : one)}
-        >
-          <Icon name={one === "like" ? "heart" : "no"} />
-        </button>
-      ))}
-    </span>
   );
 }

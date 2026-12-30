@@ -1,9 +1,18 @@
 /*
- * Explore in the form of the page, the strip and the bar: a question with all that was found for it,
- * the table of everything, and the films to choose from.
+ * Explore: the two places at the top, and under them the canvas or the ways. The one bar of the foot
+ * holds the topics, or the line of time of a clip that is large.
  */
 .step[data-form="page"][data-step="explore"] {
   --words: clamp(260px, 27.8vw, 400px);
+}
+
+/* The columns inside have a width of their own by the name `--side`. */
+.explore-page {
+  --page-side: var(--side);
+}
+
+.explore-page .explore > .sight {
+  background: var(--panel);
 }
 
 .explore-page,
@@ -24,84 +33,216 @@
   color: var(--text);
 }
 
-/* The pictures of a question, at the right of its words */
+/* The two places, and what his likes do */
 
-.explore-page .page-see {
-  top: 10px;
-  right: var(--side);
-  bottom: 14px;
-  left: calc(var(--side) + var(--words) + 20px);
-  pointer-events: auto;
+.spots-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 12px var(--side) 8px;
+  background: var(--panel);
 }
 
-.explore-page .page-words::before {
-  flex-basis: clamp(2px, 14vh - 90px, 40px);
+.spots {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-bar);
+  background: var(--dock);
 }
 
-.tiles-room {
-  --cell: 1.26;
-  box-sizing: content-box;
-  width: 100%;
-  height: 100%;
-  margin: -10px;
-  padding: 10px;
+button.spots-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-card);
+  color: var(--text-2);
+  font-size: var(--type-lead);
+  white-space: nowrap;
+}
+
+button.spots-place b {
+  font-weight: var(--weight-strong);
+}
+
+button.spots-place:hover:not(:disabled) {
+  color: var(--text);
+}
+
+button.spots-place[aria-current] {
+  background: var(--lit);
+  color: var(--text);
+}
+
+button.spots-place:disabled {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.spots-count {
+  font-size: var(--type-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.spots-place em {
+  padding: 3px 9px;
+  border-radius: var(--radius-small);
+  font-size: var(--type-label);
+  font-style: normal;
+  font-weight: var(--weight-strong);
+}
+
+.spots-place em[data-tone="yours"] {
+  background: var(--state-yours);
+  color: var(--deck);
+}
+
+.spots-place em[data-tone="new"] {
+  background: var(--state-note);
+  color: var(--deck);
+}
+
+.spots-place em[data-tone="team"] {
+  padding-inline: 0;
+  color: var(--state-team);
+}
+
+.spots-likes {
+  color: var(--text-2);
+  font-size: var(--type-body);
+}
+
+/* A page of the canvas, and the ways: its words over all of its width, and under them what is seen */
+
+.spot {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  container-type: size;
-  /* No line beside the pictures; what runs on goes out softly. */
-  scrollbar-width: none;
+  padding: 12px var(--side) 28px;
+  container: spot / size;
+  color: var(--text);
 }
 
-.tiles-room[data-more] {
-  mask-image: linear-gradient(to bottom, var(--dock) calc(100% - 36px), transparent);
+.topic {
+  max-width: 900px;
+  margin-bottom: 20px;
 }
 
-.tiles-room[data-cols="1"] {
-  --cell: 1.6;
+.topic-title {
+  font-size: var(--type-page-long);
+  font-weight: var(--weight-strong);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.tiles-room[data-cols="2"] {
-  --cell: 1.45;
+.topic h1:focus-visible {
+  outline-offset: 4px;
 }
 
-.tiles-room[data-cols="4"] {
-  --cell: 1.35;
+.topic-answer {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: var(--type-say);
+  line-height: 1.45;
+  text-wrap: pretty;
 }
+
+.topic-answer[data-large] {
+  color: var(--text);
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
+}
+
+/* What the team wants to know is its work: small and blue, and no question to him. */
+.topic-team {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--state-team);
+  font-size: var(--type-body);
+  font-weight: var(--weight-plain);
+  line-height: 1.4;
+}
+
+.topic-quiet {
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  line-height: 1.45;
+}
+
+.ask-work {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  line-height: 1.4;
+  list-style: none;
+}
+
+.ask-work b {
+  color: var(--text);
+}
+
+/* The finds */
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: start;
-  gap: 18px 16px;
+  gap: 24px 18px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+@container spot (min-width: 1240px) {
+  .tiles:not([data-few]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container spot (max-width: 760px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container spot (max-width: 420px) {
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .tile {
-  --face: max(
-    112px,
-    min(
-      (100cqw - (var(--cols) - 1) * 16px) /
-      var(--cols) /
-      var(--cell),
-      (100cqh - (var(--rows) - 1) * 18px) /
-      var(--rows) -
-      52px
-    )
-  );
   min-width: 0;
 }
 
 .tile-face {
   position: relative;
-  height: var(--face);
+  aspect-ratio: 16 / 10;
   border-radius: var(--radius-card);
+}
+
+/* Words take the height that they need. */
+.tile[data-words] .tile-face {
+  display: grid;
+  aspect-ratio: auto;
+  min-height: 190px;
 }
 
 .tile[data-selected] .tile-face {
   box-shadow:
-    0 0 0 4px var(--panel),
-    0 0 0 8px var(--owner);
+    0 0 0 3px var(--panel),
+    0 0 0 6px var(--owner);
 }
 
 .tile .tile-open {
@@ -114,9 +255,13 @@
   text-align: center;
 }
 
+.tile .tile-open:hover {
+  box-shadow: 0 0 0 2px var(--text-2);
+}
+
 .tile .tile-open:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 11px;
+  outline-offset: 3px;
 }
 
 .tile-looks {
@@ -128,26 +273,77 @@
   height: 100%;
 }
 
-.tile-looks[data-n="2"],
-.tile-looks[data-n="3"],
-.tile-looks[data-n="4"] {
+.tile-looks:is([data-n="2"], [data-n="3"], [data-n="4"]) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.tile-looks[data-n="3"],
-.tile-looks[data-n="4"] {
+.tile-looks:is([data-n="3"], [data-n="4"]) {
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 
-.tile-looks > :is(canvas, img, video) {
+.tile-looks > :is(canvas, img) {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
 /* An upright one is seen whole. */
-.tile-looks[data-tall] > :is(canvas, img, video) {
+.tile-looks[data-tall] > :is(canvas, img) {
   object-fit: contain;
+}
+
+/* A clip small: a frame of it, its key, and where it plays */
+
+.clip-still {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.clip-still > video,
+.clip-here {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.clip-here {
+  border-radius: var(--radius-card);
+  background: var(--key);
+  object-fit: contain;
+  pointer-events: none;
+}
+
+button.clip-key,
+.clip-sign {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-key);
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+.clip-sign {
+  width: 34px;
+  height: 34px;
+}
+
+:is(.clip-key, .clip-sign) .icon path {
+  fill: currentcolor;
+}
+
+button.clip-key:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 
 /* Words in the place of a picture */
@@ -159,26 +355,14 @@
   gap: 8px;
   width: 100%;
   height: 100%;
-  overflow: hidden;
-  padding: 14px 18px 52px;
+  padding: 18px;
   color: var(--text);
   font-size: var(--type-body);
-  line-height: 1.35;
-}
-
-.tile-words > span:not(.thing-letters) {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .tile-words > b {
-  display: -webkit-box;
-  flex: none;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
   font-weight: var(--weight-strong);
 }
 
@@ -210,7 +394,7 @@
   height: 100%;
   padding: 14px 16px 64px;
   background: var(--dock);
-  color: var(--on-dock);
+  text-align: left;
 }
 
 .tile-sound > .thing-wave {
@@ -218,75 +402,19 @@
   width: 100%;
   height: 100%;
   max-height: 64px;
-  color: var(--on-dock-2);
+  color: var(--text-2);
   stroke: currentColor;
 }
 
 .tile-sound > span {
-  max-width: 100%;
-  overflow: hidden;
-  color: var(--on-dock-2);
+  color: var(--text-2);
   font-size: var(--type-label);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .tile-sound > .icon {
   width: 22px;
   height: 22px;
-}
-
-/* On the picture: the heart and the cross, what plays, and what is to know of it. */
-
-.tile-keys {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  overflow: hidden;
-  border-radius: var(--radius-key);
-  background: var(--dock);
-  color: var(--on-dock);
-}
-
-.tile-keys > button {
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  height: 44px;
-}
-
-.tile-keys[data-words] > button {
-  padding: 0 14px;
-  font-weight: var(--weight-strong);
-}
-
-.tile-keys > button:hover {
-  background: var(--on-dock-lit);
-}
-
-.tile-keys > button:focus-visible {
-  outline: 2px solid var(--focus-on-dock);
-  outline-offset: -4px;
-}
-
-.tile-keys .icon {
-  width: 20px;
-  height: 20px;
-}
-
-.tile-keys > button[data-says="like"][aria-pressed="true"] {
-  background: var(--owner);
-  color: var(--deck);
-}
-
-.tile-keys > button[data-says="like"][aria-pressed="true"] .icon {
-  fill: currentColor;
-}
-
-.tile-keys > button[data-says="no"][aria-pressed="true"] {
-  background: var(--on-dock);
-  color: var(--deck);
 }
 
 .tile-face > button.play.round {
@@ -308,36 +436,42 @@
 }
 
 .tile-tags > span {
-  max-width: 100%;
-  overflow: hidden;
   padding: 2px 8px;
   border-radius: var(--radius-mark);
   background: var(--dock);
-  color: var(--on-dock);
+  color: var(--text);
   font-size: var(--type-label);
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .tile-tags > span[data-new] {
-  background: var(--owner);
+  background: var(--state-note);
   color: var(--deck);
   font-weight: var(--weight-strong);
 }
 
 .tile-name {
-  display: -webkit-box;
-  margin: 9px 0 0;
-  overflow: hidden;
+  margin: 10px 0 0;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   font-weight: var(--weight-strong);
-  line-height: 1.3;
+  line-height: 1.35;
+}
+
+.tile-from {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  overflow-wrap: anywhere;
+}
+
+.tile-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* What he said no to stays in its place, gone grey, and can be taken back. */
-.tile[data-said="no"] :is(.tile-looks, .tile-words, .tile-sound) {
+.tile[data-said="no"] :is(.tile-looks, .tile-words, .tile-sound, .clip-still) {
   filter: grayscale(1);
   opacity: 0.4;
 }
@@ -346,296 +480,325 @@
   color: var(--text-3);
 }
 
-.tile[data-empty] .tile-face {
-  background: var(--raise);
+/* The heart, the cross and the comment sign, under the picture */
+
+.says {
+  display: inline-flex;
+  align-items: center;
+  margin-left: -11px;
 }
 
-/* Narrower, four beside each other would be all keys: three stand there. */
-@media (max-width: 1199px) {
-  .tiles-room[data-cols="4"] {
-    --cell: 1.26;
-  }
-
-  .tiles-room[data-cols="4"] > .tiles {
-    --cols: 3;
-  }
-
-  .way-grew button,
-  .way-grew-face {
-    width: 84px;
-  }
-
-  .way-grew-face {
-    height: 52px;
-  }
-}
-
-@media (max-height: 760px) {
-  .ask-work li {
-    -webkit-line-clamp: 1;
-  }
-}
-
-/* Who is at work */
-.ask-work {
-  width: 100%;
-  margin-top: 22px;
-}
-
-.ask-work h2 {
-  margin: 0 0 6px;
+.says .says-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: var(--radius-key);
+  color: var(--text-2);
   font-size: var(--type-body);
 }
 
-.ask-work ul {
-  display: grid;
-  gap: 6px;
+button.says-key:hover:not(:disabled) {
+  background: var(--key);
+  color: var(--text);
+}
+
+button.says-key:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.says-key .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.says-key[data-says="like"]:is([aria-pressed="true"], [data-still]),
+.says-key[data-has] {
+  color: var(--state-note);
+}
+
+.says-key[data-says="like"]:is([aria-pressed="true"], [data-still]) .icon {
+  fill: currentcolor;
+}
+
+.says-key[data-says="no"]:is([aria-pressed="true"], [data-still]) {
+  background: var(--lit);
+  color: var(--text);
+}
+
+/* What he opened begins where every page begins. */
+.explore-page .thing-page.pane {
+  padding: 20px 20px 28px var(--page-side);
+}
+
+.explore-page .table-side.pane:not([data-shut]) {
+  padding: 20px 20px 28px var(--page-side);
+}
+
+.ways > .part-looked {
+  margin: 0 0 18px;
+  color: var(--text-2);
+}
+
+.thing-page .says {
+  margin-top: 8px;
+}
+
+/* The ways */
+
+.ways-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 28px 36px;
+}
+
+.ways-list {
+  /* What the page's height leaves for a picture, beside the words over and under it. */
+  --high: clamp(230px, 100cqh - 236px, 620px);
+  --wide: min(var(--high) * var(--ratio), (100cqw - (var(--n) - 1) * 20px) / var(--n));
+  display: flex;
+  flex: none;
+  gap: 20px;
+  max-width: 100%;
   margin: 0;
-  padding: 0;
+  padding: 6px 0 0;
   list-style: none;
 }
 
-.ask-work li {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: var(--type-label);
-  line-height: 1.4;
+/* One way alone is as large as the page allows, with its words beside it. */
+.ways-row[data-one] > .ways-list {
+  --high: clamp(230px, 100cqh - 48px, 900px);
+  --wide: min(var(--high) * var(--ratio), 58cqw);
 }
 
-/* The films to choose from: one large */
-
-.explore-page[data-place="ways"] .page-see {
-  left: calc(var(--side) + var(--words) + 28px);
+@container spot (max-width: 700px) {
+  .ways-row[data-one] > .ways-list {
+    --high: clamp(230px, 100cqh - 236px, 620px);
+    --wide: min(var(--high) * var(--ratio), 100cqw);
+  }
 }
 
-.way-see {
-  display: grid;
-  place-items: center;
+.way {
+  width: var(--wide);
+}
+
+.way .see-card {
+  position: relative;
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
-  container-type: size;
+  translate: none;
 }
 
-.way-see > :is(img, video, p) {
-  width: min(100cqw, 100cqh * var(--ratio, 16 / 9));
-  aspect-ratio: var(--ratio, 16 / 9);
+.way[data-on]:not(:only-child) .see-card {
   border-radius: var(--radius-picture);
-  object-fit: contain;
-  box-shadow: 0 24px 60px var(--shade-page);
+  box-shadow:
+    0 0 0 3px var(--panel),
+    0 0 0 6px var(--owner);
 }
 
-.way-see > p {
+.way .see-one {
+  box-shadow: none;
+}
+
+.way-blank {
   display: grid;
   place-content: center;
-  justify-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 32px;
+  aspect-ratio: var(--ratio);
+  padding: 16px;
+  border-radius: var(--radius-picture);
   background: var(--key);
-  box-shadow: none;
+  color: var(--text-2);
   text-align: center;
 }
 
-.way-see > p > b {
-  font-size: var(--type-title);
-}
-
-.way-grew {
+button.way-name {
+  display: grid;
+  gap: 2px;
   width: 100%;
-  margin-top: 22px;
+  min-height: 44px;
+  margin-top: 12px;
+  border-radius: var(--radius-small);
+  color: var(--text-2);
+  text-align: left;
 }
 
-.way-grew h2 {
-  margin: 0 0 8px;
-  font-size: var(--type-body);
+.way-name b {
+  font-weight: var(--weight-strong);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.way-grew ul {
+.way-name[aria-pressed="true"] b,
+button.way-name:hover b {
+  color: var(--text);
+}
+
+.way-name small {
+  font-size: var(--type-label);
+}
+
+.way-name[aria-pressed="true"] small {
+  color: var(--state-note);
+}
+
+.ways-side {
+  flex: 1 1 344px;
+  min-width: min(344px, 100%);
+}
+
+.inside h2 {
+  margin: 0 0 12px;
+  font-size: var(--type-heading);
+}
+
+.inside ol {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 18px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.way-grew button {
-  display: grid;
-  gap: 4px;
-  width: 112px;
-  text-align: left;
+.inside li {
+  width: 164px;
 }
 
-.way-grew-face {
+.inside button {
   display: grid;
-  place-items: center;
-  width: 112px;
-  height: 70px;
+  gap: 8px;
+  width: 100%;
+  font-size: var(--type-body);
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.inside-face {
+  display: block;
+  width: min(164px, 164px * var(--ratio));
+  aspect-ratio: var(--ratio);
   overflow: hidden;
-  border-radius: var(--radius-thumb);
   background: var(--key);
 }
 
-.way-grew-face > :is(canvas, img, video) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.inside button:hover .inside-face {
+  box-shadow: 0 0 0 2px var(--text-2);
 }
 
-.way-grew button[data-like] .way-grew-face {
-  box-shadow: 0 0 0 3px var(--owner);
+.inside .tile-words {
+  padding: 10px;
 }
 
-.way-grew b {
-  overflow-wrap: anywhere;
+.ways-side > .topic-quiet:first-of-type {
+  margin-top: 22px;
+}
+
+.inside .tile-words[data-fact] > b {
   font-size: var(--type-label);
-  line-height: 1.3;
 }
 
-/* The strip: what is looked for. Each name stands under its picture, with how many under that. */
+/* The foot: the topics, or the line of time */
 
-.explore-dock .strip-title {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-  white-space: normal;
-  line-height: 1.25;
+.step[data-film] .step-dock > .dock-slot:empty {
+  display: none;
+}
+
+/* Nothing but the box: with the box in the panel there is no foot at all. */
+html[data-side] .step[data-film] .explore-dock:not(:has(.parts-strip, .timeline-strip)) {
+  min-height: 0;
+  padding: 0;
 }
 
 .explore-dock .parts-strip[data-named] {
-  gap: 12px;
-  height: 106px;
-  /* Room for the ring of the chosen one. */
+  gap: 8px;
+  /* Room for the ring of the chosen one, and at the end for what fades. */
   margin: -6px;
-  padding: 6px;
+  padding: 6px 46px 6px 6px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  mask-image: linear-gradient(to right, var(--dock) calc(100% - 40px), transparent);
 }
 
 .explore-dock .parts-strip[data-named] .strip-part {
-  flex: 1 1 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-width: 104px;
-  max-width: 156px;
+  display: flex;
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: 252px;
+  max-width: none;
+  padding: 8px 12px 8px 8px;
+  border-radius: var(--radius-card);
+  background: var(--raise);
+}
+
+.explore-dock .parts-strip[data-named] .strip-part[aria-selected="true"] {
+  box-shadow: inset 0 0 0 3px var(--owner);
+}
+
+.explore-dock
+  .parts-strip[data-named]
+  .strip-part[aria-selected="true"]
+  > :is(img, video, .strip-blank) {
+  box-shadow: none;
+}
+
+.explore-dock .parts-strip[data-named] .strip-part:first-child {
+  width: 190px;
 }
 
 .explore-dock .parts-strip[data-named] .strip-part > :is(img, video, .strip-blank) {
-  width: 100%;
+  flex: none;
+  width: 64px;
   max-width: none;
-  height: 54px;
+  height: 48px;
+  border-radius: var(--radius-small);
   aspect-ratio: auto;
+  object-fit: cover;
+  opacity: 1;
+}
+
+.explore-dock .parts-strip[data-named] .strip-part:has(> .strip-none) {
+  padding-left: 14px;
+}
+
+.strip-none {
+  display: none;
 }
 
 .explore-dock .parts-strip[data-named] .strip-name {
   display: grid;
-  gap: 0;
+  gap: 2px;
   max-width: 100%;
   font-size: var(--type-label);
   line-height: 1.25;
+  text-align: left;
+  white-space: normal;
 }
 
+/* That somebody is at it, and what is new there. */
 .explore-dock .parts-strip[data-named] .strip-name small {
   display: block;
+  color: var(--state-note);
+  font-size: var(--type-label);
 }
 
-/* Pictures of what is looked for are seen in full light; the ring says which is chosen. */
-.explore-dock .parts-strip[data-named] .strip-part > :is(img, video),
-.explore-dock .strip-part[aria-selected="false"] > .strip-mosaic {
-  opacity: 0.85;
+.explore-dock .parts-strip[data-named] .strip-part[data-tone="agent"] small {
+  color: var(--state-team);
 }
 
-.explore-dock .parts-strip[data-named] .strip-part[aria-selected="true"] > :is(img, video) {
-  opacity: 1;
-}
-
-/* Where there is width, up to six have their names beside them, and whole. */
-@media (min-width: 1280px) {
-  .explore-dock .parts-strip[data-named]:not(:has(> :nth-child(7))) .strip-part {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    max-width: 262px;
-  }
-
-  .explore-dock
-    .parts-strip[data-named]:not(:has(> :nth-child(7)))
-    .strip-part
-    > :is(img, video, .strip-blank) {
-    width: 104px;
-    height: 70px;
-  }
-
-  .explore-dock .parts-strip[data-named]:not(:has(> :nth-child(7))) .strip-title {
-    -webkit-line-clamp: 3;
-  }
-
-  /* Up to four are as large as they were drawn. */
-  .explore-dock .parts-strip[data-named]:not(:has(> :nth-child(5))) {
-    gap: 28px;
-  }
-
-  .explore-dock .parts-strip[data-named]:not(:has(> :nth-child(5))) .strip-part {
-    flex: 0 1 auto;
-    gap: 16px;
-    max-width: 330px;
-  }
-
-  .explore-dock
-    .parts-strip[data-named]:not(:has(> :nth-child(5)))
-    .strip-part
-    > :is(img, video, .strip-blank) {
-    width: 156px;
-    height: 88px;
-  }
-
-  .explore-dock .parts-strip[data-named]:not(:has(> :nth-child(5))) .strip-name {
-    font-size: var(--type-lead);
-  }
-}
-
-.strip-mosaic {
-  opacity: 0.85;
-}
-
-.explore-dock .parts-strip[data-named] .strip-part[aria-selected="true"] > :is(img, video) {
-  opacity: 1;
-}
-
-/* Where there is width, five and six still have their names beside them, and whole. */
-@media (min-width: 1280px) {
-  .explore-dock
-    .parts-strip[data-named]:has(> :nth-child(5)):not(:has(> :nth-child(7)))
-    .strip-part {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    max-width: 262px;
-  }
-
-  .explore-dock
-    .parts-strip[data-named]:has(> :nth-child(5)):not(:has(> :nth-child(7)))
-    .strip-part
-    > :is(img, video, .strip-blank) {
-    width: 104px;
-    height: 70px;
-  }
-
-  .explore-dock
-    .parts-strip[data-named]:has(> :nth-child(5)):not(:has(> :nth-child(7)))
-    .strip-title {
-    -webkit-line-clamp: 3;
-  }
-
-  .explore-dock .parts-strip[data-named]:has(> :nth-child(7)) .strip-title {
-    -webkit-line-clamp: 1;
-  }
+.explore-dock .strip-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .strip-mosaic {
@@ -647,14 +810,12 @@
   overflow: hidden;
 }
 
-.strip-mosaic[data-n="0"],
-.strip-mosaic[data-n="1"] {
+.strip-mosaic:is([data-n="0"], [data-n="1"]) {
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
 
 .strip-mosaic[data-n="0"] {
-  grid-template-rows: auto;
   place-content: center;
   place-items: center;
 }
@@ -670,27 +831,6 @@
   object-fit: cover;
 }
 
-/* What is selected, in the bar */
-.bar-thing {
-  display: contents;
-}
-
-.bar-sel .bar-thing > :is(img, video, .strip-blank) {
-  flex: none;
-  width: 80px;
-  height: 45px;
-  margin-left: 3px;
-  border-radius: var(--radius-thumb);
-  object-fit: cover;
-}
-
-@media (max-width: 1100px) {
-  .bar-sel .bar-thing > :is(img, video, .strip-blank) {
-    width: 60px;
-    height: 34px;
-  }
-}
-
 @media (max-width: 760px) {
   .explore-page .step-page.explore {
     grid-template-rows: minmax(0, 1fr);
@@ -698,13 +838,12 @@
     overflow: hidden;
   }
 
-  .explore-page .page-see {
-    top: 0;
-    bottom: 55%;
-    left: var(--side);
+  .spots-bar {
+    padding-inline: 14px;
   }
 
-  .explore-page .page-words {
-    top: 45%;
+  button.spots-place {
+    padding: 0 10px;
+    font-size: var(--type-body);
   }
 }

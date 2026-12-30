@@ -186,7 +186,6 @@ export function StepView(props: StepViewProps) {
   const own = bar && open && bar.at.step === "explore" ? bar.mark : undefined;
   const { things, mark } = useMarks(all, own);
   const [opened, setOpened] = useState<string>();
-  const [aside, setAside] = useState<number>();
   const thing = table ? things.find(({ id, gone }) => id === opened && !gone) : undefined;
   // Read at the top, whatever film or step was on screen before.
   useEffect(() => {
@@ -241,8 +240,6 @@ export function StepView(props: StepViewProps) {
           back={goOn}
           opened={thing?.id}
           onOpened={setOpened}
-          aside={aside}
-          onAside={setAside}
         />
       ) : intent && full ? (
         <Intent key={here.submission?.shown?.round} {...full} />

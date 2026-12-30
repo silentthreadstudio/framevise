@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision, RoomFilmResponse, RoomGate, Sheet, StepId } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cameLine, threadOf } from "../../../src/renderer/features/steps/comments.ts";
+import { cameLine, onFinds, threadOf } from "../../../src/renderer/features/steps/comments.ts";
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
@@ -148,7 +148,7 @@ describe("a step on screen", () => {
     expect(back).toContain("Back to Film Plan");
     expect(page("plan.intent")).not.toContain("<textarea");
     const chat = read(page("plan.explore"));
-    expect(chat).toContain("You chose The clock with no hands Your pick");
+    expect(chat).toContain("A. The clock with no hands Your pick");
     expect(chat).toContain("yeah the clock one, that&#x27;s it");
     expect(read(page("again.intent"))).toContain("You brought it");
     // Sent, and said so at once on the box.
@@ -209,6 +209,24 @@ describe("a step on screen", () => {
     });
     const texts = threadOf({ detail, step: "plan" })[0]?.comments.map(({ text }) => text);
     expect(texts?.filter((one) => one.startsWith("The middle"))).toHaveLength(1);
+  });
+
+  test("explore names its two places, and a find has its comments counted", () => {
+    const html = page("ways.explore");
+    expect(html).toMatch(/data-spot="ways" aria-current="page"/);
+    expect(read(html)).toContain("Yes, A");
+    // While the team looks there is nothing to choose, and it says so.
+    expect(page("looking.explore")).toMatch(/data-spot="ways" disabled=""/);
+    expect(read(page("looking.explore"))).toContain("Ways not ready yet");
+    const detail = structuredClone(detailOf("ways"));
+    const [note] = detailOf("again").notes;
+    if (!note) throw new Error("no note");
+    const { reply: _, ...said } = note;
+    detail.notes = ["n-7", "n-8"].map((id) => ({
+      ...{ ...said, id, text: `Slower, ${id}` },
+      where: { at: { step: "explore", find: "window" } },
+    }));
+    expect(onFinds(threadOf({ detail, step: "explore" })).get("window")).toBe(2);
   });
 
   test("a step that is not there says so", () => {

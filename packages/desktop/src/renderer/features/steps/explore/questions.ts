@@ -42,8 +42,15 @@ export function placesOf(
   return loose.length === 0 ? asked : [...asked, of(LOOSE, "Also found", loose)];
 }
 
-/** How many stand side by side, and in how many rows. More than twelve run on below. */
-export function gridOf(n: number): { cols: number; rows: number } {
-  const cols = n <= 1 ? 1 : n === 2 || n === 4 ? 2 : n <= 9 ? 3 : 4;
-  return { cols, rows: Math.min(Math.max(Math.ceil(n / cols), 1), 3) };
+/**
+ * Which of the two places he comes to: the ways where he was not here since they are ready, else
+ * where he was. Asked once when he comes: a page never changes its place by itself.
+ */
+export function comesTo(
+  kept: { at?: "canvas" | "ways" | undefined; ways?: number | undefined } | undefined,
+  now: { ways: number; round: number | undefined; pending: boolean; back: boolean },
+): "canvas" | "ways" {
+  if (now.ways === 0) return "canvas";
+  if (now.back || (now.pending && kept?.ways !== now.round)) return "ways";
+  return kept?.at ?? "canvas";
 }

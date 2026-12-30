@@ -4,6 +4,7 @@
  */
 import type { Box, Note, SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Telling } from "../../app/Telling.tsx";
 import { type Clip, createGroup, type Group } from "../../shared/player/group.ts";
 import { command } from "../../shared/player/keys.ts";
 import { Screen, type Seen } from "../../shared/player/Screen.tsx";
@@ -100,6 +101,8 @@ export function useClips(props: {
   onPress?: ((item: Item) => void) | undefined;
   /** Brings one that is out of sight. */
   onSeek?: ((item: Item) => void) | undefined;
+  /** What a clip rests on is looked for: a raw screen colour in its middle is passed over. */
+  telling?: boolean;
   /** Keys of the step itself; true when it took one. */
   onKey?: ((event: KeyboardEvent) => boolean) | undefined;
 }): Clips {
@@ -330,7 +333,17 @@ export function useClips(props: {
               onElement={onElement}
             />
             <FileNotice load={loads.get(path)} />
-            {rest(item) && (
+            {rest(item) && props.telling && (
+              <span className="rest-frame">
+                <Telling
+                  src={client.mediaUrl(slug, path, revision)}
+                  clip={{ seconds: media?.seconds }}
+                  whole
+                  onNothing={() => setWoken(true)}
+                />
+              </span>
+            )}
+            {rest(item) && !props.telling && (
               <video
                 className="rest-frame"
                 src={rest(item)}

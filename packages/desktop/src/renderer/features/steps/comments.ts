@@ -314,6 +314,15 @@ export function numbersIn(rounds: readonly Round[], now: number): Map<string, nu
   );
 }
 
+/** How many comments each find has, of every round. */
+export function onFinds(rounds: readonly Round[]): ReadonlyMap<string, number> {
+  const all = new Map<string, number>();
+  for (const { on } of rounds.flatMap(({ comments }) => comments)) {
+    if (on?.at.find) all.set(on.at.find, (all.get(on.at.find) ?? 0) + 1);
+  }
+  return all;
+}
+
 /** What came of a comment, on the second of the film where it is seen. */
 export interface AnswerAt {
   key: string;
