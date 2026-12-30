@@ -65,8 +65,21 @@ function film(slug: string) {
     writeFileSync(join(dir, path), data);
   };
   const show = async (step: StepId, sheet: Sheet) => {
-    put(`show/${step}.json`, JSON.stringify(sheet));
-    await engine.stepShow({ film: dir, step });
+    const came: NonNullable<Sheet["came"]> = [];
+    for (;;) {
+      put(`show/${step}.json`, JSON.stringify(came.length > 0 ? { ...sheet, came } : sheet));
+      try {
+        return await engine.stepShow({ film: dir, step });
+      } catch (error) {
+        // What he wrote needs an answer, and the refusal names it: the Director writes it then.
+        const owed = [...String(error).matchAll(/"note": "([\w-]+)"/g)].flatMap(([, note]) =>
+          note && !came.some((one) => one.note === note) ? [note] : [],
+        );
+        if (owed.length === 0) throw error;
+        const at = step === "cut" ? { at: { time: 8.1 } } : {};
+        came.push(...owed.map((note) => ({ note, done: true, what: "It is softer now.", ...at })));
+      }
+    }
   };
   /** What the app would send. */
   const send = async (path: string, body: object) => {

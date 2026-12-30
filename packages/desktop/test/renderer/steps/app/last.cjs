@@ -54,17 +54,14 @@ module.exports = async ({ app, win }) => {
     const main = join(DESKTOP, "../cli/src/main.ts");
     const args = [main, "wait", "--film", join(ROOT, "work", film)];
     const { stdout } = await promisify(execFile)(BUN, args, { env: process.env, timeout: 20_000 });
-    return stdout.trim().split("\n").slice(0, -1);
+    // The ids that the Director answers by are new each time.
+    const lines = stdout.trim().split("\n").slice(0, -1);
+    return lines.map((line) => line.replace(/ \[[nw]-[\w-]+\]/g, ""));
   };
-  const text = (selector) =>
-    js(`document.querySelector(${JSON.stringify(selector)}).textContent.trim()`);
+  const keys = () => js("[...document.querySelectorAll('.key')].map((k) => k.textContent)");
   const send = async (button) => {
-    // With notes that wait, a yes all the same is at the foot of their list.
-    if (button === "yes" && (await js("Boolean(document.querySelector('.bar-waiting'))"))) {
-      await press(".bar-waiting");
-      await press(".waits-later");
-    } else await press(`.bar-${button}`);
-    await until("document.querySelector('#said')", "the answer sent");
+    await press(button === "yes" ? ".key-yes" : ".key-again");
+    await until("!document.querySelector('.key-yes, .key-again')", "the answer sent");
   };
   /** The numbers of the pictures that are on screen, read from the pictures themselves. */
   const numbers = () =>
@@ -111,7 +108,7 @@ module.exports = async ({ app, win }) => {
     await make("look-tall");
     await opened("look-tall", "looks");
     // The button names the one that is large; a yes takes that one.
-    await expect("document.querySelector('.bar-yes').textContent === 'Yes, A'", "it says which");
+    await expect("document.querySelector('.key-yes').textContent === 'Yes, A'", "it says which");
     await both("look-tall");
     // A press on a picture stops them all and takes none; he chooses by its button or number.
     await key(" ", " ");
@@ -125,19 +122,20 @@ module.exports = async ({ app, win }) => {
       "all stopped",
     );
     await expect(
-      "document.querySelector('.bar-yes').textContent === 'Yes, A'",
+      "document.querySelector('.key-yes').textContent === 'Yes, A'",
       "a press on a video picks none",
     );
     await press(".strip-part", { nth: 1 });
-    await until("document.querySelector('.bar-yes').textContent === 'Yes, B'", "picked");
+    await until("document.querySelector('.key-yes').textContent === 'Yes, B'", "picked");
     await both("look-tall-picked");
-    await press(".bar-act");
+    await press(".box-write");
+    await press('.over [aria-label^="Mix"]');
     await press('[data-mix="movement"][data-of="warm"]');
-    await until("document.querySelector('.bar-yes').textContent.includes('movement')", "mixed");
+    await until("document.querySelector('.key-yes').textContent.includes('movement')", "mixed");
     await both("look-tall-mix");
     // Of the one he chose now it is no mix.
     await key("1", "1");
-    await until("document.querySelector('.bar-yes').textContent === 'Yes, A'", "no mix");
+    await until("document.querySelector('.key-yes').textContent === 'Yes, A'", "no mix");
     await send("yes");
     same(
       await heard("look-tall"),
@@ -221,7 +219,7 @@ module.exports = async ({ app, win }) => {
     await key("T", "T");
     await type("oo still.");
     // Without the mouse: a place, moved to the right by an arrow key.
-    await tabTo(".bar-act:not(.bar-waiting)");
+    await tabTo('.over [aria-label="Mark an area"]', true);
     await key("Enter");
     await until("document.querySelector('.mark-move')", "a place on the picture");
     await tabTo(".mark-move", true);
@@ -268,15 +266,13 @@ module.exports = async ({ app, win }) => {
     await drag(".see-one[data-on] .frame", [0.25, 0.25], [0.75, 0.5]);
     await until("document.activeElement.matches('.bar-text')", "a note on the film");
     await type("Too dark.");
-    await expect("!document.querySelector('.bar-yes')", "no yes while he writes");
     await key("Enter");
-    same(await text(".bar-change"), "Make this 1 change", "one note, one button");
+    same(await keys(), ["Yes, with my note", "Another round"], "one note, two answers");
     await key("ArrowRight", undefined, true);
     await key("T", "T");
     await type("oo still.");
     await key("Enter");
-    same(await text(".bar-change"), "Make these 2 changes", "two notes, one button");
-    await expect("!document.querySelector('.bar-yes')", "no yes with notes");
+    same(await keys(), ["Yes, with my notes", "Another round"], "two notes, two answers");
     await both("film-noted");
     await send("change");
     same((await heard("post"))[0], "Film: change this, in the app.", "the changes of the film");
@@ -305,13 +301,15 @@ module.exports = async ({ app, win }) => {
     await make("film");
     await opened("whole", "cut");
     await both("film-second");
-    await press(".asked-one", { nth: 1 });
+    await press(".box-write");
+    await press(".see-it");
+    await press(".side-close");
     await until(
       "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
       "both rounds play from there",
     );
     await apart("two rounds, asked for", 50);
-    await key(" ", " ");
+    await press(".time-play");
     await stopped();
     await pause(200);
     const at = Number(await js("document.querySelector('.track-now').dataset.frame"));
@@ -336,7 +334,7 @@ module.exports = async ({ app, win }) => {
 
     // The third round has its yes: the files stand beside the film.
     await make("film-last");
-    await until("document.querySelector('.bar-yes:not(:disabled)')", "round 3");
+    await until("document.querySelector('.key-yes:not(:disabled)')", "round 3");
     await send("yes");
     const files = "document.querySelectorAll('.done-card .done-key').length === 3";
     await until(files, "both files and the line of the song");
@@ -353,8 +351,7 @@ module.exports = async ({ app, win }) => {
     await key("T", "T");
     await type("oo dark here.");
     await key("Enter");
-    same(await text(".bar-change"), "Make this 1 change", "one more change");
-    await expect("!document.querySelector('.bar-yes')", "no second yes");
+    same(await keys(), ["Another round"], "one more change, and no second yes");
 
     await make("wait");
     await go(

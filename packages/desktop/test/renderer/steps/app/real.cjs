@@ -53,15 +53,13 @@ module.exports = async ({ app, win }) => {
     const main = join(DESKTOP, "../cli/src/main.ts");
     const args = [main, "wait", "--film", join(ROOT, "work", film)];
     const { stdout } = await promisify(execFile)(BUN, args, { env: process.env, timeout: 20_000 });
-    return stdout.trim().split("\n").slice(0, -1);
+    // The ids that the Director answers by are new each time.
+    const lines = stdout.trim().split("\n").slice(0, -1);
+    return lines.map((line) => line.replace(/ \[[nw]-[\w-]+\]/g, ""));
   };
   const send = async (button) => {
-    // With notes that wait, a yes all the same is at the foot of their list.
-    if (button === "yes" && (await js("Boolean(document.querySelector('.bar-waiting'))"))) {
-      await press(".bar-waiting");
-      await press(".waits-later");
-    } else await press(`.bar-${button}`);
-    await until("document.querySelector('#said')", "the answer sent");
+    await press(button === "yes" ? ".key-yes" : ".key-again");
+    await until("!document.querySelector('.key-yes, .key-again')", "the answer sent");
   };
 
   await make("words");
@@ -71,15 +69,19 @@ module.exports = async ({ app, win }) => {
   await opened("words", "intent");
   const writing = "document.activeElement.matches('.bar-text')";
   await key("3", "3");
-  await press(".bar-write");
-  await until(writing, "the bar on his pick");
+  await press(".box-write");
+  await until(writing, "the panel on his pick");
   await type("The lit window should be in every reading, “always”.");
   await key("Enter");
   await key("Escape");
   await key("2", "2");
-  await press(".bar-write");
+  await press(".box-write");
   await type("The dough, and the baker has the last word.");
-  await press("button.bar-sel");
+  await press(".over .bar-act");
+  await until(
+    "document.querySelector('.over-place').textContent === 'On all of it'",
+    "about it all",
+  );
   await key("Enter");
   await send("yes");
   same(
@@ -87,8 +89,8 @@ module.exports = async ({ app, win }) => {
     [
       "Intent: yes, in the app.",
       "The user picked dough: The dough",
-      "The user's words: The dough, and the baker has the last word.",
       "Note on street: The street: The lit window should be in every reading, “always”.",
+      "Note: The dough, and the baker has the last word.",
     ],
     "Intent, as the Director hears it",
   );
@@ -96,8 +98,8 @@ module.exports = async ({ app, win }) => {
   // The plan: the moment he presses in the app is the moment that the Director is told.
   await opened("table", "plan");
   await press(".strip-part", { nth: 1 });
-  await press(".bar-write");
-  await until(writing, "the bar on the second moment");
+  await press(".box-write");
+  await until(writing, "the panel on the second moment");
   await type("Leave the light on.");
   await key("Enter");
   await send("change");

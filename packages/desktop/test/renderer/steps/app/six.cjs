@@ -109,6 +109,14 @@ module.exports = async ({ app, win }) => {
     await director("show", step);
     // Nobody leads him there: the page went on after his last yes, and fills in.
     if (step === "intent") await go("rain.intent", "document.querySelector('.step')");
+    // He is on the canvas: the ways are said to be ready, and he goes there himself.
+    if (step === "explore") {
+      const told = `document.querySelector('.spots-place[data-spot="ways"] em')?.textContent`;
+      await until(`${told} === 'Your turn'`, "the ways are ready");
+      await expect("!document.querySelector('.ways')", "the page stays where he is");
+      await shot("six-explore-canvas", ...size);
+      await press('.spots-place[data-spot="ways"]');
+    }
     await until(`${at(step)} && document.querySelector('.key-yes')`, `${step} is ready`);
     await pause(500);
     await allInReach(step);
@@ -172,7 +180,7 @@ module.exports = async ({ app, win }) => {
   put("finds/lamp.json", JSON.stringify(kettle));
   await led("explore", "Looks for ideas and facts");
   await until("document.querySelector('[data-thing=\"lamp\"] button')", "the find on the table");
-  await press('[data-thing="lamp"] button');
+  await press('[data-thing="lamp"] .card-open');
   await until("document.querySelector('.thing-page')", "the find open");
   // The helper's own notes are there for who asks.
   await expect("!document.querySelector('.thing-text').checkVisibility()", "notes put away");
@@ -180,11 +188,14 @@ module.exports = async ({ app, win }) => {
   await pause(600);
   await press(".thing-more");
   await until("document.querySelector('.thing-text').checkVisibility()", "the notes");
-  await press(".box-write");
-  await press(".bar-act");
-  await press(".bar-like");
-  await press(".side-close");
-  await until("document.querySelector('[data-thing=\"lamp\"]')", "the table again");
+  await key("Escape");
+  await until("document.activeElement.matches('[data-thing=\"lamp\"] .card-open')", "back at it");
+  // Its heart is under its picture: he need not open it.
+  await press('[data-thing="lamp"] [data-says="like"]');
+  await until(
+    "document.querySelector('.spots-likes')?.textContent === '1 like. The Director has it.'",
+    "what his like does",
+  );
   const grown = answers(["a", "b"]).map((one, i) => (i === 0 ? { ...one, from: ["lamp"] } : one));
   await show("explore", { say: "Two films.", answers: grown });
   await pick(1);
@@ -232,6 +243,15 @@ module.exports = async ({ app, win }) => {
     "document.querySelector('.key-back').textContent === 'Back to Film Plan' && document.body.textContent.includes('Nothing changes here')",
     "a look back, and the way on",
   );
+  // One way is his, and its find is inside it: it opens large, with one way back.
+  await press('[data-spot="ways"]');
+  await press(".inside button");
+  await until(
+    "document.querySelector('.thing-page h1').textContent === 'A yellow lamp in the rain'",
+    "large",
+  );
+  await key("Escape");
+  await until("document.activeElement.matches('.inside button')", "back in the way");
   await shot("six-looked-back", ...size);
   await show("plan", plan);
   // The song has the last place of the strip; while it plays, the drawing it has reached is lit.
