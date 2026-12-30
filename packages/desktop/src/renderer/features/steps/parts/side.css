@@ -409,7 +409,7 @@ li[data-state="unsent"] .mine-state {
   color: var(--state-note);
 }
 
-li[data-state="has"] .mine-state {
+li[data-state="went"] .mine-state {
   color: var(--text-2);
 }
 

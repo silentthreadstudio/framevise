@@ -55,7 +55,10 @@ export function Panel(
   // biome-ignore lint/correctness/useExhaustiveDependencies: when one comes or gets further
   useLayoutEffect(() => {
     const at = thread.current;
-    if (at) at.scrollTop = at.scrollHeight;
+    if (!at) return;
+    at.scrollTop = at.scrollHeight;
+    // The one he has just kept is seen whole, also where something stands after it.
+    [...at.querySelectorAll("li[data-state=unsent]")].at(-1)?.scrollIntoView({ block: "nearest" });
   }, [length]);
   // With no field of its own the keyboard comes to the panel.
   const head = useRef<HTMLHeadingElement>(null);
@@ -78,6 +81,41 @@ export function Panel(
     : undefined;
   const onThing = writing && markWhere(writing, sheet, draft?.order) !== "on all of it";
   const ask = sheet.ask && sheet.answers ? sheet.answers : undefined;
+
+  /** The Director's question and doubt came with the round on screen: what he says to it is after. */
+  const director = (ask || sheet.weak) && !back && (
+    <section className="side-director" aria-label="From the Director">
+      {ask && draft && (
+        <>
+          <h3>The Director asks</h3>
+          <p dir="auto">{question(step, sheet)}</p>
+          <div className="side-answers">
+            {ask.map(({ id, title }) => (
+              <button
+                key={id}
+                type="button"
+                className="bare"
+                aria-pressed={pickOf(step, sheet, draft) === id}
+                disabled={!asksNow}
+                onClick={() => bar?.update((d) => ({ ...d, pick: id }))}
+              >
+                {pickOf(step, sheet, draft) === id && <Icon name="done" />}
+                <span dir="auto">{title}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {sheet.weak && (
+        <>
+          <h3>The Director is not sure</h3>
+          <p dir="auto">{sheet.weak}</p>
+        </>
+      )}
+    </section>
+  );
+  const last = row?.submission?.shown?.round ?? 0;
+  const says = rounds.find(({ round }) => round >= last)?.round;
 
   const panel = (
     <aside id="side" className="side" aria-label="Your comments">
@@ -108,6 +146,39 @@ export function Panel(
                   {round.when && `, ${time(round.when)}`}
                 </h3>
               )}
+              {round.asked.length > 0 && (
+                <div className="side-asked">
+                  <h4>What came of it</h4>
+                  <ul>
+                    {round.asked.map((one) => (
+                      <li
+                        key={one.number}
+                        className="theirs"
+                        data-state={one.done ? "done" : "notdone"}
+                      >
+                        <p className="theirs-state">
+                          {one.done && <Icon name="done" />}
+                          {one.number}, {one.done ? "done" : "not done"}
+                        </p>
+                        <p dir="auto">{one.what}</p>
+                        {one.why && <p dir="auto">{one.why}</p>}
+                        <See at={one.time === undefined ? undefined : one} see={props.see} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {round.own.length > 0 && (
+                <div className="side-own">
+                  <h4>I also changed</h4>
+                  {round.own.map((one) => (
+                    <p key={one} dir="auto">
+                      {one}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {round.round === says && director}
               <ul>
                 {round.comments.map((one) => (
                   <li key={one.key} data-state={one.state}>
@@ -125,7 +196,7 @@ export function Panel(
                         {one.state === "done" || one.state === "notdone" ? null : (
                           <>
                             <span className="state-dot" aria-hidden="true" />
-                            {STATE_WORDS[one.state]}
+                            {one.went ?? STATE_WORDS[one.state]}
                             {one.before && ", from an earlier round"}
                           </>
                         )}
@@ -175,35 +246,6 @@ export function Panel(
                   </li>
                 ))}
               </ul>
-              {round.asked.length > 0 && (
-                <div className="side-asked">
-                  <h4>What came of it</h4>
-                  <ul>
-                    {round.asked.map((one, i) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: a round's list never changes
-                      <li key={i} className="theirs" data-state={one.done ? "done" : "notdone"}>
-                        <p className="theirs-state">
-                          {one.done && <Icon name="done" />}
-                          {one.done ? "Done" : "Not done"}
-                        </p>
-                        <p dir="auto">{one.what}</p>
-                        {one.why && <p dir="auto">{one.why}</p>}
-                        <See at={one.time === undefined ? undefined : one} see={props.see} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {round.own.length > 0 && (
-                <div className="side-own">
-                  <h4>I also changed</h4>
-                  {round.own.map((one) => (
-                    <p key={one} dir="auto">
-                      {one}
-                    </p>
-                  ))}
-                </div>
-              )}
             </section>
           ))}
           {draft && bar && (changes.length > 0 || rows.length > 0) && (
@@ -257,37 +299,7 @@ export function Panel(
               </ul>
             </section>
           )}
-          {(ask || sheet.weak) && !back && (
-            <section className="side-director" aria-label="From the Director">
-              {ask && draft && (
-                <>
-                  <h3>The Director asks</h3>
-                  <p dir="auto">{question(step, sheet)}</p>
-                  <div className="side-answers">
-                    {ask.map(({ id, title }) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className="bare"
-                        aria-pressed={pickOf(step, sheet, draft) === id}
-                        disabled={!asksNow}
-                        onClick={() => bar?.update((d) => ({ ...d, pick: id }))}
-                      >
-                        {pickOf(step, sheet, draft) === id && <Icon name="done" />}
-                        <span dir="auto">{title}</span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-              {sheet.weak && (
-                <>
-                  <h3>The Director is not sure</h3>
-                  <p dir="auto">{sheet.weak}</p>
-                </>
-              )}
-            </section>
-          )}
+          {says === undefined && director}
         </div>
       </section>
       <div className="side-foot">

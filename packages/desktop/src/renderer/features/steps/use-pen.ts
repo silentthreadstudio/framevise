@@ -329,7 +329,7 @@ export function usePen(props: {
   const round = roundNow(detail, shownStep);
   const numbers = numbersIn(rounds, round);
   if (draft.writing && !numbers.has(draft.writing.key)) {
-    numbers.set(draft.writing.key, nextNumber(rounds, round));
+    numbers.set(draft.writing.key, nextNumber(rounds));
   }
   const pen: Pen = {
     write: !at || at.turn === "elsewhere" ? undefined : write,

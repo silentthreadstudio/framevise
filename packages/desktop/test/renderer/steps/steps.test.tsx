@@ -110,8 +110,8 @@ describe("a step on screen", () => {
     // His words of the round before are kept, under their round.
     const [first] = threadOf({ detail: detailOf("clear-again"), step: "intent" });
     expect(first?.round).toBe(1);
-    expect(first?.comments.map(({ text, state }) => [text, state])).toEqual([
-      ["Make it tall, for phones. 30 seconds is enough.", "has"],
+    expect(first?.comments.map(({ text, went }) => [text, went])).toEqual([
+      ["Make it tall, for phones. 30 seconds is enough.", "Went into round 2"],
     ]);
     expect(html).toContain("not 60 seconds 30 seconds , not wide tall , with calm");
   });
@@ -173,9 +173,29 @@ describe("a step on screen", () => {
     shown.sheet.own = ["The oven is warmer."];
     const rounds = threadOf({ detail, step: "plan" });
     expect(rounds[0]?.comments[1]).toMatchObject({ state: "notdone", why: "It reads as one." });
-    expect(rounds[0]?.comments[2]?.state).toBe("has");
+    expect(rounds[0]?.comments[2]?.went).toBe("Went into round 2");
     expect(rounds.at(-1)?.own).toEqual(["The oven is warmer."]);
     expect(cameLine(rounds)).toBe("2 comments are answered");
+  });
+
+  test("without an answer a comment says where it went, and never that it is done", () => {
+    // His pick and his yes ended the step: nobody wrote what became of the words.
+    const [own] = threadOf({ detail: detailOf("plan"), step: "intent" });
+    expect(own?.comments.map(({ state, went }) => [state, went])).toEqual([
+      ["went", "Went with your yes"],
+    ]);
+    // To the team, on no round, while the second one was made: it went into that one.
+    const detail = structuredClone(detailOf("again"));
+    const [first] = detail.notes;
+    const at = detail.decisions.find(({ gate_id }) => gate_id === "again.plan")?.decision.at;
+    if (!first || !at) throw new Error("no note");
+    const { reply: _, ...note } = first;
+    const read = new Date(Date.parse(at) + 1000).toISOString();
+    detail.notes = [{ ...note, id: "n-9", to: "team", read, where: { at: { step: "plan" } } }];
+    const comments = threadOf({ detail, step: "plan" }).flatMap((one) =>
+      one.comments.map(({ key, went }) => ({ round: one.round, key, went })),
+    );
+    expect(comments).toContainEqual({ round: 2, key: "n-9", went: "Went into round 2" });
   });
 
   test("words that went with his answer and came back as a note are said once", () => {

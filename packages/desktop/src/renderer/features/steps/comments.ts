@@ -28,17 +28,17 @@ export function cameOf(sheet: Sheet | undefined) {
 
 /**
  * `unsent`: it is only here. `sending`, `sent`, `onit`: on its way, arrived, the Director has read
- * it. `has`: a later round was shown and says nothing of it.
+ * it. `went`: a later round was shown or he said yes, and nobody wrote what became of it.
  */
 export type State =
-  "unsent" | "sending" | "sent" | "onit" | "has" | "answered" | "done" | "notdone";
+  "unsent" | "sending" | "sent" | "onit" | "went" | "answered" | "done" | "notdone";
 
 export const STATE_WORDS: Record<State, string> = {
   unsent: "Not sent yet",
   sending: "Sending",
   sent: "Sent",
   onit: "On it",
-  has: "The Director has it",
+  went: "It went on",
   answered: "The Director answered",
   done: "Done",
   notdone: "Not done",
@@ -57,12 +57,14 @@ export interface Flying {
 
 export interface Comment {
   key: string;
-  /** The number it has here, on the thing and on the line of time. */
+  /** The number it has in this step, on the thing and on the line of time. */
   number: number;
   /** "at 0:51, on the words". */
   where: string;
   text: string;
   state: State;
+  /** Where one that nobody answered went: "Went into round 3". */
+  went?: string | undefined;
   what?: string | undefined;
   why?: string | undefined;
   at?: CameAt | undefined;
@@ -82,7 +84,7 @@ export interface Round {
   /** What the Director changed by itself, on the round that shows it. */
   own: string[];
   /** What it says came of what he asked, where it says so for all and not for each. */
-  asked: readonly SheetAsked[];
+  asked: readonly (SheetAsked & { number: number })[];
 }
 
 const rowOf = (detail: RoomFilmResponse, step: StepId) =>
@@ -166,11 +168,12 @@ export interface ThreadOf {
   writing?: string | undefined;
 }
 
-/** The comments of a step, round by round, the newest last. */
+/** The comments of a step, round by round, the newest last, numbered through all of them. */
 export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf): Round[] {
   const shown = shownOf(detail, step);
   const decisions = answersTo(detail, step);
   const now = roundNow(detail, step);
+  const last = shown.at(-1)?.round ?? 0;
   const came = new Map(
     detail.gates
       .flatMap(({ gate }) => shownOf(detail, StepId.catch("cut").parse(gate.stage)))
@@ -179,8 +182,21 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
   const sheetOf = (round: number): Sheet =>
     shown.find((one) => one.round === round)?.sheet ?? shown.at(-1)?.sheet ?? { say: "" };
   const notes = notesOn(detail, step);
+  /** One that names no round was written while a round was made: the one after his answers so far. */
+  const roundOf = ({ where: { at }, read }: Note) =>
+    at?.round ??
+    (read ? Math.min(now, decisions.filter((one) => one.decision.at <= read).length + 1) : now);
 
-  const stateOf = (note: Note, round: number): Pick<Comment, "state" | "what" | "why" | "at"> => {
+  /** What is known of one that nobody answered, that was to go into `round`. */
+  const wentTo = (round: number): string | undefined =>
+    round <= last
+      ? `Went into round ${round}`
+      : detail.stage !== step
+        ? "Went with your yes"
+        : undefined;
+
+  type Known = Pick<Comment, "state" | "went" | "what" | "why" | "at">;
+  const stateOf = (note: Note): Known => {
     const answer = came.get(note.id);
     if (answer) {
       const { done, what, why, at } = answer;
@@ -188,47 +204,40 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
     }
     // Answered with words and no word on whether it was done: the words say it.
     if (note.reply) return { state: "answered", what: note.reply };
-    // A later round was shown, or the film went on: it is with the Director and said no more of.
-    const later = round < (shown.at(-1)?.round ?? 0) || detail.stage !== step;
-    if (later) return { state: "has" };
+    const about = note.where.at?.round;
+    const went = wentTo(about === undefined ? roundOf(note) : about + 1);
+    if (went) return { state: "went", went };
     // Read by the Director: it is at it. Until then it has only arrived.
     return { state: note.read ? "onit" : "sent" };
   };
 
-  const all = new Map<number, Comment[]>();
-  const put = (round: number, comment: Omit<Comment, "number">) => {
-    const list = all.get(round) ?? [];
-    list.push({ ...comment, number: list.length + 1 });
-    all.set(round, list);
-  };
+  const all = new Map<number, Omit<Comment, "number">[]>();
+  const put = (round: number, comment: Omit<Comment, "number">) =>
+    all.set(round, [...(all.get(round) ?? []), comment]);
 
   for (let round = 1; round <= now; round++) {
     const sheet = sheetOf(round);
-    for (const note of notes) {
-      // One to the team that names no round was written while the newest was made.
-      if ((note.where.at?.round ?? now) !== round) continue;
+    const own = notes.filter((note) => roundOf(note) === round);
+    for (const note of own) {
       const { at, time, region } = note.where;
       put(round, {
         key: note.id,
         where: where({ at, time, region }, sheet),
         text: note.text,
         on: at && { at, time },
-        ...stateOf(note, round),
+        ...stateOf(note),
       });
     }
     // Words on all of it that went as his answer's own.
     const words = decisions[round - 1]?.decision.note;
     // The engine gives them back as a note of their own too: they are said once.
-    const given = notes.some(
-      (note) => note.id.startsWith("w-") && (note.where.at?.round ?? now) === round,
-    );
-    if (words && !given) {
-      const later = round < (shown.at(-1)?.round ?? 0) || detail.stage !== step;
+    if (words && !own.some(({ id }) => id.startsWith("w-"))) {
+      const went = wentTo(round + 1);
       put(round, {
         key: `answer-${round}`,
         where: "on all of it",
         text: words,
-        state: later ? "has" : "sent",
+        ...(went ? { state: "went", went } : { state: "sent" }),
       });
     }
   }
@@ -277,27 +286,62 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
   }
 
   const { own } = cameOf(shown.at(-1)?.sheet);
-  const last = shown.at(-1)?.round;
   const answered = [...all.values()].flat().some(({ key }) => came.has(key));
+  let number = 0;
+  const counted = <T extends object>(some: readonly T[]) =>
+    some.map((one) => ({ ...one, number: ++number }));
   return Array.from({ length: now }, (_, i) => i + 1).flatMap((round) => {
-    const comments = all.get(round) ?? [];
-    const sheet = sheetOf(round);
-    const says = round === last && !answered ? (sheet.asked ?? []) : [];
+    // What came of the round before is what a round begins with; what he says to it comes after.
+    const asked = counted(round === last && !answered ? (sheetOf(round).asked ?? []) : []);
+    const comments = counted(all.get(round) ?? []);
     const mine = round === last ? own : [];
-    if (comments.length === 0 && says.length === 0 && mine.length === 0) return [];
-    return [{ round, when: decisions[round - 1]?.decision.at, comments, own: mine, asked: says }];
+    if (comments.length === 0 && asked.length === 0 && mine.length === 0) return [];
+    return [{ round, when: decisions[round - 1]?.decision.at, comments, own: mine, asked }];
   });
 }
 
-/** The number of the note in the field: the next of its round. */
-export const nextNumber = (rounds: readonly Round[], now: number) =>
-  (rounds.find(({ round }) => round === now)?.comments.length ?? 0) + 1;
+/** The number of the note in the field: the next of them all. */
+export const nextNumber = (rounds: readonly Round[]) =>
+  Math.max(
+    0,
+    ...rounds.flatMap(({ comments, asked }) => [...comments, ...asked].map((one) => one.number)),
+  ) + 1;
 
 /** The numbers that lie on the pictures and the line of time: those of the newest round. */
 export function numbersIn(rounds: readonly Round[], now: number): Map<string, number> {
   return new Map(
     (rounds.find(({ round }) => round === now)?.comments ?? []).map((one) => [one.key, one.number]),
   );
+}
+
+/** What came of a comment, on the second of the film where it is seen. */
+export interface AnswerAt {
+  key: string;
+  number: number;
+  time: number;
+  done: boolean;
+  /** What he had asked for, and what was made of it. */
+  words: string;
+}
+
+/** Those that the round on screen says something of, with the number they have in the panel. */
+export function answersAt(rounds: readonly Round[], sheet: Sheet): AnswerAt[] {
+  const now = new Set(cameOf(sheet).came.map(({ note }) => note));
+  return rounds.flatMap(({ comments, asked }) => [
+    ...comments.flatMap(({ key, number, text, state, what, at }) =>
+      at?.time === undefined || !now.has(key)
+        ? []
+        : [
+            {
+              ...{ key, number, time: at.time, done: state === "done" },
+              words: [text, what].filter(Boolean).join(" "),
+            },
+          ],
+    ),
+    ...asked.flatMap(({ number, time, done, what }) =>
+      time === undefined ? [] : [{ key: `asked-${number}`, number, time, done, words: what }],
+    ),
+  ]);
 }
 
 const ANSWERED: ReadonlySet<State> = new Set(["done", "notdone", "answered"]);
