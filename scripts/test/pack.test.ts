@@ -174,12 +174,22 @@ test(
     expect(missing.code).toBe(4);
     expect(missing.stdout).toContain("framevise tools install uv");
 
-    // Stands for the uv that framevise fetches, and the packages it installs.
-    mkdirSync(join(engine, "audio", ".venv"));
+    // Stands for the uv that framevise fetches, and the packages it installs, in the versions of
+    // the lock file that was laid out.
+    const audio = join(engine, "audio");
+    const venv = join(audio, ".venv");
+    const locked = readFileSync(join(audio, "uv.lock"), "utf8");
+    for (const name of ["numpy", "scipy"]) {
+      const version = new RegExp(`^name = "${name}"\\nversion = "(.+)"$`, "m").exec(locked)?.[1];
+      const info = `${name}-${version}.dist-info`;
+      mkdirSync(join(venv, "lib/python3.12/site-packages", info), { recursive: true });
+    }
+    mkdirSync(join(venv, "bin"));
+    script(join(venv, "bin", "python"), "exit 1");
     mkdirSync(join(engine, "tools", "uv"), { recursive: true });
     script(join(engine, "tools", "uv", "uv"), 'echo "$*"');
     const ran = await python();
-    expect(ran.stdout).toContain(`--project ${join(engine, "audio")} python `);
+    expect(ran.stdout).toContain(`--project ${audio} python `);
     expect(ran.stdout).toContain("tone.py one");
 
     expect(everything(folder)).toEqual(before);
