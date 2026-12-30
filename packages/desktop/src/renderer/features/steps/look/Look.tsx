@@ -5,9 +5,11 @@
  */
 import type { LookPart, SheetAnswer, SoundLane } from "@framevise/spec";
 import { type CSSProperties, useRef, useState } from "react";
+import type { Player as Playing } from "../../../shared/player/transport.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { useHeading } from "../Around.tsx";
 import { threadOf } from "../comments.ts";
+import { useStage } from "../compare/use-stage.tsx";
 import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { goesInto, letterOf, mixSays, mixWords } from "../mix.ts";
 import { question } from "../model.ts";
@@ -46,8 +48,9 @@ export function Look(props: PageProps) {
     answers.findIndex(({ id }) => id === shown?.key),
   );
   const answer = answers[at];
+  const instead = useRef<Playing>(undefined);
   const clips = useClips({
-    ...{ step, round, items, source, pen, notes },
+    ...{ step, round, items, source, pen, notes, instead },
     inView: ({ key }) => key === shown?.key,
     first: shown?.key,
     chosen: shown?.key,
@@ -61,9 +64,9 @@ export function Look(props: PageProps) {
     onPick?.(id);
     clips.hear(id);
   };
-  const stage = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   useNumberKeys(
-    stage,
+    card,
     answers.map(({ id }) => id),
     choose,
   );
@@ -129,6 +132,20 @@ export function Look(props: PageProps) {
 
   const rounds = threadOf({ detail, step, draft, writing: writing?.key });
   const said = talkOf({ detail, step, rounds });
+  const stage = useStage({
+    ...{ detail, step, source, clips, bar, pen, draft, update, said },
+    item: shown,
+    keys: instead,
+    writes: Boolean(marks),
+    onOpen: (id) => {
+      if (id) setLooked(id);
+      setWay("video");
+    },
+  });
+  const around = (from: number, to: number) => {
+    stage.shut();
+    clips.around(from, to);
+  };
   /** On a part of the sound of the one that is large; words that are there are now about it. */
   const onStretch = (part: SoundLane, range: readonly [number, number]) => {
     if (!shown) return;
@@ -147,7 +164,7 @@ export function Look(props: PageProps) {
         see={
           <>
             <div
-              ref={stage}
+              ref={card}
               className="see-card"
               {...arrival}
               style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}
@@ -170,9 +187,19 @@ export function Look(props: PageProps) {
                 onShut={() => setWay("video")}
               />
             )}
+            {stage.view}
             {shown && isClip(shown) && (
               <div className="see-over">
-                <Ways way={way} onWay={setWay} disabled={!canFrame} />
+                <Ways
+                  way={way}
+                  onWay={(next) => {
+                    if (stage.on) stage.door.shut();
+                    setWay(next);
+                  }}
+                  disabled={!canFrame}
+                  more={stage.tab}
+                />
+                {stage.over}
               </div>
             )}
           </>
@@ -273,18 +300,21 @@ export function Look(props: PageProps) {
               bar?.look();
               pointOut(pins.map(({ note }) => note.id));
             }}
+            stands={stage.stands}
+            chips={stage.chips}
             stretches={stretchesOf(
               said.filter((one) => one.kind !== "mine" || one.comment.on?.at.answer === shown.key),
               round,
               writing?.at.answer === shown.key ? writing : undefined,
             )}
             onPin={(pin) => {
+              stage.shut();
               if (pin.tone === "his") return clips.onPin(pin);
               const place = aroundOf({ time: pin.from, range: pin.note.where.range });
-              if (place) clips.around(...place);
+              if (place) around(...place);
             }}
             onStretch={marks ? onStretch : undefined}
-            onPlayStretch={({ from, to }) => clips.around(from, to)}
+            onPlayStretch={({ from, to }) => around(from, to)}
             keys={{ frames: Boolean(canFrame && marks) }}
           />
         )}
@@ -317,14 +347,18 @@ export function Look(props: PageProps) {
           })}
         />
         <StepBar
-          around={clips.around}
+          around={around}
+          others={stage.others}
+          door={stage.door}
           bar={back ? undefined : bar}
           {...{ detail, back, read }}
           online={props.online}
-          selected={{
-            name: several && about && !about.at.answer ? "all of it" : name,
-            onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
-          }}
+          selected={
+            stage.selected ?? {
+              name: several && about && !about.at.answer ? "all of it" : name,
+              onWider: several && about?.at.answer ? () => widen(update, step) : undefined,
+            }
+          }
           actions={[
             ...(marks && shown
               ? [

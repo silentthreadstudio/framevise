@@ -16,6 +16,7 @@ import {
 import { flushSync } from "react-dom";
 import { type Draft, says } from "../../../shared/review/draft.ts";
 import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
+import type { Door } from "../compare/use-stage.tsx";
 import { lacksPick, onYes, waiting, yesWords } from "../model.ts";
 import { openOf, picksWait, type Said, talkOf } from "../talk.ts";
 import type { BarState } from "../use-pen.ts";
@@ -80,6 +81,10 @@ export interface StepBarProps {
   pick?: string | undefined;
   /** The words of the yes, where the step says them itself. */
   yes?: string | undefined;
+  /** While he compares, this stands in the place of the yes. */
+  others?: Main | undefined;
+  /** Opens what he can compare, large. */
+  door?: Door | undefined;
   /** The way to where the answer is given, where it is not given here. */
   onward?: Main | undefined;
   /** He looks back: nothing to write or to answer, and the one way on. */
@@ -195,8 +200,12 @@ function Both(
 
   // A comment that is taken up takes the keyboard, after the words that are there.
   const key = draft?.writing?.key;
+  const comparing = useRef(false);
+  comparing.current = props.others !== undefined;
   useLayoutEffect(() => {
     const at = field.current;
+    // What he picks on the stage leaves the keyboard to the player; a letter comes here all the same.
+    if (comparing.current) return;
     if (!open || !key || !at || document.activeElement === at) return;
     at.focus({ preventScroll: true });
     at.setSelectionRange(at.value.length, at.value.length);
@@ -284,7 +293,8 @@ function Both(
   } else {
     // While something of his is open or not sent, or ideas wait, the yes is there and calls for nothing.
     const calm = owed > 0 || waits > 0 || picksWait(said);
-    if (props.onward) keys.push({ ...props.onward, tone: calm ? "plain" : props.onward.tone });
+    if (props.others) keys.push({ ...props.others, disabled: off });
+    else if (props.onward) keys.push({ ...props.onward, tone: calm ? "plain" : props.onward.tone });
     else if (bar && turn === "answer" && shown && taken) {
       const changes = owed - comments;
       const along =

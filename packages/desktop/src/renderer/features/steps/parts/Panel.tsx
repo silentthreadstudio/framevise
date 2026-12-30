@@ -164,6 +164,7 @@ export function Panel(
             bar={back ? undefined : bar}
             see={props.see}
             around={props.around}
+            door={props.door}
           />
           {draft && bar && (changes.length > 0 || rows.length > 0) && (
             <section className="side-changes" aria-label="Changes you made">
@@ -253,7 +254,8 @@ export function Panel(
               {...{ writing, selected, actions }}
               thumb={
                 writing &&
-                writing.time === undefined && <Thumb mark={writing} detail={detail} url={url} />
+                writing.time === undefined &&
+                !writing.at.idea && <Thumb mark={writing} detail={detail} url={url} />
               }
               where={writing && markWhere(writing, sheet, draft?.order)}
             />

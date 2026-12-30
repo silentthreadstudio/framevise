@@ -8,6 +8,7 @@ import type { Mark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { second } from "../../../shared/words.ts";
 import { type Comment, STATE_WORDS } from "../comments.ts";
+import type { Door } from "../compare/use-stage.tsx";
 import { Thumb } from "../Thumb.tsx";
 import type { Promised, Said } from "../talk.ts";
 import { takenOf } from "../talk.ts";
@@ -30,9 +31,11 @@ export function Talk(props: {
   see: ((at: CameAt) => void) | undefined;
   /** Plays from one second to another on the page. */
   around: Around;
+  /** Opens ideas large on the stage; without one they are seen and heard here. */
+  door: Door | undefined;
   onDrop(comment: Comment): void;
 }) {
-  const { said, detail, url, bar, asks, see, around, onDrop } = props;
+  const { said, detail, url, bar, asks, see, around, door, onDrop } = props;
   /** What was there as the talk opened stands; what comes after it comes in. */
   const [there] = useState(() => new Set(said.map(({ key }) => key)));
   return (
@@ -108,7 +111,7 @@ export function Talk(props: {
               <Ideas
                 ideas={one.answer.ideas}
                 taken={takenOf(one.answer.ideas, said)}
-                {...{ url, around }}
+                {...{ url, around, door }}
                 onTake={bar && bar.at.turn !== "elsewhere" ? bar.take : undefined}
                 busy={Boolean(bar?.sending)}
               />
@@ -291,10 +294,11 @@ function Ideas(props: {
   taken: string | undefined;
   url(path: string): string;
   around: Around;
+  door: Door | undefined;
   onTake: ((idea: Idea, words: boolean) => void) | undefined;
   busy: boolean;
 }) {
-  const { ideas, taken, url, around, onTake, busy } = props;
+  const { ideas, taken, url, around, door, onTake, busy } = props;
   const [heard, setHeard] = useState<string>();
   const { w = 16, h = 9 } = ideas[0] ?? {};
   const place = ideas[0];
@@ -315,12 +319,17 @@ function Ideas(props: {
         {ideas.map((idea) => (
           <li
             key={idea.id}
+            data-idea={idea.id}
+            data-on={door?.now.has(idea.id) ? "" : undefined}
             data-taken={taken === idea.id ? "" : undefined}
             data-left={taken !== undefined && taken !== idea.id ? "" : undefined}
           >
             <IdeaPicture
               {...{ idea, url }}
-              loud={heard === idea.id}
+              loud={heard === idea.id && !door}
+              rests={(door?.now.size ?? 0) > 0}
+              onOpen={door && (() => (door.now.has(idea.id) ? door.shut() : door.open(idea)))}
+              on={door?.now.has(idea.id) ?? false}
               onHear={(on) => setHeard(on ? idea.id : undefined)}
             />
             <div className="idea-words">
@@ -355,7 +364,12 @@ function Ideas(props: {
                         type="button"
                         className="bare idea-but"
                         aria-label={`Use ${idea.title}, but with a change that you write`}
-                        onClick={() => onTake(idea, true)}
+                        onClick={() => {
+                          onTake(idea, true);
+                          requestAnimationFrame(() =>
+                            document.querySelector<HTMLElement>(".bar-write")?.focus(),
+                          );
+                        }}
                       >
                         Use it, but…
                       </button>
@@ -377,8 +391,13 @@ function IdeaPicture(props: {
   url(path: string): string;
   loud: boolean;
   onHear(on: boolean): void;
+  /** While they play large, the small ones stand still. */
+  rests: boolean;
+  /** Shows it large on the stage, with those beside it. */
+  onOpen: (() => void) | undefined;
+  on: boolean;
 }) {
-  const { idea, url, loud, onHear } = props;
+  const { idea, url, loud, onHear, rests, onOpen, on } = props;
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const at = video.current;
@@ -386,14 +405,33 @@ function IdeaPicture(props: {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const watch = new IntersectionObserver(
       ([one]) => {
-        if (one?.isIntersecting && !calm) at.play().catch(() => {});
+        if (one?.isIntersecting && !calm && !rests) at.play().catch(() => {});
         else at.pause();
       },
       { threshold: 0.3 },
     );
     watch.observe(at);
     return () => watch.disconnect();
-  }, []);
+  }, [rests]);
+  const large = onOpen && (
+    <span className="idea-sound" aria-hidden="true">
+      <Icon name={on ? "small" : "large"} />
+    </span>
+  );
+  if (idea.seconds === undefined && onOpen) {
+    return (
+      <button
+        type="button"
+        className="bare idea-picture"
+        aria-pressed={on}
+        aria-label={`Show ${idea.title} large`}
+        onClick={onOpen}
+      >
+        <img src={url(idea.file)} crossOrigin="anonymous" alt="" />
+        {large}
+      </button>
+    );
+  }
   if (idea.seconds === undefined) {
     return (
       <span className="idea-picture">
@@ -405,15 +443,19 @@ function IdeaPicture(props: {
     <button
       type="button"
       className="bare idea-picture"
-      aria-pressed={loud}
+      aria-pressed={onOpen ? on : loud}
+      title={onOpen && (on ? "Back to the film" : "See it large")}
       aria-label={
-        idea.sound === false
-          ? `Play ${idea.title} from its start`
-          : loud
-            ? `Stop the sound of ${idea.title}`
-            : `Play ${idea.title} with its sound`
+        onOpen
+          ? `Show ${idea.title} large, beside the others`
+          : idea.sound === false
+            ? `Play ${idea.title} from its start`
+            : loud
+              ? `Stop the sound of ${idea.title}`
+              : `Play ${idea.title} with its sound`
       }
       onClick={() => {
+        if (onOpen) return onOpen();
         const at = video.current;
         if (at && !loud) {
           at.currentTime = 0;
@@ -436,7 +478,8 @@ function IdeaPicture(props: {
         preload="auto"
         tabIndex={-1}
       />
-      {idea.sound !== false && (
+      {large}
+      {!onOpen && idea.sound !== false && (
         <span className="idea-sound" aria-hidden="true">
           <Icon name={loud ? "sound" : "muted"} />
         </span>

@@ -14,11 +14,13 @@ import type { Scene } from "../../../shared/player/scenes.ts";
 import {
   laneOf,
   type Pin,
+  type PlaceChip,
   type Sound,
   type Stretch,
   Timeline,
 } from "../../../shared/player/Timeline.tsx";
 import { useStanding } from "../../../shared/player/use-transport.ts";
+import type { Stands } from "../compare/use-together.ts";
 import { type Clips, type Item, ratioOf } from "../use-clips.tsx";
 import { useFull } from "./use-full.ts";
 import { usePlayingStrip } from "./use-playing.ts";
@@ -63,9 +65,15 @@ export function Player(props: {
   onStretch?: ((part: SoundLane, range: readonly [number, number]) => void) | undefined;
   onPlayStretch?: (stretch: Stretch) => void;
   keys?: More;
+  /** What plays in the place of the film. */
+  stands?: Stands | undefined;
+  chips?: readonly PlaceChip[] | undefined;
 }) {
   const { clips, item, name, scenes, lanes, pictures, pins = [], stretches } = props;
-  const { group, rate, ready, numbered } = clips;
+  const { stands } = props;
+  const { rate } = clips;
+  const group = stands?.transport ?? clips.group;
+  const ready = stands?.ready ?? clips.ready;
   const playing = useStanding(group, (p) => p.playing);
   usePlayingStrip(playing);
   const upright = ratioOf(item) < 1;
@@ -76,7 +84,8 @@ export function Player(props: {
   );
   const full = useFull();
   const sound = useMemo(() => soundOf(lanes), [lanes]);
-  const silent = item?.media?.sound === false;
+  const still = item?.media?.sound === false;
+  const silent = stands ? stands.silent : still;
   const pin = props.onPin ?? (() => {});
   return (
     <section className="player" aria-label={name} data-upright={upright ? "" : undefined}>
@@ -84,10 +93,10 @@ export function Player(props: {
         transport={group}
         fps={rate}
         offset={0}
-        numbered={numbered}
+        numbered={stands ? ready : clips.numbered}
         checking={clips.checking}
-        muted={clips.heard === undefined}
-        onMute={() => item && clips.onHear(clips.heard ?? item)}
+        muted={stands ? !stands.loud : clips.heard === undefined}
+        onMute={() => (stands ? stands.onMute() : item && clips.onHear(clips.heard ?? item))}
         silent={silent}
         disabled={!ready}
         letters={false}
@@ -98,16 +107,17 @@ export function Player(props: {
         of={scenes.length > 0 ? "scenes" : "film"}
         rate={rate}
         offset={0}
-        enabled={ready}
+        enabled={clips.ready}
         checking={clips.checking}
         {...{ scenes, pictures, sound, pins, stretches }}
         rows={sound.lanes ? Math.max(1, sound.lanes.length) : 1}
-        folded={folded.lanes || silent}
-        {...(silent ? {} : { onFold: () => fold("lanes") })}
+        folded={folded.lanes || still}
+        {...(still ? {} : { onFold: () => fold("lanes") })}
         folds="whole"
         holdsNotes
         names={NAMES}
         selected={props.selected}
+        chips={props.chips}
         onPick={pin}
         onPickMany={(first, all) => {
           group.go(Math.floor(first.from * rate + 1e-3));

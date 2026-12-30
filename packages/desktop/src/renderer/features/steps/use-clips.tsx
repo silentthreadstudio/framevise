@@ -3,12 +3,21 @@
  * on screen, and his notes lie on the picture where he marked it. The steps say where each stands.
  */
 import type { Box, Note, SheetAnswer, ShownMedia, StepId } from "@framevise/spec";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type Clip, createGroup, type Group } from "../../shared/player/group.ts";
 import { command } from "../../shared/player/keys.ts";
 import { Screen, type Seen } from "../../shared/player/Screen.tsx";
 import { firstFrame, type Scene, sceneBeside } from "../../shared/player/scenes.ts";
 import type { Pin } from "../../shared/player/Timeline.tsx";
+import type { Player as Playing } from "../../shared/player/transport.ts";
 import { useStanding } from "../../shared/player/use-transport.ts";
 import type { About, Mark } from "../../shared/review/draft.ts";
 import { FileMedia, FileNotice, type Source } from "../../shared/review/Files.tsx";
@@ -115,6 +124,8 @@ export function useClips(props: {
   telling?: boolean;
   /** What the up and down arrows go by. */
   scenes?: readonly Scene[] | undefined;
+  /** What plays in the place of these clips and has the keys of the player. */
+  instead?: RefObject<Playing | undefined> | undefined;
   /** Keys of the step itself; true when it took one. */
   onKey?: ((event: KeyboardEvent) => boolean) | undefined;
 }): Clips {
@@ -249,20 +260,21 @@ export function useClips(props: {
     if (event.defaultPrevented || chord || tag === "textarea") return;
     // Letters are his notes, so that he can just start to write.
     if (/^\p{L}$/u.test(event.key) || props.onKey?.(event) || clips.length === 0) return;
+    const plays = props.instead?.current ?? group;
     // In the panel and in a list the arrows go through what is there.
     const up = event.key === "ArrowUp";
     if ((up || event.key === "ArrowDown") && props.scenes?.length && !at?.closest(".side")) {
-      const next = sceneBeside(props.scenes, group.current().wanted, rate, up ? -1 : 1);
-      if (next) group.go(firstFrame(next, rate));
+      const next = sceneBeside(props.scenes, plays.current().wanted, rate, up ? -1 : 1);
+      if (next) plays.go(firstFrame(next, rate));
       return event.preventDefault();
     }
     const type = at instanceof HTMLInputElement ? { type: at.type } : {};
     const told = command({ key: event.key, shift: event.shiftKey, chord, tag, ...type });
     if (!told) return;
-    if (told.do === "toggle" && !event.repeat) group.toggle();
-    else if (told.do === "step") group.step(told.by * (told.second ? Math.round(rate) : 1));
-    else if (told.do === "first") group.go(0);
-    else if (told.do === "last") group.go(group.current().frames - 1);
+    if (told.do === "toggle" && !event.repeat) plays.toggle();
+    else if (told.do === "step") plays.step(told.by * (told.second ? Math.round(rate) : 1));
+    else if (told.do === "first") plays.go(0);
+    else if (told.do === "last") plays.go(plays.current().frames - 1);
     else return;
     event.preventDefault();
   };

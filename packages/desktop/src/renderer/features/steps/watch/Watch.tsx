@@ -6,10 +6,12 @@
 import type { Box, SoundLane } from "@framevise/spec";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { Pin } from "../../../shared/player/Timeline.tsx";
+import type { Player as Playing } from "../../../shared/player/transport.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
 import { answersAt, threadOf } from "../comments.ts";
+import { useStage } from "../compare/use-stage.tsx";
 import { Done } from "../Done.tsx";
 import { Frames, type Way, Ways } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
@@ -71,8 +73,9 @@ export function Watch(props: PageProps) {
   const said = talkOf({ detail, step, rounds });
   const told = film && view === "before" ? last?.scenes : row.submission?.scenes;
   const scenes = useMemo(() => scenesFrom(told), [told]);
+  const instead = useRef<Playing>(undefined);
   const clips = useClips({
-    ...{ step, round, items, source, pen, inView },
+    ...{ step, round, items, source, pen, inView, instead },
     // What came of the notes on the round before lies there as the Director's answers.
     notes: asked ? ofRound(of.notes, round, round) : of.notes,
     first: film ? now?.key : (looked ?? pick),
@@ -108,7 +111,12 @@ export function Watch(props: PageProps) {
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: when the rounds have come
   useEffect(() => begin.current(), [clips.checking, clips.ready, opened, view]);
+  const around = (from: number, to: number) => {
+    stage.shut();
+    clips.around(from, to);
+  };
   const play = (time: number) => {
+    stage.shut();
     // Where there is a round before, the two are seen side by side at that second.
     if (before) show("both");
     wanted.current = time;
@@ -121,6 +129,18 @@ export function Watch(props: PageProps) {
   const [way, setWay] = useState<Way>("video");
   const { lanes, pictures } = useLanes(source, item);
   const canFrame = item !== undefined && view !== "both" && clips.clipOf(item) !== undefined;
+  const marks = pen.write && !decision && view !== "before" && !back;
+  const stage = useStage({
+    ...{ detail, step, source, clips, bar, pen, draft, update, said },
+    item: view === "before" ? undefined : item,
+    keys: instead,
+    writes: Boolean(marks),
+    onOpen: (answer) => {
+      if (answer) see(answer);
+      setWay("video");
+      if (film) setView("now");
+    },
+  });
   const arrival = useArrival();
   const heading = useHeading(round);
   const title = sheet.title ?? question(step, sheet);
@@ -128,7 +148,6 @@ export function Watch(props: PageProps) {
 
   // The bar: the second he stands on, or the one his words are on.
   const writing = draft.writing;
-  const marks = pen.write && !decision && view !== "before" && !back;
   const point = (region: Box | undefined) =>
     update((d) => (d.writing ? { ...d, writing: { ...d.writing, region } } : d));
   const actions: Action[] =
@@ -182,12 +201,13 @@ export function Watch(props: PageProps) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
   };
   const onPin = (pin: Pin) => {
+    stage.shut();
     const result = came.find(({ key }) => key === pin.note.id);
     if (result) return play(result.time);
     // One that is only here is opened again; what the team has is seen and heard.
     if (pin.tone === "his") return clips.onPin(pin);
     const at = aroundOf({ time: pin.from, range: pin.note.where.range });
-    if (at) clips.around(...at);
+    if (at) around(...at);
   };
 
   const versions = several && (
@@ -276,10 +296,21 @@ export function Watch(props: PageProps) {
                 onShut={() => setWay("video")}
               />
             )}
+            {stage.view}
             {clips.moving && (
               <div className="see-over">
-                <Ways way={canFrame ? way : "video"} onWay={setWay} disabled={!canFrame} />
-                {before && now && <Rounds {...{ before, now, view, show }} />}
+                <Ways
+                  way={canFrame ? way : "video"}
+                  onWay={(next) => {
+                    if (stage.on) stage.door.shut();
+                    setWay(next);
+                  }}
+                  disabled={!canFrame}
+                  more={view === "now" ? stage.tab : undefined}
+                />
+                {stage.on
+                  ? stage.over
+                  : before && now && <Rounds {...{ before, now, view, show }} />}
               </div>
             )}
           </>
@@ -326,15 +357,21 @@ export function Watch(props: PageProps) {
             bar?.look();
             pointOut(pins.map(({ note }) => note.id));
           }}
+          stands={stage.stands}
+          chips={view === "before" ? undefined : stage.chips}
           stretches={stretchesOf(said, round, open)}
           onStretch={marks ? onStretch : undefined}
-          onPlayStretch={({ from, to }) => clips.around(from, to)}
+          onPlayStretch={({ from, to }) => around(from, to)}
           keys={{ rounds: Boolean(before), frames: Boolean(canFrame && marks) }}
         />
         <StepBar
-          around={clips.around}
+          around={around}
           bar={back ? undefined : bar}
-          {...{ detail, selected, actions, back }}
+          {...{ detail, back }}
+          selected={stage.selected ?? selected}
+          actions={stage.on ? [] : actions}
+          others={stage.others}
+          door={stage.door}
           online={props.online}
           asks={finished ? "Ask for one more change" : "Ask, or say what to change"}
           see={({ answer, time }) => {

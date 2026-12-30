@@ -15,6 +15,9 @@ export interface Clip {
   video: Video & { playbackRate: number };
   frames: number;
   rate: number;
+  /** Only a part of it plays: where that begins in the clip, and how long it is, in seconds. */
+  from?: number;
+  lasts?: number;
 }
 
 export interface Group extends Player {
@@ -45,12 +48,15 @@ const FAR = 0.15;
  * that correcting every small difference would make them drift. Between the two it catches up.
  */
 const NEAR = 1 / 30;
+/** Clips that play again and again rest so long on their last picture. */
+export const REST_MS = 450;
 
 interface Member extends Clip {
   transport: Transport;
 }
 
-export function createGroup(): Group {
+/** `loops`: at the end they begin again, together. */
+export function createGroup({ loops = false } = {}): Group {
   let members = new Map<string, Member>();
   let heard: string | undefined;
   let fps = 30;
@@ -58,6 +64,8 @@ export function createGroup(): Group {
   /** Asked to play and not all in place yet: ends the waiting. */
   let starting: (() => void) | undefined;
   let running = false;
+  /** On the last picture, before they begin again. */
+  let resting: ReturnType<typeof setTimeout> | undefined;
   let looking = false;
   /** Played for a look around a place: where it ends, and where he was before. */
   let round: { to: number; back: number } | undefined;
@@ -73,9 +81,14 @@ export function createGroup(): Group {
   const clamp = (frame: number) =>
     Math.max(0, Math.min(Math.round(frame), Math.max(position.frames - 1, 0)));
   /** The picture a clip shows at a frame of the group. */
-  const of = ({ rate, frames }: Clip, frame: number) =>
-    Math.min(Math.floor((frame / fps) * rate + 1e-3), Math.max(frames - 1, 0));
-  const lasts = ({ rate, frames }: Clip) => frames / rate;
+  const of = (clip: Clip, frame: number) => {
+    const { rate, frames, from = 0 } = clip;
+    // The last picture of its part, not the first one after it.
+    const seconds = Math.min(frame / fps, lasts(clip) - 1 / rate);
+    return Math.max(0, Math.min(Math.floor((seconds + from) * rate + 1e-3), frames - 1));
+  };
+  const lasts = ({ rate, frames, from = 0, lasts = Number.POSITIVE_INFINITY }: Clip) =>
+    Math.max(1 / rate, Math.min(frames / rate - from, lasts));
   const all = () => [...members.values()];
   const arrived = () => all().every((m) => m.transport.current().shown === of(m, position.wanted));
 
@@ -87,13 +100,15 @@ export function createGroup(): Group {
     return playing.sort((a, b) => lasts(b) - lasts(a))[0];
   };
 
+  const begins = ({ from = 0 }: Clip) => from;
   const keepTogether = (first: Member) => {
     for (const m of all()) {
       if (m === first || m.video.paused || m.video.seeking) continue;
       const { video } = m;
-      const apart = video.currentTime - first.video.currentTime;
+      const wanted = first.video.currentTime - begins(first) + begins(m);
+      const apart = video.currentTime - wanted;
       if (Math.abs(apart) > FAR) {
-        video.currentTime = first.video.currentTime;
+        video.currentTime = wanted;
         video.playbackRate = 1;
       } else if (video.playbackRate === 1) {
         if (Math.abs(apart) > NEAR) video.playbackRate = apart < 0 ? 1.08 : 0.92;
@@ -115,8 +130,29 @@ export function createGroup(): Group {
     }
   };
 
+  /** At the end: a short rest on the last picture, and all of them from the start. */
+  const again = () => {
+    running = false;
+    const last = Math.max(0, position.frames - 1);
+    set({ shown: last, wanted: last });
+    for (const m of all()) m.transport.go(of(m, last));
+    resting = setTimeout(() => {
+      resting = undefined;
+      set({ wanted: 0 });
+      for (const m of all()) {
+        m.video.playbackRate = 1;
+        m.transport.go(of(m, 0));
+      }
+      leave();
+    }, REST_MS);
+  };
+  const wake = () => {
+    clearTimeout(resting);
+    resting = undefined;
+  };
+
   const moved = () => {
-    if (looking) return;
+    if (looking || resting) return;
     if (!running) hold();
     if (starting) {
       if (arrived()) start();
@@ -126,6 +162,7 @@ export function createGroup(): Group {
     const first = leader();
     if (!first) {
       // All have come to their end by themselves, or something else stopped them.
+      if (loops && position.wanted >= position.frames - 4) return again();
       running = false;
       if (round) return go(round.back);
       const last = position.frames - 1;
@@ -134,7 +171,9 @@ export function createGroup(): Group {
     keepTogether(first);
     const { shown } = first.transport.current();
     if (shown === undefined) return;
-    const now = clamp((shown / first.rate) * fps);
+    const now = clamp((shown / first.rate - begins(first)) * fps);
+    // A part of a clip has no end of its own.
+    if (loops && now >= position.frames - 1) return again();
     if (round && now >= round.to) return go(round.back);
     // A clip's first report may be of the picture it stood on.
     if (now >= position.wanted || position.wanted - now > fps) set({ shown: now, wanted: now });
@@ -162,7 +201,16 @@ export function createGroup(): Group {
     for (const m of all()) if (of(m, at) < m.frames - 1) m.transport.play();
   };
 
+  /** They start once all of them have arrived, or soon without those that have not. */
+  const leave = () => {
+    const late = setTimeout(() => starting && start(), START_MS);
+    starting = () => clearTimeout(late);
+    set({ playing: true });
+    if (arrived()) start();
+  };
+
   const pause = () => {
+    wake();
     round = undefined;
     starting?.();
     starting = undefined;
@@ -178,6 +226,7 @@ export function createGroup(): Group {
   };
 
   const go = (frame: number) => {
+    wake();
     round = undefined;
     starting?.();
     starting = undefined;
@@ -191,10 +240,7 @@ export function createGroup(): Group {
     if (position.playing) return pause();
     // From the last picture, Play begins again.
     if (position.wanted >= position.frames - 1) land(0);
-    const late = setTimeout(() => starting && start(), START_MS);
-    starting = () => clearTimeout(late);
-    set({ playing: true });
-    if (arrived()) start();
+    leave();
   };
 
   return {
@@ -214,10 +260,17 @@ export function createGroup(): Group {
         clips.size === members.size &&
         [...clips].every(([id, clip]) => {
           const m = members.get(id);
-          return m?.video === clip.video && m.frames === clip.frames && m.rate === clip.rate;
+          return (
+            m?.video === clip.video &&
+            m.frames === clip.frames &&
+            m.rate === clip.rate &&
+            m.from === clip.from &&
+            m.lasts === clip.lasts
+          );
         });
       if (same) return;
       const seconds = position.wanted / fps;
+      wake();
       round = undefined;
       for (const end of undo) end();
       starting?.();

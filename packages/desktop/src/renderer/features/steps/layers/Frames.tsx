@@ -301,7 +301,14 @@ export function useStill(): boolean {
 }
 
 /** Video or Frames, at the top left of what is seen. */
-export function Ways(props: { way: Way; onWay(way: Way): void; disabled?: boolean }) {
+export function Ways(props: {
+  way: Way;
+  onWay(way: Way): void;
+  disabled?: boolean;
+  /** One more way, only where there is something to see in it. */
+  more?: { label: string; on: boolean; onPress(): void } | undefined;
+}) {
+  const { more } = props;
   return (
     <fieldset className="stage-ways">
       <legend className="sr-only">What you see</legend>
@@ -310,7 +317,7 @@ export function Ways(props: { way: Way; onWay(way: Way): void; disabled?: boolea
           key={one}
           type="button"
           className="bare"
-          aria-pressed={props.way === one}
+          aria-pressed={props.way === one && !more?.on}
           disabled={props.disabled}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => props.onWay(one)}
@@ -318,6 +325,17 @@ export function Ways(props: { way: Way; onWay(way: Way): void; disabled?: boolea
           {one === "video" ? "Video" : "Frames"}
         </button>
       ))}
+      {more && (
+        <button
+          type="button"
+          className="bare"
+          aria-pressed={more.on}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={more.onPress}
+        >
+          {more.label}
+        </button>
+      )}
     </fieldset>
   );
 }

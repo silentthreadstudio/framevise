@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Clip, createGroup } from "../../../src/renderer/shared/player/group.ts";
+import { type Clip, createGroup, REST_MS } from "../../../src/renderer/shared/player/group.ts";
 
 /** A clip that shows a picture only when told to, and keeps what the player did with it. */
 function fake(rate: number, frames: number) {
@@ -191,4 +191,51 @@ test("a look around a place plays it and is back where he was", async () => {
   expect(group.current()).toMatchObject({ playing: false, wanted: 28 });
   a.show(25);
   expect(group.current().wanted).toBe(28);
+});
+
+test("parts of two clips play as one: each from its own second, and only so long", () => {
+  const a = fake(30, 300);
+  const b = fake(30, 300);
+  const group = createGroup();
+  group.set(
+    new Map([
+      ["a", { ...a.clip, from: 2, lasts: 4 }],
+      ["b", { ...b.clip, from: 3, lasts: 4 }],
+    ]),
+  );
+  expect(group.current().frames).toBe(120);
+  for (const [one, first] of [
+    [a, 60],
+    [b, 90],
+  ] as const) {
+    one.show(0);
+    one.show(first);
+  }
+  group.go(30);
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["at 90", "at 120"]);
+  a.show(90);
+  b.show(120);
+  group.go(119);
+  expect([a.did.at(-1), b.did.at(-1)]).toEqual(["at 179", "at 209"]);
+});
+
+test("clips that play round and round rest at the end and begin again together", async () => {
+  const a = fake(30, 90);
+  const group = createGroup({ loops: true });
+  group.set(new Map([["a", { ...a.clip, lasts: 1 }]]));
+  a.show(0);
+  group.toggle();
+  a.show(29);
+  expect(group.current()).toMatchObject({ playing: true, wanted: 29 });
+  a.video.seeking = false;
+  a.show(29);
+  await Bun.sleep(REST_MS + 60);
+  expect(a.did.at(-1)).toBe("at 0");
+  a.show(0);
+  expect(a.did.at(-1)).toBe("play");
+  // A press on Pause holds them, also while they rest.
+  a.show(29);
+  group.toggle();
+  await Bun.sleep(REST_MS + 60);
+  expect(group.current().playing).toBe(false);
 });

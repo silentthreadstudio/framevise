@@ -37,6 +37,7 @@ import {
 } from "../../shared/review/draft.ts";
 import { Changed, send } from "../../shared/review/send.ts";
 import { type Flying, nextNumber, numbersIn, roundNow, threadOf } from "./comments.ts";
+import { withNames } from "./compare/sets.ts";
 import { inOrder, isWatched, pickOf, type Standing, standing, stepOf } from "./model.ts";
 
 /** What the things of a step need, to be written on. */
@@ -86,6 +87,8 @@ export interface BarState {
   tell(): void;
   /** Takes one of the ideas: at once, or with words of his that he writes first. */
   take(idea: Idea, words: boolean): void;
+  /** Sends one wish at once; words of his on the same version go in it. */
+  ask(about: About, text: string): void;
   /** Tells the team what he pressed on a find; false where it did not reach them. */
   mark(find: string, mark: FindMark): Promise<boolean>;
 }
@@ -318,10 +321,15 @@ export function usePen(props: {
   const posted = useRef({ what: "", id: "" });
   const post = async (marks: readonly Mark[]) => {
     const notes = marks.map((mark) => {
-      const { step } = mark.at;
+      const { step, idea } = mark.at;
+      const others = detail.places?.find(({ versions }) => versions.some(({ id }) => id === idea));
       const last = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
       // A moment of the plan that is being written is of no round yet.
-      return messageNote(mark, mark.at.moment !== undefined && detail.draft ? undefined : last);
+      const named = others ? withNames(mark.text, others.versions, idea) : mark.text;
+      return messageNote(
+        { ...mark, text: named },
+        mark.at.moment !== undefined && detail.draft ? undefined : last,
+      );
     });
     const what = JSON.stringify(notes);
     if (posted.current.what !== what) {
@@ -383,6 +391,16 @@ export function usePen(props: {
       await post([mark]);
     });
   };
+  const ask = (about: About, text: string) =>
+    void once(async () => {
+      if (!at) return;
+      const mark = { ...about, key: `mark-${crypto.randomUUID()}`, text };
+      fly({ ...draft, marks: [mark] }, at.step);
+      await post([mark]);
+      update(({ writing, ...d }) =>
+        writing && (writing.at.idea === undefined || !says(writing)) ? { ...d, writing } : d,
+      );
+    });
   /** One press, and no note of his: the bar stays as it is. */
   const mark = async (find: string, mark: FindMark) => {
     let done = false;
@@ -474,7 +492,7 @@ export function usePen(props: {
       ? {
           bar: {
             ...{ at, draft, update, open, sending, error, flying, held, news, numbers },
-            ...{ start, look, see, type, close, add, edit, answer, tell, take, mark },
+            ...{ start, look, see, type, close, add, edit, answer, tell, take, ask, mark },
           },
         }
       : {}),

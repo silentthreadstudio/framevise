@@ -53,6 +53,17 @@ export interface Stretch {
   label: string;
 }
 
+/** Something that a place of the film has more of. */
+export interface PlaceChip {
+  key: string;
+  /** Seconds of the video. */
+  from: number;
+  count: number;
+  label: string;
+  on: boolean;
+  onPress(): void;
+}
+
 export function Timeline(props: {
   transport: Player;
   /**
@@ -83,6 +94,8 @@ export function Timeline(props: {
   onPick(pin: Pin): void;
   /** A pin that stands for several notes was pressed: the first of them, and all. */
   onPickMany(first: Pin, all: readonly Pin[]): void;
+  /** Signs on the scenes that a place in them has versions; a press opens them. */
+  chips?: readonly PlaceChip[] | undefined;
   /** What his notes and the fold are called here. */
   names?: { notes: string; lanes: string };
   /** Folded, the lanes are gone, not one line. */
@@ -227,7 +240,8 @@ export function Timeline(props: {
       return;
     }
     // The ruler's slider drags by itself; a pin and the fold are only pressed.
-    if (event.button !== 0 || !total || target.closest("input, .pin, .lanes-fold")) return;
+    if (event.button !== 0 || !total || target.closest("input, .pin, .tl-chip, .lanes-fold"))
+      return;
     const onScene = target.closest("[data-scene]") !== null;
     if (!onScene && !target.closest(".tl-track")) return;
     press.current = { x: event.clientX, dragged: false };
@@ -416,6 +430,25 @@ export function Timeline(props: {
             ) : (
               <span className="plain" />
             )}
+            {total > 0 &&
+              props.chips
+                ?.filter(({ from }) => from < total)
+                .map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className="bare tl-chip"
+                    style={{ left: `min(${percent(chip.from)}, 100% - 46px)` }}
+                    aria-pressed={chip.on}
+                    aria-label={chip.label}
+                    title={`${chip.count} versions`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={chip.onPress}
+                  >
+                    <Icon name="versions" />
+                    {chip.count}
+                  </button>
+                ))}
           </div>
         </div>
       )}
