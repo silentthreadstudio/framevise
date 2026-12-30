@@ -1,6 +1,6 @@
 /**
- * The stage beside the film itself: the versions of a place, large and side by side. It is there
- * only while he looks at them; the second of the film, the line of time and the talk stay.
+ * The stage beside the film itself: the versions of a place, large and side by side, or a place in
+ * the round before and in this one. It is there only while he looks at them; the second of the film, the line of time and the talk stay.
  */
 import type { Idea, RoomFilmResponse, StepId } from "@framevise/spec";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +16,7 @@ import type { Item } from "../use-clips.tsx";
 import { type Clips, ratioOf } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { Board, type Card } from "./Board.tsx";
+import { Hear, Line, mediaOf, PairWays, pairCards, pairParts, usePairWay } from "./Pair.tsx";
 import { keyOf, type Numbered, placeAt, placesOn, setsOf } from "./sets.ts";
 import { asFilm, type Part, type Stands, useTogether } from "./use-together.ts";
 
@@ -24,6 +25,10 @@ export interface Door {
   /** The idea that is on the stage now. */
   now: ReadonlySet<string>;
   open(idea: Idea): void;
+  /** The comments whose place there is before and after, and the one that is open. */
+  pairs: ReadonlySet<string>;
+  pair: string | undefined;
+  openPair(note: string): void;
   shut(): void;
 }
 
@@ -75,11 +80,19 @@ export function useStage(props: {
   const { detail, step, item, source, clips, bar, pen, draft, update, said, writes } = props;
   const places = useMemo(() => placesOn(detail, step, item?.answer), [detail, step, item?.answer]);
   const [opened, setOpened] = useState<{ place: string; set: number }>();
+  const [compared, setCompared] = useState<string>();
+  const pairs = detail.pairs ?? [];
+  const pair = compared && !opened ? pairs.find(({ note }) => note === compared) : undefined;
+  const two = useMemo(() => pair && pairParts(detail, pair), [detail, pair]);
+  const [pairWay, setPairWay] = usePairWay();
   const place = opened && places.find((one) => keyOf(one) === opened.place);
   const sets = place ? setsOf(place, detail.talk) : [];
   const set = sets[Math.min(opened?.set ?? 0, sets.length - 1)] ?? [];
 
-  const shut = () => setOpened(undefined);
+  const shut = () => {
+    setOpened(undefined);
+    setCompared(undefined);
+  };
   const { group } = clips;
 
   // What he takes, and what he took before.
@@ -88,8 +101,12 @@ export function useStage(props: {
   const picked = writing?.at.use ? all.find(({ id }) => id === writing.at.idea)?.id : undefined;
   const taken = takenOf(all, said) ?? place?.taken;
 
-  const of = place && opened ? `${opened.place} ${set[0]?.number ?? 0}` : undefined;
-  const parts = set.flatMap(({ idea }): Part[] =>
+  const of = pair
+    ? `pair ${pair.note}`
+    : place && opened
+      ? `${opened.place} ${set[0]?.number ?? 0}`
+      : undefined;
+  const versions = set.flatMap(({ idea }): Part[] =>
     idea.seconds === undefined
       ? []
       : [
@@ -99,13 +116,18 @@ export function useStage(props: {
           },
         ],
   );
+  const parts = two?.parts ?? versions;
   const sounding = set.find(({ idea }) => idea.id === (picked ?? taken) && idea.sound !== false);
   const together = useTogether({
     ...{ of, parts, source, rate: clips.rate },
-    first: clips.heard ? (sounding?.idea.id ?? parts.find(({ sound }) => sound)?.key) : undefined,
+    first: clips.heard
+      ? (sounding?.idea.id ??
+        parts.findLast(({ sound }) => pair && sound)?.key ??
+        parts.find(({ sound }) => sound)?.key)
+      : undefined,
   });
 
-  const from = place?.from ?? 0;
+  const from = two?.from ?? place?.from ?? 0;
   /** Back to the film, on the second that he saw last. */
   const back = (frame?: number) => {
     const now = together.group.current().wanted / together.group.rate();
@@ -125,7 +147,7 @@ export function useStage(props: {
   );
   const plays = parts.length > 0;
   const stands: Stands | undefined =
-    place && plays
+    (place || pair) && plays
       ? {
           transport: film,
           ready: together.ready,
@@ -142,7 +164,9 @@ export function useStage(props: {
   // The film is asked for by something else on the page: then it is the film again.
   const filmPlays = useStanding(group, (p) => p.playing);
   useEffect(() => {
-    if (filmPlays) setOpened(undefined);
+    if (!filmPlays) return;
+    setOpened(undefined);
+    setCompared(undefined);
   }, [filmPlays]);
 
   /** Where the small ones stand as he presses, for the large ones to come out of. */
@@ -160,6 +184,12 @@ export function useStage(props: {
     if (group.current().playing) group.toggle();
     props.onOpen(one.answer);
     setOpened({ place: keyOf(one), set: at });
+  };
+  const openPair = (note: string) => {
+    if (group.current().playing) group.toggle();
+    props.onOpen(undefined);
+    setOpened(undefined);
+    setCompared(note);
   };
   const openPlace = (one: (typeof places)[number], idea?: string) => {
     const sets = setsOf(one, detail.talk);
@@ -197,16 +227,26 @@ export function useStage(props: {
   if (place && about) {
     pen.chosen.current = () => ({ at: { step, idea: about.idea.id }, on: about.idea.title });
   }
+  // Between two rounds it is about the second that he sees of them.
+  const own = pen.chosen.current;
+  if (pair && plays) {
+    pen.chosen.current = () => {
+      together.group.pause();
+      group.go(film.current().wanted);
+      return own?.();
+    };
+  }
 
   const press = useRef<(event: KeyboardEvent) => void>(() => {});
   press.current = (event) => {
-    if (!place || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    if ((!place && !pair) || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
     const on = event.target as HTMLElement;
     const field = on instanceof HTMLTextAreaElement ? on : undefined;
     if (event.key === "Escape") {
       if (field || on.closest("[role=menu], .about, .player-help")) return;
       back();
     } else {
+      if (!place) return;
       // A digit among words is a digit.
       if ((field && field.value !== "") || on.closest("input:not([type=range]), select")) return;
       const one = sets.flat().find(({ number }) => String(number) === event.key);
@@ -232,7 +272,6 @@ export function useStage(props: {
   const { w = 16, h = 9 } = set[0]?.idea ?? {};
   const cards = set.map(({ number, idea }): Card => {
     const mine = picked === idea.id;
-    const loud = together.heard === idea.id;
     return {
       key: idea.id,
       picked: mine,
@@ -257,7 +296,7 @@ export function useStage(props: {
                 ref={together.element(idea.id)}
                 src={source.client.mediaUrl(source.film, idea.file, source.revision)}
                 crossOrigin="anonymous"
-                muted={!loud}
+                muted={together.heard !== idea.id}
                 playsInline
                 preload="auto"
                 tabIndex={-1}
@@ -265,17 +304,7 @@ export function useStage(props: {
             )}
           </button>
           {idea.seconds !== undefined && idea.sound !== false && (
-            <button
-              type="button"
-              className="bare board-sound"
-              aria-pressed={loud}
-              aria-label={loud ? `Stop the sound of ${idea.title}` : `Hear ${idea.title}`}
-              title={loud ? "Sound off" : "Hear this one"}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => together.hear(loud ? undefined : idea.id)}
-            >
-              <Icon name={loud ? "sound" : "muted"} />
-            </button>
+            <Hear {...{ together }} of={idea.id} name={idea.title} />
           )}
         </>
       ),
@@ -302,6 +331,50 @@ export function useStage(props: {
 
   const count = here?.versions.length ?? 0;
   const newest = sets.at(-1)?.[0]?.idea;
+  const chips = places.flatMap((one): Chip[] =>
+    one.from === undefined
+      ? []
+      : [
+          {
+            ...{ key: keyOf(one), from: one.from, count: one.versions.length },
+            label: `${one.versions.length} versions at ${second(one.from)}, open them`,
+            on: place === one,
+            onPress: () => (place === one ? back() : openPlace(one)),
+          },
+        ],
+  );
+  const door: Door = {
+    now: new Set(place ? set.map(({ idea }) => idea.id) : []),
+    open: (idea) => {
+      const one = detail.places?.find(({ versions }) => versions.some(({ id }) => id === idea.id));
+      if (one) openPlace(one, idea.id);
+    },
+    pairs: new Set(pairs.map(({ note }) => note)),
+    pair: pair?.note,
+    openPair,
+    shut: () => back(),
+  };
+  if (pair && two) {
+    const { w, h } = mediaOf(detail, pair.after.path) ?? {};
+    return {
+      ...{ on: true, stands, door, shut, others: undefined, selected: undefined },
+      tab: { label: "Before and after", on: true, onPress: () => back() },
+      view: (
+        <section className="compare" aria-label="Before and after">
+          <Board
+            name="Before and after"
+            waits={!together.seen}
+            ratio={ratioFrom(w, h, item)}
+            cards={pairCards({ pair, together, source, parts })}
+            line={pairWay === "line" ? <Line /> : undefined}
+            origin={() => document.querySelector(".see-one[data-on]")?.getBoundingClientRect()}
+          />
+        </section>
+      ),
+      over: <PairWays way={pairWay} onWay={setPairWay} />,
+      chips,
+    };
+  }
   return {
     on: place !== undefined,
     tab: here && {
@@ -352,28 +425,8 @@ export function useStage(props: {
             },
           }
         : undefined,
-    chips: places.flatMap((one): Chip[] =>
-      one.from === undefined
-        ? []
-        : [
-            {
-              ...{ key: keyOf(one), from: one.from, count: one.versions.length },
-              label: `${one.versions.length} versions at ${second(one.from)}, open them`,
-              on: place === one,
-              onPress: () => (place === one ? back() : openPlace(one)),
-            },
-          ],
-    ),
-    door: {
-      now: new Set(place ? set.map(({ idea }) => idea.id) : []),
-      open: (idea) => {
-        const one = detail.places?.find(({ versions }) =>
-          versions.some(({ id }) => id === idea.id),
-        );
-        if (one) openPlace(one, idea.id);
-      },
-      shut: () => back(),
-    },
+    chips,
+    door,
     shut,
   };
 }

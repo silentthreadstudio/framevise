@@ -97,7 +97,7 @@ export function Talk(props: {
           <Mine
             key={one.key}
             {...{ comment: one.comment, idea: one.idea, tells: one.tells }}
-            {...{ detail, url, bar, see, around, onDrop }}
+            {...{ detail, url, bar, see, around, door, onDrop }}
           />
         ) : (
           <li
@@ -116,7 +116,15 @@ export function Talk(props: {
                 busy={Boolean(bar?.sending)}
               />
             )}
-            {one.promised && <Result of={one.promised} see={see} idle={nobody(detail)} />}
+            {one.promised && (
+              <Result
+                of={one.promised}
+                see={see}
+                idle={nobody(detail)}
+                door={door}
+                note={one.answer.note}
+              />
+            )}
           </li>
         ),
       )}
@@ -133,9 +141,10 @@ function Mine(props: {
   bar: BarState | undefined;
   see: ((at: CameAt) => void) | undefined;
   around: Around;
+  door: Door | undefined;
   onDrop(comment: Comment): void;
 }) {
-  const { comment: one, idea, tells, detail, url, bar, see, around, onDrop } = props;
+  const { comment: one, idea, tells, detail, url, bar, see, around, door, onDrop } = props;
   const { state } = one;
   return (
     <li
@@ -194,7 +203,12 @@ function Mine(props: {
           {state === "answered" ? (
             <p dir="auto">{one.what}</p>
           ) : (
-            <Result of={{ ...one, state: state === "done" ? "done" : "notdone" }} see={see} />
+            <Result
+              of={{ ...one, state: state === "done" ? "done" : "notdone" }}
+              see={see}
+              door={door}
+              note={one.key}
+            />
           )}
         </div>
       )}
@@ -208,8 +222,11 @@ function Result(props: {
   see: ((at: CameAt) => void) | undefined;
   /** Nobody works on it: it waits. */
   idle?: boolean;
+  door?: Door | undefined;
+  /** The comment of his that it is of. */
+  note?: string | undefined;
 }) {
-  const { of, see, idle } = props;
+  const { of, see, idle, door, note } = props;
   if (of.state === "went") return <p className="talk-quiet">{of.went}</p>;
   if (of.state === "now") {
     return (
@@ -228,7 +245,10 @@ function Result(props: {
         </b>{" "}
         {of.why ? [of.what, of.why].map(ended).join(" ") : of.what}
       </p>
-      {of.at && see && <See at={of.at} see={see} name={of.what ?? ""} />}
+      <div className="result-keys">
+        {of.at && see && <See at={of.at} see={see} name={of.what ?? ""} />}
+        {note && door?.pairs.has(note) && <Compare door={door} note={note} name={of.what ?? ""} />}
+      </div>
     </div>
   );
 }
@@ -247,6 +267,23 @@ function See({ at, see, name }: { at: CameAt; see(at: CameAt): void; name: strin
     >
       <Icon name="play" />
       {says}
+    </button>
+  );
+}
+
+/** The place as it was and as it is now; the same press leads back. */
+function Compare({ door, note, name }: { door: Door; note: string; name: string }) {
+  const on = door.pair === note;
+  return (
+    <button
+      type="button"
+      className="bare see-it"
+      aria-pressed={on}
+      aria-label={on ? undefined : `Before and after${name ? `: ${name}` : ""}`}
+      onClick={() => (on ? door.shut() : door.openPair(note))}
+    >
+      <Icon name={on ? "film" : "pair"} />
+      {on ? "Back to the film" : "Before and after"}
     </button>
   );
 }

@@ -524,6 +524,21 @@ html[data-side] .page[data-wide] .about {
   gap: 8px;
 }
 
+.result-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.result-keys:empty {
+  display: none;
+}
+
+button.see-it[aria-pressed="true"] {
+  background: var(--play-top);
+  color: var(--deck);
+}
+
 button.see-it {
   display: inline-flex;
   align-items: center;

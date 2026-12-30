@@ -19,12 +19,14 @@ export function Board(props: {
   name: string;
   ratio: number;
   cards: readonly Card[];
+  /** They lie on each other, and this divides them. */
+  line?: ReactNode;
   /** Their pictures are not there yet: the film stays until they are. */
   waits: boolean;
   /** Where a card comes from on screen: a small picture of it, or the film. */
   origin(key: string): DOMRect | undefined;
 }) {
-  const { name, ratio, cards, origin, waits } = props;
+  const { name, ratio, cards, origin, waits, line } = props;
   const board = useRef<HTMLUListElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>();
   useLayoutEffect(() => {
@@ -36,12 +38,13 @@ export function Board(props: {
     watch.observe(at);
     return () => watch.disconnect();
   }, []);
-  const laid = size && fit({ n: cards.length, ratio, ...size, gap: GAP, foot: FOOT });
+  const laid = size && fit({ n: line ? 1 : cards.length, ratio, ...size, gap: GAP, foot: FOOT });
   useComing(board, cards.map(({ key }) => key).join(" "), laid !== undefined && !waits, origin);
   return (
     <ul
       ref={board}
       className="board"
+      data-line={line ? "" : undefined}
       data-waits={waits ? "" : undefined}
       aria-label={name}
       style={
@@ -63,6 +66,7 @@ export function Board(props: {
           <div className="board-words">{words}</div>
         </li>
       ))}
+      {line && <li className="board-over">{line}</li>}
     </ul>
   );
 }

@@ -166,7 +166,7 @@ export function Watch(props: PageProps) {
   const open = writing?.at.step === step ? writing : undefined;
   const selected = {
     name: "all of it",
-    live: <Now clips={clips} />,
+    live: <Now transport={stage.stands?.transport ?? clips.group} rate={clips.rate} />,
     onWider:
       marks && (!open || open.time !== undefined || open.range || open.region)
         ? () => {
@@ -202,6 +202,7 @@ export function Watch(props: PageProps) {
   };
   const onPin = (pin: Pin) => {
     stage.shut();
+    if (stage.door.pairs.has(pin.note.id)) return stage.door.openPair(pin.note.id);
     const result = came.find(({ key }) => key === pin.note.id);
     if (result) return play(result.time);
     // One that is only here is opened again; what the team has is seen and heard.
@@ -376,7 +377,12 @@ export function Watch(props: PageProps) {
           asks={finished ? "Ask for one more change" : "Ask, or say what to change"}
           see={({ answer, time }) => {
             if (answer !== undefined) see(answer);
-            if (time !== undefined) play(time);
+            // The round before has its own way beside this one, so this plays the film alone.
+            const place = stage.door.pairs.size > 0 ? aroundOf({ time }) : undefined;
+            if (place) {
+              show("now");
+              around(...place);
+            } else if (time !== undefined) play(time);
           }}
           onOpen={props.onOpen}
         />

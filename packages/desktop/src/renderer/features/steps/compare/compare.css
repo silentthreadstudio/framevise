@@ -167,6 +167,93 @@ button.board-sound[aria-pressed="true"] {
   color: var(--state-done);
 }
 
+/* Before and after: a name, and the round it is of. */
+.board-words > b:first-child {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.board-words small {
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: var(--weight-plain);
+}
+
+/* One over the other. */
+.board[data-line] > li {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.board[data-line] [data-card="after"] .board-picture > :is(video, img) {
+  clip-path: inset(0 0 0 var(--line, 50%));
+}
+
+.board[data-line] [data-card="after"] .board-picture {
+  background: none;
+  box-shadow: none;
+}
+
+.board[data-line] [data-card="after"] .board-words > b {
+  justify-content: flex-end;
+}
+
+.board[data-line] [data-card="before"] .board-sound {
+  right: auto;
+  left: 10px;
+}
+
+.board[data-line] .board-sound {
+  z-index: 2;
+}
+
+.board[data-line] > .board-over {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.board-line {
+  position: relative;
+  aspect-ratio: var(--ratio);
+  border-radius: var(--radius-picture);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.board-line > span {
+  position: absolute;
+  inset: 0 auto;
+  left: var(--line, 50%);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--play-top);
+  box-shadow: 0 0 0 1px var(--shade-choice);
+}
+
+.board-line i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 44px;
+  border-radius: var(--radius-key);
+  background: var(--play-top);
+  box-shadow: 0 2px 8px var(--shade-choice);
+  translate: -50% -50%;
+}
+
+.board-line:focus-visible {
+  outline: none;
+}
+
+.board-line:focus-visible i {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
 p.stage-says {
   margin: 0;
   color: var(--text-2);
