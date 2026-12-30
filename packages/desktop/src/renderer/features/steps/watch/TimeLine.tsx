@@ -8,6 +8,7 @@ import { usePaint, useStanding } from "../../../shared/player/use-transport.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { clock } from "../../../shared/words.ts";
 import type { Clips } from "../use-clips.tsx";
+import { beside } from "./beside.ts";
 import { usePlayingStrip } from "./use-playing.ts";
 
 export function TimeLine(props: {
@@ -38,15 +39,11 @@ export function TimeLine(props: {
     input.setAttribute("aria-valuetext", `${clock(second)} of ${clock(frames / rate)}`);
   });
   const length = all / rate;
-  /** Each note on its second, and beside the one before where the two would lie on each other. */
-  let last = "";
-  const pins = clips.pins
-    .toSorted((a, b) => (a.from ?? 0) - (b.from ?? 0))
-    .map((pin) => {
-      const at = `${Math.min(100, ((pin.from ?? 0) / length) * 100)}%`;
-      last = last ? `max(${at}, ${last} + 32px)` : at;
-      return { ...pin, left: last };
-    });
+  const pins = clips.pins.toSorted((a, b) => (a.from ?? 0) - (b.from ?? 0));
+  const lefts = beside(
+    pins.map(({ from }) => from ?? 0),
+    length,
+  );
   return (
     <section className="timeline-strip" aria-label="Player">
       <button
@@ -80,14 +77,13 @@ export function TimeLine(props: {
           }}
         />
         {length > 0 &&
-          pins.map(({ note, number, from = 0, left }) => (
+          pins.map(({ note, number, from = 0 }, i) => (
             <button
               key={note.id}
               type="button"
               className="bare time-note"
               data-now={clips.selected === note.id ? "" : undefined}
-              // `max` takes a sum without `calc` of its own.
-              style={{ left }}
+              style={{ left: lefts[i] }}
               aria-label={`Comment ${number} at ${clock(from)}: ${note.text}`}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => clips.onPin({ note, number, from })}

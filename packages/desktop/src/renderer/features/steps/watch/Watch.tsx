@@ -21,6 +21,7 @@ import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Say } from "../Say.tsx";
 import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
+import { beside } from "./beside.ts";
 import { Now } from "./Selected.tsx";
 import { TimeLine } from "./TimeLine.tsx";
 
@@ -383,7 +384,12 @@ function Came(props: {
   onPlay(one: AnswerAt): void;
 }) {
   const { of, length, chosen, onPlay } = props;
-  return of.map((one) => {
+  const marks = of.toSorted((a, b) => a.time - b.time);
+  const lefts = beside(
+    marks.map(({ time }) => time),
+    length,
+  );
+  return marks.map((one, i) => {
     const { key, number, time, done, words } = one;
     const at = Math.min(1, time / length);
     return (
@@ -394,7 +400,7 @@ function Came(props: {
         data-done={done ? "" : undefined}
         data-now={chosen === key ? "" : undefined}
         data-side={at > 0.6 ? "left" : undefined}
-        style={{ left: `${at * 100}%` }}
+        style={{ left: lefts[i] }}
         aria-label={`${number}, at ${clock(time)}, ${done ? "done" : "not done"}: ${words}`}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onPlay(one)}

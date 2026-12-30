@@ -3,6 +3,7 @@ import type { RoomDecideRequest, RoomFilmResponse, SheetAnswer } from "@framevis
 import { secondsOf } from "../../../src/renderer/features/steps/look/frames.tsx";
 import { goesInto, mixSays, mixWords } from "../../../src/renderer/features/steps/mix.ts";
 import { pickOf, yesWords } from "../../../src/renderer/features/steps/model.ts";
+import { beside } from "../../../src/renderer/features/steps/watch/beside.ts";
 import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { type Draft, moveAside, stampOf } from "../../../src/renderer/shared/review/draft.ts";
 import { send } from "../../../src/renderer/shared/review/send.ts";
@@ -84,4 +85,12 @@ test("four seconds of a video, the last one just before its end", () => {
     { second: 3.9, said: "0:04" },
   ]);
   expect(secondsOf(2).map(({ said }) => said)).toEqual(["0.5 s", "1.0 s", "1.5 s", "2.0 s"]);
+});
+
+test("two marks on one second lie beside each other, and the last stays on the line", () => {
+  expect(beside([2, 2, 12], 12)).toEqual([
+    `min(${(2 / 12) * 100}%, 100% - 64px)`,
+    `min(max(${(2 / 12) * 100}%, ${(2 / 12) * 100}% + 32px), 100% - 32px)`,
+    `min(max(100%, max(${(2 / 12) * 100}%, ${(2 / 12) * 100}% + 32px) + 32px), 100%)`,
+  ]);
 });
