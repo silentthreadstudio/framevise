@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
+import { SHIPPED } from "../client/shipped.ts";
 import { filmPath } from "../film/confine.ts";
 import { fileDigest } from "../film/fingerprint.ts";
 import { type MixOutput, type MixPlan, mixJob, placeEffects, runMix } from "../media/mix.ts";
@@ -17,8 +18,8 @@ import type { Runner } from "./runner.ts";
 
 export const MIX_KIND = "mix";
 
-/** The audio worker's folder, `workers/audio` of this source tree. */
-export const AUDIO_WORKER = join(import.meta.dirname, "../../../../workers/audio");
+/** The audio worker as framevise brings it. An engine runs it from where `audioTools` says. */
+export const AUDIO_WORKER = join(SHIPPED, "workers", "audio");
 
 export interface MixRunnerOptions {
   /** The audio worker's folder; `AUDIO_WORKER` when absent. */

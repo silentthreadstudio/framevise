@@ -86,6 +86,7 @@ import { codeOf } from "./code.ts";
 import { EngineUnavailableError, send } from "./http.ts";
 import { type EnginePaths, enginePaths } from "./paths.ts";
 import { registeredDirs } from "./registry.ts";
+import { BUILT } from "./shipped.ts";
 
 export { exportName } from "./export.ts";
 export { EngineUnavailableError } from "./http.ts";
@@ -111,6 +112,7 @@ export {
   unregisterFilm,
   writeRegistry,
 } from "./registry.ts";
+export { audioTools, BUILT, SHIPPED } from "./shipped.ts";
 
 /**
  * What `bun` takes before a script so that the folder it is run in gives it nothing: no `.env`, no
@@ -131,8 +133,6 @@ export const COMPILE_FLAGS: readonly string[] = [
   "--no-compile-autoload-package-json",
 ];
 
-const COMPILED = import.meta.url.includes("/$bunfs/");
-
 /**
  * True when Bun was told by `RUN_FLAGS` to take nothing from the folder, and was given no
  * `--env-file` that could name a file there. A compiled binary is trusted to have been built with
@@ -141,7 +141,7 @@ const COMPILED = import.meta.url.includes("/$bunfs/");
 function folderShut(): boolean {
   const args = process.execArgv;
   const envFile = args.some((arg) => arg === "--env-file" || arg.startsWith("--env-file="));
-  return COMPILED || (!envFile && RUN_FLAGS.every((flag) => args.includes(flag)));
+  return BUILT || (!envFile && RUN_FLAGS.every((flag) => args.includes(flag)));
 }
 
 /**
@@ -156,7 +156,7 @@ export function dropFolderSettings(env: NodeJS.ProcessEnv): string | undefined {
 function start(engine: readonly string[] | undefined, paths: EnginePaths): Promise<never> {
   const shut = folderShut();
   const [program = "", ...args] = engine ?? engineCommand(process.env, shut);
-  const source = program === process.execPath && process.versions.bun && !COMPILED;
+  const source = program === process.execPath && process.versions.bun && !BUILT;
   return startEngine([program, ...(source ? RUN_FLAGS : []), ...args], paths, shut);
 }
 

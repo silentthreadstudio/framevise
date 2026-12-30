@@ -13,8 +13,8 @@ import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { ownCode } from "../client/code.ts";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
+import { audioTools } from "../client/shipped.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
-import { AUDIO_WORKER } from "../jobs/mix.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
@@ -240,7 +240,11 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     const finished = openFinished({ journal, log, scheduler: () => work?.scheduler });
     finish = (slug) => finished.make(films.byGate(`${slug}.cut`));
     const spawn = writtenDown(options.work?.spawn ?? runtimeSpawn, running);
-    tools = createTools({ spawn, home: paths.home, audio: AUDIO_WORKER, ...options.tools });
+    // Only now, with the journal ours, so that of two engines started at once one does it.
+    const worker = audioTools(paths.home);
+    const voice = { worker, ...options.work?.voice };
+    const mix = { worker, ...options.work?.mix };
+    tools = createTools({ spawn, home: paths.home, audio: worker, ...options.tools });
     let pagePort = 0;
     const gatePage = createPage({
       journal,
@@ -274,13 +278,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     listeners.push(page);
     pagePort = page.port ?? 0;
     const hyperframes = { scratch, ...options.work?.hyperframes };
-    work = createWork({ journal, log, ...options.work, spawn, hyperframes });
+    work = createWork({ journal, log, ...options.work, mix, voice, spawn, hyperframes });
     const api = createApi({
       info,
       journal,
       films,
       work,
-      voice: options.work?.voice,
+      voice,
       making,
       tools,
       home: paths.home,

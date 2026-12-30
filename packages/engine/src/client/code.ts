@@ -6,8 +6,8 @@ import { createHash } from "node:crypto";
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUILT } from "./shipped.ts";
 
-const COMPILED = import.meta.url.includes("/$bunfs/");
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 /** The source an engine is made of: its own and the spec's. */
@@ -46,7 +46,7 @@ function isScript(path: string): boolean {
 /** The code of this very engine, or undefined when it cannot be read. */
 export function ownCode(): string | undefined {
   try {
-    return COMPILED ? ofBinary(process.execPath) : ofSource();
+    return BUILT ? ofBinary(process.execPath) : ofSource();
   } catch {
     return undefined;
   }
@@ -56,7 +56,7 @@ export function ownCode(): string | undefined {
 export function codeOf(command: readonly string[]): string | undefined {
   const [program = "", main] = command;
   try {
-    if (main === here("../main.ts")) return COMPILED ? undefined : ofSource();
+    if (main === here("../main.ts")) return BUILT ? undefined : ofSource();
     return program.includes("/") && !isScript(program) ? ofBinary(program) : undefined;
   } catch {
     return undefined;
