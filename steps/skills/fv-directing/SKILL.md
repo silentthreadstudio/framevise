@@ -109,6 +109,8 @@ While your team works, the app shows who works on what, in the few words you giv
 
 What they get, what is weak and at which second, one question. Each picture or clip has a label: what it is, what to judge, what to ignore. With two answers, first both without your opinion; after they have seen them, one sentence with the one you would take.
 
+**Before `show`, two checks of your own.** Hold what you show against every rule the user gave, also those in files they brought, such as what may not be seen where it is posted. And read what the viewers said in all rounds: when two strangers got lost at the same place, it is a fault. Repair it first; do not hand it on as a doubt.
+
 A no holds one word that matters. Find it, and change the thing it is about, not its surface.
 
 ## How it goes wrong

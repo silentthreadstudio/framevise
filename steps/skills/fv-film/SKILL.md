@@ -21,7 +21,7 @@ Most of the film exists already: the approved movements, frames and sounds. This
 
 ## One film, not pieces
 
-Read the first cut for these five before anything else:
+Read the first cut for these seven before anything else:
 
 - **Is it the same thing all through?** The hand, the light, the size and the colours at each join, one picture before and one after, side by side.
 - **Does the energy go where the plan drew it?** The big moment is the biggest. Is there a rest before it?
@@ -29,11 +29,14 @@ Read the first cut for these five before anything else:
 - **Is it only good?** If it is clear and solid and you would not send it to anybody, push it before you polish: What looks like a stand-in for the real thing? Which action has no consequence we can see? What is only an effect or a number, without a meaning? Can two of these become one idea? Tell the user, and test the new idea alone.
 - **Does it only slide and appear?** Go through the changes of scene and the camera with `fv-transitions` and `fv-camera` open. If things mostly shift, fade or pop up, the film is not joined yet.
 - **Is every wish of the intent in it?** Go down the list in the plan.
+- **Does the picture keep what the sentence promises?** A voice that says "all my rats" over a picture of one is a broken promise. Go line by line: numbers, names, "every", "now".
+- **Is every doubt of an earlier step settled?** What a test left open, because it was not part of that clip, is checked here.
 
 ## Notes from the user
 
 - Write each one down with its second and their words. Ask only if two readings make two different repairs.
 - The sheet of the next round says in `came` what came of every one. "Not done" always has a reason they can judge: what you tried, and what was worse. Never leave one out.
+- A changed line of the voice or on screen is read again with the two before it and the two after it: does one still follow from the other?
 - Change that, and compare with the version they saw. If the new one is not clearly better, the old one stays.
 - The same place refused twice: stop repairing and change what it is.
 - The whole refused: do not polish. Go back to the plan, or to the direction.
@@ -43,7 +46,7 @@ Read the first cut for these five before anything else:
 
 The film in full size. Beside it, in `say`, two short sentences, at most 160 letters: what it is, first cut or finished, and what to judge. `weak` is the one weakest place with its second. The rest belongs in the chat: how long it is, what you like, and what you could not check yourself. One question.
 
-So that the user can point at one sound or one scene, the sheet also has:
+So that the user can hear, mute and point at one sound or one scene, the sheet of a film with sound always has the first two:
 
 - `"sounds": { "voice": "film/voice.wav", "music": "film/music.wav", "effects": "film/effects.wav" }`, the parts that the film has, each as long as the film. Keep the three apart to the end.
 - `"scenes": [{ "title": "Night street", "from": 0, "to": 6.5 }]`, titles of one or two words. Without them the moments of the plan are taken, where their seconds still fit.
