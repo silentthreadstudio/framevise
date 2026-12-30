@@ -17,6 +17,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSy
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EnginePaths } from "./paths.ts";
+import { BUILT } from "./shipped.ts";
 
 export const ELEVENLABS_KEY = "ELEVENLABS_API_KEY";
 export const ELEVENLABS_VOICE = "ELEVENLABS_VOICE_ID";
@@ -149,9 +150,9 @@ export function dropDotenv(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
- * The command that starts the engine: `FRAMEVISE_ENGINE` (the compiled binary) when set, else
- * this runtime running the engine's `main.ts`. A `.env` naming `FRAMEVISE_ENGINE` counts only when
- * the folder is not shut (`folderShut`).
+ * The command that starts the engine: `FRAMEVISE_ENGINE` (a compiled binary) when set, else this
+ * very program when it is compiled, else this runtime running the engine's `main.ts`. A `.env`
+ * naming `FRAMEVISE_ENGINE` counts only when the folder is not shut (`folderShut`).
  */
 export function engineCommand(env: NodeJS.ProcessEnv = process.env, folderShut = false): string[] {
   let named: boolean;
@@ -163,6 +164,7 @@ export function engineCommand(env: NodeJS.ProcessEnv = process.env, folderShut =
     named = true;
   }
   if (env.FRAMEVISE_ENGINE && !named) return [env.FRAMEVISE_ENGINE, "serve"];
+  if (BUILT) return [process.execPath, "serve"];
   return [process.execPath, fileURLToPath(new URL("../main.ts", import.meta.url)), "serve"];
 }
 
