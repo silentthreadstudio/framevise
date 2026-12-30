@@ -403,8 +403,9 @@ module.exports = async ({ app, win }) => {
     "what came of the comment",
   );
   await shot("six-film-answered", ...size);
-  await press(".see-it");
-  await until("document.querySelectorAll('.see-card video').length === 2", "both rounds");
+  // The one that shows it before and after, beside the one that goes to its second.
+  await press(".see-it[aria-label^='Before and after']");
+  await until("document.querySelectorAll('.board video').length === 2", "both rounds");
   await press(".side-close");
   await yes();
   same(await heard(), ["Film: yes, in the app."], "the last yes");
