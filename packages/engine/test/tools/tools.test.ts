@@ -318,6 +318,8 @@ test("a press fetches the file, and all that the engine starts finds the program
 
     const after = await ended(tools, "ffmpeg");
     assert.deepEqual([after.state, after.version, after.why], ["ready", "2.0", undefined]);
+    // What he deletes to be rid of it again.
+    assert.deepEqual(after.kept, [join(home, "tools", "ffmpeg")]);
     assert.equal(after.progress, undefined);
     assert.ok(process.env.PATH?.split(":").includes(join(home, "tools", "ffmpeg")));
     await tools.close();
