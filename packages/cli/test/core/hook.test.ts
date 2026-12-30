@@ -112,7 +112,10 @@ describe("framevise hook guard", () => {
         hook({
           hook_event_name: "PreToolUse",
           tool_name: "Agent",
-          tool_input: { subagent_type: "framevise:fv-art-director", prompt: "Video: lio\nDraw." },
+          tool_input: {
+            subagent_type: "framevise:fv-art-director",
+            prompt: "Video: lio\nOpen: nothing new\nDraw.",
+          },
         });
 
       const free = await bash("ls");
@@ -171,7 +174,7 @@ describe("framevise hook guard", () => {
         tool_input: {
           subagent_type: "fv-art-director",
           description,
-          prompt: "Video: snail\nRead.",
+          prompt: "Video: snail\nOpen: nothing new\nRead.",
         },
       });
       await hook("PreToolUse", {
