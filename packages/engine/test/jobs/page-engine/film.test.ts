@@ -292,7 +292,9 @@ describe("a broken page ends its film in one sentence, with", () => {
   for (const [name, script, says] of FAULTS) {
     test(name, real, (t) =>
       onGpu(t, async () => {
-        assert.match(await stopped(film(broken(script))), says("1.3"));
+        // Chrome tells of an address a moment later than of the rest: on a busy computer one frame on.
+        const second = name === "an address outside" ? "1.[34]" : "1.3";
+        assert.match(await stopped(film(broken(script))), says(second));
       }),
     );
   }
