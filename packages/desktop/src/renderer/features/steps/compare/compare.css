@@ -188,7 +188,7 @@ button.board-sound[aria-pressed="true"] {
 }
 
 .board[data-line] [data-card="after"] .board-picture > :is(video, img) {
-  clip-path: inset(0 0 0 var(--line, 50%));
+  clip-path: inset(0 0 0 var(--split, 50%));
 }
 
 .board[data-line] [data-card="after"] .board-picture {
@@ -196,8 +196,14 @@ button.board-sound[aria-pressed="true"] {
   box-shadow: none;
 }
 
+/* Both names stand under one picture: each has its round below it, and an end of the row. */
+.board[data-line] .board-words > b {
+  flex-direction: column;
+  gap: 0;
+}
+
 .board[data-line] [data-card="after"] .board-words > b {
-  justify-content: flex-end;
+  align-items: flex-end;
 }
 
 .board[data-line] [data-card="before"] .board-sound {
@@ -226,7 +232,7 @@ button.board-sound[aria-pressed="true"] {
 .board-line > span {
   position: absolute;
   inset: 0 auto;
-  left: var(--line, 50%);
+  left: var(--split, 50%);
   width: 2px;
   margin-left: -1px;
   background: var(--play-top);

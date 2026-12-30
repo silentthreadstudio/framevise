@@ -124,7 +124,7 @@ export function Line(): ReactNode {
   const [at, setAt] = useState(50);
   const put = (next: number) => {
     const now = Math.min(100, Math.max(0, next));
-    line.current?.closest<HTMLElement>(".board")?.style.setProperty("--line", `${now}%`);
+    line.current?.closest<HTMLElement>(".board")?.style.setProperty("--split", `${now}%`);
     setAt(now);
   };
   const to = (clientX: number) => {
