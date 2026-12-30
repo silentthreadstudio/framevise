@@ -1437,11 +1437,58 @@ html[data-side]
   }
 }
 
-/* The way to the words about the film has its own place: the film does not lie under it. */
-html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .about) .page-see {
-  right: calc(var(--side) + 84px);
-  left: calc(var(--side) + 84px);
-  padding-inline: 0;
+/* The stage has all of the window. The way to the words about the film has its own place there: the
+   film does not lie under it. */
+html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .about) .see-card {
+  max-width: calc(100cqw - 168px);
+}
+
+/*
+ * In a wide window the line of time has all of it: the box stands beside the keys, in one row. News
+ * from the team makes it higher, over the edge of the stage, and nothing below it moves.
+ */
+@media (min-width: 1300px) {
+  html:not([data-side]) .step[data-film] .step-dock:has(> .player):has(> .box) {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+
+    & > .box {
+      position: absolute;
+      right: var(--side);
+      bottom: calc(100% - 78px);
+      z-index: 2;
+      grid-area: auto;
+      width: 460px;
+    }
+
+    & > .box:has(> .box-line) {
+      width: calc(100% - 590px - var(--side) * 2);
+      max-width: 760px;
+    }
+
+    & .transport {
+      grid-template-columns: auto 1fr auto;
+      width: 570px;
+    }
+
+    & .steps {
+      justify-self: center;
+    }
+
+    & .box-line {
+      flex: 1 1 236px;
+      line-height: 1.25;
+    }
+
+    /* What waits for him to send it comes before what is sent. */
+    & .box-line:has(~ .box-line[data-state="unsent"]) {
+      display: none;
+    }
+
+    & :is(button.box-write, .box > .keys) {
+      flex: 1 1 150px;
+    }
+  }
 }
 
 @media (max-width: 620px) {

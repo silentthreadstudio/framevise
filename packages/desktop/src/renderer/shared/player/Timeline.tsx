@@ -331,7 +331,7 @@ export function Timeline(props: {
     size.observe(track);
     return () => size.disconnect();
   }, []);
-  const ticks = useMemo(() => ruler(total, offset), [total, offset]);
+  const ticks = useMemo(() => ruler(total, offset, width), [total, offset, width]);
   const percent = (seconds: number) => `${total ? (seconds / total) * 100 : 0}%`;
   // Stacked as drawn, so that a pin moved in from the end does not lie on its neighbour.
   const placed = pins.map((pin) => {
@@ -585,15 +585,21 @@ const SHORTEST = 0.1;
 /** The room the box leaves before the decision's column, px. */
 const CLEAR = 8;
 
+/** The room a time takes on the ruler, px: 0:05, and 0:05.5. */
+const LABEL = 44;
+const WIDE_LABEL = 56;
+
 const STEPS = [0.5, 1, 2, 4, 5, 10, 20, 30, 60, 120, 300, 600];
 
 /**
- * Times along the ruler, at most about a dozen: `at` in seconds of the video, said in the film's
- * time, `offset` later, and on its round numbers.
+ * Times along the ruler, at most about a dozen and none over its neighbour on a track `width` wide:
+ * `at` in seconds of the video, said in the film's time, `offset` later, and on its round numbers.
  */
-export function ruler(total: number, offset = 0): { at: number; label: string }[] {
+export function ruler(total: number, offset = 0, width = 0): { at: number; label: string }[] {
   if (!(total > 0)) return [];
-  const step = STEPS.find((s) => total / s <= 12) ?? Math.ceil(total / 12 / 600) * 600;
+  const fits = (s: number) =>
+    total / s <= 12 && (!width || (width * s) / total >= (s < 1 ? WIDE_LABEL : LABEL));
+  const step = STEPS.find(fits) ?? Math.ceil(total / 12 / 600) * 600;
   const first = Math.ceil(offset / step - 1e-6) * step - offset;
   return Array.from({ length: Math.max(Math.ceil((total - first) / step - 1e-6), 0) }, (_, i) => ({
     at: first + i * step,

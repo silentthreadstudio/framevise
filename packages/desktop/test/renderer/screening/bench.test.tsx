@@ -213,6 +213,15 @@ describe("the lanes", () => {
     expect(ruler(3.6)[1]?.label).toBe("0:00.5");
     for (const total of [1, 45, 900, 3600]) expect(ruler(total).length).toBeLessThanOrEqual(12);
     expect(ruler(0)).toEqual([]);
+    // On a narrow track fewer of them, and none lies on the next.
+    expect(ruler(6, 0, 490).map((t) => t.label)).toEqual([
+      "0:00",
+      "0:01",
+      "0:02",
+      "0:03",
+      "0:04",
+      "0:05",
+    ]);
   });
 });
 
