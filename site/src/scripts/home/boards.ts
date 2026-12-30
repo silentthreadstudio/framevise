@@ -461,7 +461,7 @@ function run(g: Pen, clock: number) {
     align: "right",
   });
   const t = clamp((clock % 8) / 3.2 + S.run * 0.2);
-  ["next", "show plan", "wait plan", "yes plan"].forEach((words, i) => {
+  ["next", "show plan", "wait", "next"].forEach((words, i) => {
     const show = clamp(t * 4.4 - i);
     if (show <= 0) return;
     const line = `framevise ${words}`;

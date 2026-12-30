@@ -57,11 +57,14 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
       <Clip of="lio" video="recipes/lio-loop" picture="recipes/lio" alt="A letter O made of honey, pulled by a pink hand." first />
       <div>
         <p>
-          Lío is a film for a website builder that does not exist. It was made with framevise on one
-          evening, the 25th of December. Everything in yellow is what its director wrote that evening,
-          as he wrote it.
+          Lío is a film for a website builder that does not exist. It was made on one evening, the
+          25th of December. Everything in yellow is what its director wrote that evening, as he wrote
+          it.
         </p>
-        <p class="aside">The steps were still young then, and looser than the ones you get now.</p>
+        <p class="aside">
+          The steps were still young then, and looser than the ones you get now. Today each one waits
+          for your yes, in the app or in Claude Code's chat.
+        </p>
       </div>
     </section>
 
@@ -69,7 +72,7 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
       <Step
         n={1}
         you="Say what you want, in your own words."
-        back="The film in two sentences, with quick grey pictures. If the idea is still raw, up to three ways it could go."
+        back="The film in one or two sentences, with quick grey sketches. If the idea is still raw, up to three ways it could go."
       />
       <div class="paper">
         <p>
@@ -84,7 +87,7 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
       <Step
         n={2}
         you="Like it, refuse it, or write back."
-        back="What was found: songs, looks, a first test of a movement. Then two or three films it could be, and you choose one."
+        back="What the team found: songs, looks, first tests, facts with their sources, and web pages with a picture that framevise fetches from them. Then two or three films it could be, and you choose one."
       />
       <div class="test">
         <Clip of="lio" video="making/jump" alt="A plain grey ring, with grains flying through it: the test of a jump." />
@@ -169,7 +172,7 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
       <Step
         n={5}
         you="Judge the moment the film is made for."
-        back="That moment, finished and with its sound, before the rest is made."
+        back="That moment, with its sound, before the rest is made."
       />
       <p class="aside">
         You think the green is the brand. Then somebody clicks Publish, and it falls like a sheet.
@@ -183,6 +186,10 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
         you="Watch it all. Write on a frame, a scene or a sound, until you have nothing left to write."
         back="The whole film with its sound, and what became of each of your notes."
       />
+      <p class="aside">
+        Then you export it: the original, a file to publish and a small one to send. The last two carry
+        framevise's watermark and outro until you switch them off. The original never has them.
+      </p>
       <Player of="lio" alt="The finished film: a letter O made of honey." />
       <Said at="22:42" words="The video is good, I dont have any problem" class="cut" />
       <Said at="23:58" words="I would give it a 10. Even if is a 10, I have some notes." class="last" />
@@ -622,7 +629,8 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
       grid-row: 1 / 4;
       aspect-ratio: 1 / 1.06;
     }
-    .big > .aside {
+    .big > .aside,
+    .film > .aside {
       margin-top: 34px;
     }
     .big > :global(.first) {
@@ -643,7 +651,7 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
       align-items: start;
     }
     .film :global(.player) {
-      grid-area: 1 / 2 / 4 / 3;
+      grid-area: 1 / 2 / 5 / 3;
     }
     .film :global(.player .key) {
       left: auto;
@@ -761,6 +769,9 @@ const ALSO = ["17:49", "19:53", "22:09", "22:42"];
     }
     .big > :global(.second) {
       margin-left: auto;
+    }
+    .film > .aside {
+      margin-top: 24px;
     }
     .film :global(.player) {
       margin: 32px calc(var(--side) * -1) 0;

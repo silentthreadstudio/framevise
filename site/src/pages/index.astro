@@ -3,7 +3,7 @@ import Footer from "../components/Footer.astro";
 import { WALL } from "../data/films.ts";
 import { SHEETS } from "../data/wanted.ts";
 import Page from "../layouts/Page.astro";
-import { address, shown } from "../lib/films.ts";
+import { address } from "../lib/films.ts";
 import { STEPS } from "../site.ts";
 
 const addresses = (end: string) => ({
@@ -91,7 +91,10 @@ const films = JSON.stringify({ large: addresses(""), small: addresses("-small") 
     </section>
     <section class="say left" id="say-7">
       <h2>The agent can't say yes for you<i class="dot"></i></h2>
-      <p>framevise opens the next step only on words that you really wrote.</p>
+      <p>
+        The next step opens only after your yes. framevise takes it from the app, or from words you
+        really wrote in Claude Code's chat.
+      </p>
     </section>
     <section class="say right" id="say-8">
       <h2>For Claude Code and OpenCode, on your Mac<i class="dot"></i></h2>
