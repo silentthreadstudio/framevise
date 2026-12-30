@@ -90,6 +90,11 @@ test("the film judged round by round, and its files once it has its yes", async 
     const choose = { watermark: "none", outro: false };
     const chosen = RoomExport.parse((await r.app("films/lio/export", { choose })).body);
     assert.deepEqual([chosen.publish, chosen.first], [files.publish, undefined]);
+    // One that is under way is asked for by what it carries, whatever is chosen since.
+    const of = { watermark: "none", corner: "auto", outro: true };
+    const other = RoomExport.parse((await r.app("films/lio/export", { of })).body);
+    assert.deepEqual(other.publish, { state: "unmade", about: files.publish.bytes });
+    assert.equal(other.chosen.outro, false);
     assert.equal((await r.app("films/lio/export", { choose: { watermark: "big" } })).status, 422);
     assert.equal((await r.app("films/none/export")).status, 404);
 

@@ -218,24 +218,26 @@ export function openFinished({ home, journal, scheduler, log }: FinishedOptions)
       };
     },
 
-    async page(film, { choose, make, stop } = {}) {
+    async page(film, { choose, make, stop, of: these } = {}) {
       const one = approved(film);
       if (!one || !of(film)) return undefined;
       if (choose) exports.choose(choose);
-      const { chosen } = exports.page(one, choose !== undefined);
-      if (stop) await exports.stop(one, stop, chosen);
+      const { chosen, first } = exports.page(one, choose !== undefined);
+      const adds = these ?? chosen;
+      if (stop) await exports.stop(one, stop, adds);
       if (make) {
-        exports.choose(chosen);
-        exports.make(one, make, chosen);
+        // He saw what was offered and took it.
+        if (first) exports.choose(adds);
+        exports.make(one, make, adds);
       }
       const files = of(film);
       if (!files) return undefined;
       const { seconds } = files.original;
       return {
         ...exports.page(one),
-        publish: exports.copyOf(one, "publish", chosen, files.publish),
-        send: exports.copyOf(one, "send", chosen, files.send),
-        ...(seconds === undefined ? {} : { seconds: seconds + (chosen.outro ? OUTRO_SECONDS : 0) }),
+        publish: exports.copyOf(one, "publish", adds, files.publish),
+        send: exports.copyOf(one, "send", adds, files.send),
+        ...(seconds === undefined ? {} : { seconds: seconds + (adds.outro ? OUTRO_SECONDS : 0) }),
       };
     },
   };

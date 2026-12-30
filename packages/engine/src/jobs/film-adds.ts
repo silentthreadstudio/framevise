@@ -36,6 +36,7 @@ import {
   placeOf,
   planOf,
   RATE,
+  roomIn,
   type Size,
   whyThere,
 } from "../mark/places.ts";
@@ -327,7 +328,14 @@ async function stillsOf(
   }
   return all.map(({ design, place, why }) => {
     const path = marks.get(design);
-    return { design, why, ...(place ? { corner: place.corner } : {}), ...(path ? { path } : {}) };
+    if (!place || !path) return { design, why, ...(place ? { corner: place.corner } : {}) };
+    const { x, y, w, h } = roomIn(place.corner, design, film);
+    const { ink } = watermarkOn(film, design, place, []);
+    return {
+      ...{ design, why, corner: place.corner, path, dark: ink },
+      room: { x: x / film.w, y: y / film.h, w: w / film.w, h: h / film.h },
+      plan: planOf(place, design, film, true).map(([at, shape]) => [at, shape]),
+    };
   });
 }
 

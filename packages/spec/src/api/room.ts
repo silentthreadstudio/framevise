@@ -543,6 +543,13 @@ export const MarkLook = z.strictObject({
   why: TextLine,
   /** A still of the film with it. */
   path: FilePath.optional(),
+  /**
+   * With `path`: the room it takes, as shares of the picture, whether it is dark there, and from
+   * which second on it is away, the mark alone, or open over the name.
+   */
+  room: Box.optional(),
+  dark: z.boolean().optional(),
+  plan: z.array(z.tuple([z.number().nonnegative(), z.enum(["none", "mark", "open"])])).optional(),
 });
 export type MarkLook = z.infer<typeof MarkLook>;
 
@@ -643,6 +650,8 @@ export const RoomExportRequest = z.strictObject({
   make: ExportAs.exclude(["original"]).optional(),
   /** Stops it. */
   stop: ExportAs.exclude(["original"]).optional(),
+  /** `make`, `stop` and the two files are of this, whatever is chosen meanwhile. */
+  of: ExportAdds.optional(),
 });
 export type RoomExportRequest = z.infer<typeof RoomExportRequest>;
 

@@ -88,6 +88,14 @@ test("the film goes on into its outro, with the watermark on it, in its own size
         marks.map((one) => [one.design, one.corner]),
         ["moving", "name", "mark"].map((design) => [design, "top-left"]),
       );
+      // The app draws it over the film as it plays: where it is, and from when on it is what.
+      for (const { room, plan } of marks) {
+        assert.ok(
+          room && room.x > 0 && room.x + room.w < 0.5 && room.y > 0 && room.y + room.h < 0.5,
+        );
+        assert.equal(plan?.at(-1)?.[1], "none");
+      }
+      assert.equal(marks[0]?.plan?.[0]?.[1], "open");
       for (const file of [...marks.map((one) => one.path ?? ""), outro]) {
         assert.ok(existsSync(join(dir, file)), file);
       }
