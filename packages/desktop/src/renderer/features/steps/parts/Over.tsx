@@ -24,7 +24,9 @@ export function Over(props: {
   // Until he writes, the second goes with the film.
   const runs =
     Boolean(selected.live) && !writing?.text.trim() && !writing?.region && !writing?.also;
-  const { topics } = selected;
+  // A version or a song he takes is what it is about, wherever he looks meanwhile.
+  const thing = writing?.at.idea ?? writing?.at.take;
+  const topics = thing === undefined ? selected.topics : undefined;
   const seconds = writing ? writing.time !== undefined : !topics?.begins;
   const live = runs && seconds ? selected.live : undefined;
   const said = live ? "At " : upper(where ?? `on ${selected.name}`);

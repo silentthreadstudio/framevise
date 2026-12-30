@@ -285,6 +285,8 @@ export function usePen(props: {
       region &&
       writing &&
       says(writing) &&
+      // What he takes is a comment by itself.
+      (writing.at.idea ?? writing.at.take) === undefined &&
       own?.step === about.at.step &&
       own.answer === about.at.answer &&
       (writing.time ?? time) === time;
