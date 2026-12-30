@@ -53,6 +53,8 @@ What is on screen stays. When everything you promised is in, show the step again
 
 Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore the second line of a brief says what it brings: `Brings: song`. To the art director and the animator, a line also names the skills the job needs: `Open: fv-svg and its page on letters` ([which for what](references/team.md)). An agent whose step is not open does not start.
 
+When you call somebody to mend what a viewer found, a line says it in the viewer's own words, one sentence of at most 90 letters, for the user reads it in the app: `Found: I did not see who opened the window.`
+
 ## The sheet
 
 What the user judges is one file, `show/<id>.json` in the folder of the video. You write it, the `.md` pages and in Explore the small files in `finds/`, and nothing else.
