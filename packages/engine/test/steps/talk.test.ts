@@ -385,11 +385,15 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
     wav(r, "film/music.wav", 2);
     wav(r, "tried/deep.wav", 1);
     wav(r, "tried/high.wav", 1);
+    wav(r, "tried/slow.wav", 1);
     const scene = (title: string, from: number, to: number) => ({ title, from, to });
-    const take = (id: string) => ({ id, title: id, part: "voice" });
+    const take = (id: string, part = "voice") => ({ id, title: id, part });
     const more = {
       sounds: { voice: "film/voice.wav", music: "film/music.wav" },
-      takes: [take("deep"), take("high")].map((one) => ({ ...one, file: `tried/${one.id}.wav` })),
+      takes: [take("deep"), take("high"), take("slow", "music")].map((one) => ({
+        ...one,
+        file: `tried/${one.id}.wav`,
+      })),
     };
     const late = await refusal(r.show("cut", { ...more, scenes: [scene("Gang", 0, 6)] }));
     assert.match(late, /number 1 ends at second 6, and the film at 1/);
@@ -412,12 +416,15 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
     await sent(r, { at: { step: "cut", take: "high", use: true } });
     assert.match(notesOf(await waiting), /to use the voice "high" \(high\)/);
     const taken = async () => (await film(r)).gates.at(-1)?.submission?.taken ?? "none";
-    assert.equal(await taken(), "high");
+    assert.deepEqual(await taken(), { voice: "high" });
     await sent(r, { text: "No, this one", at: { step: "cut", take: "deep", use: true } });
-    assert.equal(await taken(), "deep");
+    assert.deepEqual(await taken(), { voice: "deep" });
+    await sent(r, { at: { step: "cut", take: "slow", use: true } });
+    const both = { voice: "deep", music: "slow" };
+    assert.deepEqual(await taken(), both, "a song takes no voice away");
     await sent(r, { text: "Louder", range: [0, 1], part: "voice", at: { step: "cut" } });
     await sent(r, { text: "Too thin", at: { step: "cut", take: "high" } });
-    assert.equal(await taken(), "deep", "a word on one does not take it");
+    assert.deepEqual(await taken(), both, "a word on one does not take it");
     const none = await send(r, [{ text: "x", at: { step: "cut", take: "low", use: true } }]);
     assert.match(String(none.body.message), /shows no take "low"/);
     // A wait after the pick hears what he wrote since.
@@ -427,8 +434,8 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
       await r.show("cut", { ...more, takes, came: await r.came() });
       return await taken();
     };
-    assert.equal(await next(more.takes), "deep");
-    assert.equal((await film(r)).gates.at(-1)?.earlier?.[0]?.taken, "deep");
+    assert.deepEqual(await next(more.takes), both);
+    assert.deepEqual((await film(r)).gates.at(-1)?.earlier?.[0]?.taken, both);
     assert.equal(await next(more.takes.map((one) => ({ ...one, title: "New" }))), "none");
   } finally {
     await r.close();

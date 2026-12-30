@@ -11,7 +11,15 @@ import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
 import { FindKind, QUESTION_MAX, RoomTable } from "../steps/finds.ts";
 import { MomentOrder } from "../steps/plan.ts";
-import { LookMix, NoteAt, PlanDraft, SheetScene, Shown, StepId } from "../steps/sheet.ts";
+import {
+  LookMix,
+  NoteAt,
+  PlanDraft,
+  SheetScene,
+  Shown,
+  SoundPart,
+  StepId,
+} from "../steps/sheet.ts";
 import { Idea, TeamAnswer } from "../steps/talk.ts";
 import {
   Decision,
@@ -273,6 +281,10 @@ export function excusedWords({ areas, more, wide, changed = [], uncompared }: Ro
  * They are today's disk, not a record of the submit: a file added, changed or removed since shows
  * as it is now, and nothing says so (DEBT-89).
  */
+/** The id of a voice, a song and the effects that he took. */
+export const TakenParts = z.partialRecord(SoundPart, Slug);
+export type TakenParts = z.infer<typeof TakenParts>;
+
 export const RoomSubmission = z.strictObject({
   files: z.array(RoomFile).max(SUBMISSION_FILES_MAX),
   /**
@@ -304,8 +316,8 @@ export const RoomSubmission = z.strictObject({
   shown: Shown.optional(),
   /** Of a new film's whole film or big moment: its scenes, from the sheet or else the approved plan. */
   scenes: z.array(SheetScene).min(1).optional(),
-  /** Of the `takes` on its sheet: the id of the one he took last, in this round or before it. */
-  taken: Slug.optional(),
+  /** Of the `takes` on its sheet: for each part the one he took last, in this round or before it. */
+  taken: TakenParts.optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 

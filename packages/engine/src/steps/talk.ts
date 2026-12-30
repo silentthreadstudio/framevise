@@ -19,6 +19,7 @@ import {
   type StepId,
   type Submission,
   TALK_MAX,
+  type TakenParts,
   type TeamAnswer,
   type TeamAnswerRequest,
 } from "@framevise/spec";
@@ -49,7 +50,7 @@ export interface Talk {
   answer(request: Omit<TeamAnswerRequest, "film">): Promise<TeamAnswer>;
   version(id: string): Version | undefined;
   /** Of the takes that `step` showed: the id of the one he took last by then. */
-  taken(step: string, shown: Shown): string | undefined;
+  taken(step: string, shown: Shown): TakenParts | undefined;
   /** For the app: the talk in its order, the places with versions, and before and after. */
   read(): { talk: RoomTalk[]; places: RoomPlace[]; pairs: RoomPair[] };
 }
@@ -248,14 +249,19 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
 
   const taken: Talk["taken"] = (id, { round, sheet: { takes = [] } }) => {
     if (takes.length === 0) return undefined;
-    const last = journal.notes(slug).findLast(({ state, where: { at } }) => {
-      const his = at?.take !== undefined && at.use === true && state !== "closed";
-      return his && at.step === id && (at.round ?? 1) <= round;
-    })?.where.at;
-    // The same id may stand for another take in a later round.
-    const his =
-      last && shownIn(last.step, last.round)?.sheet.takes?.find((t) => t.id === last.take);
-    return takes.find((t) => t.id === his?.id && t.title === his.title)?.id;
+    const all: TakenParts = {};
+    for (const { state, where } of journal.notes(slug)) {
+      const { at } = where;
+      if (!at?.take || at.use !== true || state === "closed") continue;
+      if (at.step !== id || (at.round ?? 1) > round) continue;
+      const his = shownIn(at.step, at.round)?.sheet.takes?.find((t) => t.id === at.take);
+      if (!his) continue;
+      // The same id may stand for another take in a later round.
+      const here = takes.find((t) => t.id === his.id && t.title === his.title);
+      if (here) all[here.part] = here.id;
+      else delete all[his.part];
+    }
+    return Object.keys(all).length > 0 ? all : undefined;
   };
 
   const pairs = (notes: ReadonlyMap<string, Note>): RoomPair[] =>
