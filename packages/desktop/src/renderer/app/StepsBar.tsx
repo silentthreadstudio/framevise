@@ -4,7 +4,7 @@
  * with whose turn it is; the ones to come are their grey numbers. At the right end, all films.
  */
 import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Figure } from "../features/steps/team/Figure.tsx";
 import { SHOWN } from "../features/steps/team/team.ts";
 import { type Lines, whoLines, whoOf } from "../features/steps/who.ts";
@@ -75,8 +75,11 @@ export function StepsBar(props: {
                 {(state !== "theirs" || faces.length > 0 || crew.length === 0) && (
                   <span className="step-number">{i + 1}</span>
                 )}
-                {client && faces[0] && (
-                  <Picture key={faces[0].path} faces={faces} film={film.film} client={client} />
+                {client && (
+                  <Picture
+                    key={film.film}
+                    {...{ faces, client, film: film.film, made: state === "theirs" }}
+                  />
                 )}
                 {state === "theirs" && crew.length > 0 && (
                   <span className="step-crew" data-alone={faces.length > 0 ? undefined : ""}>
@@ -157,20 +160,69 @@ export function StepsBar(props: {
   );
 }
 
-/** The first of them that shows something, cut where it shows most; where none does, the number. */
-function Picture(props: { faces: readonly Face[]; film: string; client: RoomClient }) {
-  const { faces, film, client } = props;
-  const [at, setAt] = useState(0);
-  const face = faces[at];
-  if (!face) return null;
-  return (
-    <Telling
-      key={face.path}
-      src={client.mediaUrl(film, face.path, face.revision)}
-      clip={face.clip}
-      onNothing={() => setAt(at + 1)}
-    />
-  );
+/** So long the one before stays under the one that comes. */
+const COMES_MS = 400;
+/** The team saves many in a row while it makes a step: the strip does not follow each of them. */
+const STAYS_MS = 10_000;
+
+const nameOf = ({ path, revision }: Face) => `${path} ${revision}`;
+
+/**
+ * The first of them that shows something, cut where it shows most; where none does, the number. The
+ * one before stays until the next can be seen, and where there is none to see for a while.
+ */
+function Picture(props: {
+  faces: readonly Face[];
+  film: string;
+  client: RoomClient;
+  /** The team is at it. */
+  made: boolean;
+}) {
+  const { faces, film, client, made } = props;
+  const [none, setNone] = useState<ReadonlySet<string>>(new Set());
+  const want = faces.find((one) => !none.has(nameOf(one)));
+  const name = want && nameOf(want);
+  const [now, setNow] = useState<Face>();
+  const [next, setNext] = useState(want);
+  /** It fades in: nothing else comes before it is there. */
+  const [fades, setFades] = useState(false);
+  const since = useRef(Number.NEGATIVE_INFINITY);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `name` says which one `want` is
+  useEffect(() => {
+    if (!want || fades || (now && nameOf(now) === name)) return;
+    const wait = now && made ? since.current + STAYS_MS - performance.now() : 0;
+    const timer = setTimeout(() => setNext(want), Math.max(0, wait));
+    return () => clearTimeout(timer);
+  }, [name, now, fades, made]);
+  useEffect(() => {
+    if (!fades || !next) return;
+    const timer = setTimeout(() => {
+      since.current = performance.now();
+      setNow(next);
+      setFades(false);
+    }, COMES_MS);
+    return () => clearTimeout(timer);
+  }, [fades, next]);
+
+  const both = [now, next].filter((one) => one !== undefined);
+  return both
+    .filter((one, i) => i === both.length - 1 || nameOf(one) !== nameOf(both[i + 1] ?? one))
+    .map((one) => (
+      <Telling
+        key={nameOf(one)}
+        src={client.mediaUrl(film, one.path, one.revision)}
+        clip={one.clip}
+        onNothing={() => {
+          if (one !== next) return;
+          setNone((all) => new Set(all).add(nameOf(one)));
+          setNext(now);
+        }}
+        onThere={() => {
+          if (one === next && one !== now) setFades(true);
+        }}
+      />
+    ));
 }
 
 /** Who works or waits, said to the screen reader; the strip and the box show it. */

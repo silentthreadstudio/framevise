@@ -20,8 +20,10 @@ export function Telling(props: {
   whole?: boolean;
   /** It does not load, or it shows nothing: said once. */
   onNothing(): void;
+  /** It can be seen now. */
+  onThere?(): void;
 }) {
-  const { src, clip, whole, onNothing } = props;
+  const { src, clip, whole, onNothing, onThere } = props;
   const [at, setAt] = useState<string>();
   const [moment, setMoment] = useState(0);
   /** How often it did not load. */
@@ -31,7 +33,10 @@ export function Telling(props: {
     const frame = seen.parentElement;
     const ratio = frame?.clientHeight ? frame.clientWidth / frame.clientHeight : 2;
     const focus = focusOf(seen, ratio);
-    if (focus) setAt(whole ? "50% 50%" : `${focus.x}% ${focus.y}%`);
+    if (focus) {
+      setAt(whole ? "50% 50%" : `${focus.x}% ${focus.y}%`);
+      onThere?.();
+    }
     return focus !== undefined;
   };
   const failed = () => {

@@ -50,7 +50,12 @@ export function facesOf(detail: RoomFilmResponse, step: StepId): Face[] {
       if (seen) add(face(seen.path, "s.find", find.file === seen.path ? seen.seconds : undefined));
     }
   }
-  // Of the step that is open: what the team has saved last.
+  // Of the step that is open: what the team has made of the film last, else what it has saved.
+  if (all.length === 0 && detail.stage === step) {
+    for (const { path, at, seconds } of detail.work?.pictures ?? []) {
+      add(face(path, `s.${at}`, seconds));
+    }
+  }
   if (all.length === 0 && detail.stage === step) {
     const made = detail.work?.files.find(({ path, kind }) => kind !== "audio" && SEEN.test(path));
     if (made) add(face(made.path, `s.${made.at}`));
