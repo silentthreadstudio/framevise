@@ -6,7 +6,7 @@ import {
   layOut,
   type Places,
 } from "../../../src/renderer/features/steps/explore/places.ts";
-import { comesTo, placesOf } from "../../../src/renderer/features/steps/explore/questions.ts";
+import { comesTo, placesOf, waits } from "../../../src/renderer/features/steps/explore/questions.ts";
 import { ranksOf, regionsOf } from "../../../src/renderer/features/steps/explore/regions.ts";
 import {
   countOf,
@@ -14,6 +14,7 @@ import {
   thingsOf,
 } from "../../../src/renderer/features/steps/explore/things.ts";
 import { edgeOf, fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
+import { markRequest } from "../../../src/renderer/shared/review/draft.ts";
 import { films } from "./app/film.ts";
 
 const KINDS = ["song", "inspiration", "test", "film", "fact", "picture", "font", "voice"] as const;
@@ -159,6 +160,21 @@ describe("one question to a page", () => {
     ]);
     // A refused one stays where it was, and is not counted as found.
     expect(places[0]).toMatchObject({ answer: "The first.", liked: 1, found: 1 });
+  });
+
+  test("only a question that is put to him waits for him, and his words name it", () => {
+    const why = "Nothing in your folder says it.";
+    const his = { question: "Who is it for?", finds: [], forHim: true as const, why };
+    const [one] = placesOf([], [his]);
+    expect(one && waits(one)).toBe(true);
+    expect(regionsOf([], [his])[0]).toMatchObject({ his: true, said: why });
+    const [told] = placesOf([], [{ ...his, answer: "For children." }]);
+    expect(told && waits(told)).toBe(false);
+    const [theirs] = placesOf([], [{ question: "Which name?", finds: [] }]);
+    expect(theirs && waits(theirs)).toBe(false);
+    const mark = { key: "m", at: { step: "explore" as const }, on: his.question, text: " Children " };
+    expect(markRequest("rain", mark, undefined).text).toBe('To "Who is it for?": Children');
+    expect(markRequest("rain", { ...mark, on: undefined }, 1).text).toBe("Children");
   });
 
   test("with no question written there is only everything", () => {

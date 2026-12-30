@@ -1,7 +1,7 @@
 /** Sends a decision: only on what is still offered, with the notes on it first. */
 import { ROOM_TEXT_MAX, type Verdict } from "@framevise/spec";
 import type { RoomClient } from "../engine/index.ts";
-import { type Draft, isWhole, type Mark, markRequest, noteRequest, stampOf } from "./draft.ts";
+import { type Draft, isWhole, type Mark, markRequest, noteRequest, spoken, stampOf } from "./draft.ts";
 
 export class Changed extends Error {
   constructor() {
@@ -52,7 +52,7 @@ export async function send({
       changes.push({ row: mark.at.row, value: mark.text });
       continue;
     }
-    const more = [words, mark.text.trim()].filter(Boolean).join("\n");
+    const more = [words, spoken(mark)].filter(Boolean).join("\n");
     if (folds && isWhole(mark) && more.length <= ROOM_TEXT_MAX) words = more;
     else if (mark.text.trim()) placed.push(mark);
   }

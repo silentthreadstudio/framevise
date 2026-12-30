@@ -1,11 +1,12 @@
 /**
  * One topic of the canvas: what the team wanted to know, what it knows so far, and under it all that
- * was found for it. A question of the team is never put to him.
+ * was found for it. A question of the team is never put to him; the rare one that only he can answer
+ * is, and it says why it is asked.
  */
 import type { FindMark, RoomHelper } from "@framevise/spec";
 import type { ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
-import { type Asked, LOOSE } from "./questions.ts";
+import { type Asked, LOOSE, waits } from "./questions.ts";
 import { Tile } from "./Tile.tsx";
 import { type Thing, teamName } from "./things.ts";
 
@@ -41,17 +42,26 @@ export function Question(props: {
   onOpen(id: string): void;
   onMark?: ((id: string, mark: FindMark) => void) | undefined;
   onComment?: ((id: string) => void) | undefined;
+  /** Opens the field for his answer to it. */
+  onReply?: (() => void) | undefined;
   /** What stands over the question. */
   above: ReactNode;
 }) {
   const { asked, things, source, working, away, fresh, comments, onMark, onComment } = props;
   const { finds, question, answer, key } = asked;
   const n = finds.length;
-  const looking = working && key !== LOOSE;
+  const his = asked.why !== undefined;
+  const looking = working && key !== LOOSE && !his;
   return (
     <main className="spot">
       {props.above}
       <header className="topic">
+        {his && (
+          <p className="topic-his" data-answered={answer ? "" : undefined}>
+            <span className="state-dot" aria-hidden="true" />
+            {answer ? "You were asked" : "A question for you"}
+          </p>
+        )}
         {looking ? (
           <h1 ref={props.heading} tabIndex={-1} className="topic-team" dir="auto">
             <span className="state-dot" aria-hidden="true" />
@@ -70,6 +80,18 @@ export function Question(props: {
             {answer}
           </p>
         )}
+        {his && !answer && (
+          <>
+            <p className="topic-answer" dir="auto">
+              <b>Why we ask:</b> {asked.why}
+            </p>
+            {props.onReply && (
+              <button type="button" className="topic-reply" onClick={props.onReply}>
+                Write your answer
+              </button>
+            )}
+          </>
+        )}
         {looking && !answer && n === 0 && (
           <p className="topic-quiet">
             {away
@@ -78,7 +100,7 @@ export function Question(props: {
           </p>
         )}
         {looking && !away && <AtWork helpers={props.helpers} question={question} />}
-        {!looking && n === 0 && (
+        {!looking && !his && n === 0 && (
           <p className="topic-quiet">The team found no picture for this one.</p>
         )}
       </header>

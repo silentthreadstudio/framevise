@@ -25,7 +25,7 @@ import { keep, readKept } from "./kept.ts";
 import { Opened } from "./Opened.tsx";
 import { faceOf, Mosaic, Thumb } from "./Parts.tsx";
 import { Question } from "./Question.tsx";
-import { ALL, comesTo, placesOf } from "./questions.ts";
+import { ALL, comesTo, placesOf, waits } from "./questions.ts";
 import { type Spot, Two } from "./Two.tsx";
 import { atWork, isThere, type Thing } from "./things.ts";
 import { still } from "./view.ts";
@@ -98,7 +98,7 @@ export function Explore(props: ExploreProps) {
   const known = kept === ALL || places.some(({ key }) => key === kept);
   const place = known
     ? (kept as string)
-    : ((places.find((one) => one.found) ?? places[0])?.key ?? ALL);
+    : ((places.find(waits) ?? places.find((one) => one.found) ?? places[0])?.key ?? ALL);
   // The page he came to stays his, whatever arrives.
   useEffect(() => {
     if (!known && places.length > 0) setKept(place);
@@ -141,13 +141,18 @@ export function Explore(props: ExploreProps) {
     pending ? choose : undefined,
   );
 
+  /** The question on screen that waits for his words. */
+  const reply =
+    spot === "canvas" && question && place !== ALL && waits(question)
+      ? { at: { step }, on: question.question }
+      : undefined;
   // He just starts to write: on what he has open, else on the way he looks at.
   pen.chosen.current = () =>
     thing
       ? { at: { step, find: thing.id }, on: thing.title }
       : way
         ? { at: { step, answer: way.id }, on: way.title }
-        : undefined;
+        : reply;
   const comments = useMemo(
     () => onFinds(threadOf({ detail, step, draft, flying: bar?.flying })),
     [detail, step, draft, bar?.flying],
@@ -303,6 +308,7 @@ export function Explore(props: ExploreProps) {
         selected={writing?.at.find}
         onOpen={open}
         onComment={comment}
+        onReply={write && reply && !back ? () => write(reply) : undefined}
       />
     );
   } else if (places.length === 0 && findsThere.length === 0) {
@@ -351,9 +357,10 @@ export function Explore(props: ExploreProps) {
           ...places.map((one): Part => {
             const theirs = helpers.some(({ question }) => question === one.question);
             const news = one.finds.filter(({ id }) => fresh.has(id)).length;
-            const looks = working && !one.found && !one.answer;
+            const his = waits(one);
+            const looks = working && !one.found && !one.answer && !his;
             const sub = [
-              theirs ? "At work" : looks ? "Looking" : "",
+              his ? "For you" : theirs ? "At work" : looks ? "Looking" : "",
               news && one.key !== place ? `${news} new` : "",
             ]
               .filter(Boolean)
@@ -364,7 +371,7 @@ export function Explore(props: ExploreProps) {
               label: [one.question, held, sub].filter(Boolean).join(" "),
               name: one.question,
               sub,
-              ...(theirs || looks ? { tone: "agent" as const } : {}),
+              ...(his ? { tone: "yours" as const } : theirs || looks ? { tone: "agent" as const } : {}),
               ...(one.finds.length > 0
                 ? { node: <Thumb thing={faceOf(one.finds)} source={source} /> }
                 : { node: <span className="strip-none" /> }),
@@ -383,7 +390,9 @@ export function Explore(props: ExploreProps) {
         ? several
           ? `way ${letterOf(wayAt)}`
           : "this way"
-        : "the canvas";
+        : reply
+          ? "the question"
+          : "the canvas";
   return (
     <>
       <Two
@@ -423,7 +432,7 @@ export function Explore(props: ExploreProps) {
             onWider: writing?.at.find || writing?.at.answer ? () => widen(update, step) : undefined,
           }}
           actions={[]}
-          asks="Write a comment"
+          asks={reply && !thing ? "Write your answer" : "Write a comment"}
           {...(way && pending
             ? { pick: way.id, ...(several ? { yes: `Yes, ${letterOf(wayAt)}` } : {}) }
             : {})}

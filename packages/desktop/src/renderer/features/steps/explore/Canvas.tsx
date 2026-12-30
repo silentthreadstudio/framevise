@@ -257,6 +257,12 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
             <span className="sr-only"> of {title}</span>
           </Button>
         )}
+        {region.his && (
+          <span className="quest-his">
+            <span className="side-dot" />
+            For you
+          </span>
+        )}
         {/* Where there is no room for the next find, the head says who is at it. */}
         {helper && !next && (
           <span className="quest-busy">
@@ -291,7 +297,7 @@ function Region(props: CanvasProps & { laid: Laid; at: Layout["at"] }) {
       {helper && next && (
         <Working helper={helper} box={{ ...next, x: next.x - x, y: next.y - y }} />
       )}
-      {things.length === 0 && !helper && <p className="quest-none">Nothing yet</p>}
+      {things.length === 0 && !helper && !region.his && <p className="quest-none">Nothing yet</p>}
     </section>
   );
 }

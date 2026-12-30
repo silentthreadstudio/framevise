@@ -170,6 +170,38 @@ button.spots-place:disabled {
   line-height: 1.4;
 }
 
+/* The rare one that only he can answer is his: large, in his coral, with a way to answer. */
+.topic-his {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  color: var(--state-yours);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.topic-his[data-answered] {
+  color: var(--text-2);
+}
+
+.topic-answer b {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+
+.topic .topic-reply {
+  min-height: 44px;
+  margin-top: 16px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-key);
+  background: var(--state-yours);
+  color: var(--on-stamp);
+  font: inherit;
+  font-weight: var(--weight-strong);
+}
+
 .topic-quiet {
   margin-top: 10px;
   color: var(--text-2);
@@ -803,6 +835,10 @@ html[data-side] .step[data-film] .explore-dock:not(:has(.parts-strip, .timeline-
 
 .explore-dock .parts-strip[data-named] .strip-part[data-tone="agent"] small {
   color: var(--state-team);
+}
+
+.explore-dock .parts-strip[data-named] .strip-part[data-tone="yours"] small {
+  color: var(--state-yours);
 }
 
 .explore-dock .strip-title {

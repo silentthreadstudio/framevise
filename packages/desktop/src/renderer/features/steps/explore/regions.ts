@@ -20,6 +20,8 @@ export interface Region {
   title: string;
   /** What the team knows so far, or his own idea. */
   said?: string | undefined;
+  /** It is asked of him, and waits for his words. */
+  his?: boolean;
   sign: Sign;
   /** Absent for a question. */
   kind?: Group | undefined;
@@ -73,11 +75,12 @@ export function regionsOf(
     const question = questionFor(helper, questions, things);
     return { helper, question, kind: question ? undefined : (helper.brings ?? "inspiration") };
   });
-  const own: Region[] = questions.map(({ question, answer }) => {
+  const own: Region[] = questions.map(({ question, answer, forHim, why }) => {
     const some = on.filter(({ id }) => asked.get(id) === question);
     const theirs = at.filter((one) => one.question === question).map(({ helper }) => helper);
     return {
-      ...{ key: question, title: question, said: answer, things: some, helpers: theirs },
+      ...{ key: question, title: question, said: answer ?? why, things: some, helpers: theirs },
+      ...(forHim && !answer ? { his: true } : {}),
       sign: signOf(some[0]?.kind ?? theirs[0]?.brings ?? "fact"),
     };
   });

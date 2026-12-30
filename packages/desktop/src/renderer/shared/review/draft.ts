@@ -75,6 +75,10 @@ export const isWhole = ({ at, time, region, fresh }: About) =>
   time === undefined &&
   !region;
 
+/** His words as they go out: a question that he answers has no place of its own, so they name it. */
+export const spoken = (mark: Pick<Mark, "text"> & About): string =>
+  isWhole(mark) && mark.on ? `To "${mark.on}": ${mark.text.trim()}` : mark.text.trim();
+
 /** Words written about an earlier version. A region is not carried: it marked another picture. */
 export interface Earlier {
   key: string;
@@ -275,10 +279,10 @@ export function bringBack(draft: Draft, key: string): Draft {
 
 /** What a mark is sent as, about the round he saw. */
 export function markRequest(film: string, mark: Mark, round: number | undefined): RoomNoteRequest {
-  const { at, time, region, text } = mark;
+  const { at, time, region } = mark;
   return {
     film,
-    text: text.trim(),
+    text: spoken(mark),
     ...(time === undefined ? {} : { time }),
     ...(region ? { region } : {}),
     at: round === undefined ? at : { ...at, round },

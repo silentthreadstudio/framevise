@@ -15,6 +15,7 @@ import {
   isWhole,
   type Mark,
   markRequest,
+  spoken,
   takeAlong,
   type Update,
   useDraft,
@@ -174,6 +175,8 @@ export function usePen(props: {
     // part of the plan he has open, or points.
     const own = chosen.current?.();
     const asked =
+      // A question that is put to him.
+      (own !== undefined && isWhole(own)) ||
       at.turn === "answer" ||
       at.turn === "change" ||
       own?.at.find !== undefined ||
@@ -254,7 +257,7 @@ export function usePen(props: {
         const last = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown?.round;
         // A moment of the plan that is being written is of no round yet.
         const round = mark.at.moment === undefined ? last : undefined;
-        const text = mark.text.trim();
+        const text = spoken(mark);
         const { id } = await client.note(
           isWhole(mark) ? { film, text } : markRequest(film, mark, round),
         );

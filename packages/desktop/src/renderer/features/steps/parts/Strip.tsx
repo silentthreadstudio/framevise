@@ -24,8 +24,8 @@ export interface Part {
   sub?: string | undefined;
   /** Width by height of this one's picture, where they differ. */
   ratio?: number | undefined;
-  /** The team is at it: its few words are in the agent's blue. */
-  tone?: "agent" | undefined;
+  /** The team is at it, in the agent's blue, or it waits for him, in his coral. */
+  tone?: "agent" | "yours" | undefined;
   /** What stands for its picture: a clip that plays small. */
   node?: ReactNode;
   /** It is no part of the row that is counted and moved: it stands at the end, with its name. */

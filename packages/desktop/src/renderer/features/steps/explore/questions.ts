@@ -10,6 +10,8 @@ export interface Asked {
   question: string;
   /** What the team knows so far. */
   answer?: string | undefined;
+  /** Only he can tell it: why it is asked. Absent on a question of the team. */
+  why?: string | undefined;
   /** In the order of the table, which nothing changes. */
   finds: readonly Thing[];
   liked: number;
@@ -17,8 +19,14 @@ export interface Asked {
   found: number;
 }
 
-const of = (key: string, question: string, finds: readonly Thing[], answer?: string): Asked => ({
+const of = (
+  key: string,
+  question: string,
+  finds: readonly Thing[],
+  { answer, forHim, why }: Partial<RoomQuestion> = {},
+): Asked => ({
   ...{ key, question, answer, finds },
+  why: forHim && why,
   liked: finds.filter(({ mark }) => mark === "like").length,
   found: finds.filter((one) => isThere(one) && one.mark !== "no").length,
 });
@@ -29,18 +37,21 @@ export function placesOf(
 ): Asked[] {
   if (!questions) return [];
   const own = new Map(things.filter(isOn).map((one) => [one.id, one]));
-  const asked = questions.map(({ question, answer, finds }, i) =>
+  const asked = questions.map((one, i) =>
     of(
       `q${i}`,
-      question,
-      finds.flatMap((id) => own.get(id) ?? []),
-      answer,
+      one.question,
+      one.finds.flatMap((id) => own.get(id) ?? []),
+      one,
     ),
   );
   const taken = new Set(questions.flatMap(({ finds }) => finds));
   const loose = [...own.values()].filter(({ id, kind }) => kind !== "yours" && !taken.has(id));
   return loose.length === 0 ? asked : [...asked, of(LOOSE, "Also found", loose)];
 }
+
+/** A question that waits for his words. */
+export const waits = ({ why, answer }: Asked) => why !== undefined && !answer;
 
 /**
  * Which of the two places he comes to: the ways where he was not here since they are ready, else

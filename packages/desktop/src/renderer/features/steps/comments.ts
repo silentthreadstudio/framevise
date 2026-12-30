@@ -141,7 +141,7 @@ export function where(
 
 /** Where a comment of his that waits is. */
 export function markWhere(mark: Mark, sheet: Sheet, order?: Draft["order"]): string {
-  if (isWhole(mark)) return "on all of it";
+  if (isWhole(mark)) return mark.on ? `to “${mark.on}”` : "on all of it";
   // Its second may be another by now: he moved it, or one before it.
   if (mark.at.moment !== undefined && order && sheet.moments) {
     return `at ${onNow(sheet.moments, order.put, { of: mark.at.moment, time: mark.time })}`;

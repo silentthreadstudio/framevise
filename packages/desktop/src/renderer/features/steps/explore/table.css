@@ -250,7 +250,8 @@ button.side-key {
   font-style: normal;
 }
 
-.quest-busy {
+.quest-busy,
+.quest-his {
   display: flex;
   flex: none;
   align-items: center;
@@ -259,6 +260,14 @@ button.side-key {
   font-size: var(--type-label);
   font-weight: var(--weight-strong);
   line-height: 26px;
+}
+
+.quest-his {
+  color: var(--state-yours);
+}
+
+.quest-his .side-dot {
+  background: currentColor;
 }
 
 .quest-said {
