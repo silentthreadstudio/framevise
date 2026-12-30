@@ -1311,8 +1311,8 @@ html[data-side] .step[data-film] .step-dock {
 
 .box > button.box-write {
   flex: 1 1 130px;
-  /* Its words stand in one line. */
-  min-width: 178px;
+  /* Its words stand in one line where there is the width. */
+  min-width: min(178px, 46%);
   padding-inline: 12px;
   min-height: 56px;
 }
@@ -1332,6 +1332,9 @@ html[data-side] .step[data-film] .step-dock {
 
 .box .key {
   min-height: 56px;
+  /* A short word is never cut in two. */
+  min-width: min-content;
+  overflow-wrap: normal;
 }
 
 .step-foot .box {
