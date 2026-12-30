@@ -95,6 +95,8 @@ function Go(props: {
   const { files, as, seconds, out, online } = props;
   const { state, asking } = out;
   const box = useRef<HTMLDivElement>(null);
+  /** He pressed Stop: what makes the file needs a moment to end. */
+  const [stopping, setStopping] = useState(false);
   const queued = useLong(state?.state === "waiting" && state.done === undefined);
   const now = asking && !state ? "asking" : (state?.state ?? "");
   // What he pressed went away with it: the keyboard goes on at what stands there now.
@@ -102,6 +104,7 @@ function Go(props: {
   useEffect(() => {
     if (was.current === now) return;
     was.current = now;
+    setStopping(false);
     const at = document.activeElement;
     if (at && at !== document.body) return;
     box.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
@@ -112,13 +115,14 @@ function Go(props: {
     const waits = state.state === "waiting";
     const done = state.done ?? 0;
     const { folder } = placeOf(state.file ?? "");
+    let said = waits ? "The file is being made" : `Exporting to ${folder}`;
+    if (queued) said = QUEUED;
+    if (stopping) said = "Stopping";
     return (
       <div ref={box} className="export-go" data-on="">
         <div className="export-far">
           <p>
-            <strong role="status">
-              {queued ? QUEUED : waits ? "The file is being made" : `Exporting to ${folder}`}
-            </strong>
+            <strong role="status">{said}</strong>
             <b aria-hidden="true">{percent(done)}</b>
           </p>
           <progress
@@ -128,7 +132,15 @@ function Go(props: {
           />
           {waits && <small>Then it goes to {folder}.</small>}
         </div>
-        <Button onClick={out.stop}>Stop</Button>
+        <Button
+          aria-disabled={stopping || undefined}
+          onClick={() => {
+            setStopping(true);
+            out.stop();
+          }}
+        >
+          Stop
+        </Button>
       </div>
     );
   }

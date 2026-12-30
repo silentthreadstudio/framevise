@@ -409,8 +409,12 @@
     height: 46px;
   }
 
+  .page[data-done] > .page-words {
+    padding-bottom: 9px;
+  }
+
   .page[data-done] > .page-words:has(.adds-designs) {
-    --air: 8px;
+    --air: 7px;
   }
 
   .adds-designs {
