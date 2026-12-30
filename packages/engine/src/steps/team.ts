@@ -138,11 +138,13 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
   const awaits: Team["awaits"] = (film, told) => {
     const look = () => {
       const letters = film.steps.letters();
-      if (!letters || letters.notes.every((id) => waitTold.has(id))) return;
+      if (!letters) return;
+      const brings = brought(film.slug);
+      if (brings && letters.notes.every((id) => waitTold.has(id))) return;
       stop();
       for (const id of letters.notes) waitTold.add(id);
       // Where a host brings them they stay unread: it tells when they arrived.
-      if (!brought(film.slug)) film.steps.read(letters.notes);
+      if (!brings) film.steps.read(letters.notes);
       told(letters.say);
     };
     const one = { slug: film.slug, end: look };

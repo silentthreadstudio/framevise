@@ -120,6 +120,23 @@ test("hooks bring a message by themselves, and wait ends with it too, once", asy
   }
 });
 
+test("a message that a closed conversation never got comes with the next wait", async () => {
+  const r = await atLooks();
+  try {
+    const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
+    const again = () => r.client.stepWait({ film: r.dir, maxMs: 300 });
+    await r.client.host({ ...main, kind: "used", pid: process.pid });
+    await sent(r, { text: "Is it too dark?" });
+    assert.match(notesOf(await waits(r)), /Is it too dark\?/);
+    assert.equal((await again()).status, "pending", "its host still brings it");
+    await r.client.host({ ...main, kind: "rested", running: [], closed: true });
+    assert.match(notesOf(await again()), /Is it too dark\?/);
+    assert.equal((await again()).status, "pending", "it is read now");
+  } finally {
+    await r.close();
+  }
+});
+
 test("a message is not lost on a wait that was ended", async () => {
   const r = await atLooks();
   try {
