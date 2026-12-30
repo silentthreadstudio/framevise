@@ -4,11 +4,12 @@ import type { Tool, ToolId, ToolPart } from "@framevise/spec";
 /** In one line; the engine's own sentence stands for a tool that is not in this list. */
 export const FOR: Partial<Record<ToolId, string>> = {
   ffmpeg: "Makes the video file and its sound",
+  browser: "Draws every picture of your film",
   "film-tools": "Six small libraries for 3D, movement and letters",
   voices: "Speaks your words on this Mac, in English",
   blender: "A 3D program for objects and scenes of your own",
   uv: "Runs the sound tools of framevise",
-  node: "Runs the film tools",
+  node: "Draws older films, made with HyperFrames",
 };
 
 /** The libraries by the names people call them, and what each brings to a film. */
@@ -71,6 +72,19 @@ export function toneOf(tool: Tool): "done" | "team" | "yours" | "idle" {
 
 /** "130 MB" of what the engine says about its size. */
 export const sizeOf = ({ size }: Tool) => /\d[\d.,]* [KMGT]B/.exec(size ?? "")?.[0];
+
+/** "57 MB from Martin Riedl": how much a press fetches, and who made it or gives it out. */
+export function comesFrom(tool: Tool): string | undefined {
+  const size = sizeOf(tool);
+  const by = tool.fetch?.by.split(",")[0];
+  return size && by ? `${size} from ${by}` : size;
+}
+
+/** Where framevise's own copy lies, or would, as he says it: what he deletes to be rid of it. */
+export const lies = ({ kept, fetch }: Tool): string | undefined =>
+  (kept ?? (fetch && [fetch.to]))
+    ?.map((path) => path.replace(/^\/Users\/[^/]+(?=\/)/, "~"))
+    .join(" and ");
 
 /** `ffmpeg.org` of its address, and the page's place where many share one. */
 export function siteOf(site: string): string {

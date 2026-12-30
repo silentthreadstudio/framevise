@@ -5,8 +5,6 @@
 import { accessSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
 
-export const MOVE_FIRST = "Move Framevise to your Applications folder, then open it from there.";
-
 /** `executable` is the app's own, in `<app>/Contents/MacOS`. */
 export function mustMove(executable: string, access = accessSync): boolean {
   if (executable.includes("/AppTranslocation/")) return true;

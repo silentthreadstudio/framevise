@@ -8,6 +8,7 @@ import {
   ExportContext,
   Home,
   missingNeeded,
+  SetupContext,
   Steps,
   stepOf,
   Tools,
@@ -34,7 +35,10 @@ export function App({
 }: {
   route: Route;
   connection: Connection;
-  bridge: Pick<FrameviseBridge, "onCommand" | "setMenu" | "startEngine" | "export" | "onExport">;
+  bridge: Pick<
+    FrameviseBridge,
+    "onCommand" | "setMenu" | "startEngine" | "export" | "onExport" | "setup"
+  >;
 }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const onOpen = useCallback((to: string | null) => go(route, to), [route]);
@@ -137,9 +141,13 @@ export function App({
         data-older={!home && !stepOf(gateId) ? "" : undefined}
       >
         {gateId === null ? (
-          <Home connection={connection} onOpen={onOpen} />
+          <SetupContext value={bridge}>
+            <Home connection={connection} onOpen={onOpen} />
+          </SetupContext>
         ) : gateId === TOOLS ? (
-          <Tools connection={connection} onOpen={onOpen} />
+          <SetupContext value={bridge}>
+            <Tools connection={connection} onOpen={onOpen} />
+          </SetupContext>
         ) : stepOf(gateId) ? (
           <ExportContext value={bridge}>
             <Steps key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />

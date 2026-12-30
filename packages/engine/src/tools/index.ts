@@ -32,6 +32,7 @@ import {
   getTool,
   type ToolPlace,
   type ToolPlan,
+  toolFolder,
   toolPlan,
   withTools,
 } from "../client/fetched.ts";
@@ -232,6 +233,13 @@ export function createTools(options: ToolsOptions): Tools {
     return known;
   };
 
+  /** Where framevise put it, if it did: uv lies beside the Python that it brought. */
+  const keptOf = ({ id, detect }: ToolEntry): string[] =>
+    ("packages" in detect
+      ? [filled(detect.packages)]
+      : [id, ...(id === "uv" ? ["python"] : [])].map((name) => toolFolder(home, name))
+    ).filter(there);
+
   const told = async (entry: ToolEntry): Promise<Tool> => {
     const now = await state(entry);
     const job = running?.id === entry.id ? running : undefined;
@@ -243,6 +251,7 @@ export function createTools(options: ToolsOptions): Tools {
     const blocked = plan?.lacks === undefined ? undefined : noInstaller(plan.lacks);
     const { fetch } = system ?? {};
     const why = job ? undefined : (ended?.why ?? now.why);
+    const kept = !job && now.state === "ready" ? keptOf(entry) : [];
     return {
       ...{ id: entry.id, name: entry.name, does: entry.does, need: entry.need },
       ...{ licence: entry.licence, site: entry.site },
@@ -253,6 +262,7 @@ export function createTools(options: ToolsOptions): Tools {
       ...(system?.where ? { where: system.where } : {}),
       state: job ? "installing" : ended?.failed ? "failed" : now.state,
       ...(!job && now.version ? { version: now.version } : {}),
+      ...(kept.length > 0 ? { kept } : {}),
       ...(plan && !blocked ? { install: { runs: runsOf(entry, plan) } } : {}),
       ...(plan && fetch && plan.files.length > 0
         ? {

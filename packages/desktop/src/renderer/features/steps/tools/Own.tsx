@@ -1,0 +1,166 @@
+/**
+ * What the first steps did, for later: the command and the films' folder, each a row like a tool.
+ * They are done here again when one of them is gone, after an app was moved for instance.
+ */
+import { type ReactNode, useState } from "react";
+import type { SetupHost } from "../../../../preload/bridge.ts";
+import { Icon } from "../../../shared/ui/index.ts";
+import { useSetup } from "../home/first/use-setup.ts";
+import { HOSTS, readHost } from "../home/host.ts";
+import { Snippet } from "../home/Snippet.tsx";
+
+export function Own() {
+  const { state, busy, ask } = useSetup(({ command }) => command?.state === "line");
+  if (!state) return null;
+  const { command, folder, hosts, opens, failed } = state;
+  const other = (Object.keys(HOSTS) as SetupHost[]).filter(
+    (host) => hosts.includes(host) && !folder.for.includes(host),
+  );
+  const kept = readHost();
+  const next = other.includes(kept) ? kept : other[0];
+  const made = folder.for.length > 0;
+  return (
+    <section className="tools-own" aria-labelledby="tools-own">
+      <h2 id="tools-own">framevise on this Mac</h2>
+      <ul className="tools-list">
+        {command && (
+          <Line
+            id="command"
+            name="Command"
+            says={command.state === "line" ? "Your terminal does not find it yet" : command.at}
+            tone={command.state === "ready" ? "done" : "yours"}
+            state={command.state === "ready" ? "Ready" : "Not ready"}
+            open={command.state === "line" || command.state === "taken"}
+            press={
+              command.state === "missing" || command.state === "taken"
+                ? {
+                    says: busy === "link" ? "Adding it" : "Add it",
+                    run: () => ask({ act: "link" }),
+                  }
+                : undefined
+            }
+          >
+            {command.line && (
+              <>
+                <h3>Paste this into your terminal once</h3>
+                <Snippet text={command.line} what="the line for your terminal" />
+              </>
+            )}
+            {(command.state === "taken" || failed?.act === "link") && (
+              <p className="tool-note" role="alert">
+                {failed?.why ?? `Something else lies at ${command.at}. Move it away first.`}
+              </p>
+            )}
+            <p className="tool-note">
+              Claude Code and OpenCode call framevise by it. To remove it, delete {command.at} and
+              its short name fv beside it.
+            </p>
+          </Line>
+        )}
+        <Line
+          id="folder"
+          name="Films folder"
+          says={
+            made
+              ? `${folder.at}, for ${folder.for.map((host) => HOSTS[host]).join(" and ")}`
+              : folder.at
+          }
+          tone={made ? "done" : "idle"}
+          state={made ? "Ready" : "Not set up"}
+          open={failed !== undefined && failed.act !== "link"}
+          press={
+            made
+              ? { says: "Show in Finder", run: () => ask({ act: "show" }) }
+              : next && {
+                  says: busy === "prepare" ? "Setting it up" : "Use it",
+                  run: () => ask({ act: "prepare", host: next }),
+                }
+          }
+        >
+          {failed && failed.act !== "link" && (
+            <p className="tool-note" role="alert">
+              {failed.why}
+            </p>
+          )}
+          {folder.for.map((host) => (
+            <div key={host} className="tool-opens">
+              <h3>Open {HOSTS[host]} there, from your terminal</h3>
+              <Snippet text={opens[host]} what={`the line that opens ${HOSTS[host]}`} />
+            </div>
+          ))}
+          <div className="tool-more">
+            {made && next && (
+              <button
+                type="button"
+                className="bare home-key"
+                onClick={() => ask({ act: "prepare", host: next })}
+              >
+                Set it up for {HOSTS[next]} too
+              </button>
+            )}
+            <button type="button" className="bare home-key" onClick={() => ask({ act: "choose" })}>
+              Choose another folder
+            </button>
+          </div>
+          <p className="tool-note">
+            {hosts.length === 0
+              ? "Neither Claude Code nor OpenCode is on this Mac yet."
+              : "The films in it stay where they are when you choose another one."}
+          </p>
+        </Line>
+      </ul>
+    </section>
+  );
+}
+
+function Line(props: {
+  id: string;
+  name: string;
+  says: string;
+  tone: "done" | "yours" | "idle";
+  state: string;
+  /** Something in it is for him to read or do. */
+  open: boolean;
+  press: { says: string; run(): void } | undefined;
+  children: ReactNode;
+}) {
+  const { id, name, says, tone, state, press, children } = props;
+  const [mine, setMine] = useState<boolean>();
+  const open = mine ?? props.open;
+  return (
+    <li className="tool" data-own={id} data-tone={tone} data-open={open ? "" : undefined}>
+      <div className="tool-head">
+        <h3>
+          <button
+            type="button"
+            className="bare tool-name"
+            aria-expanded={open}
+            aria-controls={`own-${id}`}
+            onClick={() => setMine(!open)}
+          >
+            {name}
+            <Icon name={open ? "up" : "down"} />
+          </button>
+        </h3>
+        <p className="tool-for">{says}</p>
+        <p className="tool-state">
+          {tone === "done" && <Icon name="done" />}
+          {state}
+        </p>
+        {press && (
+          <button
+            type="button"
+            className="bare home-key"
+            data-tone={tone === "yours" ? "go" : undefined}
+            onClick={press.run}
+          >
+            {press.says}
+          </button>
+        )}
+      </div>
+      <div id={`own-${id}`} className="tool-own" hidden={!open}>
+        {open && children}
+      </div>
+    </li>
+  );
+}

@@ -164,6 +164,8 @@ export const Tool = z.strictObject({
   where: z.string().optional(),
   state: ToolState,
   version: z.string().optional(),
+  /** The folders of framevise's own that a ready one lies in: without them it is gone again. */
+  kept: z.array(z.string().min(1)).min(1).optional(),
   /**
    * Present where a press can install it now: exactly what the press runs, or the command that does
    * the same where framevise fetches the files itself.

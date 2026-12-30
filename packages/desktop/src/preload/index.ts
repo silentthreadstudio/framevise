@@ -11,7 +11,9 @@ import {
   GATE_CHANNEL,
   MENU_CHANNEL,
   type MenuCommand,
+  MOVE_CHANNEL,
   ROOM_CHANNEL,
+  SETUP_CHANNEL,
   START_CHANNEL,
   TURN_CHANNEL,
 } from "./bridge.ts";
@@ -33,6 +35,8 @@ const bridge: FrameviseBridge = {
   tellTurn: (turn) => ipcRenderer.send(TURN_CHANNEL, turn),
   export: ({ film, act, as }) => ipcRenderer.invoke(EXPORT_CHANNEL, { film, act, as }),
   onExport: (listener) => listen<ExportState>(EXPORTED_CHANNEL, listener),
+  setup: (ask) => ipcRenderer.invoke(SETUP_CHANNEL, ask),
+  move: () => ipcRenderer.invoke(MOVE_CHANNEL),
   startEngine: () => ipcRenderer.invoke(START_CHANNEL),
   room: () => ipcRenderer.invoke(ROOM_CHANNEL),
 };

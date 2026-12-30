@@ -69,6 +69,46 @@ export interface ExportState {
   why?: string;
 }
 
+/** The page asks main on this channel for the first steps, or for one of them to be done. */
+export const SETUP_CHANNEL = "fv:setup";
+
+/** Where films are started: the two that framevise works in. */
+export type SetupHost = "claude" | "opencode";
+
+/**
+ * `look` only reads. `link` makes the command, `choose` has him pick a folder, `prepare` sets the
+ * folder up for a host, `show` opens it in the Finder. The page never names a path or a program.
+ */
+export type SetupAsk =
+  { act: "look" | "link" | "choose" | "show" } | { act: "prepare"; host: SetupHost };
+
+/** What of the first steps is done on this Mac. Every path is written as he would say it. */
+export interface SetupState {
+  /** Absent from a checkout, which has no program to link to. */
+  command?: {
+    /**
+     * `line`: the link is there, and his terminal does not look in its folder. `taken`: something
+     * else lies where the link belongs.
+     */
+    state: "missing" | "line" | "ready" | "taken";
+    /** The link, or the command that is there already. */
+    at: string;
+    /** Of `line`: what he pastes into his terminal once. framevise never runs it. */
+    line?: string;
+  };
+  /** Which of the two are on this Mac. */
+  hosts: SetupHost[];
+  /** The films' folder, chosen or suggested, and what it is set up for. */
+  folder: { at: string; for: SetupHost[] };
+  /** What starts each host in that folder, to paste into a terminal. */
+  opens: Record<SetupHost, string>;
+  /** The last ask, when it did not work, and why: one or two sentences for him. */
+  failed?: { act: SetupAsk["act"]; why: string };
+}
+
+/** The page of an app that lies on its disk image asks main on this channel to move it. */
+export const MOVE_CHANNEL = "fv:move";
+
 /** How to reach the running engine's HTTP listener on 127.0.0.1. */
 export interface RoomHandover {
   origin: string;
@@ -96,6 +136,10 @@ export interface FrameviseBridge {
   export(ask: ExportAsk): Promise<ExportState | null>;
   /** Calls `listener` whenever an export goes on; returns the unsubscribe. */
   onExport(listener: (state: ExportState) => void): () => void;
+  /** Does one of the first steps, and answers how all of them stand. */
+  setup(ask: SetupAsk): Promise<SetupState>;
+  /** Moves the app to Applications and opens it there. It answers only when that did not work. */
+  move(): Promise<{ failed: string }>;
   /** Starts the engine as the command does, unless one already answers. */
   startEngine(): Promise<StartResult>;
 }

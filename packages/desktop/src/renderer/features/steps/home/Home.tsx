@@ -10,8 +10,8 @@ import {
   useResource,
 } from "../../../shared/engine/index.ts";
 import { Films } from "./Films.tsx";
-import { First } from "./First.tsx";
-import { listed } from "./listed.ts";
+import { FirstSteps } from "./first/FirstSteps.tsx";
+import { hadFilm, keepHadFilm, listed } from "./listed.ts";
 
 export function Home({
   connection,
@@ -36,6 +36,10 @@ export function Home({
   useEffect(() => {
     if (none) setBegan(true);
   }, [none]);
+  const some = (data?.films.length ?? 0) > 0;
+  useEffect(() => {
+    if (some) keepHadFilm();
+  }, [some]);
   const trying = tries > 0 && !data && !error;
   const offered = state.status === "online" && (error === NO_ANSWER || trying);
   // Coming back from a film takes away what had focus, and so does the list when it is here.
@@ -55,7 +59,7 @@ export function Home({
   if (data && (none || fresh)) {
     return (
       <div className="step home" data-home="first">
-        <First heading={heading} />
+        <FirstSteps connection={connection} heading={heading} again={hadFilm()} />
       </div>
     );
   }

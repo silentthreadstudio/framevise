@@ -69,16 +69,26 @@ module.exports = async ({ app, win }) => {
   // The first screen, over the real engine.
   await clipboard();
   await expect("!document.querySelector('.home :is(textarea, input)')", "nothing to write in");
-  same(await js("document.querySelectorAll('.team li').length"), 7, "the team");
-  await expect("!document.querySelector('.team :is(button, a, [data-works])')", "they rest");
-  await everySize("hm-first");
+  // From a checkout there is no command to link: the folder is first, in a home of the test.
+  await until("document.querySelector('.start-folder')", "where his films go");
+  same(await text(".start-folder strong"), "~/Framevise", "the folder that is offered");
+  await everySize("hm-first-folder");
+  await press(".start-go");
+  await until("document.querySelector('.start-way [data-state=done]')", "the folder is set up");
+  // What this computer has decides whether the tools come next: he looks at each.
+  await until("!document.querySelector('.start-folder')", "goes on by itself");
+  await press(".start-way button", { nth: 1 });
+  await until("document.querySelectorAll('.start-kit li').length === 4", "the four tools");
+  await everySize("hm-first-tools");
+  await press(".start-kit button");
+  await until("document.querySelector('.start-inside .tool-site')", "about the first one");
+  await everySize("hm-first-tool-open");
+  await press(".start-way button", { nth: 2 });
+  await until("document.querySelector('.start-two')", "the first film");
+  await everySize("hm-first-film");
   await press(".snippet button");
-  same(await js("window.__clip"), "framevise install --host claude", "the command");
+  same(await js("window.__clip"), "cd ~/Framevise && claude", "opens the chat there");
   await until("document.querySelector('.snippet button').textContent === 'Copied'", "says so");
-  await press(".first-hosts button", { nth: 1 });
-  same(await text(".snippet code"), "framevise install --host opencode", "for OpenCode");
-  await everySize("hm-first-opencode");
-  await press(".first-hosts button", { nth: 0 });
   await press(".snippet button", { nth: 1 });
   same(
     await js("window.__clip"),
@@ -232,9 +242,10 @@ module.exports = async ({ app, win }) => {
   };
   const row = (id) => `[data-tool=${id}]`;
   await toolsAs("all-there");
-  await expect("document.querySelectorAll('.tool').length === 6", "one list of all");
-  await expect("!document.querySelector('.tool .home-key')", "nothing to install");
+  await expect("document.querySelectorAll('[data-tool]').length === 6", "one list of all");
+  await expect("!document.querySelector('[data-tool] .home-key')", "nothing to install");
   await expect("!document.querySelector('.home :is(textarea, input)')", "nothing to write in");
+  await until("document.querySelector('[data-own=folder][data-tone=done]')", "his folder is kept");
   await everySize("hm-tools-all-ready");
 
   await toolsAs("two-missing");
