@@ -14,7 +14,7 @@
 
 **A stranger** is the cheapest and most forgotten. Do not ask "do you like it?". Ask "what happened?" and compare it with the plan. An agent that gets a strip can tell you the order of things and what confuses it, not whether the movement feels good.
 
-Use a new stranger for each version: one who saw the last one is no stranger. When two in a row tell the right story, it is clear. Clear is not yet a pleasure; only the user can say that.
+Use a new stranger only when what happens has changed: one who saw it before is no stranger. When a stranger tells the right story, it is clear. Clear is not yet a pleasure; only the user can say that.
 
 **A failure must not look like what the thing does anyway.** A splash that bursts looks like a splash, a page that goes black looks like an end. Show the no as something else: it is pushed away, lifted out, sent back.
 
