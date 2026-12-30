@@ -16,8 +16,10 @@ import type { Item } from "../use-clips.tsx";
 import { type Clips, ratioOf } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { Board, type Card } from "./Board.tsx";
+import { groupsOf, nameTakes, pickedTakes, pickTake, takenTakes } from "./choices.ts";
 import { Hear, Line, mediaOf, PairWays, pairCards, pairParts, usePairWay } from "./Pair.tsx";
 import { keyOf, type Numbered, placeAt, placesOn, setsOf } from "./sets.ts";
+import { Takes } from "./Takes.tsx";
 import { asFilm, type Part, type Stands, useTogether } from "./use-together.ts";
 
 /** What the talk needs to open something large. */
@@ -29,6 +31,8 @@ export interface Door {
   pairs: ReadonlySet<string>;
   pair: string | undefined;
   openPair(note: string): void;
+  /** The voices and songs that this round came with. */
+  takes?: { label: string; on: boolean; open(): void } | undefined;
   shut(): void;
 }
 
@@ -42,9 +46,15 @@ export interface Chip {
   onPress(): void;
 }
 
+export interface Tab {
+  label: string;
+  on: boolean;
+  onPress(): void;
+}
+
 export interface Stage {
   /** Beside Video and Frames, where there is something to hold against each other. */
-  tab: { label: string; on: boolean; onPress(): void } | undefined;
+  tabs: readonly Tab[];
   on: boolean;
   view: React.ReactNode;
   /** What stands at the right, over it. */
@@ -89,7 +99,13 @@ export function useStage(props: {
   const sets = place ? setsOf(place, detail.talk) : [];
   const set = sets[Math.min(opened?.set ?? 0, sets.length - 1)] ?? [];
 
+  const row = detail.gates.find(({ gate }) => gate.stage === step)?.submission;
+  const takes = row?.shown?.sheet.takes;
+  const [listens, setListens] = useState(false);
+  const [hears, setHears] = useState<string>();
+
   const shut = () => {
+    setListens(false);
     setOpened(undefined);
     setCompared(undefined);
   };
@@ -165,6 +181,7 @@ export function useStage(props: {
   const filmPlays = useStanding(group, (p) => p.playing);
   useEffect(() => {
     if (!filmPlays) return;
+    setListens(false);
     setOpened(undefined);
     setCompared(undefined);
   }, [filmPlays]);
@@ -183,13 +200,22 @@ export function useStage(props: {
   const open = (one: (typeof places)[number], at: number) => {
     if (group.current().playing) group.toggle();
     props.onOpen(one.answer);
+    setListens(false);
     setOpened({ place: keyOf(one), set: at });
   };
   const openPair = (note: string) => {
     if (group.current().playing) group.toggle();
     props.onOpen(undefined);
+    setListens(false);
     setOpened(undefined);
     setCompared(note);
+  };
+  const openTakes = () => {
+    if (group.current().playing) group.toggle();
+    props.onOpen(undefined);
+    setOpened(undefined);
+    setCompared(undefined);
+    setListens(true);
   };
   const openPlace = (one: (typeof places)[number], idea?: string) => {
     const sets = setsOf(one, detail.talk);
@@ -237,14 +263,28 @@ export function useStage(props: {
     };
   }
 
+  const listening = takes && listens && !place && !pair ? takes : undefined;
+  const choice = listening ? pickedTakes(draft, step, listening) : {};
+  // Of the voices and songs it is about the one he hears, or the one he picked.
+  const heard = listening?.find(({ id }) => id === (hears ?? Object.values(choice)[0]));
+  if (heard) pen.chosen.current = () => ({ at: { step, take: heard.id }, on: heard.title });
+
   const press = useRef<(event: KeyboardEvent) => void>(() => {});
   press.current = (event) => {
-    if ((!place && !pair) || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    if (
+      (!place && !pair && !listening) ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.repeat
+    )
+      return;
     const on = event.target as HTMLElement;
     const field = on instanceof HTMLTextAreaElement ? on : undefined;
     if (event.key === "Escape") {
       if (field || on.closest("[role=menu], .about, .player-help")) return;
-      back();
+      if (listening) shut();
+      else back();
     } else {
       if (!place) return;
       // A digit among words is a digit.
@@ -352,13 +392,61 @@ export function useStage(props: {
     pairs: new Set(pairs.map(({ note }) => note)),
     pair: pair?.note,
     openPair,
-    shut: () => back(),
+    takes: takes && {
+      label: nameTakes(groupsOf(takes)),
+      on: listening !== undefined,
+      open: openTakes,
+    },
+    shut: () => (listening ? shut() : back()),
   };
+  /** One of them is there only while the film stands where it has something. */
+  const listenTab: Tab[] = takes
+    ? [
+        {
+          label: nameTakes(groupsOf(takes)),
+          on: listening !== undefined,
+          onPress: () => (listening ? shut() : openTakes()),
+        },
+      ]
+    : [];
+  if (listening) {
+    return {
+      ...{ on: true, stands: undefined, door, shut, others: undefined, chips },
+      tabs: listenTab,
+      selected: heard && { name: `“${heard.title}”` },
+      view: (
+        <section className="compare" aria-label="Voices and songs">
+          <Takes
+            {...{ takes: listening, source }}
+            media={row?.shown?.media ?? []}
+            keys
+            version={source.revision}
+            taken={takenTakes(listening, row?.taken, said, row?.shown?.round ?? 1)}
+            picked={choice}
+            onPlay={() => {
+              if (group.current().playing) group.toggle();
+            }}
+            onHear={({ id }) => setHears(id)}
+            onPick={
+              writes
+                ? (take) => {
+                    setHears(take.id);
+                    update((d) => pickTake(d, step, take, listening));
+                    bar?.look();
+                  }
+                : undefined
+            }
+          />
+        </section>
+      ),
+      over: undefined,
+    };
+  }
   if (pair && two) {
     const { w, h } = mediaOf(detail, pair.after.path) ?? {};
     return {
       ...{ on: true, stands, door, shut, others: undefined, selected: undefined },
-      tab: { label: "Before and after", on: true, onPress: () => back() },
+      tabs: [{ label: "Before and after", on: true, onPress: () => back() }],
       view: (
         <section className="compare" aria-label="Before and after">
           <Board
@@ -377,11 +465,18 @@ export function useStage(props: {
   }
   return {
     on: place !== undefined,
-    tab: here && {
-      label: count === 1 ? "1 version" : `${count} versions`,
-      on: place !== undefined,
-      onPress: () => (place ? back() : openPlace(here)),
-    },
+    tabs: [
+      ...(here
+        ? [
+            {
+              label: count === 1 ? "1 version" : `${count} versions`,
+              on: place !== undefined,
+              onPress: () => (place ? back() : openPlace(here)),
+            },
+          ]
+        : []),
+      ...listenTab,
+    ],
     view: place && opened && (
       <section
         className="compare"

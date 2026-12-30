@@ -307,3 +307,307 @@ button.tl-chip[aria-pressed="true"] {
     transition: none;
   }
 }
+
+/* Voices and songs under each other */
+
+.readings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(100%, 980px);
+  margin: 0 auto;
+}
+
+/* On the stage they share its height, and the waves get what is left. */
+.compare:has(> .readings) {
+  container-type: size;
+}
+
+.compare > .readings {
+  height: 100%;
+  padding: 3px;
+  overflow-y: auto;
+}
+
+.compare > .readings > section {
+  flex: none;
+}
+
+.compare > .readings > section:first-child {
+  margin-top: auto;
+}
+
+.compare > .readings > section:last-child {
+  margin-bottom: auto;
+}
+
+.compare > .readings ul {
+  grid-auto-rows: clamp(104px, (100cqh - var(--rest)) / var(--lanes) - 10px, 158px);
+}
+
+/* Beside the drawings of Film Plan there is little room, and no key takes one by its number. */
+.plan-takes {
+  container-type: inline-size;
+}
+
+.plan-takes .board-number {
+  display: none;
+}
+
+@container (max-width: 520px) {
+  .plan-takes .reading {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .plan-takes .reading-second {
+    display: none;
+  }
+
+  .plan-takes .reading-name {
+    display: grid;
+    gap: 0;
+  }
+
+  .plan-takes .reading-name b {
+    max-width: none;
+    white-space: normal;
+  }
+
+  .plan-takes .reading .reading-use {
+    min-width: 88px;
+    padding: 0 10px;
+  }
+
+  .plan-takes > .readings > section:has(> h3) > .reading-words {
+    position: static;
+    min-height: 0;
+    margin: 0 0 8px;
+    text-align: left;
+  }
+
+  .plan-takes > .readings > section:has(> h3) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .plan-takes > .readings > section > ul {
+    order: 1;
+  }
+}
+
+.reading .reading-use {
+  white-space: nowrap;
+}
+
+/* With voices and songs together the words stand beside the name of the voices, not under them. */
+.readings > section:has(> h3) {
+  position: relative;
+}
+
+.readings > section:has(> h3) > .reading-words {
+  position: absolute;
+  inset: 0 0 auto 120px;
+  margin: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.readings h3 {
+  margin: 0 0 8px;
+  font-size: var(--type-lead);
+  font-weight: var(--weight-strong);
+}
+
+.readings ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reading {
+  display: grid;
+  grid-template-rows: auto minmax(28px, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px 10px;
+  border-radius: var(--radius-card);
+  background: var(--raise);
+  transition:
+    box-shadow 0.18s ease-out,
+    opacity 0.18s ease-out;
+}
+
+.reading[data-picked] {
+  box-shadow: 0 0 0 3px var(--owner);
+}
+
+.reading[data-left]:not(:hover, [data-playing], :focus-within) {
+  opacity: 0.66;
+}
+
+.reading[data-picked] .board-number {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.reading-name {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+}
+
+.reading-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reading-name b {
+  flex: none;
+  max-width: 60%;
+  font-weight: var(--weight-strong);
+}
+
+.reading-name small {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.reading-second {
+  min-width: 38px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.reading .reading-use {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 112px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-key);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+}
+
+.reading button.reading-use {
+  background: var(--key);
+  color: var(--text);
+}
+
+.reading button.reading-use:hover {
+  background: var(--lit);
+}
+
+.reading button.reading-use[aria-pressed="true"] {
+  background: var(--owner);
+  color: var(--deck);
+}
+
+.reading-use[data-taken] {
+  color: var(--state-note);
+}
+
+.reading-wave {
+  position: relative;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  min-height: 28px;
+}
+
+.reading-wave svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--text-3);
+}
+
+.reading-played {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--played, 0) * 100%) 0 0);
+}
+
+.reading-played svg {
+  fill: var(--text);
+}
+
+button.reading-line,
+button.reading-any {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+/* The words stand under the wave of their sentence. */
+.reading-wave:has(.reading-line) svg {
+  height: calc(100% - 24px);
+}
+
+button.reading-any {
+  inset: 0;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+}
+
+button.reading-line {
+  display: flex;
+  align-items: flex-end;
+  border-radius: var(--radius-small);
+  text-align: left;
+}
+
+button.reading-line > span {
+  width: 100%;
+  padding: 2px 6px;
+  overflow: hidden;
+  border-radius: 0 0 var(--radius-small) var(--radius-small);
+  background: var(--dock);
+  color: var(--text-2);
+  font-size: var(--type-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.reading-line:hover {
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+
+button.reading-line[data-now] {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+button.reading-line[data-now] > span {
+  color: var(--text);
+}
+
+.readings:not(.compare > *) .reading-wave {
+  height: 64px;
+}
+
+.reading .board-number {
+  grid-row: auto;
+  margin: 0;
+}
+
+.reading-words {
+  flex: none;
+  min-height: 24px;
+  margin: 10px 0 0;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  text-align: center;
+}

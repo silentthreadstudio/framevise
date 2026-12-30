@@ -305,10 +305,11 @@ export function Ways(props: {
   way: Way;
   onWay(way: Way): void;
   disabled?: boolean;
-  /** One more way, only where there is something to see in it. */
-  more?: { label: string; on: boolean; onPress(): void } | undefined;
+  /** More ways, only where there is something to see in them. */
+  more?: readonly { label: string; on: boolean; onPress(): void }[] | undefined;
 }) {
-  const { more } = props;
+  const { more = [] } = props;
+  const other = more.some(({ on }) => on);
   return (
     <fieldset className="stage-ways">
       <legend className="sr-only">What you see</legend>
@@ -317,7 +318,7 @@ export function Ways(props: {
           key={one}
           type="button"
           className="bare"
-          aria-pressed={props.way === one && !more?.on}
+          aria-pressed={props.way === one && !other}
           disabled={props.disabled}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => props.onWay(one)}
@@ -325,8 +326,9 @@ export function Ways(props: {
           {one === "video" ? "Video" : "Frames"}
         </button>
       ))}
-      {more && (
+      {more.map((more) => (
         <button
+          key={more.label}
           type="button"
           className="bare"
           aria-pressed={more.on}
@@ -335,7 +337,7 @@ export function Ways(props: {
         >
           {more.label}
         </button>
-      )}
+      ))}
     </fieldset>
   );
 }

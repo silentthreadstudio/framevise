@@ -38,7 +38,9 @@ export function Controls(props: {
   const playing = useStanding(transport, (p) => p.playing);
   const off = useStanding(transport, (p) => p.frames === 0) || disabled;
   const unnumbered = off || !props.numbered;
-  const why = off ? "No picture" : props.checking ? "Checking the file" : "No frame numbers";
+  // In the room of the film the picture itself says why it is not there.
+  const none = room ? "Loading" : "No picture";
+  const why = off ? none : props.checking ? "Checking the file" : "No frame numbers";
 
   const length = useStanding(transport, (p) => p.frames / fps);
   const toScene = (by: -1 | 1) => {

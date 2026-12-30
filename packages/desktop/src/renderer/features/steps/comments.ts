@@ -165,6 +165,10 @@ export function where(
   },
   sheet: Sheet,
 ): string {
+  if (at?.take) {
+    const take = sheet.takes?.find(({ id }) => id === at.take);
+    return `${at.use ? "use" : "on"} “${take?.title ?? on ?? "this"}”`;
+  }
   const named = on ?? (at ? placeOf(at, sheet, []) : undefined);
   const parts = [
     ...(range ? [`${from(range)}${part && part !== "sound" ? `, ${LANES[part]}` : ""}`] : []),

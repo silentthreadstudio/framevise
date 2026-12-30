@@ -285,7 +285,7 @@ export function Watch(props: PageProps) {
                     setWay(next);
                   }}
                   disabled={!canFrame}
-                  more={view === "now" ? stage.tab : undefined}
+                  more={view === "now" ? stage.tabs : undefined}
                 />
                 {bar && pen.adding && item ? (
                   <Adding

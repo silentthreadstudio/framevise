@@ -26,6 +26,8 @@ import { type About, type Draft, type Update, writeMark } from "../../../shared/
 import type { Source } from "../../../shared/review/Files.tsx";
 import { count } from "../../../shared/review/model.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
+import { groupsOf, namePart, nameTakes, pickedTakes, pickTake } from "../compare/choices.ts";
+import { Takes } from "../compare/Takes.tsx";
 import { Ask } from "../intent/Ask.tsx";
 import { Answered, YouWrote } from "../LookedBack.tsx";
 import { askedFor } from "../model.ts";
@@ -320,7 +322,18 @@ export function Plan(
       : pen.marks.filter(
           ({ at, was }) => was === undefined && at.step === step && at.moment === one.of,
         );
-  const wholeThere = songs.length > 0 || rows.length > 0;
+  const takes = shown?.sheet.takes;
+  const groups = takes ? groupsOf(takes) : [];
+  const [group] = groups;
+  const listen =
+    groups.length > 1
+      ? "Sound"
+      : group
+        ? namePart(group.part)
+        : songs.length > 0
+          ? "Song"
+          : undefined;
+  const wholeThere = listen !== undefined || rows.length > 0;
   const places: Place[] = [
     ...tiles.map((one, i): Place => {
       const { title, moment } = one.now;
@@ -345,8 +358,8 @@ export function Plan(
       ? [
           {
             key: WHOLE,
-            place: songs.length > 0 ? "Song" : "Film",
-            label: songs.length > 0 ? "Song, and all of the film" : "All of the film",
+            place: listen ?? "Film",
+            label: listen ? `${listen}, and all of the film` : "All of the film",
           },
         ]
       : []),
@@ -541,6 +554,24 @@ export function Plan(
                 onChoose={setSong}
                 onSecond={reached}
               />
+            )}
+            {takes && (
+              <section className="plan-takes" aria-label={nameTakes(groups)}>
+                {groups.length === 1 && <h2>{nameTakes(groups)}</h2>}
+                <Takes
+                  {...{ takes, source, version, media }}
+                  keys={false}
+                  taken={row?.submission?.taken ?? {}}
+                  picked={pickedTakes(draft, step, takes)}
+                  onPick={
+                    update &&
+                    ((take) => {
+                      update((d) => pickTake(d, step, take, takes));
+                      bar?.look();
+                    })
+                  }
+                />
+              </section>
             )}
             <Sentence
               {...{ step, sheet, pen, update }}

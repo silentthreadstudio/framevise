@@ -256,7 +256,8 @@ export function Panel(
               thumb={
                 writing &&
                 writing.time === undefined &&
-                !writing.at.idea && <Thumb mark={writing} detail={detail} url={url} />
+                !writing.at.idea &&
+                !writing.at.take && <Thumb mark={writing} detail={detail} url={url} />
               }
               where={writing && markWhere(writing, sheet, draft?.order)}
             />

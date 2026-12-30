@@ -211,7 +211,7 @@ export function Look(props: PageProps) {
                     setWay(next);
                   }}
                   disabled={!canFrame}
-                  more={stage.tab}
+                  more={stage.tabs}
                 />
                 {bar && pen.adding ? (
                   <Adding

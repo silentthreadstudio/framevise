@@ -76,6 +76,17 @@ export function Talk(props: {
                 {one.shown.ask}
               </p>
             )}
+            {one.last && door?.takes && (
+              <button
+                type="button"
+                className="bare see-it"
+                aria-pressed={door.takes.on}
+                onClick={() => (door.takes?.on ? door.shut() : door.takes?.open())}
+              >
+                <Icon name={door.takes.on ? "film" : "waves"} />
+                {door.takes.on ? "Back to the film" : door.takes.label}
+              </button>
+            )}
             {one.last && asks && (
               <div className="side-answers">
                 {asks.of.map(({ id, title }) => (
@@ -157,7 +168,9 @@ function Mine(props: {
     >
       <div className="mine">
         <p className="mine-where">
-          {one.on && !idea && !one.on.also && <Thumb mark={one.on} detail={detail} url={url} />}
+          {one.on && !idea && !one.on.at.take && !one.on.also && (
+            <Thumb mark={one.on} detail={detail} url={url} />
+          )}
           <b dir="auto">
             {one.number}, {idea ? `${one.on?.at.use ? "use" : "on"} “${idea.title}”` : one.where}
           </b>
