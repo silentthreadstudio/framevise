@@ -12,6 +12,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import {
   ANSWER_MAX,
@@ -96,8 +97,32 @@ export function broughtBy(
 }
 
 /**
+ * The last two parts of the file or folder that `source` names, without the home folder; undefined
+ * where it names none. A first part with a dot is a site's name that lacks its https://.
+ */
+function onThisMac(source: string): string | undefined {
+  const said = source.trim();
+  if (!/^(?:file:\/\/|\/|~\/|\.{1,2}\/|[^./:\n]+\/)/.test(said)) return undefined;
+  let path = said.replace(/^file:\/\//, "");
+  if (path !== said) {
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // A % that is part of the name.
+    }
+  }
+  if (path.startsWith(`${homedir()}/`)) path = path.slice(homedir().length);
+  const parts = path.split("/").filter((part) => !["", ".", "..", "~"].includes(part));
+  return parts.slice(-2).join("/") || undefined;
+}
+
+/** Without these there is no find to show. */
+const NEEDED = new Set(["kind", "title"]);
+
+/**
  * The find that `text` holds, and what is wrong with it in sentences. A field under another name or a
- * line that is too long is put right and told; without a find, `faults` says what to write. `long`:
+ * line that is too long is put right and told, and a wrong field is left out and told; without a
+ * find, `faults` says what to write. `long`:
  * what he would have to read on the table is too much for two seconds.
  */
 export function readFind(text: string): { find?: Find; faults: string[]; long?: boolean } {
@@ -154,19 +179,28 @@ export function readFind(text: string): { find?: Find; faults: string[]; long?: 
     const said = oneLine(value);
     find[field] = said.length > most ? `${said.slice(0, most - 1)}…` : said;
   }
-  const parsed = Find.safeParse(find);
+  if (typeof find.source === "string" && !/^https?:/i.test(find.source.trim())) {
+    // A site's name without https:// is no path, and the pattern would take it for one.
+    find.source = onThisMac(find.source) ?? `//${find.source}`;
+  }
+  let parsed = Find.safeParse(find);
   if (parsed.success) return { find: parsed.data, faults, long };
-  for (const { path, message } of parsed.error.issues) {
-    const field = String(path[0] ?? "");
+  const wrong = new Map(
+    parsed.error.issues.map(({ path, message }) => [String(path[0] ?? ""), message]),
+  );
+  const shown = [...wrong.keys()].every((field) => !NEEDED.has(field));
+  for (const [field, message] of wrong) {
     const said =
       find[field] === undefined
         ? `"${field}" is missing`
         : field === "kind"
           ? `"kind" is one of ${FindKind.options.join(", ")}`
           : `"${field}" ${message}`;
-    faults.push(`${said}.`);
+    faults.push(shown ? `${said}: it is shown without "${field}".` : `${said}.`);
+    if (shown) delete find[field];
   }
-  return { faults };
+  parsed = Find.safeParse(find);
+  return parsed.success ? { find: parsed.data, faults, long } : { faults };
 }
 
 /** One find, as a file of it is written. */
@@ -266,6 +300,11 @@ export interface Finds {
   questionOf(brief: string, from?: string): string | undefined;
   /** What is wrong with the files, each with its name. */
   faults(): string[];
+  /**
+   * Of what the files say wrongly, the lines that nobody was told yet; with `name` and `faults`, of
+   * that one file as it is about to be written. It reads the files as they are now.
+   */
+  untold(name?: string, faults?: readonly string[]): string[];
 }
 
 export function openFinds({
@@ -279,6 +318,9 @@ export function openFinds({
   dir: string;
   pictureOf?: PictureOf | undefined;
 }): Finds {
+  /** The lines that `untold` gave. */
+  const said = new Set<string>();
+
   /** What is wrong with a file, as it was at that time. */
   const wrong = new Map<string, { at: string; faults: string[] }>();
 
@@ -380,7 +422,8 @@ export function openFinds({
     }
     for (const { id, find, media, gone } of finds) {
       const { source, kind, failed } = find;
-      if (!source || gone || failed || media.length > 0 || !LOOKED_AT.includes(kind)) continue;
+      if (!source || !/^https?:/.test(source)) continue;
+      if (gone || failed || media.length > 0 || !LOOKED_AT.includes(kind)) continue;
       const page = `${id} ${source}`;
       if (done.has(page) || reading.has(page)) continue;
       if (reading.size >= READING) return;
@@ -450,7 +493,25 @@ export function openFinds({
   };
 
   let running: Promise<RoomTable | undefined> | undefined;
+  const written = (name: string): string[] => {
+    try {
+      return readFind(readFilmFile(dir, `${FOLDER}/${name}`, FIND_MAX).toString("utf8")).faults;
+    } catch {
+      // Told with the table.
+      return [];
+    }
+  };
+
   return {
+    untold: (name, faults) => {
+      const files = name === undefined ? names().slice(0, FINDS_MAX) : [name];
+      const lines = files.flatMap((file) =>
+        (faults ?? written(file)).map((fault) => `${FOLDER}/${file}: ${fault}`),
+      );
+      const fresh = lines.filter((line) => !said.has(line));
+      for (const line of fresh) said.add(line);
+      return fresh;
+    },
     table: () => {
       running ??= looked().finally(() => {
         running = undefined;

@@ -101,6 +101,8 @@ export interface StepsFilm {
   fill(): Promise<void>;
   /** What the team found, on the table of Explore. */
   table(): Promise<RoomTable | undefined>;
+  /** What the finds say wrongly and nobody was told yet, in words; `name`, `faults`: of one that is written now. */
+  wrongFinds(name?: string, faults?: readonly string[]): string | undefined;
   /** The question of Explore that a helper's brief is about; `from`: the find it was called for. */
   questionOf(brief: string, from?: string): string | undefined;
   /** The film plan as far as it is written, while it is not shown. */
@@ -460,7 +462,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       }
       if (step === "intent") nameFilm(sheet);
       if (step === "plan") notes.push(...unlike(shown));
-      if (step === "explore") notes.push(...untold(sheet));
+      if (step === "explore") notes.push(...untold(sheet), ...finds.faults());
       ask(step, shown);
       const link = `framevise://gate/${gateOf(step)}`;
       const lines = [
@@ -1196,6 +1198,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return lstatSync(join(dir, `show/${step}.json`), { throwIfNoEntry: false })?.mtimeMs;
   };
 
+  const wrongFinds: StepsFilm["wrongFinds"] = (name, faults) => {
+    const lines = current()?.step === "explore" ? finds.untold(name, faults) : [];
+    if (lines.length === 0) return undefined;
+    return ["On the table, tell who saved these to mend them:", ...lines.map((l) => `- ${l}`)].join(
+      "\n",
+    );
+  };
   const { table, questionOf } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
@@ -1207,7 +1216,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ toMake, fill, table, questionOf, draft, wrongDraft, beganAt, shownAt },
+      ...{ toMake, fill, table, questionOf, draft, wrongDraft, wrongFinds, beganAt, shownAt },
     },
     process,
   };
