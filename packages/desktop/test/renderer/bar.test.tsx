@@ -83,7 +83,9 @@ describe("the bar's words", () => {
     expect(top([film("a", 0)])).toContain("1 film waits for you");
     expect(top([film("a", 0), film("b", 1)])).toContain("2 films wait for you");
     expect(top([], 0)).toContain(">Tools</button>");
-    expect(top([], 2)).toContain("2 tools are missing</button>");
+    expect(top([film("a", 6)], 2)).toContain("2 tools are missing</button>");
+    // With no film yet the first steps say it themselves.
+    expect(top([], 2)).not.toContain("missing");
   });
 
   test("say one thing about the agent, a render before a wait", () => {
