@@ -7,14 +7,15 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { audioTools, engineHome, withTools } from "@framevise/engine/client";
 import { InstallRecord } from "@framevise/spec";
 import { findFilm } from "../../engine-link/index.ts";
 import type { Command } from "../../main.ts";
 import { EXIT, UsageError } from "../../output/index.ts";
 
 const USAGE = "<script.py> [its own words ...]";
-/** The audio tools of this source tree, as the engine finds them (`AUDIO_WORKER`). */
-export const TOOLS = resolve(import.meta.dirname, "../../../../../workers/audio");
+/** For the tools command, which names this folder. */
+export const TOOLS = audioTools(engineHome());
 
 /** Every script that `framevise install` wrote for the folder `cwd` lies in, or for the user. */
 export function installedScripts(cwd: string, home: string = homedir()): string[] {
@@ -77,13 +78,27 @@ export function scriptOf(typed: string, cwd: string, installed: readonly string[
   return found;
 }
 
+/** What brings uv, Python and the packages. It asks a person, so an agent cannot run it. */
+const INSTALL = "framevise tools install uv";
+
 /** Why no script can run here, and what to do. */
-function missing(): string | undefined {
-  if (existsSync(join(TOOLS, ".venv"))) return undefined;
+function missing(tools: string): string | undefined {
+  if (existsSync(join(tools, ".venv"))) return undefined;
   return (
     "The audio tools are not installed, so no script can run, and nothing was downloaded. They bring " +
-    `numpy and scipy, about 120 MB. Ask the user, then run: uv sync --project '${TOOLS}' --inexact`
+    `numpy and scipy, about 120 MB. Ask the user to run this in a terminal: ${INSTALL}`
   );
+}
+
+/** What `uv` is found and run with: the user's environment, our tools, and the skills' modules. */
+function environment(folders: readonly string[]): NodeJS.ProcessEnv {
+  return {
+    ...withTools(process.env, engineHome()),
+    // A skill's folder holds what was installed and nothing else.
+    PYTHONDONTWRITEBYTECODE: "1",
+    // So that a script of the video may build on one of a skill: `from made import click`.
+    PYTHONPATH: folders.join(delimiter),
+  };
 }
 
 const python: Command = {
@@ -95,22 +110,14 @@ const python: Command = {
     const cwd = process.cwd();
     const installed = installedScripts(cwd);
     const script = scriptOf(typed, cwd, installed);
-    const why = missing();
+    const tools = audioTools(engineHome());
+    const why = missing(tools);
     if (why) return { body: { error: "missing", message: why }, exit: EXIT.misses, text: [why] };
     const own = [...new Set(installed.map(dirname))];
     const child = spawn(
       "uv",
-      ["run", "--no-sync", "--offline", "--project", TOOLS, "python", script, ...words],
-      {
-        stdio: "inherit",
-        env: {
-          ...process.env,
-          // A skill's folder holds what was installed and nothing else.
-          PYTHONDONTWRITEBYTECODE: "1",
-          // So that a script of the video may build on one of a skill: `from made import click`.
-          PYTHONPATH: own.join(delimiter),
-        },
-      },
+      ["run", "--no-sync", "--offline", "--project", tools, "python", script, ...words],
+      { stdio: "inherit", env: environment(own) },
     );
     const stop = (signal: NodeJS.Signals) => child.kill(signal);
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
@@ -119,7 +126,9 @@ const python: Command = {
       events.once("error", (e) =>
         failed(
           e.code === "ENOENT"
-            ? new Error("uv is missing, which runs the scripts: install uv, then run this again")
+            ? new Error(
+                `uv is not installed, which runs the scripts: run ${INSTALL}, then this again`,
+              )
             : e,
         ),
       );
