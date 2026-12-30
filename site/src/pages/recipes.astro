@@ -23,12 +23,7 @@ const first = recipes[0];
     first ? (
       <div class="list">
         <div class="top">
-          <h1>
-            Pick a film.
-            <br />
-            Make yours
-            <i class="dot" />
-          </h1>
+          <h1 set:html={'Pick a film.<br>Make yours<i class="dot"></i>'} />
           <p>
             A recipe is how a film was made: what stays, what has to be new, and how it moves.
           </p>
@@ -58,12 +53,7 @@ const first = recipes[0];
       </div>
     ) : (
       <div class="none">
-        <h1>
-          No recipe is
-          <br />
-          open yet
-          <i class="dot" />
-        </h1>
+        <h1 set:html={'No recipe is<br>open yet<i class="dot"></i>'} />
         <p>
           A recipe is how a film was made, and it stands beside its film. The music, the pictures
           and the name of each film are checked first.
