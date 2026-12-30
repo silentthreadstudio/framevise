@@ -61,7 +61,7 @@ One file, `show/plan.json`. Write it **whole, before the first sketch exists:** 
 
 The user may move, remove, add and shorten moments there. `wait` prints each change with the old and the new, and `show/plan.json` has them already: that is the plan now. After it the song has to be cut again, and a new moment needs its sketch. With the yes framevise writes `plan.md` from it, which the makers read. You do not write that page.
 
-For yourself, keep the doubts, biggest first, each with the smallest test that answers it: the next step begins with them. See [doubts](references/doubts.md). A voice has its own script, line by line: [voice](references/voice.md).
+For yourself, keep the doubts, biggest first, each with the smallest test that answers it: the next step begins with them. See [doubts](references/doubts.md). A voice has its own script, line by line: [voice](references/voice.md). Two or three voices to choose from go on the sheet as `takes`, as in `fv-film`.
 
 ## Read it against three things
 

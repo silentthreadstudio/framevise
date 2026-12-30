@@ -23,6 +23,8 @@ Load `fv-sound`. For two or three songs or voices to choose from, `fv-audition`.
 - **It must also work without sound.** Most people see the video muted at first.
 - **Check the file:** loudness, highest peak, each silence, each hit against its picture. On a small speaker the deep sounds are gone: is the hit still there?
 
-**Bring back** the mix, each sound alone with a number, the list of times, the licence of everything that is not yours, and the three sounds you trust least.
+**Keep voice, music and effects apart to the end:** beside the mix one file of each, as long as the film, with silence where it has none.
+
+**Bring back** the mix, those three, each sound alone with a number, the list of times, the licence of everything that is not yours, and the three sounds you trust least.
 
 **Never:** credits or a cloned voice without a yes; a song because it is free; say that something "sounds good".
