@@ -27,6 +27,7 @@ const PICTURES = {
   stuck: [1600, 900, "#e7e2d8", "#3f3c38", "#e2603c", "bars"],
   post: [1600, 900, "#1d2d48", "#f4b545", "#f4f1ea", "bars"],
   loaf: [1600, 900, "#2a1a12", "#ff9a3c", "#f5dcc0", "boat"],
+  "paper-boat-2": [900, 1600, "#e2603c", "#fbf0d8", "#203c9c", "boat"],
 };
 
 const film = (slug, title, stage, state, more = {}) => ({
@@ -46,13 +47,31 @@ const ONE = film("kite", "Kite", "cut", "waiting");
 const THREE = [
   ONE,
   film("paper-boat", "Paper boat", "moment", "waiting"),
-  film("deep-end", "The Deep End", "looks", "making"),
+  film("deep-end", "The Deep End", "looks", "making", {
+    who: { state: "working", since: "2026-01-05T10:00:00Z", agent: "fv-animator" },
+  }),
+];
+/** One waits, one is at work with nothing to see yet, one is done. */
+const STATES = [
+  film("kite", "Kite", "moment", "waiting"),
+  film("new", "The Night Train", "explore", "making", {
+    who: { state: "working", since: "2026-01-05T10:00:00Z", agent: "fv-scout" },
+  }),
+  film("medio", "Medio", null, "done"),
 ];
 const MANY = [
   ...THREE,
   film("medio", "Medio", null, "done"),
   film("stuck", "Stuck", "plan", "stopped"),
   film("post", LONG, "explore", "team"),
+];
+const NINE = [
+  ...MANY,
+  film("new", "The Night Train", "explore", "making", {
+    who: { state: "working", since: "2026-01-05T10:00:00Z", agent: "fv-scout" },
+  }),
+  film("loaf", "Thirty Hours", null, "done"),
+  film("paper-boat-2", "Paper boat, for phones", null, "done"),
 ];
 const THIRTY = [
   ...MANY,
@@ -65,48 +84,45 @@ const GONE = [
   },
 ];
 
-const SAYS = {
-  kite: ["A website builder that starts from your mess.", "42 seconds", "9x16"],
-  "paper-boat": ["One number, and a boat that carries it home.", "30 seconds", "16x9"],
-  "deep-end": ["Why the deep end of a pool looks closer than it is.", "60 seconds", "16x9"],
-  medio: ["The middle of a city, in minutes.", "20 seconds", "1x1"],
-  stuck: ["What happens to a letter with no stamp.", "45 seconds", "16x9"],
-  post: ["How a parcel finds its way.", "90 seconds", "16x9"],
-};
+/** The step that a film waits in, and how many there are to choose from. */
+const CHOICES = { kite: ["moment", 2], "paper-boat": ["looks", 3] };
 
 const detail = (slug, sketches) => {
   const base = slug.startsWith("loaf") ? "loaf" : slug;
-  const [say, length, format] = SAYS[slug] ?? [
-    "A loaf that takes thirty hours.",
-    "60 seconds",
-    "16x9",
-  ];
   const [w, h] = PICTURES[base] ?? PICTURES.loaf;
   const pictures = sketches
     ? ["Beginning", "The middle", "End"].map((title, i) => ({ title, file: `pic-${i}.svg` }))
     : [{ title: "One", file: "pic.svg" }];
+  const [stage, choices] = CHOICES[slug] ?? ["intent", 0];
+  const answers = Array.from({ length: choices }, (_, i) => ({
+    id: `way-${i + 1}`,
+    title: `Way ${i + 1}`,
+    file: pictures[0].file,
+  }));
   return {
-    ...{ film: slug, mode: "film", stage: "intent", steps: true },
-    gates: [
-      {
-        gate: { gate_id: `${slug}.intent`, stage: "intent", status: "pending" },
-        submission: {
-          files: pictures.map(({ file }) => ({ path: file, kind: "image", bytes: 10 })),
-          truncated: false,
-          shown: {
-            round: 1,
-            media: pictures.map(({ file }) => ({ path: file, w, h })),
-            sheet: {
-              say,
-              title: slug,
-              format,
-              rows: [{ name: "Length", value: length }],
-              pictures,
+    ...{ film: slug, mode: "film", stage, steps: true },
+    // Nothing of this one can be seen yet.
+    gates:
+      slug === "new"
+        ? []
+        : [
+            {
+              gate: { gate_id: `${slug}.${stage}`, stage, status: "pending" },
+              submission: {
+                files: pictures.map(({ file }) => ({ path: file, kind: "image", bytes: 10 })),
+                truncated: false,
+                shown: {
+                  round: 1,
+                  media: pictures.map(({ file }) => ({ path: file, w, h })),
+                  sheet: {
+                    say: "An invented film.",
+                    title: slug,
+                    ...(choices ? { answers } : { pictures }),
+                  },
+                },
+              },
             },
-          },
-        },
-      },
-    ],
+          ],
     decisions: [],
     notes: [],
     jobs: [],
@@ -123,16 +139,27 @@ const FFMPEG = {
   command: "brew install ffmpeg",
   install: { runs: "brew install ffmpeg" },
 };
-const NPM =
-  "npm install --prefix '/Users/you/Library/Application Support/framevise/libraries' --save-exact --no-bin-links --ignore-scripts --no-audit --no-fund three@0.188.0 pixi.js@8.24.0 animejs@5.1.0";
 const PARTS = [
-  ["three", "0.188.0"],
-  ["pixi.js", "8.24.0"],
-  ["animejs", "5.1.0"],
-  ["opentype.js", "2.0.2"],
-  ["rapier2d", "0.21.0"],
-  ["dotlottie-web", "0.85.0"],
-].map(([name, version]) => ({ name, version, licence: "MIT", site: "https://example.org/" }));
+  ["three", "0.188.0", "MIT", "https://threejs.org/"],
+  ["pixi.js", "8.24.0", "MIT", "https://pixijs.com/"],
+  ["animejs", "5.1.0", "MIT", "https://animejs.com/"],
+  ["opentype.js", "2.0.2", "MIT", "https://github.com/opentypejs/opentype.js"],
+  ["@dimforge/rapier2d-deterministic-compat", "0.21.0", "Apache-2.0", "https://rapier.rs/"],
+  ["@lottiefiles/dotlottie-web", "0.85.0", "MIT", "https://docs.lottiefiles.com/"],
+].map(([name, version, licence, site]) => ({ name, version, licence, site }));
+/** The libraries as the engine tells them: those of `lacks` are missing, `other` is an old one. */
+const libraries = (lacks, other) => {
+  const parts = PARTS.map((one, i) =>
+    i === other
+      ? { ...one, state: "other", found: "0.170.0" }
+      : { ...one, state: lacks.includes(i) ? "missing" : "ready" },
+  );
+  const wanted = parts.filter(({ state }) => state !== "ready");
+  const named = (wanted.length ? wanted : parts).map((one) => `${one.name}@${one.version}`);
+  const command = `npm install --prefix '/Users/you/Library/Application Support/framevise/libraries' --save-exact --no-bin-links --ignore-scripts --no-audit --no-fund ${named.join(" ")}`;
+  if (wanted.length === 0) return { parts, command, state: "ready" };
+  return { parts, command, state: "missing", install: { runs: command } };
+};
 const OUTPUT = [
   "$ brew install ffmpeg",
   "==> Fetching downloads for: ffmpeg",
@@ -166,8 +193,7 @@ const tools = (what) => {
       {
         ...{
           site: "https://www.npmjs.com/",
-          parts: PARTS,
-          command: NPM,
+          ...libraries([]),
           size: "About 130 MB, kept once in framevise's folder.",
         },
       },
@@ -204,42 +230,50 @@ const tools = (what) => {
   all[2].install = { runs: all[2].command };
   const [ffmpeg, libs] = all;
   const set = (one, more) => Object.assign(one, more);
-  if (what === "all-there") {
+  all.push(
+    tool(
+      "uv",
+      "uv",
+      "It runs framevise's audio tools, which mix the sound of every film.",
+      "needed",
+      "ready",
+      {
+        ...{ licence: "Apache-2.0 or MIT", site: "https://docs.astral.sh/uv/", version: "0.11.2" },
+        ...{ command: "brew install uv", onlyWhenMissing: true },
+      },
+    ),
+    tool("node", "Node", "It runs npm.", "needed", "ready", {
+      ...{ site: "https://nodejs.org/", version: "26.3.0", command: "brew install node" },
+      onlyWhenMissing: true,
+    }),
+  );
+  const [, , voices, blender] = all;
+  if (
+    what !== "ffmpeg" &&
+    !what.startsWith("no-") &&
+    !["installing", "failed", "stopped"].includes(what)
+  ) {
     set(ffmpeg, ready("9.1"));
-    set(all[2], ready(undefined));
-    delete all[2].version;
   }
-  if (what === "several") {
-    set(libs, { state: "missing", install: { runs: NPM } });
-    set(all[3], {
-      state: "missing",
-      version: undefined,
-      command: "brew install --cask blender",
-      install: { runs: "brew install --cask blender" },
+  if (what === "all-there") set(voices, ready(undefined));
+  else {
+    const runs = "brew install --cask blender";
+    set(blender, { state: "missing", version: undefined, command: runs, install: { runs } });
+  }
+  if (what === "two-missing") set(libs, libraries([4, 5]));
+  if (what === "other-version") set(libs, libraries([5], 0));
+  if (what === "none-of-them") set(libs, libraries([0, 1, 2, 3, 4, 5]));
+  if (what === "libraries-installing") {
+    set(libs, {
+      ...libraries([4, 5]),
+      ...{ state: "installing", install: undefined },
+      output: ["$ npm install @dimforge/rapier2d-deterministic-compat@0.21.0", "added 1 package"],
     });
-    all.push(
-      tool(
-        "uv",
-        "uv",
-        "It runs framevise's audio tools, which mix the sound of every film.",
-        "needed",
-        "missing",
-        {
-          licence: "Apache-2.0 or MIT",
-          site: "https://docs.astral.sh/uv/",
-          command: "brew install uv",
-          install: { runs: "brew install uv" },
-          onlyWhenMissing: true,
-        },
-      ),
-    );
   }
-  if (what === "film-tools") set(libs, { state: "missing", install: { runs: NPM } });
   if (what === "installing")
     set(ffmpeg, { state: "installing", install: undefined, output: OUTPUT });
   if (what === "done")
     set(ffmpeg, {
-      ...ready("9.1"),
       output: [
         ...OUTPUT,
         "==> Pouring ffmpeg--9.1.arm64_sequoia.bottle.tar.gz",
@@ -269,4 +303,4 @@ const tools = (what) => {
   return all.map((one) => JSON.parse(JSON.stringify(one)));
 };
 
-module.exports = { art, PICTURES, ONE, THREE, MANY, THIRTY, GONE, detail, tools };
+module.exports = { art, PICTURES, ONE, THREE, STATES, MANY, NINE, THIRTY, GONE, detail, tools };

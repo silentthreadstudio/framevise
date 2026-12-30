@@ -85,6 +85,13 @@ import { registeredDirs } from "./registry.ts";
 
 export { EngineUnavailableError } from "./http.ts";
 export {
+  dropKept,
+  keepLibraries,
+  librariesFault,
+  librariesIn,
+  putBack,
+} from "./libraries.ts";
+export {
   DEFAULT_HOME,
   type EnginePaths,
   engineHome,

@@ -4,6 +4,7 @@
  * its own (StepsBar.tsx).
  */
 import type { RoomApprovals, RoomFilmResponse, RoomFilmSummary } from "@framevise/spec";
+import { Top } from "../features/steps/home/Top.tsx";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
 import { StepsBar } from "./StepsBar.tsx";
@@ -33,7 +34,11 @@ export function Bar({
   missing?: number | undefined;
 }) {
   if (gateId === null || gateId === "tools") {
-    return <HomeBar {...{ status, films, gateId, missing, onFilms, onOpen }} />;
+    return (
+      <Top
+        {...{ said: agentLine(status, [])?.words, status, films, gateId, missing, onFilms, onOpen }}
+      />
+    );
   }
   // With no engine there is no film to speak of: the screen under the bar says why.
   const gone = status === "offline" || status === "silent";
@@ -82,73 +87,6 @@ export function Bar({
         {film && <Approvals approvals={film.approvals} waits={film.gate !== null} />}
       </div>
       <Agent line={agentLine(status, onScreen)} />
-    </header>
-  );
-}
-
-/**
- * The line of the screens with no film: where he is, and at its end what waits for him, or what is
- * missing on his computer.
- */
-function HomeBar(props: {
-  status: Status;
-  films: readonly RoomFilmSummary[] | undefined;
-  gateId: string | null;
-  missing: number | undefined;
-  onFilms(): void;
-  onOpen(gateId: string): void;
-}) {
-  const { status, films, gateId, missing, onFilms, onOpen } = props;
-  const inTools = gateId === "tools";
-  const online = status === "online";
-  const waiting = films?.filter((film) => film.gate).length ?? 0;
-  const lacks = online && missing !== undefined && missing > 0;
-  const line = lacks ? `${missing} ${missing === 1 ? "tool is" : "tools are"} missing` : "";
-  return (
-    <header className="bar" data-part="bar" data-steps="" data-home="" data-engine={status}>
-      <nav className="home-nav" aria-label="Pages">
-        <button
-          type="button"
-          className="bare home-films"
-          aria-current={inTools ? undefined : "page"}
-          onClick={onFilms}
-        >
-          Films
-        </button>
-        <button
-          type="button"
-          className="bare"
-          aria-current={inTools ? "page" : undefined}
-          onClick={() => onOpen("tools")}
-        >
-          Tools
-        </button>
-      </nav>
-      <div className="home-turn" role="status">
-        {!online ? (
-          <span>{agentLine(status, [])?.words}</span>
-        ) : inTools ? (
-          <span data-dot={lacks ? "missing" : undefined}>
-            {missing === undefined ? "" : line || "Everything a film needs is here"}
-          </span>
-        ) : (
-          waiting > 0 && (
-            <span data-dot="yours">
-              {waiting === 1 ? "1 film waits for you" : `${waiting} films wait for you`}
-            </span>
-          )
-        )}
-      </div>
-      {!inTools && lacks && (
-        <button
-          type="button"
-          className="bare home-tools"
-          data-dot="missing"
-          onClick={() => onOpen("tools")}
-        >
-          {line}
-        </button>
-      )}
     </header>
   );
 }

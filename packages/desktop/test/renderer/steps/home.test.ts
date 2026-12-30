@@ -2,15 +2,20 @@
 import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomFilmSummary, Tool } from "@framevise/spec";
 import { questionFor } from "../../../src/renderer/features/steps/explore/regions.ts";
-import { faceOf, plainly } from "../../../src/renderer/features/steps/home/face.ts";
-import { readyLine } from "../../../src/renderer/features/steps/home/host.ts";
-import { found, listed, says } from "../../../src/renderer/features/steps/home/listed.ts";
+import { memberFor } from "../../../src/renderer/features/steps/home/Crew.tsx";
+import { faceOf } from "../../../src/renderer/features/steps/home/face.ts";
+import { installLine } from "../../../src/renderer/features/steps/home/host.ts";
+import { found, listed, says, waitsFor } from "../../../src/renderer/features/steps/home/listed.ts";
+import { shows } from "../../../src/renderer/features/steps/home/Still.tsx";
 import {
-  cutInTwo,
-  firstOf,
   missingNeeded,
-  shownTools,
+  partName,
+  partState,
+  siteOf,
+  sizeOf,
+  toneOf,
   says as toolSays,
+  tryNext,
 } from "../../../src/renderer/features/steps/tools/model.ts";
 
 const film = (slug: string, over: Partial<RoomFilmSummary> = {}): RoomFilmSummary => ({
@@ -39,10 +44,10 @@ describe("all films", () => {
 
   test("stand as waiting for him, then being made, then done, then what cannot be opened", () => {
     expect(all.map((one) => `${one.title}: ${says(one)}`)).toEqual([
-      "Lío: Your turn: Film",
-      "deep: Being made: Look",
-      "quiet: With the team: Look",
-      "still: Stopped: Look",
+      "Lío: Your turn, Film",
+      "deep: At work, Look",
+      "quiet: At work, Look",
+      "still: Stopped, Look",
       "medio: Done",
       "lost: Cannot be opened",
     ]);
@@ -75,8 +80,30 @@ describe("all films", () => {
     expect(found(all, "  ")).toHaveLength(6);
   });
 
-  test("the line for the chat is one line", () => {
-    expect(readyLine(" why ice\n floats ")).toBe("Make a video with framevise: why ice floats");
+  test("the one that waits says what for, and how many there are to choose from", () => {
+    const [first, second] = all;
+    if (!first || !second) throw new Error("no films");
+    expect(waitsFor(first)).toBe("Film is ready for you to look at.");
+    expect(waitsFor(first, 2)).toBe("Film is ready. There are two to choose from.");
+    expect(waitsFor(second, 2)).toStartWith("The team is on the step Look.");
+  });
+
+  test("the command brings the six steps by itself", () => {
+    expect(installLine("claude")).toBe("framevise install --host claude");
+    expect(installLine("opencode")).toBe("framevise install --host opencode");
+  });
+
+  test("who works is drawn as who it is, else as who the step is for", () => {
+    expect(memberFor("fv-sound-maker", "cut")).toBe("sound");
+    expect(memberFor("fv-art-director", "looks")).toBe("art");
+    expect(memberFor("fv-director", "looks")).toBe("director");
+    expect(memberFor(undefined, "explore")).toBe("scout");
+    expect(memberFor("somebody", "concept")).toBe("director");
+  });
+
+  test("a frame of one colour shows nothing", () => {
+    expect(shows([12, 12, 14, 13])).toBe(false);
+    expect(shows([12, 200, 14, 13])).toBe(true);
   });
 
   test("a film's face is the newest thing shown that is there", () => {
@@ -123,15 +150,41 @@ describe("all films", () => {
     expect(faceOf(detail, (path, rev) => `${path}?${rev}`)).toEqual({
       src: "a.svg?1",
       ratio: 160 / 90,
-      say: "A website builder that starts from your mess.",
-      shape: "42 seconds, for phones.",
     });
   });
 
-  test("long words are cut after a sentence", () => {
-    const long = `${"A sentence that says enough about it. ".repeat(3)}And ${"more ".repeat(30)}.`;
-    expect(plainly(long).length).toBeLessThanOrEqual(150);
-    expect(plainly(long)).toEndWith(".");
+  test("what he chose stands for a film, not what the team suggested", () => {
+    const answers = [
+      { id: "a", title: "A", file: "a.mp4", suggested: true },
+      { id: "b", title: "B", file: "b.mp4" },
+    ];
+    const media = [
+      { path: "a.mp4", w: 90, h: 160, seconds: 4 },
+      { path: "b.mp4", w: 90, h: 160, seconds: 4 },
+    ];
+    const at = (status: object) =>
+      faceOf(
+        {
+          gates: [
+            {
+              gate: { ...gate("lio", "looks"), ...status },
+              submission: {
+                files: [],
+                truncated: false,
+                shown: { round: 1, media, sheet: { say: "", answers } },
+              },
+            },
+          ],
+        } as unknown as RoomFilmResponse,
+        (path) => path,
+      );
+    const decision = { verdict: "approve", pick: "b" };
+    expect(at({ status: "decided", decision })).toEqual({
+      src: "b.mp4",
+      clip: true,
+      ratio: 90 / 160,
+    });
+    expect(at({})).toEqual({ src: "a.mp4", clip: true, ratio: 90 / 160, choices: 2 });
   });
 });
 
@@ -142,23 +195,67 @@ describe("the tools", () => {
     ...over,
   });
 
-  test("hide those that are shown only while missing, and begin where something is wrong", () => {
+  const part = (name: string, state?: "ready" | "missing" | "other") => ({
+    ...{ name, version: "1.0.0", licence: "MIT", site: "https://example.org/" },
+    ...(state ? { state } : {}),
+  });
+  const libraries = (...states: ("ready" | "missing" | "other")[]) =>
+    tool("film-tools", {
+      need: "used",
+      state: "missing",
+      parts: states.map((state, i) => part(`p${i}`, state)),
+    });
+
+  test("count as missing what every film needs, and libraries that are there in part", () => {
     const all = [
       tool("ffmpeg", { state: "missing" }),
       tool("voices", { need: "voice", state: "missing" }),
-      tool("uv", { onlyWhenMissing: true }),
+      tool("uv"),
+      libraries("ready", "missing", "other"),
+      tool("blender", { state: "failed", need: "used" }),
     ];
-    expect(shownTools(all).map(({ id }) => id)).toEqual(["ffmpeg", "voices"]);
-    expect(missingNeeded(all)).toBe(1);
-    expect(firstOf([tool("uv"), all[0] as Tool])?.id).toBe("ffmpeg");
-    expect(all.map(toolSays)).toEqual(["Missing", "If you want a voice", "Ready"]);
+    expect(all.map(toolSays)).toEqual([
+      "Missing",
+      "Missing, optional",
+      "Ready",
+      "2 of 3 missing",
+      "Did not install",
+    ]);
+    expect(all.map(toneOf)).toEqual(["yours", "idle", "done", "yours", "yours"]);
+    expect(missingNeeded(all)).toBe(2);
+    // None of them there: he has not asked for them yet.
+    const none = libraries("missing", "missing");
+    expect(missingNeeded([none])).toBe(0);
+    expect([toolSays(none), toneOf(none)]).toEqual(["2 of 2 missing, optional", "idle"]);
   });
 
-  test("a long command is cut in the middle and loses nothing", () => {
-    const long = `npm install ${"library@1.0.0 ".repeat(12)}`;
-    expect(cutInTwo(long).join("")).toBe(long);
-    expect(cutInTwo(long)[1]).toHaveLength(18);
-    expect(cutInTwo("brew install ffmpeg")).toEqual(["brew install ffmpeg", ""]);
+  test("an engine that says nothing of a single library is not made to", () => {
+    const old = part("three");
+    const as = (over: Partial<Tool>) => tool("film-tools", { parts: [old], ...over });
+    expect(partState(old, as({ state: "ready" }))).toBe("ready");
+    expect(partState(old, as({ state: "missing" }))).toBe("missing");
+    expect(partState(old, as({ state: "missing", why: "x is not there." }))).toBeUndefined();
+    expect(toolSays(as({ state: "missing", why: "x is not there.", need: "used" }))).toBe(
+      "Missing, optional",
+    );
+  });
+
+  test("have short names, sizes and addresses", () => {
+    expect(partName(part("@dimforge/rapier2d-deterministic-compat"))).toBe("rapier2d");
+    expect(partName(part("new-one"))).toBe("new-one");
+    expect(sizeOf(tool("voices", { size: "About 1.8 GB: two models (342 MB)." }))).toBe("1.8 GB");
+    expect(siteOf("https://www.blender.org/")).toBe("blender.org");
+    expect(siteOf("https://huggingface.co/hexgrad/Kokoro-82M")).toBe(
+      "huggingface.co/hexgrad/Kokoro-82M",
+    );
+  });
+
+  test("say what to try, read from what went wrong", () => {
+    const failed = (line: string) => tryNext(tool("ffmpeg", { state: "failed", output: [line] }));
+    expect(failed("curl: (6) Could not resolve host: ghcr.io")).toContain("internet");
+    expect(failed("npm error ENOSPC")).toContain("disk is full");
+    expect(failed("Error: Permission denied @ dir")).toContain("did not allow");
+    expect(failed("exit 1")).toStartWith("Try again.");
   });
 });
 

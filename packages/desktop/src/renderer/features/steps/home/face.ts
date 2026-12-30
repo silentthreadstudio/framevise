@@ -1,53 +1,30 @@
 /**
- * The picture that stands for a film, and the few words about it. The list of films tells neither,
- * so each film is read once, and again when it has come further.
+ * The picture that stands for a film: what he chose in the step nearest to the finished film, else
+ * what was shown there last. The list of films tells none, so each film is read once, and again when
+ * it has come further.
  */
-import type { FormatId, RoomFilmResponse, Sheet, Shown } from "@framevise/spec";
+import type { RoomFilmResponse, Sheet, ShownMedia, StepId } from "@framevise/spec";
 import { useEffect, useRef, useState } from "react";
 import { type Connection, useConnection } from "../../../shared/engine/index.ts";
+import { chosenIn } from "../chosen.ts";
 import { ratioOfFormat } from "../page/shown.ts";
-import { REST_AT } from "../use-clips.tsx";
 import type { Listed } from "./listed.ts";
 
 export interface Face {
+  /** None while nothing of it can be seen. */
   src?: string;
-  /** It is a clip: the second that stands for it. */
-  video?: number;
+  /** It is a clip: a frame from its middle stands for it. */
+  clip?: true;
   /** Width by height. */
   ratio: number;
-  /** What the film is, in a sentence or two. */
-  say?: string;
-  /** "42 seconds, for phones." */
-  shape?: string;
+  /** How many he can choose from in the step that waits for him. */
+  choices?: number;
 }
 
 /** The step nearest to the finished film says best how it looks. */
-const NEAREST = ["cut", "moment", "looks", "plan", "intent", "explore"];
+const NEAREST: readonly StepId[] = ["cut", "moment", "looks", "plan", "intent", "explore"];
 /** The most read at once. */
 const AT_ONCE = 3;
-const SAY_MAX = 150;
-
-const SHAPES: Record<FormatId, string> = {
-  "16x9": "wide",
-  "9x16": "for phones",
-  "1x1": "square",
-  "4x5": "upright",
-};
-
-/** Markdown as one plain line, cut after a sentence where it is long. */
-export function plainly(text: string, max = SAY_MAX): string {
-  const [first = ""] = text
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*(?:#{1,6}|>|[-*])\s+/gm, "")
-    .replace(/[*_`]/g, "")
-    .trim()
-    .split(/\n\s*\n/);
-  const line = first.replace(/\s+/g, " ");
-  if (line.length <= max) return line;
-  const end = line.slice(0, max).lastIndexOf(". ");
-  if (end > 40) return line.slice(0, end + 1);
-  return `${line.slice(0, line.lastIndexOf(" ", max))}…`;
-}
 
 const pathsOf = (sheet: Sheet): (string | undefined)[] => [
   sheet.file,
@@ -62,52 +39,38 @@ const CLIP = /\.(mp4|webm|mov)$/i;
 const PICTURE = /\.(png|jpe?g|webp|gif|svg|avif)$/i;
 
 export function faceOf(detail: RoomFilmResponse, url: (path: string, rev: string) => string): Face {
-  const shown: { step: string; shown: Shown }[] = NEAREST.flatMap((step) => {
+  const shown = NEAREST.flatMap((step) => {
     const one = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.shown;
-    return one ? [{ step, shown: one }] : [];
+    return one ? [{ step, one }] : [];
   });
-  const sheets = shown.map((one) => one.shown.sheet);
-  const intent = detail.gates.find(({ gate }) => gate.stage === "intent")?.submission?.shown;
-  const format = sheets.find((sheet) => sheet.format)?.format;
-  const length = sheets
-    .flatMap((sheet) => sheet.rows ?? [])
-    .find((row) => row.kind === "length" || /^length$/i.test(row.name))?.value;
-  const said = intent?.sheet.say ?? detail.work?.idea ?? sheets[0]?.say;
-  const shape = [length, format && SHAPES[format]].filter(Boolean).join(", ");
+  const format = shown.find(({ one }) => one.sheet.format)?.one.sheet.format;
+  const waits = detail.gates.find(({ gate }) => gate.status === "pending");
+  const choices = waits?.submission?.shown?.sheet.answers?.length ?? 0;
+  const more = choices > 1 ? { choices } : {};
+  const face = (path: string, rev: string, size?: ShownMedia): Face => ({
+    src: url(path, rev),
+    ...(CLIP.test(path) ? { clip: true } : {}),
+    ratio: size?.w && size.h ? size.w / size.h : ratioOfFormat(format),
+    ...more,
+  });
 
-  let src: string | undefined;
-  let video: number | undefined;
-  let ratio = ratioOfFormat(format);
-  const take = (path: string, rev: string, seconds?: number, w?: number, h?: number) => {
-    src = url(path, rev);
-    if (CLIP.test(path)) video = (seconds ?? 0) * REST_AT;
-    if (w && h) ratio = w / h;
-  };
-  for (const { shown: one } of shown) {
-    const media = pathsOf(one.sheet)
-      .map((path) => one.media.find((made) => made.path === path))
-      .find((made) => made !== undefined);
-    if (!media) continue;
-    take(media.path, String(one.round), media.seconds, media.w, media.h);
-    break;
+  for (const { step, one } of shown) {
+    const chosen = chosenIn(detail, step)?.media;
+    const media =
+      chosen ??
+      pathsOf(one.sheet)
+        .map((path) => one.media.find((made) => made.path === path))
+        .find((made) => made !== undefined && (CLIP.test(made.path) || PICTURE.test(made.path)));
+    if (media) return face(media.path, String(one.round), media);
   }
-  if (!src) {
-    // Nothing was shown yet: what the team saved last, or what an older film submitted.
-    const files = [
-      ...(detail.work?.files ?? []),
-      ...detail.gates.flatMap(({ submission }) => submission?.files ?? []).reverse(),
-    ];
-    const file =
-      files.find(({ path }) => PICTURE.test(path)) ?? files.find(({ path }) => CLIP.test(path));
-    if (file) take(file.path, "0");
-  }
-  return {
-    ...(src ? { src } : {}),
-    ...(video === undefined ? {} : { video }),
-    ratio,
-    ...(said ? { say: plainly(said) } : {}),
-    ...(shape ? { shape: `${shape.charAt(0).toUpperCase()}${shape.slice(1)}.` } : {}),
-  };
+  // Nothing was shown yet: what the team saved last, or what an older film submitted.
+  const files = [
+    ...(detail.work?.files ?? []),
+    ...detail.gates.flatMap(({ submission }) => submission?.files ?? []).reverse(),
+  ];
+  const file =
+    files.find(({ path }) => PICTURE.test(path)) ?? files.find(({ path }) => CLIP.test(path));
+  return file ? face(file.path, "0") : { ratio: ratioOfFormat(format), ...more };
 }
 
 /** What has to change for a film to be read again. */
@@ -139,7 +102,9 @@ export function useFaces(connection: Connection, films: readonly Listed[]) {
         read.current.set(one.key, stamp(one));
         if (!gone) setFaces((all) => new Map(all).set(one.key, face));
       } catch {
-        // Its name stands for it until it can be read.
+        // Its first letter stands for it until it can be read.
+        if (!gone)
+          setFaces((all) => (all.has(one.key) ? all : new Map(all).set(one.key, { ratio: 1 })));
       }
       return next();
     };

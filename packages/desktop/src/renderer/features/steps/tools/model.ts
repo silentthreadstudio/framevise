@@ -1,45 +1,97 @@
-/** What is said of each tool, and which of them is shown first. */
-import type { Tool, ToolId } from "@framevise/spec";
+/** What is said of each tool: what it is for, how it stands and what to try when it went wrong. */
+import type { Tool, ToolId, ToolPart } from "@framevise/spec";
 
-export const NEED = {
-  needed: "Needed for every film",
-  voice: "If you want a voice",
-  used: "Only if you use it",
-} as const;
+/** In one line; the engine's own sentence stands for a tool that is not in this list. */
+export const FOR: Partial<Record<ToolId, string>> = {
+  ffmpeg: "Makes the video file and its sound",
+  "film-tools": "Six small libraries for 3D, movement and letters",
+  voices: "Speaks your words on this Mac, in English",
+  blender: "A 3D program for objects and scenes of your own",
+  uv: "Runs the sound tools of framevise",
+  node: "Runs the film tools",
+};
 
-export const ICONS = {
-  ffmpeg: "film",
-  "film-tools": "flask",
-  voices: "voice",
-  blender: "square",
-  uv: "waves",
-  node: "row",
-} as const satisfies Record<ToolId, string>;
+/** The libraries by the names people call them, and what each brings to a film. */
+const PARTS: Record<string, readonly [name: string, does: string]> = {
+  three: ["three", "3D"],
+  "pixi.js": ["pixi.js", "Fast 2D"],
+  animejs: ["animejs", "Movement"],
+  "opentype.js": ["opentype.js", "Letters as shapes"],
+  "@dimforge/rapier2d-deterministic-compat": ["rapier2d", "Things that fall"],
+  "@lottiefiles/dotlottie-web": ["dotlottie-web", "Plays Lottie files"],
+};
 
-/** Those that are shown: some only while they are missing. */
-export const shownTools = (tools: readonly Tool[]) =>
-  tools.filter((tool) => !tool.onlyWhenMissing || tool.state !== "ready");
+export const partName = ({ name }: ToolPart) => PARTS[name]?.[0] ?? name;
+export const partDoes = ({ name }: ToolPart) => PARTS[name]?.[1];
 
-export const missingNeeded = (tools: readonly Tool[]) =>
-  tools.filter((tool) => tool.need === "needed" && tool.state !== "ready").length;
-
-/** The one that is being installed, else the first that a film needs and lacks, else the first. */
-export const firstOf = (tools: readonly Tool[]) =>
-  tools.find((tool) => tool.state === "installing") ??
-  tools.find((tool) => tool.need === "needed" && tool.state !== "ready") ??
-  tools[0];
-
-/** The few words under its name in the strip. */
-export function says({ state, need, parts }: Tool): string {
-  if (state === "installing") return "Installing";
-  if (state === "failed") return "Did not install";
-  if (state === "ready") return parts ? `${parts.length} small ones, ready` : "Ready";
-  return need === "needed" ? "Missing" : NEED[need];
+/** How a library stands; an engine from before it was told says nothing of a single one. */
+export function partState(part: ToolPart, tool: Tool): ToolPart["state"] {
+  if (part.state) return part.state;
+  if (tool.state === "ready") return "ready";
+  // With nothing there at all it gives no reason.
+  return tool.state === "missing" && !tool.why ? "missing" : undefined;
 }
 
-/** `ffmpeg.org` of its address. */
-export const hostOf = (site: string) => new URL(site).host.replace(/^www\./, "");
+/** The libraries that are not there as they should be. */
+const lacking = (tool: Tool) =>
+  (tool.parts ?? []).filter((part) => {
+    const state = partState(part, tool);
+    return state !== undefined && state !== "ready";
+  });
 
-/** A long command is one line, cut in the middle: its end stays. */
-export const cutInTwo = (command: string, end = 18): [head: string, tail: string] =>
-  command.length <= end * 2 ? [command, ""] : [command.slice(0, -end), command.slice(-end)];
+/**
+ * Whether a film can stop for want of it: it is needed for every film, or it is there in part, so
+ * that films count on it.
+ */
+export function wanted(tool: Tool): boolean {
+  if (tool.state === "ready") return false;
+  if (tool.need === "needed") return true;
+  const lacks = lacking(tool).length;
+  return lacks > 0 && lacks < (tool.parts?.length ?? 0);
+}
+
+export const missingNeeded = (tools: readonly Tool[]) => tools.filter(wanted).length;
+
+/** Its state in words. */
+export function says(tool: Tool): string {
+  if (tool.state === "installing") return "Installing";
+  if (tool.state === "failed") return "Did not install";
+  if (tool.state === "ready") return "Ready";
+  const lacks = lacking(tool).length;
+  const missing = tool.parts && lacks > 0 ? `${lacks} of ${tool.parts.length} missing` : "Missing";
+  return wanted(tool) ? missing : `${missing}, optional`;
+}
+
+/** The colour of its state: `idle` is one that nothing waits for. */
+export function toneOf(tool: Tool): "done" | "team" | "yours" | "idle" {
+  if (tool.state === "ready") return "done";
+  if (tool.state === "installing") return "team";
+  return tool.state === "failed" || wanted(tool) ? "yours" : "idle";
+}
+
+/** "130 MB" of what the engine says about its size. */
+export const sizeOf = ({ size }: Tool) => /\d[\d.,]* [KMGT]B/.exec(size ?? "")?.[0];
+
+/** `ffmpeg.org` of its address, and the page's place where many share one. */
+export function siteOf(site: string): string {
+  const { host, pathname } = new URL(site);
+  const name = host.replace(/^www\./, "");
+  return /^(?:github\.com|huggingface\.co)$/.test(name)
+    ? `${name}${pathname.replace(/\/$/, "")}`
+    : name;
+}
+
+/** What to try, read from what the install wrote. */
+export function tryNext({ output = [], why = "" }: Tool): string {
+  const said = [...output.slice(-30), why].join("\n");
+  if (/resolve host|ENOTFOUND|ETIMEDOUT|ECONNRE|network|offline|timed? ?out/i.test(said)) {
+    return "It could not reach the internet. Look at your connection, then try again.";
+  }
+  if (/ENOSPC|no space left/i.test(said)) {
+    return "Your disk is full. Make some room, then try again.";
+  }
+  if (/EACCES|EPERM|permission denied|not permitted/i.test(said)) {
+    return "Your Mac did not allow it. Copy the command into your terminal: there it can ask you.";
+  }
+  return "Try again. If it stops at the same place, copy the command into your terminal.";
+}

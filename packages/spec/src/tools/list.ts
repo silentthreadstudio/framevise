@@ -62,7 +62,6 @@ export const TOOLS: readonly ToolEntry[] = [
     parts: LIBRARIES,
     darwin: LIBRARY_COMMAND,
     linux: LIBRARY_COMMAND,
-    fresh: "{libraries}",
     detect: { packages: "{libraries}" },
   },
   {

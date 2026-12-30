@@ -1,0 +1,10 @@
+/*
+ * The films of the old process: their documents lie on the same dark page as everything else, light
+ * words on a dark sheet. Only the colours of the sheet change.
+ */
+.screens[data-older] .paper {
+  --paper: var(--panel);
+  --paper-2: var(--key);
+  --ink: var(--text);
+  --ink-2: var(--text-2);
+}

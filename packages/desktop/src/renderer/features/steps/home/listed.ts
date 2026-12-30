@@ -87,22 +87,23 @@ export function listed(
   );
 }
 
-/** The few words under its name in the strip. */
+/** Its state in the fewest words, with the step it is in. */
 export function says({ state, step }: Listed): string {
-  if (state === "waiting") return `Your turn: ${step}`;
-  if (state === "making") return `Being made: ${step}`;
-  if (state === "team") return `With the team: ${step}`;
-  if (state === "stopped") return `Stopped: ${step}`;
+  if (state === "waiting") return `Your turn, ${step}`;
+  if (state === "making" || state === "team") return `At work, ${step}`;
+  if (state === "stopped") return `Stopped, ${step}`;
   return state === "done" ? "Done" : "Cannot be opened";
 }
 
-/** The line over its name on the page. */
-export function stands({ state, step }: Listed): string {
-  if (state === "waiting") return `Your turn, in ${step}`;
-  if (state === "making") return `Being made, in ${step}`;
-  if (state === "team") return `With the team, in ${step}`;
-  if (state === "stopped") return `Stopped, in ${step}`;
-  return state === "done" ? "Done" : "Cannot be opened";
+const NUMBERS = ["two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/** What the film that stands first waits for, in a sentence or two. */
+export function waitsFor({ state, step }: Listed, choices = 0): string {
+  if (state !== "waiting") return `The team is on the step ${step}. Nothing for you to do yet.`;
+  const many = NUMBERS[choices - 2] ?? String(choices);
+  return choices > 1
+    ? `${step} is ready. There are ${many} to choose from.`
+    : `${step} is ready for you to look at.`;
 }
 
 /** Letters without their marks, so that "lio" finds "Lío". */
