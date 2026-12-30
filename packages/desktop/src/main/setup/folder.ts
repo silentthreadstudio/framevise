@@ -133,8 +133,11 @@ export async function prepareFolder(options: {
   if (late) return `${HOST_NAMES[host]} did not answer in a minute. Open it once, then try again.`;
   try {
     const { message } = JSON.parse(out) as { message?: unknown };
+    if (typeof message === "string" && message.includes("--version failed")) {
+      return `${HOST_NAMES[host]} did not start. Open it once in your terminal, then try again.`;
+    }
     if (typeof message === "string" && message !== "") {
-      return `${message.replaceAll(folder, at).replace(/\.?$/, ".")}`;
+      return message.replaceAll(`${home}/`, "~/").replace(/\.?$/, ".");
     }
   } catch {}
   return `${at} could not be set up. Try again, or choose another folder.`;

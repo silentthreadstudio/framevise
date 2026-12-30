@@ -1,7 +1,7 @@
 /** Moves an app that was opened from its disk image to Applications. macOS then opens it there. */
 import type { App } from "electron";
 
-const BY_HAND = "Drag Framevise into Applications in the Finder, and open it from there.";
+const BY_HAND = "Drag it there yourself.";
 
 /** Answers only when it did not work: otherwise this app has quit by then. */
 export function moveApp(app: Pick<App, "moveToApplicationsFolder">): { failed: string } {
