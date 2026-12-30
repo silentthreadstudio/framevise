@@ -1,10 +1,11 @@
 /** The talk: what he writes while a step waits, what the Director answers, and that none of it is a yes. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RoomFilmResponse, StepWaitResponse } from "@framevise/spec";
+import { enginePaths } from "../../src/client/paths.ts";
 import { png, refusal, rig } from "./rig.ts";
 
 type Json = Record<string, unknown>;
@@ -119,12 +120,29 @@ test("hooks bring a message by themselves, and wait ends with it too, once", asy
   }
 });
 
+test("a message is not lost on a wait that was ended", async () => {
+  const r = await atLooks();
+  try {
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    const ask = ["-d", JSON.stringify({ film: r.dir }), "http://localhost/v0/steps/wait"];
+    const ended = spawn("curl", ["-s", "--unix-socket", enginePaths(r.home).socket, ...ask]);
+    await pause(300);
+    ended.kill("SIGKILL");
+    await pause(300);
+    await sent(r, { text: "Is it too dark?" });
+    assert.match(notesOf(await waits(r)), /Is it too dark\?/);
+  } finally {
+    await r.close();
+  }
+});
+
 test("words answer a message, and nothing more is due for it", async () => {
   const r = await atLooks();
   try {
     const [id = ""] = await sent(r, { text: "Why is it blue?" });
     const now = await r.client.next({ film: r.dir });
     assert.match(JSON.stringify(now), /sees no answer yet/);
+    assert.equal(JSON.stringify(now).split("Why is it blue?").length, 2, "told once");
     const { answer } = await say(r, id, "The song is about the night.");
     assert.deepEqual((await say(r, id, "The song is about the night.")).answer, answer);
     const { notes, talk } = await film(r);
@@ -360,7 +378,7 @@ test("the scenes are the approved plan's while its seconds are the film's", asyn
     await r.through("moment");
     await r.show("cut");
     assert.deepEqual((await film(r)).gates.at(-1)?.submission?.scenes, [
-      { title: "old gang", from: 0, to: 0.25 },
+      { title: "Old gang", from: 0, to: 0.25 },
       { title: "Knife", from: 0.25, to: 0.5 },
       { title: "End", from: 0.5, to: 1 },
     ]);

@@ -245,7 +245,8 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
           const { where } = notes.get(of) ?? {};
           if (!done || !where?.at) return [];
           const { step: on, round } = where.at;
-          const second = where.time ?? where.range?.[0];
+          const taken = where.at.idea === undefined ? undefined : version(where.at.idea);
+          const second = where.time ?? where.range?.[0] ?? taken?.idea.from;
           const before = spot(on, shownIn(on, round), where.at, second);
           const there = on === id ? { ...where.at, ...at } : at;
           const after = spot(id, shown, there, at?.time ?? (on === id ? second : undefined));

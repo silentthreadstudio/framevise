@@ -280,7 +280,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
           : `The user wrote about it, so for that ${who.length > 0 ? `these may work: ${who.join(", ")}` : "you may work on it"}. What is on screen stays as it is until you show it again.`;
       lines.push(
         `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? until}`,
-        ...toSay(),
+      );
+      lines.push(...toSay());
+      lines.push(
         ...toAnswer(step, lines),
         "Run framevise wait in the background: it ends when the user answers or writes in the app.",
         inChat(step, shown.shown),
@@ -295,7 +297,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
           );
         }
       }
-      lines.push(...toSay(), ...toAnswer(step, lines));
+      lines.push(...toSay());
+      lines.push(...toAnswer(step, lines));
       const series = join(dirname(dir), SERIES);
       if (existsSync(series)) {
         lines.push(`This video is one of a series: read ${series} before you go on.`);
@@ -1596,14 +1599,16 @@ const howToAnswer = (id: string): string[] => [
 const FITS = 0.5;
 
 /** A moment's title as the name of a scene: its first two words, without the article. */
-const twoWords = (title: string): string =>
-  title
+const twoWords = (title: string): string => {
+  const name = title
     .trim()
     .replace(/^(?:the|an?)\s+(?=\S)/i, "")
     .split(/\s+/)
     .slice(0, 2)
     .join(" ")
     .slice(0, 30);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+};
 
 /** What the Director is told of the files that a shown step still misses. */
 const stillToMake = (late: readonly { file: string }[]): string | undefined =>
