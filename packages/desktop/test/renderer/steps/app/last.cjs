@@ -320,15 +320,19 @@ module.exports = async ({ app, win }) => {
     await opened("square-post", "cut");
     await both("film-square");
 
-    // Two rounds: a thing he asked for plays at its second in both.
+    // Two rounds: a thing he asked for plays at its second, and then in both.
     await make("film");
     await opened("whole", "cut");
     await both("film-second");
     await talking();
-    await press(".see-it");
+    await press(".see-it[aria-label^='See it at']");
     await press(".side-close");
+    // It plays what is around that second and stands; from there he plays both.
+    await stopped();
+    await press(".rounds button:last-child");
+    await key(" ", " ");
     await until(
-      "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime >= 8.1)",
+      "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime >= 6)",
       "both rounds play from there",
     );
     await apart("two rounds, asked for", 50);
