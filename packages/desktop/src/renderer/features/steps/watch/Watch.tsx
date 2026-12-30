@@ -313,7 +313,7 @@ export function Watch(props: PageProps) {
                 </div>
               ))}
             </div>
-            {calm && (
+            {calm && detail.finished && (
               <div className="done-play" style={{ "--ratio": shape } as CSSProperties}>
                 <TimeLine clips={clips} name="the film" bare />
               </div>

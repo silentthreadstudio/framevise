@@ -620,7 +620,7 @@ describe("what is watched", () => {
     const html = page("plan.cut", detail);
     expect(read(html)).toContain(
       "Your film is done. Which file do you want? Original Best quality, to keep 90 MB " +
-        "To publish Looks the same about 31 MB To send Smaller picture, for chats 8 MB",
+        "To publish Looks the same about 31 MB To send Smaller picture, for chats 8.2 MB",
     );
     expect(html).toMatch(/value="publish"[^>]*checked|checked[^>]*value="publish"/);
     expect(read(html)).toContain(

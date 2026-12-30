@@ -8,14 +8,24 @@ export const FILES: readonly { as: ExportAs; name: string; line: string }[] = [
   { as: "send", name: "To send", line: "Smaller picture, for chats" },
 ];
 
-/** The number stays with its unit at the end of a line. */
-const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))}\u00a0MB`;
+/** Small ones so exactly that the three can be told apart; the number stays with its unit. */
+function weight(bytes: number): string {
+  if (bytes < 1e6) return `${Math.max(1, Math.round(bytes / 1e3))}\u00a0KB`;
+  const mb = bytes / 1e6;
+  return `${mb < 9.95 ? mb.toFixed(1) : Math.round(mb)}\u00a0MB`;
+}
+/** An estimate claims no more than it knows. */
+const roughly = (bytes: number) =>
+  weight(bytes < 1e6 ? Math.round(bytes / 1e4) * 1e4 : Math.round(bytes / 1e6) * 1e6).replace(
+    ".0",
+    "",
+  );
 
 /** The size of a file that is there; before that what a few pieces of it tell, and "about". */
 export function sizeOf(file: RoomCopy): string {
-  if ("path" in file) return megabytes(file.bytes);
+  if ("path" in file) return weight(file.bytes);
   if (file.state === "failed") return "Not made";
-  return file.about === undefined ? "Measuring" : `about ${megabytes(file.about)}`;
+  return file.about === undefined ? "Measuring" : `about ${roughly(file.about)}`;
 }
 
 /** The film came out no smaller to speak of, so the file to publish is the film once more. */
