@@ -17,24 +17,24 @@ html[data-side] .step {
   --words: clamp(230px, 20vw, 380px);
 }
 
-:is(.box, .side) {
+:is(.box, .side:where(#side)) {
   color: var(--text);
   font-size: var(--type-body);
   line-height: 1.45;
   text-align: left;
 }
 
-:is(.box, .side) :is(p, h2, h3, h4) {
+:is(.box, .side:where(#side)) :is(p, h2, h3, h4) {
   margin: 0;
 }
 
-:is(.box, .side) ul {
+:is(.box, .side:where(#side)) ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-:is(.box, .side) .icon {
+:is(.box, .side:where(#side)) .icon {
   flex: none;
   width: 18px;
   height: 18px;
@@ -253,7 +253,7 @@ button.key:disabled {
 
 /* The panel */
 
-.side {
+.side:where(#side) {
   position: fixed;
   z-index: 4;
   top: var(--bar-height);
