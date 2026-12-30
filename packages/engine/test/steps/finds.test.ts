@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { RoomFilmsResponse, RoomFind, RoomTable, RoomWork } from "@framevise/spec";
 import type { ServeOptions } from "../../src/api/index.ts";
-import { broughtBy, readFind } from "../../src/steps/finds.ts";
+import { broughtBy, questionsIn, readFind } from "../../src/steps/finds.ts";
 import { askable, isAside, isPublic, isSign, pictureIn } from "../../src/steps/preview.ts";
 import { png, rig } from "./rig.ts";
 
@@ -29,6 +29,7 @@ const save = (r: Rig, id: string, at: number, find: Record<string, unknown>) => 
   utimesSync(join(r.dir, `finds/${id}.json`), 1_800_000_000 + at, 1_800_000_000 + at);
 };
 const tableOf = async (r: Rig) => (await r.app("films/lio")).body.table as RoomTable | undefined;
+const nowOf = async (r: Rig) => (await r.host.said("Go on")).say ?? "";
 const ids = (table: RoomTable | undefined) => table?.finds.map((f) => f.id);
 const press = (r: Rig, find: string, mark: string) =>
   r.app("notes", { film: "lio", text: mark, at: { step: "explore", find, mark } });
@@ -180,6 +181,48 @@ test("a find carries the question it answers, and the page of Explore the answer
     rmSync(join(r.dir, "finds/beads.json"));
     assert.equal((await tableOf(r))?.questions?.length, 2);
   }));
+
+test("an answer is whole up to 240 letters, and a longer one is told and not cut in silence", () => {
+  const whole = "Three look free and two are taken. ".repeat(6).trim();
+  const page = (answer: string) => `# A name\n\n## Which new name?\n\n${answer}\n`;
+  assert.deepEqual(questionsIn(page(whole)), {
+    asked: [{ question: "Which new name?", answer: whole }],
+    faults: [],
+  });
+  const { asked, faults } = questionsIn(page(`${whole} ${whole}`));
+  assert.ok((asked[0]?.answer?.length ?? 999) <= 240);
+  assert.match(faults.join("\n"), /the answer to "Which new name\?" is cut .* at most 240/);
+  return exploring(async (r) => {
+    r.put("explore.md", page(`${whole} ${whole}`));
+    await tableOf(r);
+    const cut = /explore\.md: the answer to "Which new name\?" is cut/;
+    const used = { kind: "used", session: "s1", who: "main", cwd: r.folder } as const;
+    const next = async () => (await r.client.host(used)).say ?? "";
+    assert.match(await next(), cut);
+    assert.doesNotMatch(await next(), cut);
+    assert.match(await nowOf(r), cut);
+  });
+});
+
+test("a question is put to the user with its reason, and every other one stays the team's", () => {
+  const page =
+    "# A name\n\n## May your voice say so?\n\nFor the user: only you know that.\n\n## Which new name?\n\nThree look free.\n\n## May we show it?\n\nNot yet.\n- **For the user:**\n";
+  const { asked, faults } = questionsIn(page);
+  assert.deepEqual(asked, [
+    { question: "May your voice say so?", forHim: true, why: "only you know that." },
+    { question: "Which new name?", answer: "Three look free." },
+    { question: "May we show it?", answer: "Not yet.", forHim: true },
+  ]);
+  assert.equal(faults.length, 1);
+  assert.match(faults[0] ?? "", /"May we show it\?" is put to the user and does not say why/);
+  return exploring(async (r) => {
+    r.put("explore.md", page);
+    assert.equal((await tableOf(r))?.questions?.[0]?.forHim, true);
+    const now = await nowOf(r);
+    assert.match(now, /- May your voice say so\? Why: only you know that\. Not answered yet\./);
+    assert.doesNotMatch(now, /- Which new name/);
+  });
+});
 
 test("what a helper brings is read from its brief, else guessed from its task", () => {
   assert.deepEqual(broughtBy("fv-scout", "x", "Video: a\nBrings: song, from ball\n"), {

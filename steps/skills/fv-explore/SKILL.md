@@ -40,7 +40,8 @@ Send them at the same time when they do not need each other. Two or three at onc
 The app shows a table that fills while your team works. Everything found lies there as soon as it is saved: nobody waits for a report, and you run no `show` for it.
 
 - **First of all write one line into `explore.md`: what you look for.** `# <what has to be found for this very video, in a few words>`. The user reads it beside the table all the time.
-- **Under it, one small heading for each question** you send somebody out with, at most 60 letters, and below it what you know so far, in one line: `## Which new name?`, then `Three look free. Two are taken.` Keep that line true while finds come in.
+- **Under it, one small heading for each question** you send somebody out with, at most 60 letters, and below it what you know so far, in one line: `## Which new name?`, then `Three look free. Two are taken.` At most 240 letters. Keep that line true while finds come in.
+- **Ask the user only what the team cannot find out,** such as a wish, a fact about their own life or what they may show. Put `For the user: <why you ask, in one line>` under that question: the app then shows it as a question to them. Every other question stays the team's, and never waits for them.
 - **Every find says which question it answers:** `"question": "Which new name?"`, in the same words. Put the question into each brief. The app lays the finds out by it.
 - **One find is one small file,** `finds/<name>.json`, written by whoever found it, at once and one by one. What is in it: [a find](references/finds.md). Tell every helper to save this way.
 - **Bring what can be seen or heard.** The user judges by looking and reads little: a find is a picture, a clip or a sound with a few words. A link alone is enough for a film: the app shows the picture of its page.

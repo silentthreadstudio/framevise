@@ -215,6 +215,19 @@ export function openStepsFilm(options: StepsFilmOptions): {
     );
   };
 
+  /** The questions on the table that are put to the user, and what he sees of them. */
+  const askedHim = (): string[] => {
+    const asked = finds.forHim();
+    if (asked.length === 0) return [];
+    return [
+      "On the table the user is asked, with a comment as the answer:",
+      ...asked.map(
+        ({ question, why, answer }) =>
+          `- ${question}${why ? ` Why: ${why}` : ""} ${answer ? `Known: ${answer}` : "Not answered yet."}`,
+      ),
+    ];
+  };
+
   const now = (): StepNow => {
     const cur = current();
     if (!cur) {
@@ -281,6 +294,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           ...wrong.slice(0, 8).map((w) => `- ${w}`),
         );
       }
+      lines.push(...askedHim());
     }
     if (step === "plan" && state !== "waiting") lines.push(...draftFaults());
     if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
@@ -539,6 +553,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `The user sees it in the app: ${link}`,
         "Run framevise wait in the background now: it ends when the user answers in the app.",
         ...[stillToMake(missingOf(shown)) ?? []].flat(),
+        ...(step === "explore" ? askedHim() : []),
         inChat(step, shown),
       ];
       return { film: slug, step, shown, link, notes, lines };

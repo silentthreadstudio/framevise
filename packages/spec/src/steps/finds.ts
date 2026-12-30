@@ -22,9 +22,13 @@ export type FindKind = z.infer<typeof FindKind>;
 /** What he reads in two seconds, in letters: a few words under it, and one line; of a fact the claim. */
 export const FIND_WORDS = { title: 40, fact: 70, line: 60 } as const;
 
-/** The longest question of the team, and the longest answer to it, in letters. */
+/**
+ * The longest question of the team, the longest answer to it, and the longest reason why one is put
+ * to the user, in letters.
+ */
 export const QUESTION_MAX = 60;
-export const ANSWER_MAX = 90;
+export const ANSWER_MAX = 240;
+export const WHY_MAX = 140;
 
 export const Find = z.strictObject({
   kind: FindKind,
@@ -96,6 +100,10 @@ export const RoomQuestion = z.strictObject({
   question: TextLine.max(QUESTION_MAX),
   /** What the team knows so far, in one line. */
   answer: TextLine.max(ANSWER_MAX).optional(),
+  /** It is put to the user: only he can answer it. Every other question is the team's own. */
+  forHim: z.literal(true).optional(),
+  /** Why he is asked, in one line. */
+  why: TextLine.max(WHY_MAX).optional(),
   /** The ids of its finds, in the order of the table. One that is gone is not among them. */
   finds: z.array(Slug),
 });

@@ -27,6 +27,7 @@ import {
   type ShownMedia,
   Slug,
   TextLine,
+  WHY_MAX,
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
 import { readFilmFile } from "../film/read.ts";
@@ -38,6 +39,7 @@ import { KINDS } from "./shown.ts";
 import { flat } from "./words.ts";
 
 const FOLDER = "finds";
+const PAGE = "explore.md";
 /** Pictures of other people's pages: the name of the folder is what may be done with them. */
 const PREVIEWS = `${FOLDER}/only-to-look-at`;
 /** Kinds that he judges by looking. */
@@ -259,17 +261,47 @@ function lookIn(page: string): string | undefined {
 
 type Asked = Omit<RoomQuestion, "finds">;
 
-/** The questions of `explore.md`: a small heading that asks, and the line under it, which answers. */
-function questionsIn(page: string): Asked[] {
+/** The line under a question that puts it to the user, and says why. */
+const FOR_HIM = /^\s*(?:[-*][ \t]+)?[*_]*for the user[*_]*[ \t]*:[*_]*[ \t]*(.*)$/i;
+
+/**
+ * The questions of `explore.md`: a small heading that asks, and the line under it, which answers. A
+ * line `For the user: <why>` among them puts the question to him. `faults`: what is too long there.
+ */
+export function questionsIn(page: string): { asked: Asked[]; faults: string[] } {
   const lines = page.split(/\r?\n/);
-  return lines.flatMap((line, i) => {
+  const faults: string[] = [];
+  const asked = lines.flatMap((line, i): Asked[] => {
     const said = bare(/^##+[ \t]+(.+[?？])[ \t*_`]*$/.exec(line)?.[1] ?? "");
     if (!TextLine.safeParse(said).success) return [];
-    const under = lines.slice(i + 1).find((next) => /\S/.test(next)) ?? "";
-    const answer = /^\s*[#|>]/.test(under) ? "" : bare(under.replace(/^\s*[-*][ \t]+/, ""));
+    const end = lines.findIndex((next, n) => n > i && /^\s*#/.test(next));
+    const own = lines.slice(i + 1, end < 0 ? undefined : end).filter((next) => /\S/.test(next));
+    const put = own.find((next) => FOR_HIM.test(next));
+    const under = own.find((next) => next !== put) ?? "";
+    const answer = /^\s*[|>]/.test(under) ? "" : bare(under.replace(/^\s*[-*][ \t]+/, ""));
+    const why = bare(put?.match(FOR_HIM)?.[1] ?? "");
     const question = cutShort(said, QUESTION_MAX);
-    return [{ question, ...(answer ? { answer: cutShort(answer, ANSWER_MAX) } : {}) }];
+    const long = (what: string, text: string, most: number) => {
+      if (text.length <= most) return;
+      faults.push(
+        `${what} "${question}" is cut in the app: it has ${text.length} letters, and at most ${most} are shown. Say it shorter; the rest stays further down on the page.`,
+      );
+    };
+    long("the answer to", answer, ANSWER_MAX);
+    long("the reason for", why, WHY_MAX);
+    if (put && !why) {
+      faults.push(`"${question}" is put to the user and does not say why: "For the user: <why>".`);
+    }
+    return [
+      {
+        question,
+        ...(answer ? { answer: cutShort(answer, ANSWER_MAX) } : {}),
+        ...(put ? { forHim: true } : {}),
+        ...(why ? { why: cutShort(why, WHY_MAX) } : {}),
+      },
+    ];
   });
+  return { asked, faults };
 }
 
 /** The questions of the page, then those that only finds name, each with its finds. */
@@ -298,8 +330,10 @@ export interface Finds {
    * else the one whose words the brief holds, else the one that the find it was called because of answers. Undefined where neither says it.
    */
   questionOf(brief: string, from?: string): string | undefined;
-  /** What is wrong with the files, each with its name. */
+  /** What is wrong with the files and the page, each with its name. */
   faults(): string[];
+  /** The questions that the page puts to the user, with what is known of the answer. */
+  forHim(): Omit<RoomQuestion, "finds">[];
   /**
    * Of what the files say wrongly, the lines that nobody was told yet; with `name` and `faults`, of
    * that one file as it is about to be written. It reads the files as they are now.
@@ -441,14 +475,15 @@ export function openFinds({
   };
 
   /** What `explore.md` says that the team looks for, and its questions with their answers so far. */
-  const look = (): { look?: string | undefined; questions: Asked[] } => {
+  const look = (): { look?: string | undefined; questions: Asked[]; faults: string[] } => {
     let page: string;
     try {
-      page = readFileSync(filmPath(dir, "explore.md"), "utf8");
+      page = readFileSync(filmPath(dir, PAGE), "utf8");
     } catch {
-      return { questions: [] };
+      return { questions: [], faults: [] };
     }
-    return { look: lookIn(page), questions: questionsIn(page) };
+    const { asked, faults } = questionsIn(page);
+    return { look: lookIn(page), questions: asked, faults: faults.map((f) => `${PAGE}: ${f}`) };
   };
 
   const looked = async (): Promise<RoomTable | undefined> => {
@@ -508,6 +543,7 @@ export function openFinds({
       const lines = files.flatMap((file) =>
         (faults ?? written(file)).map((fault) => `${FOLDER}/${file}: ${fault}`),
       );
+      if (name === undefined) lines.push(...look().faults);
       const fresh = lines.filter((line) => !said.has(line));
       for (const line of fresh) said.add(line);
       return fresh;
@@ -553,7 +589,9 @@ export function openFinds({
             ? [`${FOLDER}/${id}.json: it is from "${from}", and there is no such find.`]
             : [],
         ),
+        ...look().faults,
       ];
     },
+    forHim: () => look().questions.filter((one) => one.forHim),
   };
 }
