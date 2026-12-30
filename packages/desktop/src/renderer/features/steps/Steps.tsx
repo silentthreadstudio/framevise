@@ -53,6 +53,8 @@ import { NOBODY_WORKS } from "./who.ts";
 
 /** How often what the team saves is looked for. */
 const LOOK_MS = 3_000;
+/** How often a step that tells of itself is read all the same: what it told may have been missed. */
+const MISSED_MS = 5_000;
 
 type Open = (gateId: string | null) => void;
 
@@ -80,16 +82,23 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
   const saved = detail.data?.work?.files.reduce((last, { at }) => (at > last ? at : last), "");
   // biome-ignore lint/correctness/useExhaustiveDependencies: as soon as one was saved
   useEffect(askAgain, [saved]);
+  const open = detail.data?.stage === step;
   const waits =
-    detail.data?.stage === step &&
+    detail.data &&
     (step === "intent" ||
       ((step === "explore" || step === "plan") && !asksNow(detail.data, gateId)) ||
       misses(detail.data, gateId));
+  const every = !open ? undefined : waits ? LOOK_MS : MISSED_MS;
   useEffect(() => {
-    if (!waits) return;
-    const timer = setInterval(reload, LOOK_MS);
+    if (every === undefined) return;
+    const timer = setInterval(reload, every);
     return () => clearInterval(timer);
-  }, [waits, reload]);
+  }, [every, reload]);
+  // While the window was behind others, or the Mac slept, nobody may have heard what was told.
+  useEffect(() => {
+    addEventListener("focus", reload);
+    return () => removeEventListener("focus", reload);
+  }, [reload]);
   const films = useResource(
     connection,
     "films",
