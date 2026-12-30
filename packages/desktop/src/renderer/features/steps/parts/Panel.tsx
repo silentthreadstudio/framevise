@@ -141,10 +141,10 @@ export function Panel(
           <Icon name="no" />
         </button>
       </header>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard reaches it */}
       <section
         ref={thread}
         className="side-thread"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, so the keyboard reaches it
         tabIndex={0}
         aria-label="What was said"
         onScroll={({ currentTarget: at }) => {
