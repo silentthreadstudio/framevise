@@ -22,6 +22,8 @@ import {
   type RoomFilmResponse,
   type RoomFilmSummary,
   type RoomFilmsResponse,
+  RoomMessageRequest,
+  type RoomMessageResponse,
   RoomNoteRequest,
   RoomRevealRequest,
   type RoomSubmission,
@@ -140,6 +142,7 @@ export function createRoom(options: RoomOptions): Handler {
     // It writes down what is new on the table, so it goes before the journal is read.
     const table = await film.steps?.table();
     const draft = await film.steps?.draft();
+    const said = film.steps?.talk();
     // The journal is read whole before the walk, which gives way to other requests.
     const submissions = journal.submissions(film.slug);
     const gates = journal.gates(film.slug).map((gate) => {
@@ -173,6 +176,7 @@ export function createRoom(options: RoomOptions): Handler {
         ...(done ? { finished: done } : {}),
         ...(table ? { table } : {}),
         ...(draft ? { draft } : {}),
+        ...said,
         gates: gates.map(({ gate, latest, options }) => {
           const before = submissions.flatMap(({ stage: { id, shown } }) =>
             id === gate.stage && shown ? [shown] : [],
@@ -180,11 +184,11 @@ export function createRoom(options: RoomOptions): Handler {
           // A round that was filled in is there more than once, the last time whole.
           const earlier = before
             .filter(({ round }, i) => i < before.length - 1 && before[i + 1]?.round !== round)
-            .map((shown) => shownFiles(film, shown));
+            .map((shown) => shownFiles(film, gate.stage, shown));
           return {
             gate,
             ...(options ? { options } : {}),
-            ...(latest?.shown ? { submission: shownFiles(film, latest.shown) } : {}),
+            ...(latest?.shown ? { submission: shownFiles(film, gate.stage, latest.shown) } : {}),
             ...(earlier.length > 0 ? { earlier } : {}),
           };
         }),
@@ -224,10 +228,26 @@ export function createRoom(options: RoomOptions): Handler {
     return process.decide(gateId, verdict, words, pick);
   };
 
-  const addNote = (body: unknown): Note => {
+  const addMessage = async (body: unknown): Promise<RoomMessageResponse> => {
+    const { film: slug, ...message } = parseRecord(RoomMessageRequest, body, "message");
+    const { steps } = bySlug(slug);
+    if (steps) return { notes: await steps.message(message) };
+    throw new RefusalError({
+      error: "bad_request",
+      message: `${slug} was begun with an earlier framevise, and takes notes one by one`,
+    });
+  };
+
+  const addNote = async (body: unknown): Promise<Note> => {
     const { film: slug, text, ...where } = parseRecord(RoomNoteRequest, body, "note");
     const film = bySlug(slug);
     if (film.steps) return film.steps.note({ text, ...where });
+    if (where.part || where.also) {
+      throw new RefusalError({
+        error: "validation",
+        message: `${slug} was begun with an earlier framevise: a note there is on one place of the picture`,
+      });
+    }
     checkWhere(film, where);
     const taken = new Set(journal.notes(film.slug).map((n) => n.id));
     let id: string;
@@ -298,7 +318,12 @@ export function createRoom(options: RoomOptions): Handler {
       if (head === "notes" && rest.length === 0) {
         const body = await readBody(request, maxBody);
         if (body === undefined) return tooLarge(maxBody);
-        return json(200, addNote(parseJson(body)));
+        return json(200, await addNote(parseJson(body)));
+      }
+      if (head === "messages" && rest.length === 0) {
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        return json(200, await addMessage(parseJson(body)));
       }
     }
     return undefined;
@@ -373,13 +398,14 @@ function newFilm(film: Film): Pick<RoomFilmSummary, "steps" | "after"> {
 }
 
 /** What a step showed, with the copies it names that are still there. */
-function shownFiles(film: Film, shown: Shown): RoomSubmission {
+function shownFiles(film: Film, step: string, shown: Shown): RoomSubmission {
   const files = shown.media.flatMap(({ path }): RoomFile[] => {
     const stat = statSync(join(film.dir, path), { throwIfNoEntry: false });
     const kind = KINDS[extname(path).toLowerCase()] ?? "other";
     return stat?.isFile() ? [{ path, kind, bytes: stat.size }] : [];
   });
-  return { files, truncated: false, shown };
+  const scenes = film.steps?.scenes(step, shown);
+  return { files, truncated: false, shown, ...(scenes ? { scenes } : {}) };
 }
 
 /** `film.json`'s title, or the slug: the file may be half written, or not say one. */

@@ -17,6 +17,7 @@ import type {
   ShownMedia,
   StepId,
   Submission,
+  TeamAnswer,
 } from "@framevise/spec";
 import { openRuntimeDb } from "./db/index.ts";
 import type { Db, OpenDb, Statement } from "./db/port.ts";
@@ -77,6 +78,8 @@ export type HostRow =
   /** The page of a find was read for its own picture, and that is kept, or it has none. */
   | { session: ""; what: "page"; id: string; source: string; preview?: ShownMedia }
   | { session: ""; what: "lost"; id: string }
+  /** What the Director said in the app; `files`: by an idea's id, the team's file it is a copy of. */
+  | { session: ""; what: "answer"; answer: TeamAnswer; files?: Record<string, string> }
   /** The user answered while nobody waited for it; and that the Director has the answer since. */
   | { session: ""; what: "unheard" | "heard"; at: string }
   | { session: ""; what: "began" };

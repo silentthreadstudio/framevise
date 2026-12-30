@@ -71,7 +71,7 @@ export function createEvents(): Events {
 }
 
 /**
- * `journal`, publishing each gate, note and job row once it is committed. An approval record that
+ * `journal`, publishing each gate, note, job and answer row once it is committed. An approval record that
  * changes what a waiting gate shows, its step asked again or submitted, is published as that gate's
  * row, which itself does not change.
  */
@@ -112,6 +112,7 @@ export function publishing(journal: Journal, publish: (event: RoomEvent) => void
       const seq = journal.appendHost(film, row);
       if (["began", "called", "runs", "ended", "told"].includes(row.what))
         emit({ type: "work", film, seq });
+      if (row.what === "answer") emit({ type: "talk", film, seq, answer: row.answer });
       return seq;
     },
     transaction: (fn) => {

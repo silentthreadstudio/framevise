@@ -4,10 +4,11 @@
  * and one yes opens the next step. An answer from the chat needs words that the user wrote after
  * the step was shown: the order of the journal says so, and no clock.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  asPlanned,
   type Decision,
   FormatId,
   type GateDecideResponse,
@@ -18,17 +19,21 @@ import {
   lengthOf,
   type MomentOrder,
   momentChanges,
+  momentsNow,
   type Note,
   type NoteAt,
   type PlanDraft,
   type ProcessDefinition,
   type RoomDecideRequest,
+  type RoomMessageRequest,
   type RoomNoteRequest,
   type RoomTable,
   type RowChange,
   rowValues,
   type Sheet,
+  type SheetScene,
   type Shown,
+  SoundPart,
   STEP_IDS,
   STEP_NAMES,
   type StepAnswer,
@@ -40,6 +45,8 @@ import {
   type StepYesRequest,
   type Submission,
   shapeOf,
+  type TeamAnswer,
+  type TeamAnswerRequest,
   withShape,
 } from "@framevise/spec";
 import { filmPath } from "../film/confine.ts";
@@ -47,6 +54,7 @@ import { readFilmJson } from "../film/read.ts";
 import { NEW_FORMATS } from "../film/skeleton.ts";
 import { gateId, openGates } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
+import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
@@ -54,8 +62,9 @@ import { marksIn, openFinds } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
-import { ASKED, PAGES, readSheet, tableRows } from "./sheet.ts";
+import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
+import { openTalk, type Talk } from "./talk.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
 
@@ -70,6 +79,9 @@ export interface Said {
   seq: number;
   text: string;
 }
+
+/** A note before it has its id. */
+type NewNote = Pick<Note, "text" | "where" | "to">;
 
 export interface StepsFilm {
   now(): StepNow;
@@ -88,7 +100,19 @@ export interface StepsFilm {
       Partial<Pick<RoomDecideRequest, "round" | "changes" | "moments" | "mix">>,
   ): GateDecideResponse;
   /** The user's note: on what was shown and waits, or to the team while it works. */
-  note(request: Omit<RoomNoteRequest, "film">): Note;
+  note(request: Omit<RoomNoteRequest, "film">): Promise<Note>;
+  /** The user's notes to the team, all or none, while a step waits too. They decide nothing. */
+  message(request: Omit<RoomMessageRequest, "film">): Promise<Note[]>;
+  /** What the Director says to the user in the app. */
+  answer(
+    request: Omit<TeamAnswerRequest, "film">,
+  ): Promise<{ answer: TeamAnswer; lines: string[] }>;
+  /** When he sent the first message that is still open, in milliseconds, while the step waits. */
+  asked(): number | undefined;
+  /** The talk, the versions of its places, and before and after. */
+  talk(): ReturnType<Talk["read"]>;
+  /** The scenes of what `step` showed. */
+  scenes(step: string, shown: Shown): SheetScene[] | undefined;
   /** The Director has the answers as they stand: their comments are read from now on. */
   heard(): void;
   /** The notes to the team that nobody has read, in words, oldest first; undefined with none. */
@@ -248,9 +272,17 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const shown = lastShown(step);
     const lines = [`Video ${slug}. Step: ${name}.`];
     if (state === "waiting" && shown) {
+      const until =
+        asked() === undefined
+          ? step === "intent"
+            ? "Only a file it names may be made again until then."
+            : "Nobody works until then."
+          : `The user wrote about it, so for that ${who.length > 0 ? `these may work: ${who.join(", ")}` : "you may work on it"}. What is on screen stays as it is until you show it again.`;
       lines.push(
-        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? (step === "intent" ? "Only a file it names may be made again until then." : "Nobody works until then.")}`,
-        "Run framevise wait in the background: it ends when the user answers in the app.",
+        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? until}`,
+        ...toSay(),
+        ...toAnswer(step, lines),
+        "Run framevise wait in the background: it ends when the user answers or writes in the app.",
         inChat(step, shown.shown),
       );
     } else {
@@ -263,7 +295,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           );
         }
       }
-      lines.push(...toAnswer(step, lines));
+      lines.push(...toSay(), ...toAnswer(step, lines));
       const series = join(dirname(dir), SERIES);
       if (existsSync(series)) {
         lines.push(`This video is one of a series: read ${series} before you go on.`);
@@ -338,6 +370,25 @@ export function openStepsFilm(options: StepsFilmOptions): {
       `"came" in show/${step}.json answers each of these comments of the user, or it is not shown: ` +
         `${open.map(({ id }) => id).join(", ")}. One entry: ${cameExample(first.id)}`,
       ...open.filter(({ id }) => !told.includes(`[${id}]`)).map((n) => `- ${comment(n)}`),
+    ];
+  };
+
+  const asked = (): number | undefined => {
+    const open = current()?.state === "waiting" ? talk.open() : [];
+    return open.length === 0
+      ? undefined
+      : Math.min(...open.map(({ sent }) => (sent ? Date.parse(sent) : Date.now())));
+  };
+
+  /** The messages that the Director has said nothing to, and how that is done. */
+  const toSay = (): string[] => {
+    const silent = talk.silent();
+    const [first] = silent;
+    if (!first) return [];
+    return [
+      "The user wrote to you in the app and sees no answer yet. A message is no yes and picks nothing.",
+      ...silent.map((n) => `- ${comment(n)}`),
+      ...howToAnswer(first.id),
     ];
   };
 
@@ -470,6 +521,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
     gates.changed([gate_id]);
   };
 
+  const talk = openTalk({
+    ...{ journal, slug, dir, gates, rounds, own: ownShow },
+    step: () => current()?.step,
+  });
+
   /** One copy at a time, so that two calls never write the same round. */
   let line: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -486,10 +542,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return { ...copy, shown: { ...copy.shown, at: new Date().toISOString() } };
   };
 
+  /** Whether he wrote a message about `step`: what is shown next may be the one thing he wanted. */
+  const wroteOn = (step: StepId) =>
+    journal.notes(slug).some((n) => n.message && n.where.at?.step === step);
+
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const read = readSheet(dir, step, current()?.state === "changes");
+      const read = readSheet(dir, step, current()?.state === "changes" || wroteOn(step));
       const sheet = withShape(
         read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
         shape(),
@@ -551,7 +611,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const lines = [
         `${STEP_NAMES[step]} is shown${shown.round > 1 ? ` again, for the ${ordinal(shown.round)} time` : ""}.`,
         `The user sees it in the app: ${link}`,
-        "Run framevise wait in the background now: it ends when the user answers in the app.",
+        "Run framevise wait in the background now: it ends when the user answers or writes in the app.",
         ...[stillToMake(missingOf(shown)) ?? []].flat(),
         ...(step === "explore" ? askedHim() : []),
         inChat(step, shown),
@@ -597,7 +657,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const last = cur?.state === "waiting" ? lastShown(cur.step) : undefined;
     if (!last) return [];
     const { late = [] } = last.shown;
-    return (cur?.step === "intent" ? late : missingOf(last.shown)).map(({ file }) => file);
+    // What he wrote about stays as he saw it: what is made for that comes with the next round.
+    const open = cur?.step === "intent" && asked() === undefined;
+    return (open ? late : missingOf(last.shown)).map(({ file }) => file);
   };
 
   /**
@@ -609,7 +671,9 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const stage = journal.submissions(slug).findLast((s) => s.stage.id === step)?.stage;
     if (!last || !stage || toMake().length === 0) return [];
     const before = journal.decisions(slug).length;
-    const made = await madeSince(dir, last.shown);
+    const files = toMake();
+    const places = last.shown.late?.filter(({ file }) => files.includes(file));
+    const made = await madeSince(dir, last.shown, places);
     if (!made) return [];
     if (journal.decisions(slug).length !== before) {
       made.leave();
@@ -1041,7 +1105,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return answer;
   };
 
-  const note: StepsFilm["note"] = ({ text, at, ...where }) => {
+  const note: StepsFilm["note"] = async (request) => kept(await pictured(placed(request)));
+
+  /** What the app sends as a note, once its place is there. */
+  const placed = ({ text, at, ...where }: Omit<RoomNoteRequest, "film">): NewNote => {
     const cur = current();
     const step = at?.step ?? cur?.step ?? "cut";
     if (cur && cur.state !== "waiting") return toTeam(cur.step, step, { text, at, ...where });
@@ -1059,22 +1126,72 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     if (at?.find !== undefined) {
       const { round } = (done ?? waiting(step)).shown;
-      return kept({ text, where: { ...where, at: { ...onFind(step, at), round } } });
+      return { text, where: { ...where, at: { ...onFind(step, at), round } } };
     }
     const { shown } = done ?? waiting(step);
     if (at?.round !== undefined && at.round !== shown.round) {
       throw early(`${STEP_NAMES[step]} was shown again since you opened it. Look at it first.`);
     }
     onShown(step, shown, { at, ...where });
-    return kept({ text, where: { ...where, at: { ...at, step, round: shown.round } } });
+    return { text, where: { ...where, at: { ...at, step, round: shown.round } } };
   };
 
-  /** A note that goes to the team at work in `open`: on the step, on what was shown or on a file. */
+  const message: StepsFilm["message"] = async ({ id, notes }) => {
+    const sent = () => journal.notes(slug).filter((n) => n.message === id);
+    const before = sent();
+    if (before.length > 0) return before;
+    const open = current()?.step;
+    if (!open) {
+      throw early("The film has its yes. Write what should change, and send it with Change this.");
+    }
+    const all = notes.map(({ text = "", ...where }, i) => {
+      try {
+        return toTeam(open, where.at?.step ?? open, { text, ...where });
+      } catch (e) {
+        if (!(e instanceof RefusalError) || notes.length === 1) throw e;
+        throw new RefusalError({ ...e.body, message: `Note ${i + 1}: ${e.message}` });
+      }
+    });
+    const made = await Promise.all(all.map(pictured));
+    // The same one may have come twice at once.
+    const meanwhile = sent();
+    if (meanwhile.length > 0) return meanwhile;
+    return gates.putNotes(
+      made.map((one, i) => {
+        const hash = createHash("sha256").update(`${id} ${i}`).digest("hex").slice(0, 10);
+        return { ...record(one, `n-${hash}`), message: id };
+      }),
+    );
+  };
+
+  /** A place of `where` on a clip gets its small picture, when there are several. */
+  const pictured = async (one: NewNote): Promise<NewNote> => {
+    const { at, also, time = one.where.range?.[0] } = one.where;
+    const shown = at && rounds(at.step).find((s) => s.stage.shown?.round === at.round)?.stage.shown;
+    if (!also || !at || !shown || time === undefined) return one;
+    const { media } = placeIn(shown, at);
+    if (media?.seconds === undefined || media.w === undefined) return one;
+    const { path, seconds } = media;
+    const { step, round, answer } = at;
+    const of = async (second: number) => {
+      const name = [round, ...(answer ? [answer] : []), Math.round(second * 1000)].join("-");
+      const picture = `shown/${step}/at/${name}.jpg`;
+      const made = await pictureAt(filmPath(dir, path), seconds, second, filmPath(dir, picture));
+      return made ? { picture } : {};
+    };
+    const [first, ...others] = await Promise.all([time, ...also.map((p) => p.time)].map(of));
+    return {
+      ...one,
+      where: { ...one.where, ...first, also: also.map((p, i) => ({ ...p, ...others[i] })) },
+    };
+  };
+
+  /** A note that goes to the team, on the step `open` or before it: on the step, on what was shown or on a file. */
   const toTeam = (
     open: StepId,
     step: StepId,
     { text, at, ...where }: Omit<RoomNoteRequest, "film">,
-  ): Note => {
+  ): NewNote => {
     const name = STEP_NAMES[step];
     if (STEP_IDS.indexOf(step) > STEP_IDS.indexOf(open)) {
       throw early(`${name} is not open yet. Write the note on ${STEP_NAMES[open]}.`);
@@ -1085,26 +1202,43 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (!isWorkFile(dir, at.file)) {
         throw refuse(`${at.file} is not there any more. Write the note on the whole step.`);
       }
-      return kept({ text, where: { ...where, at: { step, file: at.file } }, to: "team" });
+      return { text, where: { ...where, at: { step, file: at.file } }, to: "team" };
     }
     if (at?.find !== undefined) {
-      return kept({ text, where: { ...where, at: onFind(step, at) }, to: "team" });
+      return { text, where: { ...where, at: onFind(step, at) }, to: "team" };
     }
-    if (at?.moment !== undefined && step === "plan" && open === "plan" && at.round === undefined) {
-      const written = drafts.moments().length;
-      if (at.moment > written) throw refuse("That moment is not in the plan any more.");
-      return kept({ text, where: { ...where, at: { step, moment: at.moment } }, to: "team" });
+    const waits = current()?.state === "waiting";
+    const written = step === "plan" && open === "plan" && !waits;
+    if (at?.moment !== undefined && written && at.round === undefined) {
+      const last = drafts.moments().length;
+      if (at.moment > last) throw refuse("That moment is not in the plan any more.");
+      return { text, where: { ...where, at: { step, moment: at.moment } }, to: "team" };
     }
-    const thing = at?.moment ?? at?.round ?? at?.answer ?? at?.row ?? at?.picture ?? at?.ask;
+    if (at?.idea !== undefined && !talk.version(at.idea)) {
+      throw refuse(`There is no version "${at.idea}" of a place in this film.`);
+    }
+    const { moment, round, answer, row, picture, ask: question, take, idea, use } = at ?? {};
+    const thing = moment ?? round ?? answer ?? row ?? picture ?? question ?? take;
     if (thing === undefined && !place) {
-      return kept({ text, where: { ...where, at: { step } }, to: "team" });
+      const on = { step, ...(idea ? { idea } : {}), ...(use ? { use } : {}) };
+      return { text, where: { ...where, at: on }, to: "team" };
     }
     const all = rounds(step).flatMap((s) => s.stage.shown ?? []);
     const shown = at?.round === undefined ? all.at(-1) : all.find((s) => s.round === at.round);
     if (!shown) throw refuse(`${name} did not show that. Write the note on the whole step.`);
     onShown(step, shown, { at, ...where });
     const on = { ...at, step, round: shown.round };
-    return kept({ text, where: { ...where, at: on }, to: "team" });
+    return { text, where: { ...where, at: on }, to: "team" };
+  };
+
+  /** The picture, clip or film in `shown` that `at` is on. */
+  const placeIn = ({ sheet, media }: Shown, at: NoteAt | undefined) => {
+    const { answers = [], pictures = [] } = sheet;
+    const file = at?.answer
+      ? answers.find((a) => a.id === at.answer)?.file
+      : (at?.picture && pictures[at.picture - 1]?.file) ||
+        (sheet.file ?? (answers.length === 1 ? answers[0]?.file : undefined));
+    return { media: media.find((m) => m.path === file) };
   };
 
   /** The place of a note on a find; refuses one that is not on the table. */
@@ -1151,41 +1285,60 @@ export function openStepsFilm(options: StepsFilmOptions): {
     if (at?.ask && !(shown.sheet.ask && shown.sheet.answers)) {
       throw refuse(`${STEP_NAMES[step]} asks no question.`);
     }
-    const file =
-      answer === undefined
-        ? (sketch?.file ?? shown.sheet.file)
-        : shown.sheet.answers?.find((a) => a.id === answer)?.file;
-    const media = shown.media.find((m) => m.path === file);
-    const end = where.range?.[1] ?? where.time;
+    if (at?.take !== undefined && !shown.sheet.takes?.some(({ id }) => id === at.take)) {
+      throw refuse(`${STEP_NAMES[step]} shows no take "${at.take}".`);
+    }
+    const { media } = placeIn(shown, at);
+    const { part, also = [] } = where;
+    if (part) {
+      const { sounds = {}, sound } = shown.sheet;
+      const all = sound !== undefined || (media?.seconds !== undefined && media.sound !== false);
+      const has = [
+        ...SoundPart.options.filter((one) => sounds[one] !== undefined),
+        ...(all ? ["sound"] : []),
+      ];
+      if (!has.includes(part)) {
+        throw refuse(
+          part === "sound" || has.length === 0
+            ? `${STEP_NAMES[step]} has no sound to hear there.`
+            : `${STEP_NAMES[step]} has no ${part} by itself. Its sound comes as: ${listed(has)}.`,
+        );
+      }
+    }
+    const ends = [where.range?.[1] ?? where.time, ...also.map(({ time }) => time)];
+    const end = ends.reduce((a, b) => (b === undefined ? a : Math.max(a ?? b, b)), undefined);
     // A plan has no clip, and its seconds may be those of an order that he made himself.
     if (end !== undefined && !moments && (!media?.seconds || end > media.seconds + 0.05)) {
       throw refuse("That second lies outside what is shown.");
     }
-    const { region } = where;
     const { w = 0, h = 0 } = media ?? {};
-    if (region && (region.x + region.w > w || region.y + region.h > h)) {
-      throw refuse("That place lies outside the picture.");
-    }
+    const outside = [where, ...also].some(
+      ({ region: one }) => one && (one.x + one.w > w || one.y + one.h > h),
+    );
+    if (outside) throw refuse("That place lies outside the picture.");
   };
 
-  /** Keeps a new note, word for word; one to the team says which round they had seen. */
-  const kept = (
-    { text, where: place, to }: Pick<Note, "text" | "where" | "to">,
-    prefix = "n",
-  ): Note => {
+  /** Keeps a new note, word for word. */
+  const kept = (one: NewNote, prefix = "n"): Note => {
+    const taken = new Set(journal.notes(slug).map((n) => n.id));
+    let id: string;
+    do id = `${prefix}-${randomBytes(4).toString("hex")}`;
+    while (taken.has(id));
+    return gates.putNote(record(one, id));
+  };
+
+  /** A new note under `id`; one to the team says which round they had seen. */
+  const record = ({ text, where: place, to }: NewNote, id: string): Note => {
     const { at } = place;
     const seen =
       to && at && at.round === undefined && at.moment === undefined
         ? rounds(at.step).at(-1)?.stage.shown?.round
         : undefined;
     const where = seen === undefined ? place : { ...place, at: { ...(at as NoteAt), round: seen } };
-    const taken = new Set(journal.notes(slug).map((n) => n.id));
-    let id: string;
-    do id = `${prefix}-${randomBytes(4).toString("hex")}`;
-    while (taken.has(id));
     const { range, time, region } = where;
     const kind = range ? "range" : time !== undefined || region ? "frame" : "text";
-    return gates.putNote({ id, kind, where, text, state: "open", ...(to ? { to } : {}) });
+    const sent = new Date().toISOString();
+    return { id, kind, where, text, state: "open", sent, ...(to ? { to } : {}) };
   };
 
   const heardAnswers: StepsFilm["heard"] = () => {
@@ -1208,13 +1361,24 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const on = step ? `${STEP_NAMES[step]}${shown ? `, as shown in round ${round}` : ""}. ` : "";
       return `${on}${noteLine(n, shown || undefined)}`;
     });
+    const cur = current();
+    const waits = cur?.state === "waiting";
+    const when = waits
+      ? `about ${STEP_NAMES[cur.step]}, which still waits for their yes`
+      : `while the team works on ${slug}`;
+    const message = notes.find((n) => n.message);
     return {
       notes: notes.map((n) => n.id),
       say: [
-        `The user wrote this in the framevise app while the team works on ${slug}. It is no yes, picks nothing and opens no step.`,
+        `The user wrote this in the framevise app ${when}. It is no yes, picks nothing and opens no step.`,
         ...lines,
-        'Each gets its entry in "came" of what you show next, by the id in [ ].',
-        "What concerns work that is running is used now; the rest is kept for what you show next. Tell the user in one line which.",
+        ...(message ? howToAnswer(message.id) : []),
+        ...(notes.every((n) => n.message)
+          ? []
+          : [
+              'Each gets its entry in "came" of what you show next, by the id in [ ].',
+              "What concerns work that is running is used now; the rest is kept for what you show next. Tell the user in one line which.",
+            ]),
       ].join("\n"),
     };
   };
@@ -1232,7 +1396,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const id = ids ? ` [${kept.id}]` : "";
     if (isWords(kept)) return `The user's words with their answer${id}: ${text}`;
     const sheet = shown?.sheet;
-    const { at, time, range, region } = where;
+    const { at, time, range, region, part, also = [] } = where;
     const it = at?.find && `${at.find} (${finds.known(at.find)?.find.title ?? "gone"})`;
     if (it && at?.mark) return MARKED[at.mark](it, at.find ?? "");
     const places: string[] = [];
@@ -1263,6 +1427,16 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     if (at?.file) places.push(`on the file ${at.file}`);
     if (it) places.push(`on the find ${it}`);
+    const verb = at?.use ? "to use" : "on";
+    const version = at?.idea ? talk.version(at.idea) : undefined;
+    if (version) {
+      const { title, from, to } = version.idea;
+      const stretch = from === undefined ? "" : ` for second ${from} to ${to}`;
+      places.push(`${verb} the idea "${title}" (${version.of})${stretch}`);
+    }
+    const take = at?.take && sheet?.takes?.find(({ id }) => id === at.take);
+    if (take) places.push(`${verb} the ${take.part} "${take.title}" (${take.id})`);
+    if (part) places.push(part === "sound" ? "on the sound" : `on the ${part} alone`);
     if (range) places.push(`from second ${range[0]} to ${range[1]}`);
     else if (time !== undefined) places.push(`at second ${time}`);
     if (region) {
@@ -1270,7 +1444,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `at the place ${region.x}, ${region.y}, ${region.w} wide and ${region.h} high, in pixels of the picture`,
       );
     }
-    return `Note${id}${places.length > 0 ? ` ${places.join(", ")}` : ""}: ${text}`;
+    if (also.length > 0) {
+      const all = also.map(({ time: second, region: r }) =>
+        r ? `${second} (at ${r.x}, ${r.y}, ${r.w} wide and ${r.h} high)` : `${second}`,
+      );
+      places.push(`and the same at second ${listed(all)}`);
+    }
+    const words = text.trim() || "The user takes it as it is.";
+    return `Note${id}${places.length > 0 ? ` ${places.join(", ")}` : ""}: ${words}`;
   };
 
   const closedDoor = (instead: string) => (): never => {
@@ -1290,7 +1471,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (!cur) throw early(finished().join("\n"));
       const { step, state } = cur;
       const name = STEP_NAMES[step];
-      if (state === "waiting") {
+      if (state === "waiting" && asked() === undefined) {
         const files = toMake();
         if (path !== undefined && files.includes(path)) return;
         throw early(
@@ -1332,6 +1513,49 @@ export function openStepsFilm(options: StepsFilmOptions): {
       "\n",
     );
   };
+  const answer: StepsFilm["answer"] = async (request) => {
+    const said = await talk.answer(request);
+    const { note: to, ideas, now: changing, step } = said;
+    const waits = current()?.state === "waiting";
+    return {
+      answer: said,
+      lines: [
+        to ? `The user reads it in the app, under ${to}.` : "The user reads it in the app.",
+        ...(ideas
+          ? [
+              "They take one with a message, now or later, and that is no yes to the step. It names the file, so keep it.",
+            ]
+          : []),
+        ...(changing
+          ? [
+              `Have it changed now. Once every change you promised is in, write show/${step}.json with "came" for each, and run framevise show ${step} once.`,
+            ]
+          : []),
+        ...(waits
+          ? [
+              "Is no framevise wait running? Start it again in the background: it brings what they write next.",
+            ]
+          : []),
+      ],
+    };
+  };
+
+  const scenes: StepsFilm["scenes"] = (step, { sheet, media }) => {
+    if (sheet.scenes || step !== "cut") return sheet.scenes;
+    const last = planAnswer();
+    const moments = lastShown("plan")?.shown.sheet.moments;
+    const seconds = media.find(({ path }) => path === sheet.file)?.seconds;
+    if (last?.verdict !== "approve" || !moments || seconds === undefined) return undefined;
+    const planned = momentsNow(moments, last.moments ?? asPlanned(moments));
+    if (Math.abs(lengthOf(planned) - seconds) > FITS) return undefined;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    return planned.map((one) => ({
+      title: twoWords(one.title),
+      from: round(one.at),
+      to: round(one.at + one.seconds),
+    }));
+  };
+
   const { table, questionOf } = finds;
   const draft: StepsFilm["draft"] = async () => {
     const cur = current();
@@ -1343,6 +1567,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
+      ...{ message, answer, asked, talk: () => talk.read(), scenes },
       ...{
         heard: heardAnswers,
         toMake,
@@ -1359,6 +1584,26 @@ export function openStepsFilm(options: StepsFilmOptions): {
     process,
   };
 }
+
+/** How a message is answered; `id`: of the first one. */
+const howToAnswer = (id: string): string[] => [
+  "Answer each within a minute, in one or two lines, by its id in [ ]:",
+  `- To a question: framevise answer ${id} '<your words>'. Where two or three ways are worth seeing, first say so with --now and have them made, short; then answer again with --ideas show/ideas.json, which holds [${IDEA}, …].`,
+  `- To a clear wish: framevise answer ${id} '<what happens now>' --now, and a helper changes it.`,
+];
+
+/** By how many seconds the plan and the film may differ for its moments to be the film's scenes. */
+const FITS = 0.5;
+
+/** A moment's title as the name of a scene: its first two words, without the article. */
+const twoWords = (title: string): string =>
+  title
+    .trim()
+    .replace(/^(?:the|an?)\s+(?=\S)/i, "")
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ")
+    .slice(0, 30);
 
 /** What the Director is told of the files that a shown step still misses. */
 const stillToMake = (late: readonly { file: string }[]): string | undefined =>

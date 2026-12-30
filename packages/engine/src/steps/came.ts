@@ -31,16 +31,16 @@ export function lastShowOf(
 }
 
 /**
- * The comments that wait for their entry in the next show, in the order they were sent: those sent
- * since `last`, the round before. A note to the team does not hold up a step's first round, which
- * answers what came with a yes; from the second on it counts since `before`, the last round of
- * another step, so that one sent before the first round is not lost.
+ * The comments that wait for their entry in the next show, in the order they were sent: every message
+ * that is still open, and the others sent since `last`, the round before. A note to the team that is
+ * no message does not hold up a step's first round, which answers what came with a yes; from the
+ * second on it counts since `before`, the last round of another step, so that one sent before the
+ * first round is not lost.
  */
 export function dueIn(
   notes: readonly { seq: number; note: Note }[],
   { last, before, first }: { last: number; before: number; first: boolean },
 ): Note[] {
-  if (last < 0) return [];
   const sent = new Map<string, number>();
   const now = new Map<string, Note>();
   for (const { seq, note } of notes) {
@@ -49,6 +49,8 @@ export function dueIn(
   }
   return [...now.values()].filter((note) => {
     if (!isComment(note) || note.state !== "open") return false;
+    if (note.message) return true;
+    if (last < 0) return false;
     const at = sent.get(note.id) ?? 0;
     if (note.to !== "team") return at > last;
     return !first && at > before;

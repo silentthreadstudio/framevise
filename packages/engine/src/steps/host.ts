@@ -248,8 +248,10 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const { step, state, who, closed, lines } = film.steps.now();
     if (!step) return lines.join("\n");
     const step_ = STEP_NAMES[step];
-    const late = state === "waiting" ? film.steps.toMake() : [];
-    if (state === "waiting" && !late.some((file) => text.includes(basename(file)))) {
+    // A message of the user about it opens the work on it again.
+    const shut = state === "waiting" && film.steps.asked() === undefined;
+    const late = shut ? film.steps.toMake() : [];
+    if (shut && !late.some((file) => text.includes(basename(file)))) {
       return late.length === 0
         ? `${step_} was shown and waits for the user's answer. Nobody works until then.`
         : `${step_} was shown and waits for the user's answer. Until then only these files of it are made: ` +
@@ -376,7 +378,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       if (path !== undefined && first === "finds" && rest.length === 1) {
         return wrongFind(led, path, input);
       }
-      return `You write words only: .md pages, show/<step>.json and finds/<id>.json in the folder ${led.dir}. This is work for one of your helpers.`;
+      return `You write words only: .md pages, show/<step>.json, show/ideas.json and finds/<id>.json in the folder ${led.dir}. This is work for one of your helpers.`;
     }
     return undefined;
   };

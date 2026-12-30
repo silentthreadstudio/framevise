@@ -85,6 +85,8 @@ export interface Gates {
   wait(id: string, maxMs?: number): Promise<GateWaitResponse>;
   /** Parses a note, appends its new state and projects it. */
   putNote(note: unknown): Note;
+  /** The same for several, all of them or none. */
+  putNotes(notes: readonly unknown[]): Note[];
   /** After a committed write: wakes the waits on `ids`, then projects. */
   changed(ids: readonly string[]): void;
   /** Rewrites `decisions/` and `notes/` in the film folder from the journal alone. */
@@ -129,6 +131,11 @@ export function openGates(
     if (gate.status !== "decided") return undefined;
     const notes = journal.notes(film).filter((n) => n.state !== "closed");
     return { status: "decided", decision: gate.decision, notes };
+  };
+  const parsed = (input: unknown): Note => {
+    const note = parseRecord(Note, input, "note");
+    assertNoteId(note.id);
+    return note;
   };
   const projectFilm = () => project(journal, film, dir);
   const changed = (ids: readonly string[]) => {
@@ -236,11 +243,18 @@ export function openGates(
       });
     },
     putNote: (input) => {
-      const note = parseRecord(Note, input, "note");
-      assertNoteId(note.id);
+      const note = parsed(input);
       journal.appendNote(film, note);
       changed([]);
       return note;
+    },
+    putNotes: (inputs) => {
+      const notes = inputs.map(parsed);
+      journal.transaction(() => {
+        for (const note of notes) journal.appendNote(film, note);
+      });
+      changed([]);
+      return notes;
     },
     changed,
     project: projectFilm,

@@ -4,7 +4,7 @@
  */
 
 /** The Director's commands. */
-export const DIRECTOR = ["new", "next", "show", "yes", "change", "wait"] as const;
+export const DIRECTOR = ["new", "next", "show", "yes", "change", "wait", "answer"] as const;
 
 /** The words of a plain command; undefined when a shell would do more than run one program. */
 export function plainWords(line: string): string[] | undefined {
@@ -82,8 +82,8 @@ export interface Order {
   help?: true;
 }
 
-/** Options of the six commands that take a word. */
-const TAKES = new Set(["--film", "--after", "--pick", "--dir", "--format", "--idea"]);
+/** Options of these commands that take a word. */
+const TAKES = new Set(["--film", "--after", "--pick", "--dir", "--format", "--idea", "--ideas"]);
 
 /** The Director's command in `line`, or undefined when it is none or more than one. */
 export function orderIn(line: string): Order | undefined {
@@ -111,4 +111,4 @@ export function orderIn(line: string): Order | undefined {
 
 /** What a helper may not run: the Director's commands but `next` and `wait`, and the approvals. */
 export const NOT_A_HELPERS =
-  /(?:^|[\s;&|(`"'/])(?:framevise|fv)["']?\s+(?:--?\S+\s+)*(new|show|yes|change|hook|gate)\b/;
+  /(?:^|[\s;&|(`"'/])(?:framevise|fv)["']?\s+(?:--?\S+\s+)*(new|show|yes|change|answer|hook|gate)\b/;

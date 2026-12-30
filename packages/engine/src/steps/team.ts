@@ -49,6 +49,12 @@ export interface Team {
   tell(film: Led): string | undefined;
   /** `tell`, once there is something; undefined after `maxMs`. */
   tellNext(film: Led, maxMs?: number): Promise<string | undefined>;
+  /**
+   * For a `framevise wait` that runs: calls `told` once with the unread notes in words, at once where
+   * there are some. They are read from then on where no host brings them; where one does, it brings
+   * them too, and no other wait tells them again. The answer ends it.
+   */
+  awaits(film: Led, told: (say: string) => void): () => void;
   /** A note to the team was written. */
   wrote(film: Led): void;
   director(slug: string): RoomWork["director"];
@@ -79,6 +85,8 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
   const underway = new Map<string, NodeJS.Timeout>();
   /** What waits for a film's next note where no host brings it. */
   const waiting = new Set<{ slug: string; end(): void }>();
+  /** The notes that a `framevise wait` has told. */
+  const waitTold = new Set<string>();
 
   /** The film's leader is `session` from now on, and what listened for it before has ended. */
   const take = (slug: string, session: string, turn: Leader["turn"], pid?: number): Leader => {
@@ -115,7 +123,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
   };
 
   const wrote: Team["wrote"] = (film) => {
-    for (const one of waiting) if (one.slug === film.slug) one.end();
+    for (const one of [...waiting]) if (one.slug === film.slug) one.end();
     const leader = leaders.get(film.slug);
     const end = leader?.listener?.end;
     const letters = end && hand(film);
@@ -125,8 +133,28 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     Object.assign(leader, { turn: "on", since: Date.now() });
   };
 
+  const waitsFor = (slug: string) => [...waiting].some((one) => one.slug === slug);
+
+  const awaits: Team["awaits"] = (film, told) => {
+    const look = () => {
+      const letters = film.steps.letters();
+      if (!letters || letters.notes.every((id) => waitTold.has(id))) return;
+      stop();
+      for (const id of letters.notes) waitTold.add(id);
+      // Where a host brings them they stay unread: it tells when they arrived.
+      if (!brought(film.slug)) film.steps.read(letters.notes);
+      told(letters.say);
+    };
+    const one = { slug: film.slug, end: look };
+    const stop = () => void waiting.delete(one);
+    waiting.add(one);
+    look();
+    return stop;
+  };
+
   return {
     hand,
+    awaits,
     wrote,
     brought,
     tell,
@@ -188,13 +216,13 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     director: (slug) => {
       const leader = leaders.get(slug);
       if (!leader || !alive(leader.pid)) {
-        return [...waiting].some((one) => one.slug === slug) ? "resting" : "away";
+        return waitsFor(slug) ? "resting" : "away";
       }
       if (leader.turn === "on") return "working";
       const { listener } = leader;
       const listens =
         listener && (listener.end !== undefined || Date.now() - listener.asked < ASKS_AGAIN_MS);
-      return listens ? "resting" : "away";
+      return listens || waitsFor(slug) ? "resting" : "away";
     },
     turnOf: (slug) => {
       const leader = leaders.get(slug);
@@ -208,7 +236,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     },
     close: () => {
       for (const timer of underway.values()) clearTimeout(timer);
-      for (const { end } of waiting) end();
+      for (const { end } of [...waiting]) end();
       for (const { listener } of leaders.values()) listener?.end?.({ status: "over" });
     },
   };
