@@ -539,6 +539,40 @@ html[data-playing] .bar[data-strip="big"] .step-tick {
   }
 }
 
+/* As narrow as a phone: the six pictures alone, and none lies on another. */
+@media (max-width: 560px) {
+  .bar[data-strip] {
+    gap: 8px;
+  }
+
+  .bar[data-strip] .steps-strip {
+    gap: 4px;
+  }
+
+  .bar[data-strip] .steps-strip li {
+    flex: none;
+    width: auto;
+  }
+
+  .bar[data-strip] .steps-strip li .step-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .bar[data-strip] .steps-strip .step-face {
+    width: 26px;
+    height: 36px;
+    border-radius: var(--radius-thumb);
+  }
+
+  .bar[data-strip] .steps-strip li[data-here] .step-face {
+    width: 44px;
+  }
+}
+
 .not-running {
   position: fixed;
   inset: var(--bar-height) 0 0;
