@@ -219,7 +219,13 @@ export function useStage(props: {
   };
   const openPlace = (one: (typeof places)[number], idea?: string) => {
     const sets = setsOf(one, detail.talk);
-    const wanted = idea ?? takenOf(one.versions, said) ?? one.taken;
+    // The newest wait for him; the one he took comes first only where nothing newer came since.
+    const newest = said.findLastIndex(
+      (some) =>
+        some.kind === "answer" &&
+        some.answer.ideas?.some(({ id }) => one.versions.some((own) => own.id === id)),
+    );
+    const wanted = idea ?? takenOf(one.versions, said.slice(newest + 1));
     const at = sets.findIndex((some) => some.some(({ idea }) => idea.id === wanted));
     open(one, at < 0 ? sets.length - 1 : at);
   };
