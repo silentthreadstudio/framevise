@@ -92,6 +92,16 @@ describe("Bun-only APIs (rule 9)", () => {
   });
 });
 
+describe("the shipped program's entry (rule 10)", () => {
+  test("imports the engine's and the command's main.ts, and nothing else", () => {
+    const entry = (path: string) => rules("scripts/pack/main.ts", `await import("${path}");`);
+    expect(entry("../../packages/engine/src/main.ts")).toEqual([]);
+    expect(entry("../../packages/cli/src/main.ts")).toEqual([]);
+    expect(entry("../../packages/engine/src/api/index.ts")).toEqual([10]);
+    expect(entry("node:fs")).toEqual([10]);
+  });
+});
+
 describe("licences (rule 8)", () => {
   test("GPL only in workers/blender", () => {
     expect(checkLicence("workers/blender/pyproject.toml", "GPL-3.0-or-later")).toEqual([]);
@@ -116,6 +126,9 @@ describe("checkRepo", () => {
 
       put("packages/hosts/src/bad.ts", 'import "@framevise/engine";\n');
       expect(checkRepo(root).map((f) => f.rule)).toEqual([5]);
+
+      put("scripts/pack/main.ts", 'import "../check-deps.ts";\n');
+      expect(checkRepo(root).map((f) => f.rule)).toEqual([5, 10]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -9,11 +9,13 @@
  *   6. nothing imports cli or desktop.
  *   8. GPL code lives only in workers/blender.
  *   9. Bun-only APIs appear only in the engine's three runtime adapter folders.
+ *  10. scripts/pack/main.ts, the shipped program's entry, imports the engine's and the command's
+ *      main.ts and nothing else: the one place where both meet stays without logic of its own.
  *
  * Rule 7 (Python workers are reached only as processes) has nothing to check until a worker exists.
  * Run: bun scripts/check-deps.ts [root]. Exit 0 when clean, 1 with one line per finding.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** What each package (or sub-area) may import from the workspace. Anything else is a finding. */
@@ -32,6 +34,10 @@ export const BUN_ADAPTERS = [
   "packages/engine/src/jobs/proc/",
   "packages/engine/src/api/transport/",
 ];
+
+/** The entry of the one program that is shipped, and all it may import. */
+const PROGRAM = "scripts/pack/main.ts";
+const PROGRAM_IMPORTS = ["../../packages/engine/src/main.ts", "../../packages/cli/src/main.ts"];
 
 const GPL_WORKER = "workers/blender";
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
@@ -106,6 +112,9 @@ export function checkFile(relPath: string, code: string): Finding[] {
         file: relPath,
         message: `imports ${spec} outside a runtime adapter`,
       });
+    }
+    if (relPath === PROGRAM && !PROGRAM_IMPORTS.includes(spec)) {
+      findings.push({ rule: 10, file: relPath, message: `may not import ${spec}` });
     }
     if (!area) continue;
     const target = workspaceTarget(spec);
@@ -183,6 +192,8 @@ export function checkRepo(root: string): Finding[] {
       findings.push(...checkLicence(r, manifest.license));
     }
   }
+  const program = join(root, PROGRAM);
+  if (existsSync(program)) findings.push(...checkFile(PROGRAM, readFileSync(program, "utf8")));
   for (const file of walk(join(root, "workers"))) {
     const r = rel(file);
     if (!/^workers\/[^/]+\/pyproject\.toml$/.test(r)) continue;
