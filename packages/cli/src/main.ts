@@ -14,9 +14,8 @@
  * `COMPILE_FLAGS`, and Node takes none of them. Keep the flags: a preload or a `paths` entry runs the
  * folder's code before, or instead of, any line here.
  */
-import { readFileSync } from "node:fs";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
-import { dropFolderSettings } from "@framevise/engine/client";
+import { dropFolderSettings, VERSION } from "@framevise/engine/client";
 import { escaped, hasControl, quoted } from "./control/index.ts";
 import { CopyError, type Plain } from "./engine-link/copy.ts";
 import { failure, type Outcome, UsageError, write } from "./output/index.ts";
@@ -201,11 +200,12 @@ export async function main(argv: readonly string[]): Promise<number> {
 
 const asLines = (lines: string[]) => lines.map((line) => `${escaped(line)}\n`).join("");
 
-/** `--version`: the version of the checkout this command runs from. */
+/** `--version`: the version of the command, the engine and the app. */
 function version(): Answer {
-  const file = new URL("../package.json", import.meta.url);
-  const { version } = JSON.parse(readFileSync(file, "utf8")) as { version: string };
-  return { body: { version }, said: { instead: true, lines: [`framevise ${version}`] } };
+  return {
+    body: { version: VERSION },
+    said: { instead: true, lines: [`framevise ${VERSION}`] },
+  };
 }
 
 /** For a run without the flags (`bun main.ts`); what is printed names folders, so it is escaped. */

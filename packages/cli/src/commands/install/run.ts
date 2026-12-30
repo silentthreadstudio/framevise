@@ -47,6 +47,8 @@ export interface Context {
   env: NodeJS.ProcessEnv;
   /** Holds `agents/`, `skills/`, `steps/` and, once the release script ships one, `release.json`. */
   source: string;
+  /** Whether `source` is the compiled program's folder, with the program in its `bin/`. */
+  built?: boolean;
   /** The framevise version recorded. */
   version: string;
   ask?: Ask;
@@ -259,7 +261,7 @@ export async function install(ctx: Context, options: InstallOptions) {
     scope,
     hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
-  const fix = pathFix(ctx.env, ctx.home, ctx.source);
+  const fix = pathFix(ctx.env, ctx.home, ctx.source, ctx.built);
   const notes = notesFor(host, scope, answers);
   if (fix !== undefined) {
     notes.push(`${CLI} is not on the PATH, so ${NAMES[host]} cannot run it: run the PATH command`);

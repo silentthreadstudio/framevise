@@ -131,14 +131,22 @@ function bunBin(env: NodeJS.ProcessEnv, home: string): string {
 
 /**
  * The one command that puts `framevise` on this PATH, the one a host started from here gets;
- * undefined when it is there already. It links the checkout at `source`, adds Bun's global bin to
- * the PATH, or both. No shell profile is read or written.
+ * undefined when it is there already. It links the command into a folder, adds that folder to the
+ * PATH, or both: a checkout at `source` with `bun link`, the compiled program (`built`) in
+ * `~/.local/bin`, which needs no password. No shell profile is read or written.
  */
-export function pathFix(env: NodeJS.ProcessEnv, home: string, source: string): string | undefined {
+export function pathFix(
+  env: NodeJS.ProcessEnv,
+  home: string,
+  source: string,
+  built = false,
+): string | undefined {
   const path = env.PATH ?? "";
   if (which("framevise", path) !== undefined) return undefined;
-  const bin = bunBin(env, home);
-  const link = `bun link --cwd=${word(join(source, "packages", "cli"))}`;
+  const bin = built ? join(home, ".local", "bin") : bunBin(env, home);
+  const link = built
+    ? `mkdir -p ${word(bin)} && ln -sfn ${word(join(source, "bin", "framevise"))} ${word(join(bin, "framevise"))}`
+    : `bun link --cwd=${word(join(source, "packages", "cli"))}`;
   const reached = path.split(delimiter).some((dir) => dir !== "" && realOf(dir) === realOf(bin));
   const add = `export PATH=${word(bin)}:"$PATH"`;
   if (reached) return link;

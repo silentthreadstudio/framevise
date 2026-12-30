@@ -1,7 +1,9 @@
 /** What install answers about the PATH the host will use, and the next step it ends with. */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
+import { pathFix } from "../../src/commands/install/host.ts";
 import { install } from "../../src/commands/install/run.ts";
 import { test } from "../spawning.ts";
 import { type Rig, script, withRig } from "./helpers.ts";
@@ -73,4 +75,31 @@ test("Bun's bin on the PATH and nothing linked: the command only links", () =>
     const note = (await run(rig)).path_fix ?? "";
     assert.ok(note.includes("bun link --cwd="), note);
     assert.ok(!note.includes("export"), note);
+  }));
+
+test("the compiled program is linked where no password is needed, and its command then runs", () =>
+  withRig(async (rig) => {
+    const program = join(rig.root, "My Apps", "framevise");
+    mkdirSync(join(program, "bin"), { recursive: true });
+    script(join(program, "bin", "framevise"), "echo packed");
+    rmSync(join(rig.bin, "framevise"));
+    const env = { HOME: rig.home, PATH: [rig.bin, "/usr/bin", "/bin"].join(delimiter) };
+    const fix = () => pathFix(env, rig.home, program, true) ?? "";
+    const sh = (line: string) =>
+      execFileSync("/bin/sh", ["-e", "-c", `${line}\nframevise`], { env, encoding: "utf8" });
+
+    const first = fix();
+    assert.equal(sh(first), "packed\n");
+    assert.doesNotMatch(first, /bun/);
+
+    // Linked by now, or the folder on the PATH by now: only what is still missing.
+    const added = fix();
+    assert.match(added, /^export PATH=/);
+    assert.equal(sh(added), "packed\n");
+    const bin = join(rig.home, ".local", "bin");
+    rmSync(join(bin, "framevise"));
+    env.PATH = [env.PATH, bin].join(delimiter);
+    assert.doesNotMatch(fix(), /export/);
+    assert.equal(sh(fix()), "packed\n");
+    assert.equal(pathFix(env, rig.home, program, true), undefined);
   }));

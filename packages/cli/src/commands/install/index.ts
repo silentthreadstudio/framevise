@@ -15,22 +15,16 @@
  * answers in it; `--new` asks for the same and is kept for those who type it. A user's own settings
  * hold for every folder and the Director would answer in all of them, so `--scope user` is refused.
  */
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { fileURLToPath } from "node:url";
+import { BUILT, SHIPPED, VERSION } from "@framevise/engine/client";
 import { ClaudeModel, Host, InstallScope, OpenCodeModel } from "@framevise/spec";
 import type { Answer, Command, Input } from "../../main.ts";
 import { EXIT, type Outcome, UsageError } from "../../output/index.ts";
 import { type Context, check, type Given, install } from "./run.ts";
 import { Refusal } from "./scope.ts";
 import type { Ask } from "./sync.ts";
-
-/** The repo root, which holds `agents/` and `skills/`; passed to the host adapters as their source. */
-const SOURCE_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
-
-const PACKAGE = new URL("../../../package.json", import.meta.url);
 
 /** Asks on the terminal (stderr, so stdout stays one JSON value); none with `--json` or no TTY. */
 function terminalAsk(json: boolean): Ask | undefined {
@@ -54,8 +48,9 @@ export function context(values: Input["values"]): Context {
     project: resolve(process.cwd(), film ?? "."),
     home: homedir(),
     env: process.env,
-    source: SOURCE_ROOT,
-    version: (JSON.parse(readFileSync(PACKAGE, "utf8")) as { version: string }).version,
+    source: SHIPPED,
+    built: BUILT,
+    version: VERSION,
     ...(ask ? { ask } : {}),
   };
 }
