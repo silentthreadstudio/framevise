@@ -89,6 +89,7 @@ import { registeredDirs } from "./registry.ts";
 import { BUILT } from "./shipped.ts";
 
 export { exportName } from "./export.ts";
+export { toolFolder, withTools } from "./fetched.ts";
 export { EngineUnavailableError } from "./http.ts";
 export {
   dropKept,
