@@ -106,7 +106,11 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
     return note;
   };
 
-  const answer: Talk["answer"] = async ({ note: to, words: said, ideas: path, now }) => {
+  /** Whether a change was promised for `note` that is not in yet: ideas or the next round end it. */
+  const promised = (note: Note | undefined): boolean =>
+    note?.state === "open" && rows().some(({ answer: a }) => a.note === note.id && a.now === true);
+
+  const answer: Talk["answer"] = async ({ note: to, words: said, ideas: path, now: begins }) => {
     const words = said.trim();
     if (!/\S/.test(words)) throw refuse("The words are missing.");
     if (words.length > TALK_MAX) {
@@ -114,17 +118,19 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
         `An answer has at most ${TALK_MAX} letters, and this has ${words.length}. Say only what the user needs.`,
       );
     }
-    if (path !== undefined && now) {
+    if (path !== undefined && begins) {
       throw refuse(
         "Either --ideas or --now: ideas wait until the user takes one, and with --now it is being changed already.",
       );
     }
-    if (now && to === undefined) {
+    if (begins && to === undefined) {
       throw refuse(
         '--now needs the comment that is being changed: framevise answer <its id> "<your words>" --now',
       );
     }
     const note = to === undefined ? undefined : answerable(to);
+    // Words after a promise are news of it: the team works on.
+    const now = begins ?? (path === undefined && promised(note) ? true : undefined);
     const on = note?.where.at?.step ?? step();
     if (!on) throw refuse("The film has its yes, so there is nothing to ask in the app any more.");
     const round = rounds(on).at(-1)?.stage.shown?.round;

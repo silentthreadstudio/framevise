@@ -70,7 +70,10 @@ export const TeamAnswer = z.strictObject({
   by: z.string().min(1),
   words: z.string().max(TALK_MAX).regex(VISIBLE, "must have a visible character"),
   ideas: z.array(Idea).min(IDEAS_MIN).max(IDEAS_MAX).optional(),
-  /** It is being changed now: what came of it comes with the next round. */
+  /**
+   * It is being changed now: what came of it comes with the next round. Words after such an answer
+   * are news of that change, and have it too.
+   */
   now: z.literal(true).optional(),
 });
 export type TeamAnswer = z.infer<typeof TeamAnswer>;

@@ -243,7 +243,8 @@ export const Note = z.strictObject({
   sent: z.iso.datetime({ offset: true }).optional(),
   /**
    * A message: the id of the `RoomMessageRequest` it came with. It is `open` until the Director has
-   * answered it with words or ideas, or with an entry in the `came` of what is shown next.
+   * answered it with words or ideas, or with an entry in the `came` of what is shown next. Once a
+   * change is promised, words alone leave it open.
    */
   message: Slug.optional(),
 });

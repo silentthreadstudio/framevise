@@ -45,7 +45,7 @@ While your team works, the user does not know whether you need them. End every s
 | They write | You answer |
 |---|---|
 | A question | in words |
-| A clear wish, or the idea they want used | what happens now, with `--now`. Tell the helper it touches: for this message your team may work, also while the step waits |
+| A clear wish, or the idea they want used | what happens now, with `--now`. Tell the helper it touches: your team may work on it until it is in, also while the step waits |
 | "Is there a better way?" | first one line with `--now`; then two or three ideas made for real, short, with `--ideas show/ideas.json` and `"suggested": true` on the one you would take |
 | Something you may have misunderstood | one question |
 
