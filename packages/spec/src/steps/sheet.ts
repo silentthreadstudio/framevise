@@ -117,6 +117,39 @@ export const SheetAsked = z
   });
 export type SheetAsked = z.infer<typeof SheetAsked>;
 
+/** Where the Director made of a comment what it came to: the place to look at. */
+export const CameAt = z.strictObject({
+  /** The id of an answer of this sheet. */
+  answer: Slug.optional(),
+  /** A moment of the film plan, a picture beside the words and a row, each from 1. */
+  moment: z.int().positive().optional(),
+  picture: z.int().positive().optional(),
+  row: z.int().positive().optional(),
+  /** A second of the film or clip. */
+  time: z.number().nonnegative().optional(),
+});
+export type CameAt = z.infer<typeof CameAt>;
+
+/** What became of one comment of the user. */
+export const SheetCame = z
+  .strictObject({
+    /** The note's id. */
+    note: Slug,
+    done: z.boolean(),
+    what: TextLine.max(200),
+    /** Why it was not done. */
+    why: TextLine.max(200).optional(),
+    at: CameAt.optional(),
+  })
+  .refine(({ done, why }) => done || why !== undefined, {
+    path: ["why"],
+    message: "is missing: say why it was not done",
+  });
+export type SheetCame = z.infer<typeof SheetCame>;
+
+/** The most things the Director lists as changed without being asked. */
+export const OWN_MAX = 10;
+
 export const MOMENTS_MAX = 20;
 export const MomentSeconds = z.number().positive().max(600);
 
@@ -170,6 +203,10 @@ export const Sheet = z.strictObject({
   silent: Words.optional(),
   /** Film, from its second round: what the user asked for, and what came of each. */
   asked: z.array(SheetAsked).min(1).max(20).optional(),
+  /** From the second round, or after a yes with comments: what became of each of them. */
+  came: z.array(SheetCame).optional(),
+  /** What the Director changed without being asked. */
+  own: z.array(TextLine.max(200)).max(OWN_MAX).optional(),
   /** Film: the line that has to stand beside the film where it is posted, such as its song's. */
   credit: TextLine.max(300).optional(),
 });

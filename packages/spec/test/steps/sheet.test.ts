@@ -17,6 +17,18 @@ describe("a sheet", () => {
   });
 });
 
+test("a sheet says what became of each comment, and why one was not done", () => {
+  const came = { note: "n-1", done: true, what: "Slower walk", at: { moment: 2, time: 3.5 } };
+  const sheet = (one: object, more = {}) => Sheet.safeParse({ say: "x", came: [one], ...more });
+  assert.ok(sheet(came, { own: ["A new title"] }).success);
+  assert.equal(sheet({ ...came, done: false }).success, false);
+  assert.ok(sheet({ ...came, done: false, why: "It looked like plastic." }).success);
+  assert.equal(sheet({ ...came, what: "x".repeat(201) }).success, false);
+  assert.equal(sheet(came, { own: Array(11).fill("x") }).success, false);
+  const asked = [{ what: "Less to read", done: true }];
+  assert.ok(Sheet.safeParse({ say: "x", asked }).success);
+});
+
 test("only the six steps in their order make a new film", () => {
   assert.ok(inSteps(STEP_IDS));
   assert.equal(inSteps(["research", "concept"]), false);
