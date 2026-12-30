@@ -5,7 +5,7 @@
 # The first job runs the code of our dependencies and may write nothing. The second runs none of it, and
 # alone may sign and upload. Every action is pinned to a commit; the version stands beside it.
 #
-# Attestations need a public repository (or GitHub Enterprise Cloud).
+# Attestations need a public repository. In a private one the run ends well without a draft, and says so.
 name: release
 
 on:
@@ -49,8 +49,21 @@ jobs:
           compression-level: 0
           retention-days: 5
 
+  private:
+    name: No draft from a private repository
+    needs: build
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: >
+          echo "::notice title=No draft was made::GitHub attests builds of public repositories only.
+          The files are in this run's artifact. Make the repository public, then delete the tag and push it anew."
+
   draft:
     needs: build
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
