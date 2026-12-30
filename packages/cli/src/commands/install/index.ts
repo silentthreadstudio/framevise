@@ -4,6 +4,7 @@
  * them in `.fv/install.json` and the answers in `.fv/profile.json`. Always per folder (D7).
  * The answer says when `framevise` is not on the PATH, with the command that fixes it (`path_fix`,
  * or on stderr without `--json`), and ends with the next step.
+ * The folder is written down in the engine home, for `uninstall --everything`.
  * `--check` writes nothing and exits 4 naming each drifted path.
  *
  * The answers: `--no-permissions` leaves the CLI allow rules out, `--stop-hook` opts in to the
@@ -18,10 +19,11 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { BUILT, SHIPPED, VERSION } from "@framevise/engine/client";
+import { BUILT, engineHome, SHIPPED, VERSION } from "@framevise/engine/client";
 import { ClaudeModel, Host, InstallScope, OpenCodeModel } from "@framevise/spec";
 import type { Answer, Command, Input } from "../../main.ts";
 import { EXIT, type Outcome, UsageError } from "../../output/index.ts";
+import { noteFolder } from "./folders.ts";
 import { type Context, check, type Given, install } from "./run.ts";
 import { Refusal } from "./scope.ts";
 import type { Ask } from "./sync.ts";
@@ -176,7 +178,9 @@ const installCommand: Command = {
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
-      return installed(await install(ctx, { host, scope, answers: given }));
+      const body = await install(ctx, { host, scope, answers: given });
+      noteFolder(engineHome(), ctx.project);
+      return installed(body);
     }),
 };
 
