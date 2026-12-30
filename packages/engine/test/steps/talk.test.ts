@@ -120,6 +120,23 @@ test("hooks bring a message by themselves, and wait ends with it too, once", asy
   }
 });
 
+test("a message that a closed conversation never got comes with the next wait", async () => {
+  const r = await atLooks();
+  try {
+    const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
+    const again = () => r.client.stepWait({ film: r.dir, maxMs: 300 });
+    await r.client.host({ ...main, kind: "used", pid: process.pid });
+    await sent(r, { text: "Is it too dark?" });
+    assert.match(notesOf(await waits(r)), /Is it too dark\?/);
+    assert.equal((await again()).status, "pending", "its host still brings it");
+    await r.client.host({ ...main, kind: "rested", running: [], closed: true });
+    assert.match(notesOf(await again()), /Is it too dark\?/);
+    assert.equal((await again()).status, "pending", "it is read now");
+  } finally {
+    await r.close();
+  }
+});
+
 test("a message is not lost on a wait that was ended", async () => {
   const r = await atLooks();
   try {
@@ -394,10 +411,10 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
     assert.equal(await taken(), "deep", "a word on one does not take it");
     const none = await send(r, [{ text: "x", at: { step: "cut", take: "low", use: true } }]);
     assert.match(String(none.body.message), /shows no take "low"/);
+    // A wait after the pick hears what he wrote since.
+    assert.match(notesOf(await waits(r)), /No, this one.*Louder.*Too thin/s);
     // It holds in the next round while that take is still offered, and not for another of its name.
     const next = async (takes: Json[]) => {
-      await r.client.next({ film: r.dir });
-      await waits(r);
       await r.show("cut", { ...more, takes, came: await r.came() });
       return await taken();
     };
