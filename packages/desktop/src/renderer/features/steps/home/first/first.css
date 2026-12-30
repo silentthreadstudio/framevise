@@ -1,5 +1,5 @@
 /*
- * The first steps: one thing in the middle of the page and who stands on it. Its edge is its state,
+ * The first steps: one thing in the middle of the page and who of the team is over it. Its edge is its state,
  * quiet, blue, green or coral, and one coral button says what to do.
  */
 .home .start {
@@ -100,21 +100,21 @@
 
 .start-say {
   max-width: 34em;
-  margin-top: 16px;
+  margin-top: 22px;
   font-size: var(--type-say);
   text-wrap: balance;
 }
 
 .start-note {
   max-width: 40em;
-  margin-top: 18px;
+  margin-top: 28px;
   color: var(--text-2);
   text-wrap: balance;
 }
 
 .start-wrong {
   max-width: 40em;
-  margin-top: 22px;
+  margin-top: 28px;
   color: var(--state-yours);
   font-size: var(--type-lead);
   text-wrap: balance;
@@ -124,7 +124,7 @@
   gap: 14px;
   min-width: 220px;
   min-height: 56px;
-  margin-top: 28px;
+  margin-top: clamp(28px, 4.4vh, 44px);
   padding-inline: 30px;
   border-radius: var(--radius-picture);
   font-size: var(--type-heading);
@@ -140,14 +140,15 @@
   font-weight: var(--weight-plain);
 }
 
-/* The thing, and who stands on it. */
+/* The thing, and who is over it, with air between them. */
 
 .stand {
   --edge-of: var(--lit);
   --who: clamp(104px, 18vh, 168px);
+  --over: clamp(12px, 2.2vh, 22px);
   width: 100%;
   max-width: 640px;
-  margin-top: clamp(20px, 4.4vh, 40px);
+  margin-top: clamp(20px, 5vh, 52px);
 }
 
 .stand[data-tone="team"] {
@@ -168,13 +169,14 @@
   justify-content: center;
   gap: clamp(8px, 1.6vw, 26px);
   height: var(--who);
+  margin-bottom: var(--over);
 }
 
 /* Each is drawn with another air under his feet: this much of his width. */
 .stand-who .crew {
   --air: 0.13;
   width: var(--who);
-  transform: translateY(calc(var(--who) * var(--air) - 1px));
+  transform: translateY(calc(var(--who) * var(--air)));
 }
 
 .stand-who [data-who="director"] {
@@ -333,7 +335,7 @@
 .start-kit {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  gap: 24px;
   width: 100%;
   max-width: 1120px;
   margin: 0;
@@ -360,10 +362,10 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 10px;
   width: 100%;
   height: 100%;
-  padding: 18px 20px 16px;
+  padding: 24px 24px 20px;
   border-radius: var(--radius-float);
   color: var(--text);
   text-align: left;
@@ -425,7 +427,7 @@
 
 .start-two {
   display: grid;
-  gap: clamp(18px, 3.4vh, 32px);
+  gap: clamp(18px, 4.4vh, 44px);
   width: 100%;
   max-width: 880px;
   margin: clamp(20px, 4vh, 40px) 0 0;
@@ -456,7 +458,7 @@
 
 .start-two > li > :is(.snippet, .stand) {
   grid-column: 2;
-  margin-top: 12px;
+  margin-top: 18px;
 }
 
 .start-idea {
@@ -484,7 +486,7 @@
 }
 
 .start-next {
-  margin-top: 24px;
+  margin-top: 36px;
   font-size: var(--type-lead);
 }
 
