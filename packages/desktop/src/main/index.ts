@@ -10,7 +10,9 @@ import {
   EXPORT_CHANNEL,
   EXPORTED_CHANNEL,
   MENU_CHANNEL,
+  MOVE_CHANNEL,
   ROOM_CHANNEL,
+  SETUP_CHANNEL,
   START_CHANNEL,
   TURN_CHANNEL,
 } from "../preload/bridge.ts";
@@ -22,8 +24,8 @@ import { SCHEME } from "./native/deep-link.ts";
 import { createNativeAdapter, turnHandler } from "./native/index.ts";
 import { SRGB_RELAUNCHED, SRGB_SWITCH, srgbRelaunchArgs } from "./native/srgb.ts";
 import { onceStarted, readRoom, roomHandler } from "./room/handover.ts";
-import { MOVE_FIRST, mustMove } from "./room/place.ts";
-import { engineFor, engineStarter, ownProgram, startHandler } from "./room/start.ts";
+import { mustMove } from "./room/place.ts";
+import { commandFor, engineFor, engineStarter, ownProgram, startHandler } from "./room/start.ts";
 import { confineWindow, sandboxedPreferences } from "./room/window.ts";
 import {
   ROOM_PAGE,
@@ -31,6 +33,8 @@ import {
   registerRoomScheme,
   roomProtocolHandler,
 } from "./room-protocol.ts";
+import { createSetup, setupHandler } from "./setup/index.ts";
+import { moveApp } from "./setup/move.ts";
 import { menuStateHandler, menuTemplate } from "./window/menu.ts";
 import { keepButtonsInTheBar, TITLE_BAR, zoom } from "./window/title-bar.ts";
 
@@ -75,9 +79,7 @@ function start() {
   if (mustMove(process.execPath)) {
     // An engine started from here would lose its program when the image is ejected, and so would links.
     check?.log("must-move");
-    void dialog
-      .showMessageBox({ message: MOVE_FIRST, buttons: ["Quit"] })
-      .finally(() => app.quit());
+    askToMove();
     return;
   }
 
@@ -118,23 +120,7 @@ function start() {
   const itself = !check && ownProgram(sources) !== undefined;
   const opened = itself ? start() : Promise.resolve();
 
-  protocol.handle(ROOM_SCHEME, roomProtocolHandler(join(app.getAppPath(), "dist/renderer")));
-
-  // Wide enough for a 1920 px still at true pixels on a 2x screen beside the decision.
-  const win = new BrowserWindow({
-    width: 1360,
-    height: 880,
-    minWidth: 420,
-    minHeight: 420,
-    // `--deck`, so that the window is the app's ground before the page draws.
-    backgroundColor: "#0c0b0b",
-    useContentSize: true,
-    title: "Framevise",
-    ...TITLE_BAR,
-    webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
-  });
-  confineWindow(win.webContents, (url) => void shell.openExternal(url));
-  keepButtonsInTheBar(win);
+  const win = openWindow();
   const room = roomHandler(win.webContents, enginePaths());
   ipcMain.handle(ROOM_CHANNEL, itself ? onceStarted(room, opened) : room);
   const exporter = createExporter({
@@ -153,6 +139,21 @@ function start() {
   });
   ipcMain.handle(EXPORT_CHANNEL, exportHandler(win.webContents, exporter.asked));
   app.on("will-quit", exporter.close);
+  const setup = createSetup({
+    program: ownProgram(sources),
+    runs: commandFor(engineFor(sources)),
+    kept: join(app.getPath("userData"), "films-folder.json"),
+    choose: async (from) => {
+      const { filePaths } = await dialog.showOpenDialog(win, {
+        defaultPath: from,
+        buttonLabel: "Choose",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      return filePaths[0];
+    },
+    show: (folder) => shell.showItemInFolder(folder),
+  });
+  ipcMain.handle(SETUP_CHANNEL, setupHandler(win.webContents, setup));
   // The page says that the app starts by itself, and offers no button that could not work.
   const how = itself ? "?start=itself" : engineFor(sources) ? "" : "?start=none";
   ipcMain.handle(START_CHANNEL, startHandler(win.webContents, start));
@@ -174,4 +175,38 @@ function start() {
   load
     .then(() => check && runCheck(win, native, check))
     .catch((error: unknown) => check?.log("error", { message: String(error) }));
+}
+
+/** The window on the app's own pages, and nothing loaded in it yet. */
+function openWindow(): BrowserWindow {
+  protocol.handle(ROOM_SCHEME, roomProtocolHandler(join(app.getAppPath(), "dist/renderer")));
+  // Wide enough for a 1920 px still at true pixels on a 2x screen beside the decision.
+  const win = new BrowserWindow({
+    width: 1360,
+    height: 880,
+    minWidth: 420,
+    minHeight: 420,
+    // `--deck`, so that the window is the app's ground before the page draws.
+    backgroundColor: "#0c0b0b",
+    useContentSize: true,
+    title: "Framevise",
+    ...TITLE_BAR,
+    webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
+  });
+  confineWindow(win.webContents, (url) => void shell.openExternal(url));
+  keepButtonsInTheBar(win);
+  return win;
+}
+
+/** The one page of an app that cannot stay where it is. No engine, no links and no other channel. */
+function askToMove(): void {
+  const win = openWindow();
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]),
+  );
+  ipcMain.handle(MOVE_CHANNEL, (event) =>
+    event.senderFrame === win.webContents.mainFrame ? moveApp(app) : { failed: "" },
+  );
+  native.attach(win);
+  void win.loadURL(`${ROOM_PAGE}?move`);
 }

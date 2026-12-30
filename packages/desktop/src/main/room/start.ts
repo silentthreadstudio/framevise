@@ -63,6 +63,17 @@ export function engineFor(
   return bun ? [bun, ...RUN_FLAGS, main, "serve"] : undefined;
 }
 
+/** What runs a command of framevise itself: the same program without `serve`, else the checkout's. */
+export function commandFor(engine: readonly string[] | undefined): string[] | undefined {
+  return engine
+    ?.slice(0, -1)
+    .map((word) =>
+      word.endsWith("/engine/src/main.ts")
+        ? word.replace(/engine(?=\/src\/main\.ts$)/, "cli")
+        : word,
+    );
+}
+
 /**
  * How long one request has, how long a started engine has to answer, as for the command, and how
  * long the whole start has.
