@@ -28,18 +28,28 @@ How one video goes from a sentence to a film, with several people making it and 
 
 ## The program that holds the steps
 
-You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have six commands:
+You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have seven commands:
 
 - `framevise new <name> --format 9x16` starts a video, in the shape the user will show it: `16x9`, `9x16`, `1x1` or `4x5`. Every picture is made in it. With `--after <old name>` it is a new version, beside the old one.
 - `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
 - `framevise show <id>` puts the step in front of the user, in the app. It reads the sheet you wrote, and prints a link to give them.
-- `framevise wait` ends when they answer in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`.** A yes given there is written down already.
+- `framevise wait` ends when they answer or write in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`,** and again after each message it brought. A yes given there is written down already.
 - `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took, and is needed wherever there were answers. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
+- `framevise answer <note> "<your words>"` answers a message of theirs in the app. Without a note it says or asks something of your own there.
 
 While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." That line is the whole message: write more only when you need them. When it takes much longer than you said, say so.
 
-**The user can write to the team in the app while it works.** Such a note reaches you by itself, from `framevise` and never from a helper. A like or a no on something in Explore comes the same way. Where `framevise next` says that notes do not come by themselves, keep `framevise wait --notes` running in the background while your team works, and start it again each time it ends. If it concerns the work that is running, use it now and tell the helper it touches; else keep it for the next thing you show. Say in one line in the chat which of the two. It is no yes and no pick.
+**The user can write to you in the app at any time, also while a step waits for their yes.** It reaches you by itself, from `framevise` and never from a helper; so does a like or a no in Explore. Where `framevise next` says that notes do not come by themselves, keep `framevise wait --notes` running in the background while your team works, and start it again each time it ends. **A message is no yes and picks nothing, also when it says "perfect".** Answer each within a minute, with at least one line of what happens now:
+
+| They write | You answer |
+|---|---|
+| A question | in words |
+| A clear wish, or the idea they want used | what happens now, with `--now`. Tell the helper it touches: for this message your team may work, also while the step waits |
+| "Is there a better way?" | first one line with `--now`; then two or three ideas made for real, short, with `--ideas show/ideas.json` and `"suggested": true` on the one you would take |
+| Something you may have misunderstood | one question |
+
+What is on screen stays. When everything you promised is in, show the step again, once for all of it.
 
 Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore the second line of a brief says what it brings: `Brings: song`. To the art director and the animator, a line also names the skills the job needs: `Open: fv-svg and its page on letters` ([which for what](references/team.md)). An agent whose step is not open does not start.
 
@@ -66,7 +76,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `moment` | Tests: the big moment | one or two `answers`, each a clip; `title` and `say` as `fv-tests` says |
 | `cut` | Film | `file`: the whole film, one clip with its sound. `say`: two short sentences, the rest belongs in the chat. If they want none, `silent` with their words. `credit`: the line that names the song, on every round, if its licence asks for one. What became of their comments is in `came`, as on every step |
 
-**Every comment gets an answer.** From the second round of a step, and in the first after a yes with words, `came` has one entry for each, by the id that `framevise next` gives: `{ "note": "w-1a2b3c4d", "done": true, "what": "The old one walks slower", "at": { "moment": 2 } }`, with `why` where it is not done. `own` lists what you changed without being asked. What you want to ask or tell them about the film goes on the sheet (`say`, `weak`, `ask`), not only into the chat: they read the app.
+**Every comment gets an answer.** What you answered with words or ideas needs no more. For the rest, from the second round of a step, and in the first after a yes with words, `came` has one entry for each, by the id that `framevise next` gives: `{ "note": "w-1a2b3c4d", "done": true, "what": "The old one walks slower", "at": { "moment": 2 } }`, with `why` where it is not done. `own` lists what you changed without being asked. What you want to ask or tell them about the film goes on the sheet (`say`, `weak`, `ask`), not only into the chat: they read the app.
 
 ## Where to begin
 

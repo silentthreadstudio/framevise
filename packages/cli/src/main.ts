@@ -69,6 +69,10 @@ function command(about: string, load: () => Promise<{ default: Command }>): List
 
 /** The commands this build has, by name, in the order usage and help list them. */
 export const COMMANDS: Record<string, Listed> = {
+  answer: command(
+    "answer what the user wrote in the app, or ask them something there",
+    () => import("./commands/answer/index.ts"),
+  ),
   assemble: command(
     "make the video of the film, or of one beat, from rendered frames",
     () => import("./commands/assemble/index.ts"),
@@ -153,7 +157,7 @@ export const COMMANDS: Record<string, Listed> = {
     () => import("./commands/update/index.ts"),
   ),
   wait: command(
-    "wait until the user answers what was shown",
+    "wait until the user answers what was shown, or writes about it",
     () => import("./commands/wait/index.ts"),
   ),
   yes: command(
@@ -244,6 +248,8 @@ const OPTIONS: Record<string, string> = {
   "--brought": "the user brought this step along, as intent.md, explore.md or plan.md",
   "yes --pick": "the id of the answer the user picked",
   "wait --notes": "wait for what the user writes to the team, where it does not come by itself",
+  "--ideas": "a file with two or three ideas to see, such as show/ideas.json",
+  "--now": "what the note asks for is being changed now, and comes with the next round",
   "--idea": "a file with your own words about the film, copied into idea.md",
   "--dir": "where to make the film folder <slug>; without it, this folder",
   "--beat": "only this beat; without it, the whole film",

@@ -66,6 +66,8 @@ import {
   type StepYesRequest,
   type SubmitRequest,
   SubmitResponse,
+  TeamAnswered,
+  type TeamAnswerRequest,
   type ToolsRequest,
   ToolsResponse,
   type VoiceJobRequest,
@@ -196,6 +198,8 @@ export interface EngineClient {
   stepChange(request: StepChangeRequest): Promise<StepWritten>;
   /** Holds until the user answers what was shown; `pending` means ask again. */
   stepWait(request: StepWaitRequest): Promise<StepWaitResponse>;
+  /** What the Director says to the user in the app. */
+  stepAnswer(request: TeamAnswerRequest): Promise<TeamAnswered>;
   /** The new film meant in a folder. */
   stepWhich(request: StepWhichRequest): Promise<StepWhichResponse>;
   /** Starts a picture or a strip of a page. */
@@ -421,6 +425,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     stepYes: async (request) => StepWritten.parse(await added("steps/yes", request)),
     stepChange: async (request) => StepWritten.parse(await added("steps/change", request)),
     stepWait: async (request) => StepWaitResponse.parse(await added("steps/wait", request)),
+    stepAnswer: async (request) => TeamAnswered.parse(await added("steps/answer", request)),
     stepWhich: async (request) => StepWhichResponse.parse(await added("steps/which", request)),
     makePicture: async (request) => MakeStarted.parse(await added("make/picture", request)),
     makeClip: async (request) => MakeStarted.parse(await added("make/clip", request)),

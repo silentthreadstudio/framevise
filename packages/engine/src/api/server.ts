@@ -39,10 +39,13 @@ import {
   StepChangeRequest,
   StepShowRequest,
   StepWaitRequest,
+  type StepWaitResponse,
   StepWhichRequest,
   type StepWhichResponse,
   StepYesRequest,
   SubmitRequest,
+  type TeamAnswered,
+  TeamAnswerRequest,
   ToolsRequest,
   VoiceJobRequest,
 } from "@framevise/spec";
@@ -100,7 +103,7 @@ export interface ApiOptions {
 }
 
 /** Routes of the Director alone: whoever runs one knows the last answer. */
-const DIRECTORS = new Set(["next", "steps/show", "steps/yes", "steps/change"]);
+const DIRECTORS = new Set(["next", "steps/show", "steps/yes", "steps/change", "steps/answer"]);
 
 /** Told with a step at work, to a Director whose host brings no notes. */
 const NOTES_BY_HAND =
@@ -218,6 +221,10 @@ export function createApi(options: ApiOptions): Handler {
       const { film, step, words } = parseRecord(StepChangeRequest, body, "request");
       return stepsOf(film).change(step, words);
     },
+    "steps/answer": async (body): Promise<TeamAnswered> => {
+      const { film, ...request } = parseRecord(TeamAnswerRequest, body, "request");
+      return { film: films.byDir(film).slug, ...(await stepsOf(film).answer(request)) };
+    },
     "steps/wait": async (body, left) => {
       const { film, maxMs, notes } = parseRecord(StepWaitRequest, body, "request");
       const steps = stepsOf(film);
@@ -225,8 +232,20 @@ export function createApi(options: ApiOptions): Handler {
       if (!notes) {
         const ends = who?.waits(slug) ?? (() => {});
         left.addEventListener("abort", ends);
+        let say: string | undefined;
+        let stop = () => {};
         try {
-          const answer = await steps.wait(maxMs);
+          const answer = await new Promise<StepWaitResponse>((resolve, reject) => {
+            steps.wait(maxMs).then(resolve, reject);
+            if (!team || left.aborted) return;
+            stop = team.awaits({ slug, steps }, (words) => {
+              say = words;
+              resolve({ status: "notes", say: words });
+            });
+            left.addEventListener("abort", stop);
+          });
+          // Read by now, so they are told even where he answered in the same moment.
+          if (say !== undefined) return { status: "notes", say };
           if (answer.status === "answered" && !left.aborted) {
             steps.heard();
             who?.heard(slug);
@@ -234,6 +253,8 @@ export function createApi(options: ApiOptions): Handler {
           }
           return answer;
         } finally {
+          stop();
+          left.removeEventListener("abort", stop);
           left.removeEventListener("abort", ends);
           ends();
         }

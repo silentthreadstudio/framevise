@@ -147,6 +147,58 @@ export const SheetCame = z
   });
 export type SheetCame = z.infer<typeof SheetCame>;
 
+/** One part of a film's sound. */
+export const SoundPart = z.enum(["voice", "music", "effects"]);
+export type SoundPart = z.infer<typeof SoundPart>;
+
+/** The parts of the sound apart, each a file as long as the film. */
+export const SheetSounds = z.strictObject({
+  voice: FilePath.optional(),
+  music: FilePath.optional(),
+  effects: FilePath.optional(),
+});
+export type SheetSounds = z.infer<typeof SheetSounds>;
+
+const Second = z.number().nonnegative();
+const inOrder = ({ from, to }: { from?: number | undefined; to?: number | undefined }) =>
+  from === undefined || to === undefined || to > from;
+const ENDS_LATER = { path: ["to"], message: "has to be later than from" };
+
+/** One scene of the film on its time line, by a name of one or two words. */
+export const SheetScene = z
+  .strictObject({
+    title: TextLine.max(30).refine((title) => title.trim().split(/\s+/).length <= 2, {
+      message: "has at most two words",
+    }),
+    from: Second,
+    to: Second,
+  })
+  .refine(inOrder, ENDS_LATER);
+export type SheetScene = z.infer<typeof SheetScene>;
+
+export const SCENES_MAX = 60;
+
+/** One of two or three voices or songs to choose from. */
+export const SheetTake = z.strictObject({
+  id: Slug,
+  title: TextLine.max(40),
+  file: FilePath,
+  /** What it would be in the film. */
+  part: SoundPart,
+  line: TextLine.max(120).optional(),
+  /** Its sentences with their seconds, so that the same one can be played of each take. */
+  lines: z
+    .array(
+      z
+        .strictObject({ text: TextLine.max(300), from: Second, to: Second })
+        .refine(inOrder, ENDS_LATER),
+    )
+    .min(1)
+    .max(60)
+    .optional(),
+});
+export type SheetTake = z.infer<typeof SheetTake>;
+
 /** The most things the Director lists as changed without being asked. */
 export const OWN_MAX = 10;
 
@@ -209,6 +261,12 @@ export const Sheet = z.strictObject({
   own: z.array(TextLine.max(200)).max(OWN_MAX).optional(),
   /** Film: the line that has to stand beside the film where it is posted, such as its song's. */
   credit: TextLine.max(300).optional(),
+  /** Big moment and Film: the parts of its sound; of a big moment they are those of each clip. */
+  sounds: SheetSounds.optional(),
+  /** Big moment and Film: its scenes. Without them those of the approved plan are taken. */
+  scenes: z.array(SheetScene).min(1).max(SCENES_MAX).optional(),
+  /** Film Plan, Big moment and Film: voices or songs to choose from. */
+  takes: z.array(SheetTake).min(2).max(3).optional(),
 });
 export type Sheet = z.infer<typeof Sheet>;
 
@@ -291,6 +349,11 @@ export const NoteAt = z.strictObject({
   find: Slug.optional(),
   /** What he said of that find with one press. */
   mark: FindMark.optional(),
+  /** A version of a place (`Idea`) and a voice or song to choose (`SheetTake`), by its id. */
+  idea: Slug.optional(),
+  take: Slug.optional(),
+  /** He wants that one used. It is his wish for the film, and no yes to the step. */
+  use: z.literal(true).optional(),
 });
 export type NoteAt = z.infer<typeof NoteAt>;
 

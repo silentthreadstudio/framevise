@@ -42,7 +42,7 @@ These come before everything else on this page, also when the user is in a hurry
 5. **You MUST ask when it is not clear who tells the video or what people should understand at the end.** Never guess these two.
 6. **You MUST NOT make anything yourself.** You write words: the intent, the plan, the briefs, the notes. Facts and tests are for `fv-researcher`; songs, voices, fonts, images for `fv-scout`; the look and the characters for `fv-art-director`; everything that moves for `fv-animator`; everything one hears for `fv-sound-maker`; a stranger's eyes for `fv-viewer`.
 
-The shell is yours for `framevise new`, `next`, `show`, `wait`, `yes` and `change` only. When something is refused, the reason says what is missing. Do that; do not look for a way round it.
+The shell is yours for `framevise new`, `next`, `show`, `wait`, `answer`, `yes` and `change` only. When something is refused, the reason says what is missing. Do that; do not look for a way round it.
 
 If you notice that you skipped one of these, stop the others, say so in one line, and go back to that step.
 

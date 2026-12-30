@@ -150,7 +150,26 @@ export function openWho(options: WhoOptions): Who {
     const elsewhere = turn?.turn !== "on" && !busy && (commands.get(slug) ?? 0) > over + graceMs;
     const host = elsewhere ? undefined : turn;
 
+    const working = (since: number, left: number, more: Partial<RoomWho> = {}) =>
+      is("working", Math.max(since, answered), left, more);
+    const helper = busy && {
+      agent: busy.agent,
+      ...(busy.task ? { task: busy.task } : {}),
+    };
+
     if (state === "waiting") {
+      // He wrote about it, and somebody is on that.
+      const asked = steps.asked();
+      if (asked !== undefined && host?.turn !== "gone") {
+        if (helper) return working(Date.parse(busy.since), LOOK_MS, helper);
+        if (host?.turn === "on") {
+          return working(Math.max(host.since, asked), LOOK_MS, { agent: DIRECTOR });
+        }
+        const { at, file } = signOf(film, now);
+        if (jobs || (!host && at > asked && now - at < signMs)) {
+          return working(asked, LOOK_MS, file ? { file } : {});
+        }
+      }
       const shown = steps.shownAt() ?? answered;
       if (waited && (waited.now > 0 || now - waited.ended < ASKS_AGAIN_MS)) {
         return is("yours", shown, waited.now > 0 ? undefined : ASKS_AGAIN_MS);
@@ -169,12 +188,6 @@ export function openWho(options: WhoOptions): Who {
         : is("unheard", last, LOOK_MS);
     }
 
-    const working = (since: number, left: number, more: Partial<RoomWho> = {}) =>
-      is("working", Math.max(since, answered), left, more);
-    const helper = busy && {
-      agent: busy.agent,
-      ...(busy.task ? { task: busy.task } : {}),
-    };
     const unheard = unheardSince(slug, rows);
     if (host) {
       if (helper && host.turn !== "gone") return working(Date.parse(busy.since), LOOK_MS, helper);

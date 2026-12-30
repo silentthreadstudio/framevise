@@ -23,8 +23,14 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative, sep } from "node:path";
-import { type Job, type MadeFile, RoomTimeline, type RoomTimelineResponse } from "@framevise/spec";
+import { extname, join, relative, sep } from "node:path";
+import {
+  type Job,
+  type MadeFile,
+  RoomTimeline,
+  type RoomTimelineResponse,
+  SoundPart,
+} from "@framevise/spec";
 import { fileDigest } from "../../film/fingerprint.ts";
 import { identity } from "../../film/picture.ts";
 import type { Journal } from "../../journal/index.ts";
@@ -53,7 +59,13 @@ const SECONDS_MAX = 3600;
 const RETRY_MS = 30_000;
 const LATER_MS = 10 * 60_000;
 
-const PARTS = ["voice", "music", "effects"] as const;
+const PARTS = SoundPart.options;
+/** How a part's file is read, by its ending. */
+const FORMATS: Record<string, SoundSource["format"]> = {
+  ".wav": "wav",
+  ".mp3": "mp3",
+  ".m4a": "mov",
+};
 /** As `ROOM_PREFIX` of `index.ts`, which imports this module. */
 const AT = "/room/v0/timeline/";
 const NO_PICTURES = "no small pictures could be made of this video; the lanes and video still show";
@@ -63,7 +75,7 @@ const NO_PICTURE = "this file has no picture, so there are no small pictures";
 export interface TimelineOptions {
   /** The engine home. */
   home: string;
-  journal: Pick<Journal, "jobs">;
+  journal: Pick<Journal, "jobs" | "submissions">;
   log: (message: string) => void;
   exec?: Exec;
   now?: () => number;
@@ -91,6 +103,8 @@ interface Version {
   url: string;
   video: Found;
   parts: (Found | undefined)[];
+  /** The parts of its sound that a new film's step showed with it. */
+  shown: { part: SoundPart; path: string; found: Found; format: SoundSource["format"] }[];
   /** What each done job that made this path recorded, oldest first. */
   records: MadeFile[][];
 }
@@ -146,20 +160,44 @@ export function createTimeline(options: TimelineOptions) {
       return made.some((f) => f.path === path) ? [made] : [];
     });
     const seen = records.map((made) => made.map((f) => f.sha256));
-    const key = hash([SHAPE, video.id, parts.map((p) => p?.id ?? null), seen]);
+    const shown = soundsOf(film.slug, path).flatMap(([part, file]) => {
+      const found = find(root, file);
+      const format = FORMATS[extname(file)];
+      return found && format ? [{ part, path: file, found, format }] : [];
+    });
+    const apart = shown.length > 0 ? [shown.map((one) => [one.part, one.found.id])] : [];
+    const key = hash([SHAPE, video.id, parts.map((p) => p?.id ?? null), seen, ...apart]);
     const names = [film.slug, ...path.split("/")].map(encodeURIComponent).join("/");
     const url = `${AT}${names}`;
-    return { entry: hash([root, path]), key, root, path, url, video, parts, records };
+    return { entry: hash([root, path]), key, root, path, url, video, parts, shown, records };
+  };
+
+  /** The parts of the sound that a sheet named with the film or clip at `path`. */
+  const soundsOf = (slug: string, path: string): [SoundPart, string][] => {
+    const { sheet } =
+      journal
+        .submissions(slug)
+        .findLast(({ stage: { shown } }) =>
+          [shown?.sheet.file, ...(shown?.sheet.answers ?? []).map((a) => a.file)].includes(path),
+        )?.stage.shown ?? {};
+    return PARTS.flatMap((part): [SoundPart, string][] => {
+      const file = sheet?.sounds?.[part];
+      return file ? [[part, file]] : [];
+    });
   };
 
   /** Whether the film still holds the files the version was told by. */
-  const still = ({ root, path, video, parts }: Version): boolean =>
+  const still = ({ root, path, video, parts, shown }: Version): boolean =>
     find(root, path)?.id === video.id &&
+    shown.every((one) => find(root, one.path)?.id === one.found.id) &&
     PARTS.every((part, i) => find(root, `${soundFolder(path)}/${part}.wav`)?.id === parts[i]?.id);
 
-  /** The parts, when all three are what one job recorded beside these very bytes. */
+  /** The parts shown with it; else all three, when they are what one job recorded beside these very bytes. */
   const partSources = async (version: Version): Promise<SoundSource[] | undefined> => {
-    const { path, video, parts, records } = version;
+    const { path, video, parts, shown, records } = version;
+    if (shown.length > 0) {
+      return shown.map(({ part, found, format }) => ({ part, file: found.path, format }));
+    }
     if (records.length === 0) return undefined;
     const sha256 = await fileDigest(video.path);
     const together = records.findLast((made) =>

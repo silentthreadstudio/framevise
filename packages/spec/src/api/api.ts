@@ -7,7 +7,7 @@ import { Box, FilePath, FormatId, Path, Slug, TextLine, VISIBLE } from "../film/
 import { Job, JobId } from "../jobs/jobs.ts";
 import { ProcessMode, Stage } from "../process/process.ts";
 import { MomentOrder } from "../steps/plan.ts";
-import { LookMix, NoteAt, RowChange, Shown } from "../steps/sheet.ts";
+import { LookMix, NoteAt, RowChange, Shown, SoundPart } from "../steps/sheet.ts";
 
 export const PROTOCOL = 0;
 
@@ -187,9 +187,21 @@ export const Decision = z.strictObject({
 });
 export type Decision = z.infer<typeof Decision>;
 
-/** One part of a film's sound. */
-export const SoundPart = z.enum(["voice", "music", "effects"]);
-export type SoundPart = z.infer<typeof SoundPart>;
+/** One lane of sound: a part of it, or `sound`, all of it as the film has it. */
+export const SoundLane = z.enum([...SoundPart.options, "sound"]);
+export type SoundLane = z.infer<typeof SoundLane>;
+
+/** The most places a note has beside its first. */
+export const PLACES_MAX = 12;
+
+/** A further place of a note, in the same film or clip. */
+export const NotePlace = z.strictObject({
+  time: z.number().nonnegative(),
+  region: Box.optional(),
+  /** A small picture of the film at that second; none where it could not be made. */
+  picture: FilePath.optional(),
+});
+export type NotePlace = z.infer<typeof NotePlace>;
 
 /**
  * Where a note is pinned: a frame time, a time range, a format, a region in source pixels and the
@@ -201,8 +213,12 @@ export const NoteWhere = z.strictObject({
   range: z.tuple([z.number().nonnegative(), z.number().nonnegative()]).optional(),
   format: FormatId.optional(),
   region: Box.optional(),
-  part: SoundPart.optional(),
+  part: SoundLane.optional(),
   at: NoteAt.optional(),
+  /** As `NotePlace.picture`, of the first place. */
+  picture: FilePath.optional(),
+  /** The same thing in other places. */
+  also: z.array(NotePlace).min(1).max(PLACES_MAX).optional(),
 });
 export type NoteWhere = z.infer<typeof NoteWhere>;
 
@@ -223,6 +239,13 @@ export const Note = z.strictObject({
   to: z.literal("team").optional(),
   /** When a note to the team was handed over; absent while nobody has it. */
   read: z.iso.datetime({ offset: true }).optional(),
+  /** When he sent it; absent of what an earlier framevise kept. */
+  sent: z.iso.datetime({ offset: true }).optional(),
+  /**
+   * A message: the id of the `RoomMessageRequest` it came with. It is `open` until the Director has
+   * answered it with words or ideas, or with an entry in the `came` of what is shown next.
+   */
+  message: Slug.optional(),
 });
 export type Note = z.infer<typeof Note>;
 

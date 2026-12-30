@@ -77,7 +77,7 @@ async function bench(fn: (bench: Bench) => Promise<void>): Promise<void> {
   const start = () =>
     createTimeline({
       home,
-      journal: { jobs: () => b.jobs },
+      journal: { submissions: () => [], jobs: () => b.jobs },
       log: (m) => b.logs.push(m),
       exec: (argv, options) => {
         b.runs.push(argv.join(" "));

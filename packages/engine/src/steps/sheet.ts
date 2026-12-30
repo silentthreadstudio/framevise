@@ -4,6 +4,7 @@
  */
 import {
   FormatId,
+  IdeasFile,
   inSeconds,
   lengthOf,
   type Miss,
@@ -41,6 +42,9 @@ const OWN: Partial<Record<Field, readonly StepId[]>> = {
   silent: ["cut"],
   asked: ["cut"],
   credit: ["cut"],
+  sounds: ["moment", "cut"],
+  scenes: ["moment", "cut"],
+  takes: ["plan", "moment", "cut"],
 };
 
 /** What agents write in place of a field, and the field. */
@@ -196,12 +200,15 @@ type Issue = {
 function faults(raw: Json, issue: Issue): Miss[] {
   const path = issue.path.map(String);
   const inside = path.length > 1;
-  const at = inside ? `In "${path[0]}", number ${Number(path[1]) + 1}: there` : "There";
+  const number = Number(path[1]) + 1;
+  const at = !inside
+    ? "There"
+    : `In "${path[0]}"${Number.isNaN(number) ? "" : `, number ${number}`}: there`;
   const holder = path
     .slice(0, issue.code === "unrecognized_keys" ? undefined : -1)
     .reduce<unknown>((v, key) => (v as Json | undefined)?.[key], raw) as Json | undefined;
   if (issue.code === "unrecognized_keys") {
-    const deeper = path[2] === "at" ? "at" : "others";
+    const deeper = path[2] === "at" || path[2] === "lines" ? path[2] : "others";
     const known = inside ? (INSIDE[path.length > 2 ? deeper : (path[0] ?? "")] ?? []) : FIELDS;
     return (issue.keys ?? []).map((key) => {
       const meant = near(key, known);
@@ -241,6 +248,11 @@ const INSIDE: Record<string, readonly string[]> = {
   came: ["note", "done", "what", "why", "at"],
   at: ["answer", "moment", "picture", "row", "time"],
   moments: ["title", "seconds", "file", "see", "hear", "becomes", "big"],
+  sounds: ["voice", "music", "effects"],
+  scenes: ["title", "from", "to"],
+  takes: ["id", "title", "file", "part", "line", "lines"],
+  lines: ["text", "from", "to"],
+  ideas: ["id", "title", "file", "from", "to", "suggested"],
 };
 
 /** The field that `key` was meant for. */
@@ -304,6 +316,11 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return "voice";
     case "from":
       return typeof value === "string" ? [value] : ["ball"];
+    case "part":
+    case "voice":
+    case "music":
+    case "effects":
+      return field === "part" ? "voice" : `film/${field}.wav`;
     case "suggested":
     case "big":
       return true;
@@ -387,6 +404,9 @@ function misplaced(raw: Json, step: StepId): Miss[] {
   return Object.entries(OWN).flatMap(([field, steps]) => {
     if (raw[field] === undefined || steps.includes(step)) return [];
     const where = steps.map((s) => STEP_NAMES[s]).join(", ");
+    if (step === "plan" && field === "scenes" && raw.moments === undefined) {
+      return [write('There is no "scenes".', line("moments", raw.scenes))];
+    }
     const instead =
       step === "cut" && field === "answers" ? ' The film stands in "file": "film/film.mp4".' : "";
     return [
@@ -450,6 +470,57 @@ function intentFaults(sheet: Sheet): Miss[] {
 /** Where each answer may have its own doubt under its words. */
 const DOUBTED: readonly StepId[] = ["explore", "looks", "moment"];
 const DOUBT = "Its turn is hard to show in a sketch.";
+
+/** What an idea looks like in the file of `framevise answer --ideas`. */
+export const IDEA =
+  '{ "id": "thin", "title": "Thin bones", "file": "tried/thin.mp4", "from": 11, "to": 16 }';
+
+/** The ideas in `path`, a file of the film; else the refusal that says how to write them. */
+export function readIdeas(dir: string, path: string): IdeasFile {
+  const list = `[${IDEA}, { "id": "whole", …, "suggested": true }]`;
+  const refuse = (...misses: Miss[]) =>
+    new RefusalError({
+      error: "validation",
+      message: `Nothing was sent yet: ${path} has to be corrected.`,
+      misses,
+    });
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFilmFile(dir, path, SHEET_MAX).toString("utf8"));
+  } catch (e) {
+    if (!(e instanceof RefusalError)) throw refuse(write("The ideas are not JSON.", list));
+    if (e.body.error !== "not_found") throw refuse({ message: e.message });
+    throw refuse({ message: `${path} is not in the folder of the film. Write it: ${list}` });
+  }
+  // Some write the list as a sheet writes one.
+  const held = (raw as { ideas?: unknown } | null)?.ideas;
+  const ideas = held ?? raw;
+  if (!Array.isArray(ideas) || ideas.length < 2 || ideas.length > 3) {
+    throw refuse(write("The ideas are a list of two or three.", list));
+  }
+  const parsed = IdeasFile.safeParse(ideas);
+  if (!parsed.success) {
+    throw refuse(
+      ...parsed.error.issues.flatMap((i) =>
+        faults({ ideas }, { ...i, path: ["ideas", ...i.path] }),
+      ),
+    );
+  }
+  const misses: Miss[] = twice(parsed.data, "ideas");
+  if (parsed.data.filter((one) => one.suggested).length !== 1) {
+    misses.push({ message: 'One of the ideas has "suggested": true, the one you would take.' });
+  }
+  if (misses.length > 0) throw refuse(...misses);
+  return parsed.data;
+}
+
+/** The ids that stand for two things of one list. */
+const twice = (list: readonly { id: string }[], name: string): Miss[] => {
+  const ids = list.map(({ id }) => id);
+  return ids.flatMap((id, i) =>
+    ids.indexOf(id) < i ? [write(`Two ${name} have the id "${id}".`, line("id", `${id}-2`))] : [],
+  );
+};
 
 const example = (id: string, file: string) =>
   `{ "id": "${id}", "title": "A short name", "line": "One sentence."${file ? `, "file": "${file}"` : ""} }`;
@@ -634,6 +705,17 @@ function counts(sheet: Sheet, step: StepId, again: boolean): Miss[] {
       write(
         `In "answers", number ${i + 1}: its ${what} is missing.`,
         line("file", `${ways ? "tried" : "tests"}/${a.id}.${ext}`),
+      ),
+    );
+  }
+  misses.push(...twice(sheet.takes ?? [], "takes"));
+  for (const [i, { from }] of (sheet.scenes ?? []).entries()) {
+    const before = sheet.scenes?.[i - 1];
+    if (!before || from >= before.to) continue;
+    misses.push(
+      write(
+        `In "scenes", number ${i + 1} begins before number ${i} has ended.`,
+        line("from", before.to),
       ),
     );
   }

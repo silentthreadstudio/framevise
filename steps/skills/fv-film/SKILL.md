@@ -43,6 +43,12 @@ Read the first cut for these five before anything else:
 
 The film in full size. Beside it, in `say`, two short sentences, at most 160 letters: what it is, first cut or finished, and what to judge. `weak` is the one weakest place with its second. The rest belongs in the chat: how long it is, what you like, and what you could not check yourself. One question.
 
+So that the user can point at one sound or one scene, the sheet also has:
+
+- `"sounds": { "voice": "film/voice.wav", "music": "film/music.wav", "effects": "film/effects.wav" }`, the parts that the film has, each as long as the film. Keep the three apart to the end.
+- `"scenes": [{ "title": "Night street", "from": 0, "to": 6.5 }]`, titles of one or two words. Without them the moments of the plan are taken, where their seconds still fit.
+- `"takes": [{ "id": "deep", "title": "Deep and slow", "file": "tried/deep.wav", "part": "voice" }]` when two or three voices or songs are to choose from.
+
 ## What you save
 
 `film/` with the scene and one command that renders it again from nothing; each version that was shown keeps its number. The line that must be published with the song stands in `credit` on the sheet. `finished/` is framevise's own: put nothing there. In `plan.md`: what was approved, in the user's words. For the next film: what they liked, what they refused, and why.

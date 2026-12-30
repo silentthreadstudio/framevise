@@ -31,7 +31,7 @@ const MAX_PIXELS = 36_000_000;
 
 const QUIETLY = ["nice", "-n", "10"];
 
-const input = (format: "mov" | "wav" | "mjpeg", file: string) => [
+const input = (format: SoundSource["format"] | "mjpeg", file: string) => [
   ...(format === "mov" ? ["-max_pixels", String(MAX_PIXELS)] : []),
   ...["-protocol_whitelist", "file", "-f", format, "-i", file],
 ];
@@ -39,7 +39,7 @@ const input = (format: "mov" | "wav" | "mjpeg", file: string) => [
 export interface SoundSource {
   part: RoomLane["part"];
   file: string;
-  format: "mov" | "wav";
+  format: "mov" | "wav" | "mp3";
 }
 
 export interface VideoInfo {

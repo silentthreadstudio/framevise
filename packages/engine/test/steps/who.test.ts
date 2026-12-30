@@ -212,3 +212,49 @@ test("with hooks, an answer given after the turn was over is never told as work"
     await r.close();
   }
 });
+
+test("while he waits for what he wrote, the step on screen says who works on it", async () => {
+  const r = await rig("lio", { graceMs: GRACE_MS });
+  const url = `http://127.0.0.1:${r.engine.pagePort}/room/v0/events?token=${r.token}`;
+  const stream = (await fetch(url)).body?.getReader();
+  try {
+    await r.begin();
+    await r.through("intent");
+    await r.show("explore");
+    const state = async () => {
+      const { who } = (await r.app("films/lio")).body as unknown as RoomFilmResponse;
+      return [who?.state, who?.agent];
+    };
+    const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
+    await r.client.host({ ...main, kind: "rested", running: [] });
+    assert.equal((await state())[0], "yours");
+    const { body } = await r.app("messages", {
+      ...{ film: "lio", id: "m-1", notes: [{ text: "One more song?" }] },
+    });
+    const [note] = body.notes as { id: string }[];
+    await r.client.host({ ...main, kind: "used" });
+    assert.deepEqual(await state(), ["working", "fv-director"]);
+    const words = "I look for one.";
+    await r.client.stepAnswer({ film: r.dir, note: note?.id, words, now: true });
+    let heard = "";
+    while (!heard.includes('"type":"talk"')) {
+      const { value, done } = (await stream?.read()) ?? { done: true };
+      assert.ok(!done, "the app is told of the answer");
+      heard += new TextDecoder().decode(value);
+    }
+    assert.match(heard, /I look for one\./);
+    await r.host.opened("fv-explore");
+    const input = { subagent_type: "fv-scout", description: "Song", prompt: "Video: lio\nLook." };
+    const call = { ...main, kind: "may" as const, tool: "Agent", input, call: "t1" };
+    assert.equal((await r.client.host(call)).deny, undefined);
+    await r.client.host({ ...main, kind: "called", call: "t1", started: "h1", ended: false });
+    assert.deepEqual(await state(), ["working", "fv-scout"]);
+    await r.client.host({ ...main, who: "helper", helper: "h1", agent: "fv-scout", kind: "ended" });
+    await r.client.stepAnswer({ film: r.dir, note: note?.id, words: "None is better." });
+    await r.client.host({ ...main, kind: "rested", running: [] });
+    assert.equal((await state())[0], "yours");
+  } finally {
+    await stream?.cancel();
+    await r.close();
+  }
+});
