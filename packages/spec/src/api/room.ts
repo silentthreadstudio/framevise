@@ -11,8 +11,21 @@ import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
 import { FindKind, QUESTION_MAX, RoomTable } from "../steps/finds.ts";
 import { MomentOrder } from "../steps/plan.ts";
-import { LookMix, NoteAt, PlanDraft, Shown } from "../steps/sheet.ts";
-import { Decision, EngineEvent, Gate, GateId, GateOption, Note, Verdict, VISIBLE } from "./api.ts";
+import { LookMix, NoteAt, PlanDraft, SheetScene, Shown, StepId } from "../steps/sheet.ts";
+import { Idea, TeamAnswer } from "../steps/talk.ts";
+import {
+  Decision,
+  EngineEvent,
+  Gate,
+  GateId,
+  GateOption,
+  Note,
+  NotePlace,
+  PLACES_MAX,
+  SoundLane,
+  Verdict,
+  VISIBLE,
+} from "./api.ts";
 
 /** The one cross-origin caller the room routes answer: the desktop app's own scheme (T25). */
 export const ROOM_ORIGIN = "framevise-room://app";
@@ -288,6 +301,8 @@ export const RoomSubmission = z.strictObject({
   planError: z.string().optional(),
   /** Of a new film's step: its sheet as it was shown. `files` are the copies it names. */
   shown: Shown.optional(),
+  /** Of a new film's whole film or big moment: its scenes, from the sheet or else the approved plan. */
+  scenes: z.array(SheetScene).min(1).optional(),
 });
 export type RoomSubmission = z.infer<typeof RoomSubmission>;
 
@@ -368,6 +383,54 @@ export const RoomWork = z.strictObject({
 });
 export type RoomWork = z.infer<typeof RoomWork>;
 
+/**
+ * One entry of the talk between the user and the team. `shown`: what the Director said when he showed
+ * a round; `note`: something the user wrote, by the id of one of `notes`; `answer`: what the Director
+ * said between two rounds.
+ */
+export const RoomTalk = z.discriminatedUnion("what", [
+  z.strictObject({
+    what: z.literal("shown"),
+    step: StepId,
+    round: z.int().positive(),
+    at: z.iso.datetime({ offset: true }).optional(),
+    say: z.string(),
+    weak: z.string().optional(),
+    ask: z.string().optional(),
+  }),
+  z.strictObject({ what: z.literal("note"), note: Slug }),
+  z.strictObject({ what: z.literal("answer"), answer: TeamAnswer }),
+]);
+export type RoomTalk = z.infer<typeof RoomTalk>;
+
+/** A place of the film that has versions. */
+export const RoomPlace = z.strictObject({
+  step: StepId,
+  /** Where the step shows several: the id of the answer whose picture or clip it is in. */
+  answer: Slug.optional(),
+  /** Seconds of the film; the two are one where he wrote at a second. Absent: the whole of it. */
+  from: z.number().nonnegative().optional(),
+  to: z.number().nonnegative().optional(),
+  /** All that were ever made for it, the first made first. */
+  versions: z.array(Idea).min(1),
+  /** The id of the one he took last. */
+  taken: Slug.optional(),
+});
+export type RoomPlace = z.infer<typeof RoomPlace>;
+
+/** A film, clip or picture that was shown, and where in it. */
+export const RoomSpot = z.strictObject({
+  step: StepId,
+  round: z.int().positive(),
+  path: FilePath,
+  time: z.number().nonnegative().optional(),
+});
+export type RoomSpot = z.infer<typeof RoomSpot>;
+
+/** A comment that was done: what he wrote it on, and what the round that did it shows. */
+export const RoomPair = z.strictObject({ note: Slug, before: RoomSpot, after: RoomSpot });
+export type RoomPair = z.infer<typeof RoomPair>;
+
 /** The files of a new film that has its last yes. */
 export const RoomFinished = z.strictObject({
   /** Their folder as a person reads it: `~/Movies/lio/finished`. */
@@ -412,6 +475,12 @@ export const RoomFilmResponse = z.strictObject({
   table: RoomTable.optional(),
   /** On a new film whose plan is being written. */
   draft: PlanDraft.optional(),
+  /** On a new film: all that he and the team said, of every step, in the order it was said. */
+  talk: z.array(RoomTalk).optional(),
+  /** On a new film: the places that have versions, step by step and by their second. */
+  places: z.array(RoomPlace).optional(),
+  /** On a new film: before and after of each comment that was done. */
+  pairs: z.array(RoomPair).optional(),
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 
@@ -446,6 +515,48 @@ export type RoomDecideRequest = z.infer<typeof RoomDecideRequest>;
 
 const Seconds = z.number().nonnegative();
 
+/** Where a note goes, in what the app sends. */
+const NOTE_PLACE = {
+  /** Film seconds. */
+  time: Seconds.optional(),
+  /** Film seconds, from and to. */
+  range: z
+    .tuple([Seconds, Seconds])
+    .refine(([from, to]) => to >= from, { message: "ends before it starts" })
+    .optional(),
+  format: FormatId.optional(),
+  /** In the format's source pixels. */
+  region: Box.optional(),
+  /** On a new film: the part of the sound that the stretch in `range` is of. */
+  part: SoundLane.optional(),
+  /** On a new film: the same thing in other places; the engine makes the small picture of each. */
+  also: z
+    .array(NotePlace.omit({ picture: true }))
+    .min(1)
+    .max(PLACES_MAX)
+    .optional(),
+  /**
+   * On a new film: what was shown that the note is on. Its region is in that picture's pixels.
+   * While a step is made (not shown and waiting) the note goes to the team, and `at` may also name
+   * an earlier step, or a `file` of the team's; without `at` it is on the whole open step.
+   */
+  at: NoteAt.optional(),
+};
+type Placed = z.infer<z.ZodObject<typeof NOTE_PLACE>>;
+type Rule = [(note: Placed) => boolean, { path: string[]; message: string }];
+const REGION_OF: Rule = [
+  ({ region, format, at }) => !region || format !== undefined || at !== undefined,
+  { path: ["region"], message: "a region needs a format, whose pixels it is in" },
+];
+const PART_OF: Rule = [
+  ({ part, range }) => part === undefined || range !== undefined,
+  { path: ["part"], message: "a note on a sound needs a range, from and to" },
+];
+const ALSO_OF: Rule = [
+  ({ also, time, range }) => !also || time !== undefined || range !== undefined,
+  { path: ["also"], message: "other places need a first one: a time or a range" },
+];
+
 /**
  * `POST /room/v0/notes`: pins a note on a film; it answers the `Note`. The engine gives it its id
  * and its kind (`range` with a range, else `frame` with a time or a region, else `text`), and
@@ -455,35 +566,50 @@ export const RoomNoteRequest = z
   .strictObject({
     film: Slug,
     text: RoomText.regex(VISIBLE, "must have a visible character"),
-    /** Film seconds. */
-    time: Seconds.optional(),
-    /** Film seconds, from and to. */
-    range: z
-      .tuple([Seconds, Seconds])
-      .refine(([from, to]) => to >= from, { message: "ends before it starts" })
-      .optional(),
-    format: FormatId.optional(),
-    /** In the format's source pixels. */
-    region: Box.optional(),
-    /**
-     * On a new film: what was shown that the note is on. Its region is in that picture's pixels.
-     * While a step is made (not shown and waiting) the note goes to the team, and `at` may also name
-     * an earlier step, or a `file` of the team's; without `at` it is on the whole open step.
-     */
-    at: NoteAt.optional(),
+    ...NOTE_PLACE,
   })
-  .refine((note) => !note.region || note.format !== undefined || note.at !== undefined, {
-    path: ["region"],
-    message: "a region needs a format, whose pixels it is in",
-  });
+  .refine(...REGION_OF)
+  .refine(...PART_OF)
+  .refine(...ALSO_OF);
 export type RoomNoteRequest = z.infer<typeof RoomNoteRequest>;
+
+/** The most notes one message holds. */
+export const MESSAGE_NOTES_MAX = 20;
+
+/** One note of a message; it may go without words where he only takes a version or a take. */
+export const RoomMessageNote = z
+  .strictObject({ text: RoomText.optional(), ...NOTE_PLACE })
+  .refine(({ text = "", at }) => VISIBLE.test(text) || at?.use === true, {
+    path: ["text"],
+    message: "must have a visible character",
+  })
+  .refine(...REGION_OF)
+  .refine(...PART_OF)
+  .refine(...ALSO_OF);
+export type RoomMessageNote = z.infer<typeof RoomMessageNote>;
+
+/**
+ * `POST /room/v0/messages`: sends one or several notes to the team of a new film, all or none, while a
+ * step waits for him or is made. It decides nothing: a step on screen stays there and no answer in it
+ * is picked. `id` is the app's own, a new one for each Send: the same one sent again adds nothing and
+ * answers the notes that are there. In `at`, `idea` or `take` with `use` takes that one.
+ */
+export const RoomMessageRequest = z.strictObject({
+  film: Slug,
+  id: Slug,
+  notes: z.array(RoomMessageNote).min(1).max(MESSAGE_NOTES_MAX),
+});
+export type RoomMessageRequest = z.infer<typeof RoomMessageRequest>;
+
+export const RoomMessageResponse = z.strictObject({ notes: z.array(Note).min(1) });
+export type RoomMessageResponse = z.infer<typeof RoomMessageResponse>;
 
 /** The most peaks one lane of the timeline holds. */
 export const PEAKS_MAX = 4000;
 
 export const RoomLane = z.strictObject({
   /** A part of the film's sound, or `sound`: all of the video's own track. */
-  part: z.enum(["voice", "music", "effects", "sound"]),
+  part: SoundLane,
   /**
    * The loudest sample of each of as many equal slices of the video, from 0 to 1. All lanes of an
    * answer share one scale: 1 is the loudest sample among them.
@@ -545,5 +671,12 @@ export const RoomEvent = z.discriminatedUnion("type", [
   /** The `work` of a new film changed: a helper was called or came back, the Director wrote, or
    * nobody works on it any more, or somebody again. */
   z.strictObject({ type: z.literal("work"), film: Slug, seq: z.int().nonnegative() }),
+  /** The Director said something: the newest entry of `RoomFilmResponse.talk`. */
+  z.strictObject({
+    type: z.literal("talk"),
+    film: Slug,
+    seq: z.int().nonnegative(),
+    answer: TeamAnswer,
+  }),
 ]);
 export type RoomEvent = z.infer<typeof RoomEvent>;
