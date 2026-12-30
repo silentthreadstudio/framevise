@@ -4,7 +4,7 @@
  */
 import { join, resolve } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, shell } from "electron";
 import {
   COMMAND_CHANNEL,
   EXPORT_CHANNEL,
@@ -93,6 +93,18 @@ function start() {
   // The marker has done its job; processes this one starts must not inherit it.
   delete process.env[SRGB_RELAUNCHED];
 
+  // The icon, the name and the copyright come from the bundle. An empty build number is not shown.
+  app.setAboutPanelOptions({
+    applicationVersion: app.getVersion(),
+    version: "",
+    credits: "Licensed under the Apache License 2.0.",
+  });
+  if (process.defaultApp) {
+    // From a checkout the bundle is Electron's own.
+    const icon = nativeImage.createFromPath(join(app.getAppPath(), "build/dock.png"));
+    if (!icon.isEmpty()) app.dock?.setIcon(icon);
+  }
+
   if (process.defaultApp && process.argv[1]) {
     app.setAsDefaultProtocolClient(SCHEME, process.execPath, [resolve(process.argv[1])]);
   } else if (app.isInApplicationsFolder()) {
@@ -117,7 +129,7 @@ function start() {
     // `--deck`, so that the window is the app's ground before the page draws.
     backgroundColor: "#0c0b0b",
     useContentSize: true,
-    title: "framevise",
+    title: "Framevise",
     ...TITLE_BAR,
     webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
   });

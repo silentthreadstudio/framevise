@@ -46,6 +46,8 @@ mock.module("electron", () => ({
     whenReady: () => Promise.resolve().then(() => note("ready")),
     getAppPath: () => "/app",
     getPath: () => home,
+    getVersion: () => "0.1.0",
+    setAboutPanelOptions: (options: unknown) => note("about", options),
     // A folder that was asked for, so main moves nothing.
     commandLine: { hasSwitch: () => true },
     isInApplicationsFolder: () => false,
@@ -123,6 +125,10 @@ describe("main", () => {
     expect(await starter?.({ senderFrame: {} })).toHaveProperty("failed");
     expect(calls).toContainEqual(["on", "fv:menu"]);
 
+    expect(calls).toContainEqual([
+      "about",
+      expect.objectContaining({ applicationVersion: "0.1.0" }),
+    ]);
     // Only a copy in Applications may take the links.
     expect(names).not.toContain("claim");
 

@@ -2,6 +2,7 @@
 # No Developer ID and no notarisation: the bundle gets an ad-hoc signature only, which Apple Silicon needs
 # to run it at all and which lets Gatekeeper offer "Open Anyway" (docs/install.md).
 appId: com.silentthreadstudio.framevise
+copyright: Copyright © 2026 Silent Thread
 # productName (Framevise) comes from package.json, where Electron also reads it at runtime.
 directories:
   output: out
@@ -20,6 +21,7 @@ extraResources:
     to: framevise
   - from: src/renderer/shared/ui/fonts/OFL.txt
     to: fonts/OFL.txt
+afterPack: build/after-pack.mjs
 npmRebuild: false
 publish: null
 mac:
@@ -38,3 +40,5 @@ mac:
     - name: framevise gate link
       schemes:
         - framevise
+dmg:
+  title: Framevise
