@@ -5,8 +5,11 @@
  */
 import type { SoundLane } from "@framevise/spec";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import type { Scene } from "../../../shared/player/scenes.ts";
 import type { Pin } from "../../../shared/player/Timeline.tsx";
 import type { Player as Playing } from "../../../shared/player/transport.ts";
+import { useStanding } from "../../../shared/player/use-transport.ts";
+import { begin as writeOn } from "../../../shared/review/draft.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
@@ -22,8 +25,8 @@ import { Page } from "../parts/Page.tsx";
 import { Adding } from "../parts/Places.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
-import { GENERAL } from "../parts/topic.ts";
-import { useTopics } from "../parts/use-topics.ts";
+import { aboutScene, GENERAL } from "../parts/topic.ts";
+import { spanOf, useTopics } from "../parts/use-topics.ts";
 import { Say } from "../Say.tsx";
 import { talkOf } from "../talk.ts";
 import { useArrival } from "../use-arrival.ts";
@@ -150,7 +153,7 @@ export function Watch(props: PageProps) {
   const writing = draft.writing;
   const open = writing?.at.step === step ? writing : undefined;
   const { topics, asks } = useTopics({
-    ...{ step, clips, lanes, update, pen, writing: open },
+    ...{ step, clips, lanes, update, pen, scenes, writing: open },
     item: marks ? item : undefined,
     names: film
       ? { whole: { name: "The whole film", says: GENERAL }, moment: "This moment" }
@@ -178,6 +181,28 @@ export function Watch(props: PageProps) {
     } else pen.write?.(place);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
   };
+  // A press on a scene is about all of it, until he has words or goes to another place.
+  const sceneOpen = open?.range && !open.part && open.on ? open : undefined;
+  const aboutId =
+    sceneOpen &&
+    scenes.find(({ from }) => Math.abs(from - (sceneOpen.range?.[0] ?? -1)) < 0.02)?.id;
+  const onScene = (scene: Scene) => {
+    if (!marks || !item || stage.on || pen.adding) return;
+    if (open && (open.text.trim() || open.also || open.region)) return;
+    const { at } = clips.about(item);
+    update((d) => writeOn(d, aboutScene(at, spanOf(scene, clips.group)), true));
+  };
+  const starts = sceneOpen && !sceneOpen.text.trim() ? sceneOpen.range?.[0] : undefined;
+  const left = useStanding(
+    clips.group,
+    ({ playing, wanted }) =>
+      starts !== undefined && (playing || wanted !== Math.ceil(starts * clips.group.rate() - 1e-6)),
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as he goes away from it
+  useEffect(() => {
+    if (left && item) update((d) => writeOn(d, clips.about(item), true));
+  }, [left]);
+
   const onPin = (pin: Pin) => {
     stage.shut();
     if (stage.door.pairs.has(pin.note.id)) return stage.door.openPair(pin.note.id);
@@ -349,6 +374,8 @@ export function Watch(props: PageProps) {
           }}
           stands={stage.stands}
           chips={view === "before" ? undefined : stage.chips}
+          onScene={onScene}
+          about={aboutId}
           stretches={stretchesOf(said, round, open)}
           onStretch={marks ? onStretch : undefined}
           onPlayStretch={({ from, to }) => around(from, to)}

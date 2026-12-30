@@ -3,8 +3,8 @@ import type { NoteAt, NotePart, SoundLane, StepId } from "@framevise/spec";
 import type { About, Mark } from "../../../shared/review/draft.ts";
 import { second } from "../../../shared/words.ts";
 
-/** `one` is the version on screen from start to end, `stretch` a part of its time. */
-export type Topic = "whole" | "one" | "moment" | "area" | "stretch" | NotePart;
+/** `one` is the version on screen from start to end, `stretch` a part of its time without a name. */
+export type Topic = "whole" | "one" | "moment" | "scene" | "area" | "stretch" | NotePart;
 /** What he can choose from the list; the others he marks on the page. */
 export type Choice = Exclude<Topic, "area" | "stretch">;
 
@@ -32,6 +32,8 @@ export interface Topics {
   moment?: string | undefined;
   /** What he would write on now, where that is not this moment. */
   begins?: "one" | undefined;
+  /** The named scene he is in: its name and its seconds. */
+  scene?: { name: string; range: readonly [number, number] } | undefined;
   /** The things that are seen and heard there. */
   things: readonly NotePart[];
   onPick(choice: Choice): void;
@@ -40,7 +42,7 @@ export interface Topics {
 export function topicOf(mark: Mark | undefined, topics?: Pick<Topics, "begins">): Topic {
   if (!mark) return topics?.begins ?? "moment";
   if (mark.region) return "area";
-  if (mark.range) return mark.part ?? "stretch";
+  if (mark.range) return mark.part ?? (mark.on ? "scene" : "stretch");
   if (mark.time === undefined) return mark.at.answer ? "one" : "whole";
   return mark.part ?? "moment";
 }
@@ -50,6 +52,7 @@ export function topicWords(mark: Mark | undefined, topics: Topics): [string, str
   const topic = topicOf(mark, topics);
   if (topic === "whole") return [topics.whole.name, undefined];
   if (topic === "one") return [topics.one?.name ?? topics.whole.name, undefined];
+  if (topic === "scene") return [mark?.on ?? "This part", undefined];
   const { time, range, also } = mark ?? {};
   const name =
     topic === "moment"
@@ -65,6 +68,12 @@ export function topicWords(mark: Mark | undefined, topics: Topics): [string, str
   return mark?.part ? [name, places] : [places, undefined];
 }
 
+/** What a comment on a scene is about, from its first second to its last. */
+export const aboutScene = (
+  at: NoteAt,
+  { name, range }: { name: string; range: readonly [number, number] },
+): About => ({ at, on: `The scene ${name}`, range });
+
 /** The same words, now about another thing. The places stay, what was marked in them does not. */
 export function aimAt(
   choice: Choice,
@@ -75,6 +84,7 @@ export function aimAt(
     at: NoteAt;
     time: number;
     nameAt(time?: number): string | undefined;
+    scene?: Topics["scene"];
   },
 ): About {
   const { mark, step, at, nameAt } = of;
@@ -84,10 +94,12 @@ export function aimAt(
   };
   if (choice === "whole") return { at: { step } };
   if (choice === "one") return { at, ...named() };
-  const part = choice === "moment" ? {} : { part: choice };
+  if (choice === "scene" && of.scene) return aboutScene(at, of.scene);
+  const part = choice === "moment" || choice === "scene" ? {} : { part: choice };
   // A stretch of one sound is a stretch of the other.
-  if (mark?.range && choice !== "moment" && choice !== "picture") {
-    return { at: mark.at, ...(mark.on ? { on: mark.on } : {}), range: mark.range, ...part };
+  if (mark?.range && choice !== "moment" && choice !== "scene" && choice !== "picture") {
+    const on = mark.part ? mark.on : nameAt();
+    return { at: mark.at, ...(on ? { on } : {}), range: mark.range, ...part };
   }
   const time = mark?.time ?? mark?.range?.[0] ?? of.time;
   const also = mark?.also?.map((place) => ({ time: place.time }));

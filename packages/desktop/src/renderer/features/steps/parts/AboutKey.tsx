@@ -2,13 +2,14 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import type { Mark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
+import { second } from "../../../shared/words.ts";
 import { useMenu } from "./Menu.tsx";
 import { type Choice, THINGS, type Topics, topicOf, topicWords } from "./topic.ts";
 
 type IconName = Parameters<typeof Icon>[0]["name"];
 
 const ICONS: Record<Choice, IconName> = {
-  ...{ whole: "wide", one: "film", moment: "moment", picture: "picture" },
+  ...{ whole: "wide", one: "film", moment: "moment", scene: "film", picture: "picture" },
   ...{ voice: "voice", music: "song", effects: "pulse", sound: "sound" },
 };
 
@@ -54,7 +55,7 @@ export function AboutKey(props: {
       {now === choice && <Icon name="done" />}
     </button>
   );
-  const { whole, one, moment, things } = topics;
+  const { whole, one, moment, scene, things } = topics;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrows of the menu in it
     <div className="topic-of" ref={box} onKeyDown={steer}>
@@ -71,6 +72,12 @@ export function AboutKey(props: {
                 {time && <>, {time}</>}
               </>,
               "All you see and hear there",
+            )}
+          {scene &&
+            row(
+              "scene",
+              `The scene ${scene.name}`,
+              `${second(scene.range[0])} to ${second(scene.range[1])}`,
             )}
           {things.length > 0 && (
             <>

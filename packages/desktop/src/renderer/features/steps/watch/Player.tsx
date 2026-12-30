@@ -71,6 +71,9 @@ export function Player(props: {
   /** What plays in the place of the film. */
   stands?: Stands | undefined;
   chips?: readonly PlaceChip[] | undefined;
+  onScene?: ((scene: Scene) => void) | undefined;
+  /** The scene that he writes on. */
+  about?: string | undefined;
 }) {
   const { clips, item, name, scenes, lanes, pictures, pins = [], stretches } = props;
   const { stands } = props;
@@ -127,6 +130,8 @@ export function Player(props: {
         names={NAMES}
         selected={props.selected}
         chips={props.chips}
+        onScene={props.onScene}
+        about={props.about}
         lit={props.asks && { lane: props.asks.lane, says: props.asks.says ? ASKS : undefined }}
         onPick={pin}
         onPickMany={(first, all) => {

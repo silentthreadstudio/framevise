@@ -148,6 +148,9 @@ function from([a, b]: readonly [number, number]): string {
   return `${second(a)} to ${second(b)}`;
 }
 
+/** The same second, for a scene that ends with the last picture of the film. */
+const near = (a: number, b: number) => Math.abs(a - b) < 0.1;
+
 /** Where a comment is, in a few words. */
 export function where(
   {
@@ -169,6 +172,11 @@ export function where(
     const take = sheet.takes?.find(({ id }) => id === at.take);
     return `${at.use ? "use" : "on"} “${take?.title ?? on ?? "this"}”`;
   }
+  const scene =
+    range &&
+    !part &&
+    sheet.scenes?.find((one) => near(one.from, range[0]) && near(one.to, range[1]));
+  if (scene) return `on the scene ${scene.title}`;
   const named = on ?? (at ? placeOf(at, sheet, []) : undefined);
   const parts = [
     ...(range ? [`${from(range)}${part && part !== "sound" ? `, ${LANES[part]}` : ""}`] : []),
@@ -185,6 +193,7 @@ export function where(
 /** Where a comment of his that waits is. */
 export function markWhere(mark: Mark, sheet: Sheet, order?: Draft["order"]): string {
   if (mark.at.idea || mark.at.take) return `${mark.at.use ? "use" : "on"} “${mark.on ?? "this"}”`;
+  if (mark.range && !mark.part && mark.on) return `on ${lower(mark.on)}`;
   if (mark.range) return where({ range: mark.range, part: mark.part, region: mark.region }, sheet);
   if (isWhole(mark)) return mark.on ? `to “${mark.on}”` : "on all of it";
   // Its second may be another by now: he moved it, or one before it.
@@ -226,8 +235,12 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
       .flatMap(({ gate }) => shownOf(detail, StepId.catch("cut").parse(gate.stage)))
       .flatMap(({ sheet }) => cameOf(sheet).came.map((one) => [one.note, one] as const)),
   );
-  const sheetOf = (round: number): Sheet =>
-    shown.find((one) => one.round === round)?.sheet ?? shown.at(-1)?.sheet ?? { say: "" };
+  // Without scenes of its own a film has those of the plan.
+  const scenes = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.scenes;
+  const sheetOf = (round: number): Sheet => ({
+    ...(scenes ? { scenes } : {}),
+    ...(shown.find((one) => one.round === round)?.sheet ?? shown.at(-1)?.sheet ?? { say: "" }),
+  });
   const notes = notesOn(detail, step);
   /** One that names no round was written while a round was made: the one after his answers so far. */
   const roundOf = ({ where: { at }, read }: Note) =>

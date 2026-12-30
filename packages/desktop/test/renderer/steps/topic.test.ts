@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { dragged } from "../../../src/renderer/features/steps/Area.tsx";
+import { markWhere, where } from "../../../src/renderer/features/steps/comments.ts";
 import {
   aimAt,
   type Choice,
@@ -78,4 +79,25 @@ test("a part is marked at the place it is of", () => {
   const two = mark({ also: [{ time: 20 }] });
   expect(markPlace(two, 1, region)).toMatchObject({ time: 16, also: [{ time: 20, region }] });
   expect(markPlace(mark({ region }), 0, undefined).region).toBeUndefined();
+});
+
+test("a scene is a range with its name, and goes to the team as its seconds", () => {
+  const scene = { name: "Three moves", range: [16, 24] as const };
+  const at = { step: "cut" as const, round: 2 };
+  const of = { step: "cut" as const, at: { step: "cut" as const }, time: 18, nameAt: () => "0:16" };
+  const whole: Mark = {
+    ...{ key: "m", text: "Slower" },
+    ...aimAt("scene", { ...of, mark: undefined, scene }),
+  };
+  expect(says(whole)).toBe("The scene Three moves");
+  expect(topicOf(whole)).toBe("scene");
+  expect(markWhere(whole, { say: "" })).toBe("on the scene Three moves");
+  expect(messageNote(whole, 2)).toEqual({ text: "Slower", at, range: [16, 24] });
+  // Its sound is a stretch of the voice; and this moment is where it began.
+  const voice: Mark = { ...whole, ...aimAt("voice", { ...of, mark: whole }) };
+  expect(says(voice)).toBe("The voice, 0:16 to 0:24");
+  expect(aimAt("moment", { ...of, mark: whole })).toMatchObject({ time: 16, on: "0:16" });
+  const scenes = [{ title: "Three moves", from: 16, to: 24.02 }];
+  expect(where({ at, range: [16, 24] }, { say: "", scenes })).toBe("on the scene Three moves");
+  expect(where({ at, range: [16, 20] }, { say: "", scenes })).toContain("0:16 to 0:20");
 });

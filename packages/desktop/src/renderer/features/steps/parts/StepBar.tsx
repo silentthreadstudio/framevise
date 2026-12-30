@@ -205,10 +205,14 @@ function Both(
   const key = draft?.writing?.key;
   const comparing = useRef(false);
   comparing.current = props.others !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each comment
   useLayoutEffect(() => {
     const at = field.current;
     // What he picks on the stage leaves the keyboard to the player; a letter comes here all the same.
     if (comparing.current) return;
+    // A scene is pressed to go there first of all: Space plays from it.
+    const { range, part, text = "" } = draft?.writing ?? {};
+    if (range && !part && !text) return;
     if (!open || !key || !at || document.activeElement === at) return;
     at.focus({ preventScroll: true });
     at.setSelectionRange(at.value.length, at.value.length);

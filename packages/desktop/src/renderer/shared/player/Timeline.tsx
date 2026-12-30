@@ -96,6 +96,10 @@ export function Timeline(props: {
   onPick(pin: Pin): void;
   /** A pin that stands for several notes was pressed: the first of them, and all. */
   onPickMany(first: Pin, all: readonly Pin[]): void;
+  /** He pressed a scene, and is at its first picture. */
+  onScene?: ((scene: Scene) => void) | undefined;
+  /** The scene that he writes on. */
+  about?: string | undefined;
   /** Signs on the scenes that a place in them has versions; a press opens them. */
   chips?: readonly PlaceChip[] | undefined;
   /** The lane that he writes on, and what it says to him until he marks a part of it. */
@@ -407,6 +411,7 @@ export function Timeline(props: {
                         type="button"
                         className="scene"
                         data-scene={scene.id}
+                        data-about={props.about === scene.id ? "" : undefined}
                         // By the keyboard, what the pointer would show.
                         onFocus={(event) => {
                           if (event.target.matches(":focus-visible")) show(firstFrame(scene, rate));
@@ -419,6 +424,10 @@ export function Timeline(props: {
                           // A drag that ended on a scene has already gone where it was left.
                           if (event.detail > 0 && press.current?.dragged) return;
                           transport.go(firstFrame(scene, rate));
+                          if (!props.onScene) return;
+                          props.onScene(scene);
+                          // Pressed by hand, it leaves the keyboard to the player: Space plays.
+                          if (event.detail > 0) event.currentTarget.blur();
                         }}
                       >
                         <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />

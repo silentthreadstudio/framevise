@@ -305,6 +305,7 @@ export function usePen(props: {
     if (!at) return;
     if (draft.writing && says(draft.writing)) return show();
     // What he said it is about stays, also before his first word.
+    if (draft.writing?.range) return show();
     if (open && draft.writing && (draft.writing.part || isWhole(draft.writing))) return;
     // Only what is asked has something chosen: to the team he writes on all of it, on the find or the
     // part of the plan he has open, or points.
