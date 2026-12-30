@@ -25,6 +25,11 @@ test("a message holds one or several notes, with words or with a version he take
   assert.equal(sent({ at }), false, "a version without a word says nothing");
   assert.equal(sent({ text: "Louder", part: "music" }), false, "a sound needs its stretch");
   assert.equal(sent({ text: "Same", also: [{ time: 4 }] }), false, "no first place");
+  const region = { x: 1, y: 1, w: 9, h: 9 };
+  const bare = RoomMessageRequest.safeParse({
+    ...{ film: "lio", id: "s-1", notes: [{ text: "Here", time: 1, region }] },
+  });
+  assert.match(bare.error?.issues[0]?.message ?? "", /what it is on: "at", such as/);
   const picture = { time: 4, picture: "a.jpg" };
   assert.equal(sent({ text: "Same", time: 1, also: [picture] }), false, "the engine makes it");
   assert.equal(ok(RoomNoteRequest, { film: "lio", text: "x", part: "music" }), false);

@@ -48,6 +48,8 @@ export interface Talk {
   /** Keeps what the Director says; the same thing said twice is there once. */
   answer(request: Omit<TeamAnswerRequest, "film">): Promise<TeamAnswer>;
   version(id: string): Version | undefined;
+  /** Of the takes that `step` showed: the id of the one he took last by then. */
+  taken(step: string, shown: Shown): string | undefined;
   /** For the app: the talk in its order, the places with versions, and before and after. */
   read(): { talk: RoomTalk[]; places: RoomPlace[]; pairs: RoomPair[] };
 }
@@ -106,7 +108,11 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
     return note;
   };
 
-  const answer: Talk["answer"] = async ({ note: to, words: said, ideas: path, now }) => {
+  /** Whether a change was promised for `note` that is not in yet: ideas or the next round end it. */
+  const promised = (note: Note | undefined): boolean =>
+    note?.state === "open" && rows().some(({ answer: a }) => a.note === note.id && a.now === true);
+
+  const answer: Talk["answer"] = async ({ note: to, words: said, ideas: path, now: begins }) => {
     const words = said.trim();
     if (!/\S/.test(words)) throw refuse("The words are missing.");
     if (words.length > TALK_MAX) {
@@ -114,17 +120,19 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
         `An answer has at most ${TALK_MAX} letters, and this has ${words.length}. Say only what the user needs.`,
       );
     }
-    if (path !== undefined && now) {
+    if (path !== undefined && begins) {
       throw refuse(
         "Either --ideas or --now: ideas wait until the user takes one, and with --now it is being changed already.",
       );
     }
-    if (now && to === undefined) {
+    if (begins && to === undefined) {
       throw refuse(
         '--now needs the comment that is being changed: framevise answer <its id> "<your words>" --now',
       );
     }
     const note = to === undefined ? undefined : answerable(to);
+    // Words after a promise are news of it: the team works on.
+    const now = begins ?? (path === undefined && promised(note) ? true : undefined);
     const on = note?.where.at?.step ?? step();
     if (!on) throw refuse("The film has its yes, so there is nothing to ask in the app any more.");
     const round = rounds(on).at(-1)?.stage.shown?.round;
@@ -238,6 +246,18 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
     return { step: id, round: shown.round, path, ...(time === undefined ? {} : { time }) };
   };
 
+  const taken: Talk["taken"] = (id, { round, sheet: { takes = [] } }) => {
+    if (takes.length === 0) return undefined;
+    const last = journal.notes(slug).findLast(({ state, where: { at } }) => {
+      const his = at?.take !== undefined && at.use === true && state !== "closed";
+      return his && at.step === id && (at.round ?? 1) <= round;
+    })?.where.at;
+    // The same id may stand for another take in a later round.
+    const his =
+      last && shownIn(last.step, last.round)?.sheet.takes?.find((t) => t.id === last.take);
+    return takes.find((t) => t.id === his?.id && t.title === his.title)?.id;
+  };
+
   const pairs = (notes: ReadonlyMap<string, Note>): RoomPair[] =>
     STEP_IDS.flatMap((id) =>
       rounds(id).flatMap(({ stage: { shown } }) =>
@@ -301,7 +321,7 @@ export function openTalk({ journal, slug, dir, gates, rounds, step, own }: TalkO
     return { talk: talk(), places: places(notes), pairs: pairs(notes) };
   };
 
-  return { open, silent, answer, version, read };
+  return { open, silent, answer, version, taken, read };
 }
 
 /** Whether `own` is the stretch of `place`: the middle of one of them lies in the other. */

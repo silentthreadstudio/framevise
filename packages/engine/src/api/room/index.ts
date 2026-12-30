@@ -405,7 +405,12 @@ function shownFiles(film: Film, step: string, shown: Shown): RoomSubmission {
     return stat?.isFile() ? [{ path, kind, bytes: stat.size }] : [];
   });
   const scenes = film.steps?.scenes(step, shown);
-  return { files, truncated: false, shown, ...(scenes ? { scenes } : {}) };
+  const taken = film.steps?.taken(step, shown);
+  return {
+    ...{ files, truncated: false, shown },
+    ...(scenes ? { scenes } : {}),
+    ...(taken ? { taken } : {}),
+  };
 }
 
 /** `film.json`'s title, or the slug: the file may be half written, or not say one. */

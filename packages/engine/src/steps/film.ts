@@ -113,6 +113,8 @@ export interface StepsFilm {
   talk(): ReturnType<Talk["read"]>;
   /** The scenes of what `step` showed. */
   scenes(step: string, shown: Shown): SheetScene[] | undefined;
+  /** The id of the take of it that he took last. */
+  taken: Talk["taken"];
   /** The Director has the answers as they stand: their comments are read from now on. */
   heard(): void;
   /** The notes to the team that nobody has read, in words, oldest first; undefined with none. */
@@ -1570,7 +1572,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   return {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read },
-      ...{ message, answer, asked, talk: () => talk.read(), scenes },
+      ...{ message, answer, asked, talk: () => talk.read(), scenes, taken: talk.taken },
       ...{
         heard: heardAnswers,
         toMake,

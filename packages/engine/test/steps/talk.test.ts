@@ -248,6 +248,58 @@ test("helpers work on a message until it is answered, and one round brings the c
   }
 });
 
+test("words after a promise are news of it, and the work goes on until it is in", async () => {
+  const r = await atLooks();
+  try {
+    await r.host.opened("fv-tests");
+    const go = () => r.host.go("fv-animator");
+    const [change = "", ways = ""] = await sent(
+      r,
+      { text: "Make the coat blue" },
+      { text: "Is there a better hat?" },
+    );
+    await say(r, change, "I make it blue now.", { now: true });
+    const news = await say(r, change, "Two minutes more.");
+    assert.equal(news.answer.now, true);
+    assert.deepEqual((await say(r, change, "Two minutes more.")).answer, news.answer);
+    await say(r, ways, "I try two.", { now: true });
+    await say(r, ways, "Nearly there.");
+    ideas(r);
+    await say(r, ways, "Two hats.", { ideas: "show/ideas.json" });
+    const state = async (id: string) => (await film(r)).notes.find((n) => n.id === id)?.state;
+    assert.deepEqual([await state(change), await state(ways)], ["open", "ready"]);
+    assert.equal(await go(), "", "the coat is still promised");
+    assert.match(await refusal(r.show("looks")), /does not answer/);
+    await r.show("looks", { came: [{ note: change, done: true, what: "It is blue." }] });
+    assert.match(await go(), /Nobody works until then/);
+    await say(r, change, "I am glad you like it.");
+    assert.match(await go(), /Nobody works until then/, "what is in is no promise any more");
+  } finally {
+    await r.close();
+  }
+});
+
+test("a promise after words opens the work again, and ideas end it", async () => {
+  const r = await atLooks();
+  try {
+    await r.host.opened("fv-tests");
+    const go = () => r.host.go("fv-animator");
+    const [id = ""] = await sent(r, { text: "Is the coat too dark?" });
+    await say(r, id, "A little, yes.");
+    assert.match(await go(), /Nobody works until then/);
+    await say(r, id, "I try two lighter ones.", { now: true });
+    await say(r, id, "One is done.");
+    assert.equal(await go(), "");
+    ideas(r);
+    await say(r, id, "Two coats.", { ideas: "show/ideas.json" });
+    assert.match(await go(), /Nobody works until then/);
+    await say(r, id, "The first is warmer.");
+    assert.match(await go(), /Nobody works until then/);
+  } finally {
+    await r.close();
+  }
+});
+
 test("a question of the Director stands in the talk, after what they said with the round", async () => {
   const r = await atLooks();
   try {
@@ -333,9 +385,25 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
     const waiting = waits(r);
     await sent(r, { at: { step: "cut", take: "high", use: true } });
     assert.match(notesOf(await waiting), /to use the voice "high" \(high\)/);
-    await sent(r, { text: "Louder", range: [0, 1], part: "voice" });
+    const taken = async () => (await film(r)).gates.at(-1)?.submission?.taken ?? "none";
+    assert.equal(await taken(), "high");
+    await sent(r, { text: "No, this one", at: { step: "cut", take: "deep", use: true } });
+    assert.equal(await taken(), "deep");
+    await sent(r, { text: "Louder", range: [0, 1], part: "voice", at: { step: "cut" } });
+    await sent(r, { text: "Too thin", at: { step: "cut", take: "high" } });
+    assert.equal(await taken(), "deep", "a word on one does not take it");
     const none = await send(r, [{ text: "x", at: { step: "cut", take: "low", use: true } }]);
     assert.match(String(none.body.message), /shows no take "low"/);
+    // It holds in the next round while that take is still offered, and not for another of its name.
+    const next = async (takes: Json[]) => {
+      await r.client.next({ film: r.dir });
+      await waits(r);
+      await r.show("cut", { ...more, takes, came: await r.came() });
+      return await taken();
+    };
+    assert.equal(await next(more.takes), "deep");
+    assert.equal((await film(r)).gates.at(-1)?.earlier?.[0]?.taken, "deep");
+    assert.equal(await next(more.takes.map((one) => ({ ...one, title: "New" }))), "none");
   } finally {
     await r.close();
   }
