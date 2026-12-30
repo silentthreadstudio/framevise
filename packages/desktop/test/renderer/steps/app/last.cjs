@@ -289,7 +289,7 @@ module.exports = async ({ app, win }) => {
     // Once it is sure that nobody works, the page and the bar say so together.
     await make("helper-stops");
     await until(
-      "document.body.innerText.includes('Nobody works on your film now') && document.querySelector('.who').textContent.includes('Nobody is listening')",
+      "document.body.innerText.includes('Nobody works on your film now') && document.querySelector('.who').textContent.includes('Nobody works on it now')",
       "nobody works, in both places",
     );
 
@@ -356,7 +356,7 @@ module.exports = async ({ app, win }) => {
     await make("wait");
     await go(
       "wait.cut",
-      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('progress')?.value > 0 && document.querySelector('.time-play:not(:disabled)')",
+      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('progress')?.value > 0 && document.querySelector('.crew-stage .crew')",
     );
     await both("film-wait");
     if (process.env.SHOTS) {
