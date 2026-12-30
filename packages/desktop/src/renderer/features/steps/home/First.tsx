@@ -1,154 +1,64 @@
 /**
- * The first screen: he writes his idea, one press copies a line for his chat, and the page says what
- * to do next. Films start in the chat; the first one is opened here as soon as it is there.
+ * The first time, with no film yet: three steps to the first one, and the team that will make it.
+ * Nothing is written here, a film starts in the chat; it opens on this page as soon as it is there.
  */
-import { useEffect, useRef, useState } from "react";
-import { Icon } from "../../../shared/ui/index.ts";
-import { Bar } from "../parts/Bar.tsx";
-import { Page } from "../parts/Page.tsx";
-import { Drawings } from "./Drawings.tsx";
-import { HOSTS, keepHost, readHost, readyLine } from "./host.ts";
-import type { Listed } from "./listed.ts";
+import { STEP_IDS, STEP_NAMES } from "@framevise/spec";
+import { type RefObject, useState } from "react";
+import { Team } from "./Crew.tsx";
+import { EXAMPLE, HOSTS, type Host, installLine, keepHost, readHost } from "./host.ts";
+import { Snippet } from "./Snippet.tsx";
 
-/** So long after his last letter he is still writing, and nothing takes the window from him. */
-export const TYPING_MS = 4_000;
+/** "Intent, Explore, ... and Film". */
+const NAMES = STEP_IDS.map((id) => STEP_NAMES[id]);
+const SIX = `${NAMES.slice(0, -1).join(", ")} and ${NAMES.at(-1)}`;
 
-export function First({
-  first,
-  onOpen,
-}: {
-  /** The first film, once there is one. */
-  first: Listed | undefined;
-  onOpen(gateId: string): void;
-}) {
-  const [idea, setIdea] = useState("");
+export function First({ heading }: { heading: RefObject<HTMLHeadingElement | null> }) {
   const [host, setHost] = useState(readHost);
-  /** The line that is on the clipboard, or that he has to copy by hand. */
-  const [copied, setCopied] = useState<{ line: string; idea: string; by: boolean }>();
-  const typed = useRef(0);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const name = HOSTS[host];
-  const text = idea.trim();
-  const fresh = text !== "" && text !== copied?.idea;
-
-  useEffect(() => field.current?.focus({ preventScroll: true }), []);
-
-  const open = first?.gateId;
-  // What he has not copied yet is his: it is never thrown away for him.
-  useEffect(() => {
-    if (!open || fresh) return;
-    const go = () => {
-      const left = typed.current + TYPING_MS - Date.now();
-      if (left <= 0) return onOpen(open);
-      timer = setTimeout(go, left);
-    };
-    let timer = setTimeout(go, 0);
-    return () => clearTimeout(timer);
-  }, [open, fresh, onOpen]);
-
-  const copy = () => {
-    if (!text) return;
-    const line = readyLine(text);
-    const done = (by: boolean) => () => setCopied({ line, idea: text, by });
-    navigator.clipboard.writeText(line).then(done(false), done(true));
+  const take = (to: Host) => {
+    keepHost(to);
+    setHost(to);
   };
-
-  const state = open ? "here" : copied && !fresh ? (copied.by ? "by-hand" : "copied") : "write";
-  const sent = state === "copied" || state === "by-hand";
-
   return (
-    <>
-      <Page wide>
-        <h2 className="first-title" data-state={state} role="status">
-          {state === "here"
-            ? "Your film is here."
-            : state === "copied"
-              ? "Copied. Now paste it."
-              : state === "by-hand"
-                ? "Copy this line, then paste it."
-                : "Your film starts with one sentence."}
-        </h2>
-        {state === "here" ? (
-          <p className="first-here" dir="auto">
-            {first?.title} is waiting. Open it when you have finished writing.
-          </p>
-        ) : (
-          <ol className="first-steps">
-            <li data-done={sent ? "" : undefined}>
-              <b aria-hidden="true">{sent ? <Icon name="done" /> : "1"}</b>
-              {sent ? "Your idea is written." : "Write your idea below."}
-            </li>
-            <li data-now={sent ? "" : undefined}>
-              <b aria-hidden="true">2</b>
-              {sent
-                ? `Open ${name} in your films folder, press Command V, then Return.`
-                : `Paste it into ${name}. It asks what it needs to know.`}
-            </li>
-            <li>
-              <b aria-hidden="true">3</b>
-              Your film opens here, step by step, and waits for your yes.
-            </li>
-          </ol>
-        )}
-        {sent && copied ? (
-          <p className="first-line" dir="auto">
-            {copied.line}
-          </p>
-        ) : (
-          state === "write" && (
-            <p className="first-once">
-              First time? In your films folder, run{" "}
-              <code>framevise install --host {host} --new</code> once.
+    <main className="home-page first">
+      <div className="first-words">
+        <h1 ref={heading} tabIndex={-1}>
+          What do you want to make?
+        </h1>
+        <ol className="first-steps">
+          <li>
+            <div className="first-head">
+              <h2>In a folder for your films, run this once</h2>
+              <fieldset className="first-hosts">
+                <legend className="sr-only">The chat you use</legend>
+                {(Object.keys(HOSTS) as Host[]).map((one) => (
+                  <button
+                    key={one}
+                    type="button"
+                    className="bare"
+                    aria-pressed={one === host}
+                    onClick={() => take(one)}
+                  >
+                    {HOSTS[one]}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+            <Snippet text={installLine(host)} what="the command" />
+          </li>
+          <li>
+            <h2>Open {HOSTS[host]} in that folder and tell it your idea</h2>
+            <Snippet text={EXAMPLE} what="the example idea" words />
+          </li>
+          <li>
+            <h2>Look and decide here</h2>
+            <p>
+              Your film opens on this page by itself. It is made in six steps, and each one waits
+              for your yes: {SIX}.
             </p>
-          )
-        )}
-      </Page>
-      <div className="step-dock">
-        <Drawings />
-        <Bar
-          selected={{ name: `For ${name}` }}
-          writing={fresh}
-          field={{
-            ref: field,
-            value: idea,
-            placeholder: "Write your idea, like: a film about why ice floats",
-            label: "Your idea for a film",
-            hint: "Return copies it.",
-            max: 2000,
-            onText: (next) => {
-              typed.current = Date.now();
-              setIdea(next);
-            },
-            onKeyDown: (event) => {
-              typed.current = Date.now();
-              if (event.nativeEvent.isComposing) return;
-              if (event.key !== "Enter" || event.shiftKey) return;
-              event.preventDefault();
-              copy();
-            },
-          }}
-          actions={[
-            {
-              id: "host",
-              label: `Use ${HOSTS[host === "claude" ? "opencode" : "claude"]}`,
-              whileWriting: true,
-              onPress: () => {
-                const other = host === "claude" ? "opencode" : "claude";
-                keepHost(other);
-                setHost(other);
-                field.current?.focus();
-              },
-            },
-          ]}
-          main={
-            open && !fresh
-              ? { label: "Open it", tone: "go", onPress: () => onOpen(open) }
-              : sent
-                ? { label: "Copy it again", tone: "light", onPress: copy }
-                : { label: "Copy it", tone: "write", disabled: !text, onPress: copy }
-          }
-        />
+          </li>
+        </ol>
       </div>
-    </>
+      <Team />
+    </main>
   );
 }

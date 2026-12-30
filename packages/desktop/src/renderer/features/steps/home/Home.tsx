@@ -1,6 +1,6 @@
 /**
  * Where he stands with no film open: the first screen while there is none, else all his films. When
- * the first one appears under the first screen, that screen opens it, never while he types.
+ * the first film appears under the first screen, it is opened by itself.
  */
 import { useEffect, useRef, useState } from "react";
 import {
@@ -30,9 +30,7 @@ export function Home({
     () => true,
   );
   const heading = useRef<HTMLHeadingElement>(null);
-  // Coming back from a film takes away what had focus.
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  /** The first screen came up: it stays until he opens something, whatever arrives. */
+  /** The first screen came up: a film that arrives now is the one he has just asked for. */
   const [began, setBegan] = useState(false);
   const none = data !== undefined && data.films.length === 0 && !data.unopened;
   useEffect(() => {
@@ -40,37 +38,45 @@ export function Home({
   }, [none]);
   const trying = tries > 0 && !data && !error;
   const offered = state.status === "online" && (error === NO_ANSWER || trying);
-  // The button leaves once the list is here.
+  // Coming back from a film takes away what had focus, and so does the list when it is here.
+  const here = data !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another heading stands with the list
   useEffect(() => {
     if (offered || (document.activeElement && document.activeElement !== document.body)) return;
     heading.current?.focus({ preventScroll: true });
-  }, [offered]);
+  }, [offered, here]);
 
-  const title = (
-    <h1 ref={heading} tabIndex={-1} className="sr-only">
-      Films
-    </h1>
-  );
-  if (data && (none || began)) {
+  /** The film that began while the first screen was up. */
+  const fresh = began && data ? listed(data.films)[0]?.gateId : undefined;
+  useEffect(() => {
+    if (fresh) onOpen(fresh);
+  }, [fresh, onOpen]);
+
+  if (data && (none || fresh)) {
     return (
-      <div className="step home" data-form="page" data-home="first">
-        {title}
-        <First first={listed(data.films)[0]} onOpen={onOpen} />
+      <div className="step home" data-home="first">
+        <First heading={heading} />
       </div>
     );
   }
   if (data) {
     return (
-      <div className="step home" data-form="page" data-home="films">
-        {title}
-        <Films connection={connection} films={listed(data.films, data.unopened)} onOpen={onOpen} />
+      <div className="step home" data-home="films">
+        <Films
+          connection={connection}
+          films={listed(data.films, data.unopened)}
+          heading={heading}
+          onOpen={onOpen}
+        />
       </div>
     );
   }
   return (
     <div className="step home" data-home="waiting">
       <main className="home-wait">
-        {title}
+        <h1 ref={heading} tabIndex={-1} className="sr-only">
+          Films
+        </h1>
         {error ? (
           <p role="alert">
             Could not list the films: {error}.
@@ -82,7 +88,7 @@ export function Home({
         {offered && (
           <button
             type="button"
-            className="bare home-again again"
+            className="bare home-key again"
             aria-disabled={trying || undefined}
             onClick={trying ? undefined : () => setTries((n) => n + 1)}
           >
