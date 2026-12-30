@@ -23,6 +23,8 @@ function harness(hash = "") {
     onCommand: () => () => {},
     setMenu: () => {},
     startEngine: async () => "failed" as const,
+    export: async () => null,
+    onExport: () => () => {},
   };
   return { page, bridge, send: (gateId: string) => listener(gateId) };
 }

@@ -10,7 +10,6 @@ import {
   type RoomMessageRequest,
   RoomMessageResponse,
   type RoomNoteRequest,
-  type RoomRevealRequest,
   RoomTimelineResponse,
   type RoomUnopenedFilm,
   Tool,
@@ -63,8 +62,6 @@ export interface RoomClient {
   note(request: RoomNoteRequest): Promise<Note>;
   /** Sends all that he wrote to the team at once, or nothing of it. The same `id` again adds nothing. */
   message(request: RoomMessageRequest): Promise<Note[]>;
-  /** Shows one of a finished film's files in the Finder. */
-  reveal(film: string, what: RoomRevealRequest["what"]): Promise<void>;
   eventsUrl(): string;
 }
 
@@ -159,9 +156,6 @@ export function createRoomClient(
       GateDecideResponse.parse(await post(`gates/${encodeURIComponent(gateId)}/decide`, request)),
     note: async (request) => Note.parse(await post("notes", request)),
     message: async (request) => RoomMessageResponse.parse(await post("messages", request)).notes,
-    reveal: async (film, what) => {
-      await post(`films/${encodeURIComponent(film)}/reveal`, { what });
-    },
     eventsUrl: () => at("events"),
   };
 }

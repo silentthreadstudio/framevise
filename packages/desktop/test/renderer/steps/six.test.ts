@@ -26,7 +26,7 @@ afterAll(() => {
 });
 
 test.skipIf(!runnable)(
-  "a film goes from its idea through six answers to its finished file and its phone copy",
+  "a film goes from its idea through six answers to its three finished files",
   async () => {
     const electron = electronWithoutDockIcon(root);
     expect(spawnSync("bun", ["run", "build"], { cwd: DESKTOP }).status).toBe(0);

@@ -11,11 +11,11 @@ import type { Player as Playing } from "../../../shared/player/transport.ts";
 import { useStanding } from "../../../shared/player/use-transport.ts";
 import { begin as writeOn } from "../../../shared/review/draft.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
-import { Icon } from "../../../shared/ui/index.ts";
+import { Button, Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
 import { answersAt, threadOf } from "../comments.ts";
 import { useStage } from "../compare/use-stage.tsx";
-import { Done } from "../Done.tsx";
+import { Done } from "../export/Done.tsx";
 import type { Every } from "../layers/every.ts";
 import { Frames, usePicked, type Way, Ways, Which } from "../layers/Frames.tsx";
 import { question } from "../model.ts";
@@ -34,6 +34,7 @@ import { useArrival } from "../use-arrival.ts";
 import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { Player, scenesFrom } from "./Player.tsx";
 import { Now } from "./Selected.tsx";
+import { TimeLine } from "./TimeLine.tsx";
 import { useLanes } from "./use-lanes.ts";
 import { useTracks } from "./use-tracks.ts";
 import { aroundOf, pinsOf, stretchesOf } from "./yours.ts";
@@ -45,6 +46,9 @@ export function Watch(props: PageProps) {
   const of = useShown(props);
   const { sheet, round, decision, source, files, answers, pick, onPick } = of;
   const film = step === "cut";
+  const finished = film && detail.stage === null && decision?.verdict === "approve";
+  /** Done, and he says nothing: the film alone, and the files he takes along. */
+  const calm = finished && !bar?.open && !back;
 
   // The clips: the film and its round before, or the versions of the big moment.
   const now = film ? filmItem(sheet.file, files, round) : undefined;
@@ -81,9 +85,11 @@ export function Watch(props: PageProps) {
   const scenes = useMemo(() => scenesFrom(told), [told]);
   const instead = useRef<Playing>(undefined);
   const clips = useClips({
-    ...{ step, round, items, source, pen, inView, instead },
+    ...{ step, round, items, source, inView, instead },
+    // Then a press on the film plays it, and nothing is drawn on it.
+    pen: calm ? { ...pen, write: undefined, open: undefined } : pen,
     // What came of the notes on the round before lies there as the Director's answers.
-    notes: asked ? ofRound(of.notes, round, round) : of.notes,
+    notes: calm ? [] : asked ? ofRound(of.notes, round, round) : of.notes,
     first: film ? now?.key : (looked ?? pick),
     chosen: film ? (view === "before" ? undefined : now?.key) : large?.key,
     onKey: ({ key }) => {
@@ -128,7 +134,6 @@ export function Watch(props: PageProps) {
     begin.current();
   };
 
-  const finished = film && detail.stage === null && decision?.verdict === "approve";
   const item = film ? (view === "before" ? before : now) : large;
   const shape = ratioOf(item);
   const [way, setWay] = useState<Way>("video");
@@ -153,6 +158,13 @@ export function Watch(props: PageProps) {
       if (film) setView("now");
     },
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as he comes to it
+  useEffect(() => {
+    if (!calm) return;
+    stage.shut();
+    setView("now");
+    setWay("video");
+  }, [calm]);
   const arrival = useArrival();
   const heading = useHeading(round);
   const title = sheet.title ?? question(step, sheet);
@@ -282,6 +294,7 @@ export function Watch(props: PageProps) {
     <>
       <Page
         wide={!beside}
+        done={calm}
         see={
           <>
             <div
@@ -300,7 +313,12 @@ export function Watch(props: PageProps) {
                 </div>
               ))}
             </div>
-            {item && clips.moving && (
+            {calm && (
+              <div className="done-play" style={{ "--ratio": shape } as CSSProperties}>
+                <TimeLine clips={clips} name="the film" bare />
+              </div>
+            )}
+            {item && clips.moving && !calm && (
               <Frames
                 key={item.key}
                 {...{ clips, item, source, pictures }}
@@ -312,7 +330,7 @@ export function Watch(props: PageProps) {
               />
             )}
             {stage.view}
-            {clips.moving && (
+            {clips.moving && !calm && (
               <div className="see-over">
                 <Ways
                   way={canFrame ? way : "video"}
@@ -347,8 +365,23 @@ export function Watch(props: PageProps) {
       >
         {beside ? (
           <Head page={props} of={of} said={!finished}>
-            {finished && decision ? (
-              <Done page={props} sheet={sheet} decision={decision} />
+            {calm ? (
+              <Done page={props} sheet={sheet} heading={heading} />
+            ) : finished ? (
+              <>
+                <h1 ref={heading} tabIndex={-1}>
+                  Your film is done.
+                </h1>
+                <Button
+                  className="done-export"
+                  onClick={() => {
+                    bar?.close();
+                    requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
+                  }}
+                >
+                  Export
+                </Button>
+              </>
             ) : (
               <>
                 {several && (
@@ -377,26 +410,28 @@ export function Watch(props: PageProps) {
         )}
       </Page>
       <div className="step-dock">
-        <Player
-          {...{ clips, item, scenes, lanes, pictures, onPin }}
-          name={film ? "The film" : "The big moment"}
-          pins={pinsOf({ own: clips.pins, came: finished ? [] : came, said })}
-          selected={clips.selected}
-          onPins={(pins) => {
-            bar?.look();
-            pointOut(pins.map(({ note }) => note.id));
-          }}
-          stands={stage.stands}
-          chips={view === "before" ? undefined : stage.chips}
-          onScene={onScene}
-          about={aboutId}
-          tracks={stage.stands || view === "both" ? undefined : tracks}
-          stretches={stretchesOf(said, round, open)}
-          onStretch={marks ? onStretch : undefined}
-          onPlayStretch={({ from, to }) => around(from, to)}
-          asks={asks?.sound}
-          keys={{ rounds: Boolean(before), frames: Boolean(canFrame && marks) }}
-        />
+        {!calm && (
+          <Player
+            {...{ clips, item, scenes, lanes, pictures, onPin }}
+            name={film ? "The film" : "The big moment"}
+            pins={pinsOf({ own: clips.pins, came: finished ? [] : came, said })}
+            selected={clips.selected}
+            onPins={(pins) => {
+              bar?.look();
+              pointOut(pins.map(({ note }) => note.id));
+            }}
+            stands={stage.stands}
+            chips={view === "before" ? undefined : stage.chips}
+            onScene={onScene}
+            about={aboutId}
+            tracks={stage.stands || view === "both" ? undefined : tracks}
+            stretches={stretchesOf(said, round, open)}
+            onStretch={marks ? onStretch : undefined}
+            onPlayStretch={({ from, to }) => around(from, to)}
+            asks={asks?.sound}
+            keys={{ rounds: Boolean(before), frames: Boolean(canFrame && marks) }}
+          />
+        )}
         <StepBar
           around={around}
           bar={back ? undefined : bar}
@@ -407,6 +442,7 @@ export function Watch(props: PageProps) {
           door={stage.door}
           online={props.online}
           asks={finished ? "Ask for one more change" : "Ask, or say what to change"}
+          closed={finished ? "You can still ask for one more change" : undefined}
           see={({ answer, time }) => {
             if (answer !== undefined) see(answer);
             // The round before has its own way beside this one, so this plays the film alone.

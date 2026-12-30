@@ -46,6 +46,8 @@ export function Box(props: {
   back: boolean;
   /** How many comments are only here. */
   unsent: number;
+  /** What the field says while it is empty. */
+  asks: string;
   /** The words still in the field. */
   written: string;
   /** How many comments the step has, of every round. */
@@ -107,7 +109,7 @@ export function Box(props: {
           onClick={bar.start}
         >
           <Icon name="pencil" />
-          <span dir="auto">{written || "Ask, or say what to change"}</span>
+          <span dir="auto">{written || props.asks}</span>
         </button>
       )}
       {back && props.held > 0 && (

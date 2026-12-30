@@ -613,17 +613,33 @@ describe("what is watched", () => {
     detail.stage = null;
     detail.finished = {
       folder: "~/Movies/bread/finished",
-      film: { path: "finished/Bread.mp4", bytes: 90e6, seconds: 42 },
-      phone: { path: "finished/Bread, small.mp4", bytes: 8.2e6 },
+      original: { path: "finished/Bread.mp4", bytes: 90e6, seconds: 42 },
+      publish: { state: "making", done: 0.4, about: 31e6 },
+      send: { path: "finished/Bread, small.mp4", bytes: 8.2e6 },
     };
     const html = page("plan.cut", detail);
-    expect(read(html)).toContain("Your film is done You can still ask for one more change.");
-    expect(read(html)).toContain("Bread.mp4 42 seconds, in the folder of the film Show in Finder");
-    expect(html).toContain('title="~/Movies/bread/finished/Bread.mp4"');
-    expect(read(html)).toContain("Small copy for the phone 8 MB, easy to send Show in Finder");
-    expect(read(html)).toContain("You said yes in the app");
-    expect(read(html)).toContain("Ask, or say what to change");
-    expect(html).not.toContain("key-yes");
+    expect(read(html)).toContain(
+      "Your film is done. Which file do you want? Original Best quality, to keep 90 MB " +
+        "To publish Looks the same about 31 MB To send Smaller picture, for chats 8 MB",
+    );
+    expect(html).toMatch(/value="publish"[^>]*checked|checked[^>]*value="publish"/);
+    expect(read(html)).toContain(
+      "Export One video, 0:42, about 31 MB. Your original is always kept.",
+    );
+    expect(read(html)).toContain("You can still ask for one more change");
+    // Neither the rounds nor the second yes: the film alone, and one line to play it.
+    expect(html).not.toMatch(/key-yes|see-over|class="player"/);
+
+    // One that came out no smaller is the film itself, and he reads so.
+    const same = { path: "finished/Bread, to publish.mp4", bytes: 90e6 };
+    detail.finished = { ...detail.finished, publish: same };
+    expect(read(page("plan.cut", detail))).toContain(
+      "Your film is small already, so this is the original.",
+    );
+    // Its file is gone: nothing is offered that is not there.
+    delete detail.finished;
+    expect(read(page("plan.cut", detail))).toContain("Its file is not in the folder of the film");
+    expect(page("plan.cut", detail)).not.toContain(">Export<");
   });
 });
 

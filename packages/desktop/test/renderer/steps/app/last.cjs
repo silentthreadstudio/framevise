@@ -47,7 +47,7 @@ module.exports = async ({ app, win }) => {
   const opened = (film, step) =>
     go(
       `${film}.${step}`,
-      `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector('.player .play:not(:disabled)')`,
+      `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector(':is(.player .play, .done-play button):not(:disabled)')`,
     );
   /** What `framevise wait` says to the Director, without the line that names the next command. */
   const heard = async (film) => {
@@ -356,7 +356,7 @@ module.exports = async ({ app, win }) => {
     await send("send");
     wrote(await heard("whole"), ["Warmer, less white."]);
 
-    // The third round has its yes: the files stand beside the film.
+    // The third round has its yes: its three files stand beside the film, each with its size.
     await make("film-last");
     // It comes when he brings it: until then there is no yes to the one before.
     await until("document.querySelector('.box-arrived')?.textContent.includes('Round 3')", "said");
@@ -364,16 +364,20 @@ module.exports = async ({ app, win }) => {
     await press(".box-arrived .box-see");
     await until("document.querySelector('.key-yes:not(:disabled)')", "round 3");
     await send("yes");
-    const files = "document.querySelectorAll('.done-card .done-key').length === 3";
-    await until(files, "both files and the line of the song");
+    const files =
+      "document.querySelectorAll('.export-file').length === 3 && !document.querySelector('.export-line') && document.querySelector('.export-credit')";
+    await until(files, "the three files and the line of the song");
     await opened("whole", "cut");
     await until(files, "they stay");
     await both("film-done-wide");
     await make("finish");
     await opened("post", "cut");
     await send("yes");
-    await until("document.querySelector('.phone-copy .done-key')", "the phone copy");
-    await until("document.querySelector('.phone-copy video').readyState >= 2", "its picture");
+    await until(files.split(" && ").slice(0, 2).join(" && "), "its files");
+    // He can look back at what was said, and one press leads to the files again.
+    await press(".box-write");
+    await press(".done-export");
+    await until("document.querySelector('.export-go')", "the files again");
     await both("film-done");
     // He may still write: then only the change can be sent.
     await key("T", "T");

@@ -87,12 +87,14 @@ export function Page(props: {
   see?: ReactNode;
   /** The words have no column: what is seen has all of the page. */
   wide?: boolean;
+  /** The film is done: it stands at the left, and its words are the files he takes along. */
+  done?: boolean;
   children: ReactNode;
 }) {
-  const { picture, instead, see, wide, children } = props;
+  const { picture, instead, see, wide, done, children } = props;
   const { now, before } = useRead(see === undefined ? picture : undefined);
   return (
-    <main className="page" data-wide={wide ? "" : undefined}>
+    <main className="page" data-wide={wide ? "" : undefined} data-done={done ? "" : undefined}>
       <div className="page-words" onScroll={onScroll}>
         {children}
       </div>

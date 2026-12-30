@@ -1,5 +1,5 @@
 /**
- * That he answered, where it was not by the app's own buttons or the film is done. His comments and
+ * That he answered, where it was not by the app's own buttons. His comments and
  * what came of them are in the panel.
  */
 import type { Decision } from "@framevise/spec";
@@ -15,12 +15,10 @@ export function Said(props: {
   picked: string | undefined;
   /** What comes after it. */
   children?: ReactNode;
-  /** Also where the app's own buttons gave it: on a finished film. */
-  always?: boolean;
 }) {
-  const { decision, picked, always } = props;
+  const { decision, picked } = props;
   const { note, at, from } = decision;
-  if (from === "app" && !always) return props.children;
+  if (from === "app") return props.children;
   return (
     <Notice as="div" className="yours said-block" id={SAID_ID}>
       <p>

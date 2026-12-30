@@ -1,8 +1,4 @@
-/* What the film says when it is done or being made: its files, and the seconds that are ready. */
-
-.judge-line {
-  margin-top: var(--space-2);
-}
+/* What the film says while it is made: the seconds that are ready. */
 
 .versions {
   display: grid;
@@ -41,50 +37,6 @@
   letter-spacing: -0.02em;
 }
 
-.done-card {
-  display: grid;
-  justify-items: start;
-  gap: 3px;
-  margin-top: 10px;
-  padding: 14px;
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-
-.judge-line + .done-card {
-  margin-top: 22px;
-}
-
-.done-card h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--type-body);
-  font-weight: var(--weight-strong);
-}
-
-.done-card p {
-  max-width: 100%;
-  color: var(--text-2);
-  font-size: var(--type-label);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.done-card .done-key {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 40px;
-  margin-top: var(--space-2);
-  font-size: var(--type-body);
-}
-
-.done-card video {
-  width: 96px;
-  margin-bottom: var(--space-2);
-  border-radius: var(--radius-small);
-}
-
 .track-now {
   font: var(--type-label) / 1.4 var(--mono);
   font-variant-numeric: tabular-nums;
@@ -97,10 +49,5 @@
 
   .versions strong {
     font-size: var(--type-body);
-  }
-
-  .phone-copy .done-key {
-    padding-inline: 10px;
-    white-space: nowrap;
   }
 }

@@ -378,112 +378,6 @@ button.mark-drop:hover {
   box-shadow: inset 0 0 0 2px var(--owner);
 }
 
-/* The film is done */
-.page .page-words > h1:not([class]) {
-  margin: 0 0 12px;
-  font-size: var(--type-page);
-  font-weight: var(--weight-strong);
-  line-height: 1.02;
-  letter-spacing: -0.042em;
-  text-wrap: balance;
-  outline: none;
-}
-
-.page .page-words .done-key {
-  min-height: 44px;
-  border: 0;
-  border-radius: var(--radius-key);
-  background: var(--key);
-  box-shadow: none;
-}
-
-.page .page-words .done-key:hover:not(:disabled) {
-  background: var(--lit);
-}
-
-.page .page-words > h1:not([class]) {
-  font-size: var(--type-page-long);
-}
-
-/* The film and its copy are one group of two lines, each with its small key at the end. */
-.page .done-files {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  margin: 14px 0 0;
-}
-
-.page .done-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.page .done-words {
-  flex: 1 1 120px;
-  min-width: 0;
-}
-
-.page .done-card h2 {
-  margin: 0;
-  font-size: var(--type-body);
-}
-
-.page .done-card p {
-  margin: 0;
-}
-
-.page .done-card [role="alert"] {
-  flex-basis: 100%;
-}
-
-.page .phone-copy video {
-  flex: none;
-  width: 64px;
-  aspect-ratio: 16 / 9;
-  margin: 0;
-  border-radius: var(--radius-mark);
-  object-fit: cover;
-}
-
-.page .done-credit {
-  margin: 16px 0 0;
-}
-
-.page .page-words .done-card .done-key {
-  flex: none;
-  min-height: 36px;
-  margin: 0;
-  padding: 0 12px;
-}
-
-.page .page-words .said-block {
-  margin-top: 16px;
-}
-
-/* In a narrow column the key goes under its line, and the small picture is let go. */
-@media (max-width: 1100px) {
-  .page .phone-copy video {
-    display: none;
-  }
-
-  .page .done-files {
-    gap: 8px;
-    margin-top: 8px;
-  }
-
-  .page .done-credit {
-    margin-top: 10px;
-  }
-}
-
 /* The wait */
 .page .seconds-ready strong {
   font-size: var(--type-count);
@@ -520,7 +414,7 @@ button.mark-drop:hover {
   height: 94px;
 }
 
-.step-dock .time-play {
+:is(.step-dock, .done-play) .time-play {
   display: grid;
   flex: none;
   place-items: center;

@@ -35,4 +35,5 @@
 /* Last: the box, the panel and the player change how much room the steps have. */
 @import "../features/steps/parts/side.css";
 @import "../features/steps/watch/player.css";
+@import "../features/steps/export/export.css";
 @import "../features/steps/compare/compare.css";

@@ -409,7 +409,10 @@ module.exports = async ({ app, win }) => {
   await press(".side-close");
   await yes();
   same(await heard(), ["Film: yes, in the app."], "the last yes");
-  await until("document.querySelector('.phone-copy video')?.readyState >= 2", "the phone copy");
+  await until(
+    "document.querySelector('.export-go') && !document.querySelector('.export-line')",
+    "the three files",
+  );
   await pause(300);
   await shot("six-done", ...size);
 
@@ -433,9 +436,8 @@ module.exports = async ({ app, win }) => {
   }
 
   // The files themselves.
-  const [film, phone] = ["One Drop.mp4", "One Drop, small.mp4"].map((f) =>
-    join(DIR, "finished", f),
-  );
+  const names = ["One Drop.mp4", "One Drop, to publish.mp4", "One Drop, small.mp4"];
+  const [film, publish, small] = names.map((name) => join(DIR, "finished", name));
   const video = ["-select_streams", "v"];
   same(
     probed(film, "stream=codec_name,width,height", video),
@@ -443,11 +445,16 @@ module.exports = async ({ app, win }) => {
     "the finished film",
   );
   same(
-    probed(phone, "stream=codec_name,profile,width,height,pix_fmt", video),
-    "h264,Main,1280,720,yuv420p",
-    "the phone copy",
+    probed(publish, "stream=codec_name,width,height", video),
+    "h264,1920,1080",
+    "the file to publish",
   );
-  for (const file of [film, phone]) {
+  same(
+    probed(small, "stream=codec_name,profile,width,height,pix_fmt", video),
+    "h264,Main,1280,720,yuv420p",
+    "the file to send",
+  );
+  for (const file of [film, publish, small]) {
     const seconds = Number(probed(file, "format=duration"));
     if (Math.abs(seconds - 3) > 0.1) throw new Error(`${file} is ${seconds} s long`);
     same(probed(file, "stream=codec_type", ["-select_streams", "a"]), "audio", `${file} is heard`);

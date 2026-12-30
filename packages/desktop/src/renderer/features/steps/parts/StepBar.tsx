@@ -78,6 +78,8 @@ export interface StepBarProps {
   selected: Selected;
   /** The empty field: what a comment would be about. */
   asks: string;
+  /** The same on the closed box. */
+  closed?: string | undefined;
   actions: readonly Action[];
   read?: ((text: string) => Doing | undefined) | undefined;
   /** What a yes takes that the screen shows large and the button names, where he pressed none. */
@@ -399,6 +401,7 @@ function Both(
           back={Boolean(back)}
           unsent={comments}
           written={text.trim()}
+          asks={props.closed ?? "Ask, or say what to change"}
           held={rounds.reduce((sum, one) => sum + one.comments.length, 0)}
         />
       )}

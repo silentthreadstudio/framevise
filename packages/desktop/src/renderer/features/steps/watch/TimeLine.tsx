@@ -15,6 +15,8 @@ export function TimeLine(props: {
   clips: Clips;
   /** What Play starts. */
   name: string;
+  /** Without his notes. */
+  bare?: boolean;
   /** What else lies on the rail, at its seconds. */
   children?: ReactNode;
 }) {
@@ -39,7 +41,7 @@ export function TimeLine(props: {
     input.setAttribute("aria-valuetext", `${clock(second)} of ${clock(frames / rate)}`);
   });
   const length = all / rate;
-  const pins = clips.pins.toSorted((a, b) => (a.from ?? 0) - (b.from ?? 0));
+  const pins = (props.bare ? [] : clips.pins).toSorted((a, b) => (a.from ?? 0) - (b.from ?? 0));
   const lefts = beside(
     pins.map(({ from }) => from ?? 0),
     length,

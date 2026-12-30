@@ -4,7 +4,14 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { FrameviseBridge } from "../../preload/bridge.ts";
 import { GateBoard } from "../features/gate-board/index.ts";
 import { ScreeningRoom, screenedGate } from "../features/screening/index.ts";
-import { Home, missingNeeded, Steps, stepOf, Tools } from "../features/steps/index.ts";
+import {
+  ExportContext,
+  Home,
+  missingNeeded,
+  Steps,
+  stepOf,
+  Tools,
+} from "../features/steps/index.ts";
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
 import { stepTitle, words } from "../shared/words.ts";
 import { Bar } from "./Bar.tsx";
@@ -26,7 +33,7 @@ export function App({
 }: {
   route: Route;
   connection: Connection;
-  bridge: Pick<FrameviseBridge, "onCommand" | "setMenu" | "startEngine">;
+  bridge: Pick<FrameviseBridge, "onCommand" | "setMenu" | "startEngine" | "export" | "onExport">;
 }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const state = useConnection(connection);
@@ -129,7 +136,9 @@ export function App({
         ) : gateId === TOOLS ? (
           <Tools connection={connection} onOpen={route.open} />
         ) : stepOf(gateId) ? (
-          <Steps key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
+          <ExportContext value={bridge}>
+            <Steps key={gateId} gateId={gateId} connection={connection} onOpen={route.open} />
+          </ExportContext>
         ) : screened ? (
           <ScreeningRoom
             key={gateId}

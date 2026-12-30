@@ -205,7 +205,12 @@ export function usePen(props: {
   const at = holds ? was : now;
   // What is watched has its talk beside it. A window that gets narrow has the page alone again.
   const wide = useWide();
-  const talks = wide && isWatched(stepOf(gateId) ?? "intent") && roundOf(detail, at) > 0;
+  // Once the film is done its page is about the files, until he wants to say something.
+  const talks =
+    wide &&
+    isWatched(stepOf(gateId) ?? "intent") &&
+    roundOf(detail, at) > 0 &&
+    at?.turn !== "change";
   const open = kept.get(film) ?? talks;
   const setOpen = (next: boolean) => {
     kept.set(film, next);
