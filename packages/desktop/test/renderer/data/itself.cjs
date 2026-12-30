@@ -21,7 +21,7 @@ module.exports = async ({ app, win }) => {
   );
   await h.shot("itself-starting");
   await h.until(
-    `!${screen} && document.body.innerText.includes('What do you want to make')`,
+    `!${screen} && document.querySelector('.home[data-home=first] .start-step')`,
     "the films came",
   );
 };

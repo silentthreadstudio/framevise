@@ -56,6 +56,8 @@ function place(name: string) {
 function run(where: ReturnType<typeof place>, scenario: string, more: NodeJS.ProcessEnv = {}) {
   const env = {
     ...process.env,
+    // The first steps look for his films and his chat in it.
+    HOME: where.at,
     ROOT: where.at,
     APP_DATA: where.appData,
     SCENARIO: scenario,
