@@ -90,6 +90,9 @@ const SEEN = "fv-seen:";
 const wasSeen = (key: string) =>
   typeof localStorage !== "undefined" && localStorage.getItem(key) !== null;
 
+/** Where the window has no width for both, a panel does not come by itself over the page. */
+const roomy = () => typeof matchMedia === "undefined" || matchMedia("(min-width: 761px)").matches;
+
 /**
  * The panel of a step he looks back at, as he left it. Until he says either way it is there where
  * the step has comments of his.
@@ -111,7 +114,7 @@ export function StepBar(props: StepBarProps) {
     flying: bar?.flying,
     writing: draft?.writing?.key,
   });
-  const open = bar ? bar.open : Boolean(back) && (readBack ?? rounds.length > 0);
+  const open = bar ? bar.open : Boolean(back) && (readBack ?? (rounds.length > 0 && roomy()));
   const note = (next: boolean) => {
     looking = next;
     setReadBack(next);
