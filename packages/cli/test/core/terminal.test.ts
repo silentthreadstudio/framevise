@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
 import { type Rig, withRig } from "../install/helpers.ts";
@@ -78,10 +78,9 @@ test("install ends with what to do next at a terminal, and adds nothing to a pip
     assert.equal(asked.stdout.trimEnd().split("\n").length, 1);
   }));
 
-test("--version says the checkout's version, as JSON to a pipe", () =>
+test("--version says framevise's version, as JSON to a pipe", () =>
   withRig(async (rig) => {
-    const file = readFileSync(join(import.meta.dirname, "..", "..", "package.json"), "utf8");
-    const { version } = JSON.parse(file) as { version: string };
+    const version = "0.1.0";
     const piped = await run(rig, MAIN, ["--version"]);
     assert.equal(piped.code, 0, piped.stdout);
     assert.deepEqual(JSON.parse(piped.stdout), { version });
