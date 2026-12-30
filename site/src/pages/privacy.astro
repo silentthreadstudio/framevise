@@ -5,16 +5,22 @@ import { SITE } from "../site.ts";
 
 <Page
   title="Privacy. framevise"
-  description="The website sets no cookies and counts nobody. The app has no account and sends no usage data."
+  description="The website sets no cookies and counts visits, not people. The app has no account and sends no usage data."
 >
   <div class="page">
     <h1>No cookies<i class="dot"></i></h1>
-    <p class="big">The site counts nobody. The app has no account and sends no usage data.</p>
+    <p class="big">The site counts visits, not people. The app has no account and sends no usage data.</p>
     <section>
       <h2>The site</h2>
       <p>
-        It has no forms, no ads and no counter of visits. It loads nothing
-        that follows you.
+        It has no forms and no ads, and nothing on it follows you to other sites.
+      </p>
+      <p>
+        It counts visits and how fast its pages are, with Vercel's
+        <a href="https://vercel.com/docs/analytics/privacy-policy">Web Analytics</a> and
+        <a href="https://vercel.com/docs/speed-insights/privacy-policy">Speed Insights</a>. That shows
+        which page was opened, from which site and country, and on what kind of device. To count one
+        visitor once, Vercel makes a number out of the request, and it is gone after a day.
       </p>
       <p>
         It is served by Vercel, which has to see the address of your computer to send you a page, and
@@ -76,7 +82,7 @@ import { SITE } from "../site.ts";
       grid-template-columns: 26% minmax(0, 1fr);
     }
     section h2 {
-      grid-row: 1 / span 3;
+      grid-row: 1 / span 4;
     }
     section p {
       grid-column: 2;

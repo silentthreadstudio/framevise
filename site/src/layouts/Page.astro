@@ -74,6 +74,17 @@ const picture = new URL(`/share/${share}.png`, SITE.url);
   </body>
 </html>
 
+<script>
+  import { inject } from "@vercel/analytics";
+  import { injectSpeedInsights } from "@vercel/speed-insights";
+
+  // Vercel counts visits and how fast the pages are, without cookies: /privacy says so.
+  if (import.meta.env.PROD) {
+    inject();
+    injectSpeedInsights();
+  }
+</script>
+
 <style>
   .skip {
     position: fixed;
