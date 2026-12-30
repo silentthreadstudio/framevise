@@ -20,6 +20,7 @@ import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Say } from "../Say.tsx";
+import { useArrival } from "../use-arrival.ts";
 import { held, type Item, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { beside } from "./beside.ts";
 import { Now } from "./Selected.tsx";
@@ -113,6 +114,7 @@ export function Watch(props: PageProps) {
   const item = film ? (view === "before" ? before : now) : large;
   const shape = ratioOf(item);
   const tall = shape < TALL;
+  const arrival = useArrival();
   const heading = useHeading(round);
   const title = sheet.title ?? question(step, sheet);
   const beside = Boolean(
@@ -221,6 +223,7 @@ export function Watch(props: PageProps) {
         see={
           <div
             className="see-card"
+            {...arrival}
             data-both={film && view === "both" && before ? "" : undefined}
             style={{ "--ratio": shape, "--n": view === "both" && before ? 2 : 1 } as CSSProperties}
           >

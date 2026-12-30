@@ -19,6 +19,7 @@ import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { Strip } from "../parts/Strip.tsx";
 import { Say } from "../Say.tsx";
+import { useArrival } from "../use-arrival.ts";
 import { type Item, isClip, itemsOf, REST_AT, ratioOf, useClips } from "../use-clips.tsx";
 import { usePlayingStrip } from "../watch/use-playing.ts";
 import { Still, secondsOf } from "./frames.tsx";
@@ -72,6 +73,7 @@ export function Look(props: PageProps) {
   const fresh = (one: SheetAnswer) =>
     before !== undefined && !before.some(({ id, title }) => id === one.id && title === one.title);
   const heading = useHeading(round);
+  const arrival = useArrival();
   const [name, rest] = parted(answer?.title ?? question(step, sheet));
   const letter = letterOf(at);
   const says = mixSays(plain, pick, mix);
@@ -127,6 +129,7 @@ export function Look(props: PageProps) {
           <div
             ref={stage}
             className="see-card"
+            {...arrival}
             style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}
           >
             {items.map((item) => (
