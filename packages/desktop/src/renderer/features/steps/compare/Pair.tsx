@@ -3,6 +3,8 @@ import type { RoomFilmResponse, RoomPair, ShownMedia } from "@framevise/spec";
 import { type ReactNode, useRef, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Icon } from "../../../shared/ui/index.ts";
+import { reload } from "../../../shared/ui/loads.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import type { Card } from "./Board.tsx";
 import { windowOf } from "./sets.ts";
 import type { Part, Together } from "./use-together.ts";
@@ -80,9 +82,10 @@ export function pairCards(of: {
               preload="auto"
               tabIndex={-1}
               aria-label={`${name}, round ${round}`}
+              onError={reload}
             />
           ) : (
-            <img src={src} alt={`${name}, round ${round}`} />
+            <Picture src={src} alt={`${name}, round ${round}`} />
           )}
           {part?.sound && <Hear {...{ together }} of={key} name={name.toLowerCase()} />}
         </>

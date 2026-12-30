@@ -2,6 +2,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "./Button.tsx";
 import { Icon } from "./Icon.tsx";
+import { Picture } from "./Picture.tsx";
 
 type Sign = ComponentProps<typeof Icon>["name"];
 
@@ -35,11 +36,7 @@ export function Card(props: {
     >
       {(picture !== undefined || children) && (
         <div className="card-picture">
-          {typeof picture === "string" ? (
-            <img src={picture} crossOrigin="anonymous" alt="" />
-          ) : (
-            picture
-          )}
+          {typeof picture === "string" ? <Picture src={picture} alt="" /> : picture}
           {children}
         </div>
       )}
@@ -82,7 +79,7 @@ export function Line(props: {
   return (
     <div className="line" data-chosen={chosen ? "" : undefined}>
       {icon && <Icon name={icon} />}
-      {picture && <img src={picture} crossOrigin="anonymous" alt="" />}
+      {picture && <Picture src={picture} alt="" />}
       {kind && <span className="line-kind">{kind}</span>}
       {onOpen ? (
         <button

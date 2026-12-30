@@ -187,3 +187,9 @@ input::placeholder {
   border-width: 3px;
   background-color: var(--edge);
 }
+
+/* A picture that is still written: its quiet place, without the browser's sign for a broken one. */
+img[data-waits] {
+  content-visibility: hidden;
+  background: var(--key);
+}

@@ -15,6 +15,8 @@ import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState }
 import type { Draft } from "../../../shared/review/draft.ts";
 import { named } from "../../../shared/review/model.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
+import { reload } from "../../../shared/ui/loads.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { clock, fileTitle } from "../../../shared/words.ts";
 import { type StepViewProps, useHeading } from "../Around.tsx";
 import { fileOf } from "../files.ts";
@@ -143,14 +145,10 @@ export function Intent(props: PageProps) {
                     muted
                     playsInline
                     aria-label={`Sketch: ${large?.title}`}
+                    onError={reload}
                   />
                 ) : (
-                  <img
-                    className="sketch"
-                    src={url(file)}
-                    crossOrigin="anonymous"
-                    alt={`Sketch: ${large?.title}`}
-                  />
+                  <Picture className="sketch" src={url(file)} alt={`Sketch: ${large?.title}`} />
                 )}
               </div>
               {cut && (
@@ -261,7 +259,13 @@ function part(
     label: [title, sub, src ? "" : "No sketch yet"].filter(Boolean).join(". "),
     src: moving ? undefined : src,
     node: moving ? (
-      <video src={`${src}#t=0.1`} crossOrigin="anonymous" muted preload="metadata" />
+      <video
+        src={`${src}#t=0.1`}
+        crossOrigin="anonymous"
+        muted
+        preload="metadata"
+        onError={reload}
+      />
     ) : undefined,
   };
 }

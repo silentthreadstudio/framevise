@@ -1,6 +1,8 @@
 /** What stands for a place in the strip and in the bar: a picture of it, or a sign. */
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Icon } from "../../../shared/ui/index.ts";
+import { reload } from "../../../shared/ui/loads.ts";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { looksOf, signOf, type Thing } from "./things.ts";
 
 export function Thumb({ thing, source }: { thing: Thing | undefined; source: Source }) {
@@ -14,9 +16,16 @@ export function Thumb({ thing, source }: { thing: Thing | undefined; source: Sou
   }
   const url = source.client.mediaUrl(source.film, file.path, thing.version);
   return file.kind === "video" ? (
-    <video src={`${url}#t=1`} crossOrigin="anonymous" muted playsInline preload="metadata" />
+    <video
+      src={`${url}#t=1`}
+      crossOrigin="anonymous"
+      muted
+      playsInline
+      preload="metadata"
+      onError={reload}
+    />
   ) : (
-    <img src={url} crossOrigin="anonymous" alt="" draggable={false} />
+    <Picture src={url} alt="" draggable={false} />
   );
 }
 

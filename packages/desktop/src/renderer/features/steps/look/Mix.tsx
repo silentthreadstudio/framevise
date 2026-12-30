@@ -2,6 +2,7 @@
 import { LOOK_PARTS, type LookMix, type LookPart, type SheetAnswer } from "@framevise/spec";
 import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
+import { Picture } from "../../../shared/ui/Picture.tsx";
 import { letterOf, mixSays } from "../mix.ts";
 import type { Item } from "../use-clips.tsx";
 import { Still } from "./frames.tsx";
@@ -101,10 +102,9 @@ function Sample(props: {
   }
   if (part === "letters" && answer.letters) {
     return (
-      <img
+      <Picture
         style={{ background: answer.colours?.[0] }}
         src={source.client.mediaUrl(source.film, answer.letters, source.revision)}
-        crossOrigin="anonymous"
         alt=""
       />
     );

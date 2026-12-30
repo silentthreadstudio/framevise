@@ -3,6 +3,8 @@ import type { PlanDraft, RoomFilmResponse, RoomTable, Shown } from "@framevise/s
 import type { About } from "../../shared/review/draft.ts";
 import { isWhole } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
+import { reload } from "../../shared/ui/loads.ts";
+import { Picture } from "../../shared/ui/Picture.tsx";
 
 type Seen = Pick<Shown, "sheet" | "media">;
 
@@ -62,7 +64,7 @@ export function Still({
   return (
     <span className="bar-thumb">
       {file.seconds === undefined ? (
-        <img crossOrigin="anonymous" src={url(file.path)} alt="" />
+        <Picture src={url(file.path)} alt="" />
       ) : (
         <video
           key={time}
@@ -72,6 +74,7 @@ export function Still({
           preload="metadata"
           tabIndex={-1}
           aria-hidden="true"
+          onError={reload}
         />
       )}
     </span>
