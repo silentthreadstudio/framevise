@@ -21,6 +21,16 @@ import {
 const claude = { permissions: true, stopHook: false };
 const opencode = { permissions: true };
 
+/** The parts of a Claude Code settings file install touches. */
+interface Settings {
+  agent?: string;
+  model?: string;
+  hooks?: Record<string, unknown[]>;
+  permissions?: { allow?: string[] };
+}
+const settingsIn = (project: string) =>
+  readJson(join(project, ".claude/settings.json")) as Settings;
+
 /** Every recorded file is on disk with the recorded hash, and the record passes validateInstall. */
 function assertRecorded(base: string, root: (host: string) => string): InstallRecord {
   const json = readJson(join(base, ".fv", "install.json"));
@@ -41,19 +51,19 @@ test("a fresh project gets a working Claude Code setup", () =>
     for (const path of [
       ".claude/agents/fv-director.md",
       ".claude/skills/fv-directing/SKILL.md",
-      ".claude/skills/fv-directing/references/commands.md",
+      ".claude/skills/fv-directing/references/team.md",
       ".claude/rules/fv-loop.md",
     ]) {
       assert.ok(existsSync(join(project, path)), path);
     }
-    assert.match(read(join(project, ".claude/rules/fv-loop.md")), /`framevise next --json`/);
-    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
-      permissions: { allow: ["Bash(framevise:*)", "Bash(fv:*)"] },
+    assert.match(read(join(project, ".claude/rules/fv-loop.md")), /`framevise picture /);
+    assert.deepEqual(settingsIn(project).permissions, {
+      allow: ["Bash(framevise:*)", "Bash(fv:*)"],
     });
     const record = assertRecorded(project, () => project);
     assert.equal(record.scope, "project");
     assert.deepEqual(
-      record.hosts.claude?.merged.map((m) => m.pointer),
+      record.hosts.claude?.merged.map((m) => m.pointer).filter((p) => p.startsWith("/permissions")),
       ["/permissions/allow/0", "/permissions/allow/1"],
     );
     for (const shared of ["AGENTS.md", "CLAUDE.md"])
@@ -103,17 +113,13 @@ test("links fv when it is free, yet records and returns framevise, the name the 
     const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
     assert.equal(profile.cli, "framevise");
     assert.deepEqual(profile.hosts, { claude });
-    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
-      permissions: { allow: ["Bash(framevise:*)", "Bash(fv:*)"] },
+    assert.deepEqual(settingsIn(project).permissions, {
+      allow: ["Bash(framevise:*)", "Bash(fv:*)"],
     });
-    for (const path of [
-      ".claude/rules/fv-loop.md",
-      ".claude/agents/fv-director.md",
-      ".claude/skills/fv-directing/SKILL.md",
-    ]) {
+    for (const path of [".claude/rules/fv-loop.md", ".claude/skills/fv-directing/SKILL.md"]) {
       const text = read(join(project, path));
-      assert.match(text, /\bframevise (?:next|submit|gate|status|job)\b/, path);
-      assert.doesNotMatch(text, /`fv (?:next|submit|gate|status)\b/, path);
+      assert.match(text, /\bframevise (?:next|show|picture|clip)\b/, path);
+      assert.doesNotMatch(text, /`fv (?:next|show|picture|clip)\b/, path);
     }
   }));
 
@@ -133,7 +139,7 @@ test("with --no-permissions Claude Code gets no trust note and no trust rule", (
     const run = await install(ctx, { host: "claude", scope: "project", answers });
     assert.deepEqual(run.notes, []);
     const rules = read(join(project, ".claude/rules/fv-loop.md"));
-    assert.match(rules, /`framevise next --json`/);
+    assert.match(rules, /`framevise picture /);
     assert.doesNotMatch(rules, /trust/i);
   }));
 
@@ -174,22 +180,22 @@ test("uses framevise when another fv is on the PATH, and allows only framevise",
     const result = await install(ctx, { host: "claude", scope: "project", answers: claude });
     assert.equal(result.cli, "framevise");
     assert.equal(existsSync(join(rig.bin, "fv")), false);
-    assert.deepEqual(readJson(join(rig.project, ".claude/settings.json")), {
-      permissions: { allow: ["Bash(framevise:*)"] },
-    });
+    assert.deepEqual(settingsIn(rig.project).permissions, { allow: ["Bash(framevise:*)"] });
   }));
 
 test("declining permissions leaves the allow rules out; the Stop hook is opt-in", () =>
   withRig(async ({ ctx, project }) => {
     const answers = { permissions: false, stopHook: true };
     await install(ctx, { host: "claude", scope: "project", answers });
-    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
-      hooks: { Stop: [{ hooks: [{ type: "command", command: "framevise hook stop" }] }] },
+    const settings = settingsIn(project);
+    assert.equal(settings.permissions, undefined);
+    assert.deepEqual(settings.hooks?.Stop?.at(-1), {
+      hooks: [{ type: "command", command: "framevise hook stop" }],
     });
     await install(ctx, { host: "opencode", scope: "project", answers: { permissions: false } });
-    assert.deepEqual(readJson(join(project, "opencode.jsonc")), {
-      instructions: [".opencode/fv-loop.md"],
-    });
+    const open = readJson(join(project, "opencode.jsonc")) as Record<string, unknown>;
+    assert.deepEqual(open.instructions, [".opencode/fv-loop.md"]);
+    assert.equal(open.permissions, undefined);
   }));
 
 test("each host keeps its own model", () =>
@@ -216,7 +222,7 @@ test("adding a second host keeps the saved voice and music and renders skills wi
     const file = join(project, ".fv/profile.json");
     const saved = InstallProfile.parse(readJson(file));
     writeFileSync(file, JSON.stringify({ ...saved, voice: "kokoro", music: "none" }));
-    const reference = "skills/fv-directing/references/defaults.md";
+    const reference = "steps/skills/fv-directing/references/defaults.md";
     writeFileSync(join(source, reference), "Voice {{profile.voice}}, music {{profile.music}}.\n");
 
     await install(ctx, { host: "opencode", scope: "project", answers: opencode });
@@ -335,13 +341,14 @@ test("keeps the user's own settings and an equal permission they wrote", () =>
     const mine = { model: "opus", permissions: { allow: ["Bash(framevise:*)", "Read"] } };
     writeFileSync(join(project, ".claude/settings.json"), JSON.stringify(mine));
     await install(ctx, { host: "claude", scope: "project", answers: claude });
-    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
-      model: "opus",
-      permissions: { allow: ["Bash(framevise:*)", "Read", "Bash(fv:*)"] },
+    const settings = settingsIn(project);
+    assert.equal(settings.model, "opus");
+    assert.deepEqual(settings.permissions, {
+      allow: ["Bash(framevise:*)", "Read", "Bash(fv:*)"],
     });
     const record = InstallRecord.parse(readJson(join(project, ".fv/install.json")));
     assert.deepEqual(
-      record.hosts.claude?.merged.map((m) => m.pointer),
+      record.hosts.claude?.merged.map((m) => m.pointer).filter((p) => p.startsWith("/permissions")),
       ["/permissions/allow/2"],
       "the user's equal element is theirs, not recorded",
     );
@@ -456,9 +463,9 @@ test("--permissions, --no-stop-hook and --no-model put saved answers back to the
     await install(ctx, { host: "claude", scope: "project", answers: reset });
     const profile = InstallProfile.parse(readJson(join(project, ".fv/profile.json")));
     assert.deepEqual(profile.hosts.claude, { permissions: true, stopHook: false });
-    assert.deepEqual(readJson(join(project, ".claude/settings.json")), {
-      permissions: { allow: ["Bash(framevise:*)", "Bash(fv:*)"] },
-    });
+    const settings = settingsIn(project);
+    assert.deepEqual(settings.permissions, { allow: ["Bash(framevise:*)", "Bash(fv:*)"] });
+    assert.doesNotMatch(JSON.stringify(settings.hooks), /hook stop/);
     assert.doesNotMatch(read(join(project, ".claude/agents/fv-director.md")), /^model:/m);
   }));
 
@@ -475,19 +482,9 @@ test("--no-model drops a saved OpenCode model and keeps the other answers", () =
     assert.doesNotMatch(read(join(project, ".opencode/agents/fv-director.md")), /^model:/m);
   }));
 
-const steps = { host: "claude", scope: "project", answers: {}, steps: true } as const;
+const steps = { host: "claude", scope: "project", answers: {} } as const;
 
-/** The parts of a Claude Code settings file the new set touches. */
-interface Settings {
-  agent?: string;
-  model?: string;
-  hooks?: Record<string, unknown[]>;
-  permissions?: { allow?: string[] };
-}
-const settingsIn = (project: string) =>
-  readJson(join(project, ".claude/settings.json")) as Settings;
-
-test("--new: the Director answers in the folder, and uninstall leaves nothing of it", () =>
+test("the Director answers in the folder, and uninstall leaves nothing of it", () =>
   withRig(async ({ ctx, project }) => {
     const before = snapshot(project);
     const run = await install(ctx, steps);
@@ -512,7 +509,7 @@ test("--new: the Director answers in the folder, and uninstall leaves nothing of
     assert.deepEqual(snapshot(project), before);
   }));
 
-test("--new leaves the user's agent and hooks as they are, says so, and uninstall gives them back", () =>
+test("install leaves the user's agent and hooks as they are, says so, and uninstall gives them back", () =>
   withRig(async ({ ctx, project }) => {
     mkdirSync(join(project, ".claude"));
     const mine = {
@@ -548,40 +545,20 @@ test("uninstall takes away what waited beside the user's own skill of the same n
     assert.deepEqual(snapshot(project), before);
   }));
 
-test("an agent the user sets after --new stays through update and uninstall", () =>
+test("an agent the user sets after install stays through update and uninstall", () =>
   withRig(async ({ ctx, project }) => {
     await install(ctx, steps);
     const file = join(project, ".claude/settings.json");
     writeFileSync(file, JSON.stringify({ ...settingsIn(project), agent: "my-agent" }));
     await update(ctx, "project");
     assert.equal(settingsIn(project).agent, "my-agent");
-    assert.ok(existsSync(join(project, ".claude/agents/fv-scout.md")), "update keeps the new set");
+    assert.ok(existsSync(join(project, ".claude/agents/fv-scout.md")));
     await uninstall(ctx, "project");
     assert.deepEqual(readJson(file), { agent: "my-agent" });
   }));
 
-test("install without --new puts today's set back, as in a fresh folder", () =>
+test("the command takes --new, which is what a folder gets without it", () =>
   withRig(async (rig) => {
-    const { ctx, project } = rig;
-    await install(ctx, { host: "claude", scope: "project", answers: claude });
-    const today = snapshot(join(project, ".claude"));
-    await install(ctx, steps);
-    await install(ctx, { host: "claude", scope: "project", answers: claude });
-    assert.deepEqual(snapshot(join(project, ".claude")), today);
-  }));
-
-test("the command takes --new for a folder, and not for a user's own settings", () =>
-  withRig(async (rig) => {
-    const refused = await framevise(rig, [
-      "install",
-      "--host",
-      "claude",
-      "--scope",
-      "user",
-      "--new",
-    ]);
-    assert.equal(refused.code, 2);
-    assert.match(refused.stdout, /the Director would answer in every folder/);
     const run = await framevise(rig, ["install", "--host", "claude", "--new", "--json"]);
     assert.equal(run.code, 0);
     assert.equal(settingsIn(rig.project).agent, "fv-director");

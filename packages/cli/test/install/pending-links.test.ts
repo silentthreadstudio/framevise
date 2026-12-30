@@ -17,7 +17,7 @@ import { install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { removeAt } from "../../src/commands/install/sync.ts";
 import { test } from "../spawning.ts";
-import { framevise, type Rig, snapshot, withRig } from "./helpers.ts";
+import { framevise, homeOf, type Rig, snapshot, withRig } from "./helpers.ts";
 
 const SKILL = ".claude/skills/fv-directing/SKILL.md";
 
@@ -31,7 +31,10 @@ function outside(rig: Rig): string {
 /** The owner edits the installed skill and the next release changes it: update must go pending. */
 function editedAndReleased(rig: Rig, installed: string): void {
   appendFileSync(installed, "\nowner edit\n");
-  appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nrelease 2\n");
+  // A folder gets the skills of `steps/`, a user's own settings had the earlier ones.
+  for (const skills of ["steps/skills", "skills"]) {
+    appendFileSync(join(rig.source, skills, "fv-directing/SKILL.md"), "\nrelease 2\n");
+  }
 }
 
 /** Expects a refusal naming a symbolic link, with the project, HOME and `away` all unchanged. */
@@ -86,18 +89,15 @@ test("H: user scope, ~/.fv/pending linked outside: update refuses", () =>
 
 test("a project shipping .fv/pending -> HOME cannot delete the user-scope install (real binary)", () =>
   withRig(async (rig) => {
-    assert.equal(
-      (await framevise(rig, ["install", "--host", "claude", "--scope", "user"])).code,
-      0,
-    );
+    await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
     appendFileSync(join(rig.home, ".claude/rules/fv-loop.md"), "owner's own note\n");
     mkdirSync(join(rig.project, ".fv"));
     symlinkSync(rig.home, join(rig.project, ".fv/pending"));
-    const home = snapshot(rig.home);
+    const home = homeOf(rig);
     const run = await framevise(rig, ["install", "--host", "claude", "--json"]);
     assert.equal(run.code, 3, run.stdout);
     assert.match((run.json as { message: string }).message, /symbolic link/);
-    assert.deepEqual(snapshot(rig.home), home);
+    assert.deepEqual(homeOf(rig), home);
   }));
 
 test("removeAt never deletes through a link between its stop folder and the file", () =>
@@ -175,7 +175,7 @@ test("W1: .fv/pending swapped for a link while update asks: nothing lands outsid
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
     editedAndReleased(rig, join(rig.project, SKILL));
     appendFileSync(join(rig.project, ".claude/agents/fv-director.md"), "\nowner edit\n");
-    appendFileSync(join(rig.source, "agents/fv-director.md"), "\nrelease 2\n");
+    appendFileSync(join(rig.source, "steps/agents/fv-director.md"), "\nrelease 2\n");
     let asked = 0;
     rig.ctx.ask = async () => {
       if (asked++ === 0) {

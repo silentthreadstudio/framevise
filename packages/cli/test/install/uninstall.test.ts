@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { plannedPointer } from "@framevise/hosts";
 import { InstallRecord } from "@framevise/spec";
 import { check, install, uninstall, update } from "../../src/commands/install/run.ts";
 import { test } from "../spawning.ts";
@@ -49,7 +50,7 @@ test("uninstall after an update with a pending file removes the pending file too
   withRig(async (rig) => {
     const before = snapshot(rig.project);
     await install(rig.ctx, { host: "claude", scope: "project", answers: answers.claude });
-    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nMore.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-directing/SKILL.md"), "\nMore.\n");
     const loop = join(rig.project, ".claude/skills/fv-directing/SKILL.md");
     const original = read(loop);
     appendFileSync(loop, "Mine.\n");
@@ -109,13 +110,16 @@ test("uninstall reports only the unmerges of elements still in the config file",
     await install(ctx, { host: "claude", scope: "project", answers: answers.claude });
     const file = join(project, ".claude/settings.json");
     const settings = readJson(file) as { permissions: { allow: string[] } };
+    const { merged = [] } =
+      InstallRecord.parse(readJson(join(project, ".fv/install.json"))).hosts.claude ?? {};
+    const hooks = merged.map((m) => plannedPointer(m.pointer)).filter((p) => !p.includes("allow"));
     settings.permissions.allow = ["Bash(fv:*)"];
     writeFileSync(file, JSON.stringify(settings));
     const result = await uninstall(ctx, "project");
     assert.deepEqual(
       result.changes.filter((c) => c.action === "unmerge").map((c) => c.pointer),
-      ["/hooks/Stop", "/permissions/allow"],
-      "one allow rule left of two, and the Stop hook",
+      [...hooks, "/permissions/allow"],
+      "one allow rule left of two, and all else",
     );
   }));
 

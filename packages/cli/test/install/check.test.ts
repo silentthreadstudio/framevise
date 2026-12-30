@@ -22,7 +22,7 @@ test("names each path edited by hand, stale against the release, or missing", ()
     await install(rig.ctx, { host: "opencode", scope: "project", answers: opencode });
     appendFileSync(join(rig.project, ".claude/rules/fv-loop.md"), "Mine.\n");
     rmSync(join(rig.project, ".opencode/agents/fv-director.md"));
-    appendFileSync(join(rig.source, "skills/fv-directing/references/commands.md"), "\nNew.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-directing/references/team.md"), "\nNew.\n");
     writeFileSync(
       join(rig.project, "opencode.jsonc"),
       '{ "instructions": [".opencode/fv-loop.md"] }',
@@ -34,15 +34,16 @@ test("names each path edited by hand, stale against the release, or missing", ()
       { host: "claude", path: ".claude/rules/fv-loop.md", state: "edited" },
       {
         host: "claude",
-        path: ".claude/skills/fv-directing/references/commands.md",
+        path: ".claude/skills/fv-directing/references/team.md",
         state: "stale",
       },
       { host: "opencode", path: ".opencode/agents/fv-director.md", state: "missing" },
       {
         host: "opencode",
-        path: ".opencode/skills/fv-directing/references/commands.md",
+        path: ".opencode/skills/fv-directing/references/team.md",
         state: "stale",
       },
+      { host: "opencode", path: "opencode.jsonc", pointer: "/default_agent", state: "missing" },
       { host: "opencode", path: "opencode.jsonc", pointer: "/permissions", state: "missing" },
       { host: "opencode", path: "opencode.jsonc", pointer: "/permissions", state: "missing" },
     ]);

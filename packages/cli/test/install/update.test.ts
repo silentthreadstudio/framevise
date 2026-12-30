@@ -1,6 +1,14 @@
 /** `framevise update`: unedited files follow the release, edited ones wait in .fv/pending (D30). */
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { sha256 } from "@framevise/hosts";
 import { InstallProfile, InstallRecord } from "@framevise/spec";
@@ -10,8 +18,13 @@ import { test } from "../spawning.ts";
 import { type Rig, read, readJson, script, snapshot, withRig } from "./helpers.ts";
 
 const claude = { permissions: true, stopHook: false };
-const REFERENCE = ".claude/skills/fv-directing/references/commands.md";
+const REFERENCE = ".claude/skills/fv-directing/references/team.md";
 const EXTRA = ".claude/skills/fv-extra/SKILL.md";
+
+interface Settings {
+  agent?: string;
+  permissions?: { allow: string[] };
+}
 
 const extraSkill = `---
 name: fv-extra
@@ -25,15 +38,15 @@ Extra.
 
 /** Installs Claude Code from a source that also ships `fv-extra`. */
 async function installed(rig: Rig): Promise<void> {
-  mkdirSync(join(rig.source, "skills/fv-extra"));
-  writeFileSync(join(rig.source, "skills/fv-extra/SKILL.md"), extraSkill);
+  mkdirSync(join(rig.source, "steps/skills/fv-extra"));
+  writeFileSync(join(rig.source, "steps/skills/fv-extra/SKILL.md"), extraSkill);
   await install(rig.ctx, { host: "claude", scope: "project", answers: claude });
 }
 
 /** The next release: the directing reference changes and `fv-extra` is gone. */
 function nextRelease(rig: Rig): void {
-  appendFileSync(join(rig.source, "skills/fv-directing/references/commands.md"), "\nNew line.\n");
-  rmSync(join(rig.source, "skills/fv-extra"), { recursive: true });
+  appendFileSync(join(rig.source, "steps/skills/fv-directing/references/team.md"), "\nNew line.\n");
+  rmSync(join(rig.source, "steps/skills/fv-extra"), { recursive: true });
 }
 
 const recorded = (rig: Rig, path: string) =>
@@ -210,14 +223,13 @@ test("takes out our fv link once another fv is on the PATH, and stops allowing f
     assert.equal(existsSync(join(rig.bin, "fv")), false);
     assert.equal(result.cli, "framevise");
     assert.match(result.notes[0] ?? "", /another fv is on the PATH/);
-    assert.deepEqual(readJson(join(rig.project, ".claude/settings.json")), {
-      permissions: { allow: ["Bash(framevise:*)"] },
-    });
+    const settings = readJson(join(rig.project, ".claude/settings.json")) as Settings;
+    assert.deepEqual(settings.permissions, { allow: ["Bash(framevise:*)"] });
     const profile = InstallProfile.parse(readJson(join(rig.project, ".fv/profile.json")));
     assert.equal(profile.cli, "framevise");
     const record = InstallRecord.parse(readJson(join(rig.project, ".fv/install.json")));
     assert.deepEqual(
-      record.hosts.claude?.merged.map((m) => m.pointer),
+      record.hosts.claude?.merged.map((m) => m.pointer).filter((p) => p.startsWith("/permissions")),
       ["/permissions/allow/0"],
     );
   }));
@@ -232,6 +244,34 @@ test("a refused update keeps our fv link, even with another fv on the PATH", () 
     const ctx = { ...rig.ctx, env: { PATH: `${rig.bin}:${other}` } };
     await assert.rejects(update(ctx, "project"), Refusal);
     assert.ok(lstatSync(join(rig.bin, "fv")).isSymbolicLink());
+  }));
+
+test("a folder with the earlier set gets the six steps, and keeps what the owner edited", () =>
+  withRig(async (rig) => {
+    // An earlier framevise planned a folder from the source's own `agents/` and `skills/`.
+    const old = join(rig.root, "old");
+    cpSync(join(rig.source, "agents"), join(old, "steps/agents"), { recursive: true });
+    cpSync(join(rig.source, "skills"), join(old, "steps/skills"), { recursive: true });
+    const before = { ...rig.ctx, source: old };
+    await install(before, { host: "claude", scope: "project", answers: claude });
+    const mine = join(rig.project, ".claude/skills/fv-beat/SKILL.md");
+    appendFileSync(mine, "Mine.\n");
+    // The compiled program brings `steps/` alone.
+    for (const dir of ["agents", "skills"]) rmSync(join(rig.source, dir), { recursive: true });
+    assert.equal(check(rig.ctx, { scope: "project", answers: {} }).ok, false);
+
+    const result = await update(rig.ctx, "project");
+
+    assert.ok(existsSync(join(rig.project, ".claude/skills/fv-intent/SKILL.md")));
+    assert.equal(existsSync(join(rig.project, ".claude/skills/fv-concept")), false);
+    assert.match(read(mine), /Mine\./);
+    assert.deepEqual(
+      result.kept.map((k) => k.path),
+      [".claude/skills/fv-beat/SKILL.md"],
+    );
+    const settings = readJson(join(rig.project, ".claude/settings.json")) as Settings;
+    assert.equal(settings.agent, "fv-director");
+    assert.deepEqual(check(rig.ctx, { scope: "project", answers: {} }), { ok: true, drift: [] });
   }));
 
 test("refuses when nothing is installed", () =>
@@ -274,9 +314,8 @@ test("update drops the old trust caveat where the allow rules do not wait on tru
       assert.doesNotMatch(read(file), /trust/i, scope);
       assert.deepEqual(check(ctx, { scope, answers: {} }), { ok: true, drift: [] }, scope);
     }
-    assert.equal(existsSync(join(project, ".claude/settings.json")), false);
-    const user = readJson(join(home, ".claude/settings.json")) as {
-      permissions: { allow: string[] };
-    };
-    assert.ok(user.permissions.allow.includes("Bash(framevise:*)"));
+    const own = readJson(join(project, ".claude/settings.json")) as Settings;
+    assert.equal(own.permissions, undefined);
+    const user = readJson(join(home, ".claude/settings.json")) as Settings;
+    assert.ok(user.permissions?.allow.includes("Bash(framevise:*)"));
   }));

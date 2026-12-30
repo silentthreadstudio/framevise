@@ -19,7 +19,7 @@ import {
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { COMPILE_FLAGS, connect, RUN_FLAGS } from "@framevise/engine/client";
-import { withRig as withInstallRig } from "../install/helpers.ts";
+import { script, withRig as withInstallRig } from "../install/helpers.ts";
 import { type Rig, withRig } from "./helpers.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
@@ -371,7 +371,7 @@ describe("framevise in a film folder with hostile files", () => {
   );
 
   test(
-    "installs where CLAUDE_CONFIG_DIR says, a comment naming it or not",
+    "gives the host the owner's CLAUDE_CONFIG_DIR, a .env naming it or not",
     { timeout: 60_000 },
     () =>
       withInstallRig((rig) => {
@@ -379,15 +379,15 @@ describe("framevise in a film folder with hostile files", () => {
         const config = join(rig.root, "config");
         const path = [rig.bin, dirname(process.execPath), "/usr/bin", "/bin"].join(":");
         const env = { HOME: rig.home, PATH: path, CLAUDE_CONFIG_DIR: config };
-        const install = ["install", "--host", "claude", "--scope", "user", "--json"];
+        const install = ["install", "--host", "claude", "--json"];
+        const said = join(rig.root, "said");
+        script(join(rig.bin, "claude"), `echo "$CLAUDE_CONFIG_DIR" > '${said}'\necho 2.1.353`);
 
         const run = call([...SOURCE, ...install], rig.project, env);
 
         assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
         assert.equal(run.stderr, "");
-        assert.equal(existsSync(join(config, "agents", "fv-director.md")), true);
-        assert.equal(existsSync(join(rig.home, ".claude", "agents")), false);
-        assert.equal(existsSync(join(rig.project, "planted")), false);
+        assert.equal(readFileSync(said, "utf8"), `${config}\n`);
       }),
   );
 

@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { install } from "../../src/commands/install/run.ts";
 import { test } from "../spawning.ts";
-import { framevise, hostAt, readJson, snapshot, withRig } from "./helpers.ts";
+import { framevise, homeOf, hostAt, readJson, snapshot, withRig } from "./helpers.ts";
 
 test("install, --check (0, then 4 naming the path), update and uninstall end to end", () =>
   withRig(async (rig) => {
@@ -30,19 +31,30 @@ test("install, --check (0, then 4 naming the path), update and uninstall end to 
     );
   }));
 
-test("--scope user installs into the temp HOME only", () =>
+test("--scope user is refused with what to do instead, and uninstall still takes it", () =>
   withRig(async (rig) => {
-    const run = await framevise(rig, [
-      "install",
-      "--host",
-      "opencode",
-      "--scope",
-      "user",
-      "--json",
-    ]);
-    assert.equal(run.code, 0, run.stdout);
+    const before = homeOf(rig);
+    await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
+    const old = homeOf(rig);
+    for (const args of [
+      ["install", "--host", "claude"],
+      ["install", "--host", "claude", "--new"],
+      ["install", "--check"],
+      ["update"],
+    ]) {
+      const run = await framevise(rig, [...args, "--scope", "user", "--json"]);
+      assert.equal(run.code, 3, `${args.join(" ")}: ${run.stdout}`);
+      assert.equal(
+        (run.json as { message: string }).message,
+        "Set up a folder for your films: `framevise install --host claude`.",
+      );
+    }
     assert.deepEqual(snapshot(rig.project), {});
-    assert.ok(snapshot(rig.home)[".config/opencode/agents/fv-director.md"]);
+    assert.deepEqual(homeOf(rig), old);
+
+    const removed = await framevise(rig, ["uninstall", "--scope", "user", "--json"]);
+    assert.equal(removed.code, 0, removed.stdout);
+    assert.deepEqual(homeOf(rig), before);
   }));
 
 test("an OpenCode below the floor exits 3 with a message naming both versions", () =>

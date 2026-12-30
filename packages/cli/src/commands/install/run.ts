@@ -143,7 +143,6 @@ function planFor(
   alias: Cli["name"],
   answers: HostAnswers,
   shared: Shared | undefined,
-  steps: boolean,
 ): FileWrite[] {
   const profile: Profile = {
     cli: { name: CLI, fvLinked: alias === "fv" },
@@ -154,22 +153,18 @@ function planFor(
     ...(shared?.voice === undefined ? {} : { voice: shared.voice }),
     ...(shared?.music === undefined ? {} : { music: shared.music }),
   };
-  return toScope(lay, host, generate(host, profile, sourceOf(ctx, steps)));
+  return toScope(lay, host, generate(host, profile, sourceOf(ctx, lay.scope)));
 }
 
-/** The source of the agents and skills for the six steps, below `Context.source`. */
-const STEPS = "steps";
-
-/** A skill only that source has: a record that lists it was installed with `--new`. */
-const ONLY_IN_STEPS = "fv-intent";
-
-/** The root to plan from: update and `--check` stay with what the record says was installed. */
-function sourceOf(ctx: Context, steps: boolean): string {
-  return steps ? join(ctx.source, STEPS) : ctx.source;
+/**
+ * The root to plan from. A folder gets the agents and skills for the six steps, and update brings
+ * them to one that still has the earlier set. In a user's own settings the Director would answer
+ * everywhere, so only the earlier set was ever written there. No command writes there any more, and
+ * the compiled program does not bring that set.
+ */
+function sourceOf(ctx: Context, scope: InstallScope): string {
+  return scope === "project" ? join(ctx.source, "steps") : ctx.source;
 }
-
-const hasSteps = (recorded: InstalledHost | undefined) =>
-  recorded?.files.some((f) => f.asset === ONLY_IN_STEPS) === true;
 
 /** The answers given as flags; a flag not given keeps the saved answer. */
 export interface Given {
@@ -202,11 +197,10 @@ function prepareAndLink(
   hosts: [Host, InstalledHost | undefined, HostAnswers][],
   shared: Shared | undefined,
   unshadow: boolean,
-  steps: (recorded: InstalledHost | undefined) => boolean = hasSteps,
 ): { cli: Cli; prepared: Prepared[] } {
   const prepareFor = (name: Cli["name"]) =>
     hosts.map(([host, recorded, answers]) =>
-      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers, shared, steps(recorded))),
+      prepare(lay, host, recorded, planFor(ctx, lay, host, name, answers, shared)),
     );
   const probed = probeCli(ctx.env);
   const prepared = prepareFor(probed);
@@ -233,8 +227,6 @@ export interface InstallOptions {
   host: Host;
   scope: InstallScope;
   answers: Given;
-  /** With `--new`: the agents and skills for the six steps, and the Director as who answers. */
-  steps?: boolean;
 }
 
 export async function install(ctx: Context, options: InstallOptions) {
@@ -251,7 +243,7 @@ export async function install(ctx: Context, options: InstallOptions) {
   const hosts: [Host, InstalledHost | undefined, HostAnswers][] = [
     [host, record?.hosts[host], answers],
   ];
-  const { prepared } = prepareAndLink(ctx, lay, hosts, saved, false, () => options.steps === true);
+  const { prepared } = prepareAndLink(ctx, lay, hosts, saved, false);
   const out: Outcome = { changes: [], kept: [] };
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
   const profile: InstallProfile = {
@@ -296,8 +288,6 @@ export interface CheckOptions {
   scope: InstallScope;
   /** Flags over the saved answers, as install would take them. */
   answers: Given;
-  /** With `--new`; without it, what the record says was installed. */
-  steps?: boolean;
 }
 
 /**
@@ -314,8 +304,7 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
   const found = hosts.flatMap((host) => {
     const answers = answersFor(host, saved?.hosts[host], options.answers);
     const recorded = record?.hosts[host];
-    const steps = options.steps ?? hasSteps(recorded);
-    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers, saved, steps);
+    const plan = planFor(ctx, lay, host, probeCli(ctx.env), answers, saved);
     return drift(lay, host, recorded, plan);
   });
   return { ok: found.length === 0, drift: found };

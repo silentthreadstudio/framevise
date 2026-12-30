@@ -93,6 +93,10 @@ export function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
+/** HOME as framevise sees it: Bun, when it runs the command, keeps its own cache in `~/Library`. */
+export const homeOf = (rig: Rig) =>
+  Object.fromEntries(Object.entries(snapshot(rig.home)).filter(([k]) => !k.startsWith("Library/")));
+
 export const read = (file: string) => readFileSync(file, "utf8");
 export const readJson = (file: string): unknown => JSON.parse(read(file));
 

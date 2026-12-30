@@ -10,7 +10,7 @@ import { InstallRecord } from "@framevise/spec";
 import { install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { test } from "../spawning.ts";
-import { framevise, type Rig, readJson, snapshot, withRig } from "./helpers.ts";
+import { type Rig, readJson, snapshot, withRig } from "./helpers.ts";
 
 /** `~/<link>` points at `~/dotfiles/<name>`, which holds the owner's own file. */
 function dotfiles(rig: Rig, link: string, name: string): string {
@@ -67,28 +67,16 @@ test("refuses at read time a recorded created folder that is not the root or abo
     assert.deepEqual(snapshot(rig.home), before);
   }));
 
-/** HOME as framevise sees it: Bun, when it runs the binary, keeps its own cache in `~/Library`. */
-const homeOf = (rig: Rig) =>
-  Object.fromEntries(Object.entries(snapshot(rig.home)).filter(([k]) => !k.startsWith("Library/")));
-
-test("E6: a dangling ~/.config refuses an OpenCode user install before linking fv (real binary)", () =>
+test("E6: a dangling ~/.config refuses an OpenCode user install before linking fv", () =>
   withRig(async (rig) => {
     symlinkSync(join(rig.home, "dotfiles/nowhere"), join(rig.home, ".config"));
-    const before = [homeOf(rig), snapshot(rig.bin)];
-    const run = await framevise(rig, [
-      "install",
-      "--host",
-      "opencode",
-      "--scope",
-      "user",
-      "--json",
-    ]);
-    assert.equal(run.code, 3, run.stdout);
-    assert.match(
-      (run.json as { message: string }).message,
-      /\.config is a link to a missing folder/,
+    const before = [snapshot(rig.home), snapshot(rig.bin)];
+    await assert.rejects(
+      install(rig.ctx, { host: "opencode", scope: "user", answers: {} }),
+      (e: unknown) =>
+        e instanceof Refusal && /\.config is a link to a missing folder/.test(e.message),
     );
-    assert.deepEqual([homeOf(rig), snapshot(rig.bin)], before);
+    assert.deepEqual([snapshot(rig.home), snapshot(rig.bin)], before);
   }));
 
 test("a dangling ~/.claude refuses a Claude user install and writes nothing", () =>

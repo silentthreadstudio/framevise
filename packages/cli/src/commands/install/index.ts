@@ -1,7 +1,7 @@
 /**
- * `framevise install --host claude|opencode [--scope user] [--check]` (plan § 5): writes the host's
+ * `framevise install --host claude|opencode [--check]` (plan § 5): writes the host's
  * agents, skills and loop rules (D26: framevise-owned files, never AGENTS.md or CLAUDE.md), records
- * them in `.fv/install.json` and the answers in `.fv/profile.json`. Per project by default (D7).
+ * them in `.fv/install.json` and the answers in `.fv/profile.json`. Always per folder (D7).
  * The answer says when `framevise` is not on the PATH, with the command that fixes it (`path_fix`,
  * or on stderr without `--json`), and ends with the next step.
  * `--check` writes nothing and exits 4 naming each drifted path.
@@ -13,8 +13,7 @@
  *
  * A folder gets the agents and skills for the six steps (`steps/`), with the Director as the one who
  * answers in it; `--new` asks for the same and is kept for those who type it. A user's own settings
- * hold for every folder and the Director would answer in all of them, so `--scope user` installs the
- * earlier set and refuses `--new`.
+ * hold for every folder and the Director would answer in all of them, so `--scope user` is refused.
  */
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -68,6 +67,13 @@ export function parseScope(raw: unknown): InstallScope {
   return scope.data;
 }
 
+/** For what writes agents and skills, which only a folder gets: a user's own settings are refused. */
+export function folderOnly(raw: unknown): "project" {
+  const scope = parseScope(raw);
+  if (scope === "project") return scope;
+  throw new Refusal("Set up a folder for your films: `framevise install --host claude`.");
+}
+
 export function parseHost(raw: unknown): Host | undefined {
   if (raw === undefined) return undefined;
   const host = Host.safeParse(raw);
@@ -89,7 +95,7 @@ export async function refusing(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 const USAGE =
-  "--host claude|opencode [--scope project|user] [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
+  "--host claude|opencode [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
 
 /** The answer a flag pair gives: true, false, or undefined when neither is set; both is a usage error. */
 function pair(values: Input["values"], yes: string, no: string): boolean | undefined {
@@ -167,28 +173,15 @@ const installCommand: Command = {
     refusing(async () => {
       if (positionals.length > 0) throw new UsageError(`framevise install ${USAGE}`);
       const host = parseHost(values.host);
-      const scope = parseScope(values.scope);
       const given = answers(host, values);
-      const steps = values.new === true;
-      if (steps && scope === "user") {
-        throw new UsageError(
-          "--new is for one folder: with --scope user the Director would answer in every folder",
-        );
-      }
+      const scope = folderOnly(values.scope);
       const ctx = context(values);
       if (values.check === true) {
-        const result = check(ctx, {
-          scope,
-          answers: given,
-          ...(host ? { host } : {}),
-          ...(steps ? { steps } : {}),
-        });
+        const result = check(ctx, { scope, answers: given, ...(host ? { host } : {}) });
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
-      // A folder gets the six steps with or without --new; a user's own settings never do.
-      const taken = scope === "project";
-      return installed(await install(ctx, { host, scope, answers: given, steps: taken }));
+      return installed(await install(ctx, { host, scope, answers: given }));
     }),
 };
 
