@@ -77,11 +77,6 @@ export interface ToolEntry {
   parts?: readonly ToolPart[];
   darwin?: ToolSystem;
   linux?: ToolSystem;
-  /**
-   * A folder of framevise's own that the install in a terminal empties first. The engine never does:
-   * it adds what is missing, and puts the folder back as it was when that ends badly.
-   */
-  fresh?: string;
   /** Shown only while it is not ready: what everybody who got this far has as a rule. */
   onlyWhenMissing?: true;
   detect: ToolDetect;

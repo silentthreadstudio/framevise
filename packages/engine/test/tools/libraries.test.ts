@@ -128,7 +128,8 @@ test("with some there only the missing ones are named and installed, and the res
       assert.deepEqual([after.state, states(after)], ["ready", Array(6).fill("ready")]);
       assert.deepEqual(named(ran[0] ?? []), missing);
       assert.equal(readFileSync(own, "utf8"), "as it was");
-      assert.ok(!existsSync(`${libraries}.before`) && !existsSync(`${libraries}.partial`));
+      for (const left of ["before", "partial", "by"])
+        assert.ok(!existsSync(`${libraries}.${left}`));
     },
   ));
 
@@ -181,6 +182,24 @@ test("what an engine left behind in the middle of an install is put back by the 
       await again().close();
       assert.equal(states(await films())?.[0], "ready");
       assert.ok(!existsSync(join(libraries, "node_modules/half")));
+    },
+  ));
+
+test("while a terminal installs, the engine neither installs nor puts anything back", () =>
+  over(
+    () => 0,
+    async ({ libraries, films, press, ran, again }) => {
+      installed(libraries, only("three", "pixi.js"));
+      installed(`${libraries}.before`, only("three"));
+      // The process that started this one runs, and is not this one.
+      writeFileSync(`${libraries}.by`, String(process.ppid));
+      await again().close();
+      assert.deepEqual(states(await films())?.slice(0, 2), ["ready", "ready"]);
+      const refused = await press();
+      assert.equal(refused.state, "failed");
+      assert.match(String(refused.why), /in another window/);
+      assert.equal(ran.length, 0);
+      assert.ok(existsSync(`${libraries}.before`) && existsSync(`${libraries}.by`));
     },
   ));
 

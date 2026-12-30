@@ -21,10 +21,16 @@ import {
   type ToolsResponse,
   toolSteps,
 } from "@framevise/spec";
+import {
+  dropKept,
+  keepLibraries,
+  librariesFault,
+  librariesIn,
+  putBack,
+} from "../client/libraries.ts";
 import { librariesFolder } from "../client/paths.ts";
 import type { Exit, Proc, Spawn } from "../jobs/proc/index.ts";
 import { RefusalError } from "../process/refusal.ts";
-import { dropKept, keepLibraries, librariesFault, librariesIn, putBack } from "./libraries.ts";
 
 /** How long a program may take to say its version. */
 export const DETECT_MS = 8_000;
@@ -129,7 +135,6 @@ export function createTools(options: ToolsOptions): Tools {
 
   // An engine that ended in the middle of an install left what was there before beside it.
   putBack(folders.libraries);
-  dropKept(folders.libraries);
 
   const look = async (entry: ToolEntry): Promise<Found> => {
     const { detect } = entry;
@@ -274,10 +279,7 @@ export function createTools(options: ToolsOptions): Tools {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       last.set(entry.id, { why: message, failed: true, output: job.output });
-      if (kept) {
-        putBack(kept);
-        dropKept(kept);
-      }
+      if (kept) putBack(kept);
       found.delete(entry.id);
     } finally {
       running = undefined;
