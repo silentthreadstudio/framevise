@@ -198,18 +198,3 @@ li {
     inset 0 1px 0 rgb(255 255 255 / 0.32),
     0 0 0 1px #6d2616;
 }
-
-/* Something the owner has still to decide or to write. Loud, so that nobody publishes it. */
-.open-mark {
-  border: 2px dashed var(--owner);
-  border-radius: 6px;
-  padding: 14px 18px;
-  font-size: 17px;
-  line-height: 1.45;
-  color: var(--text-2);
-}
-.open-mark b {
-  display: block;
-  font-weight: 600;
-  color: var(--owner);
-}

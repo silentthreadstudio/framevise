@@ -1,0 +1,324 @@
+---
+import Copy from "../components/Copy.astro";
+import Open from "../components/Open.astro";
+import Page from "../layouts/Page.astro";
+import { OPENCODE } from "../site.ts";
+
+const HOSTS = [
+  { name: "Claude Code", lines: ["framevise install --host claude", "claude"] },
+  { name: "OpenCode", lines: ["framevise install --host opencode", "opencode"] },
+];
+const SENTENCE = "I want a short film about my coffee shop.";
+---
+
+<Page
+  title="Install framevise"
+  description="What framevise 0.1 beta needs, how it gets on your Mac, the first sentence to write, and how to remove it all."
+  share="install"
+  noindex
+>
+  <div class="page">
+    <h1>Install framevise<i class="dot"></i></h1>
+    <p class="needs">
+      You need a Mac with an Apple chip and macOS 13 or later, and Claude Code, or OpenCode {OPENCODE}
+      or later, that you are signed in to.
+    </p>
+
+    <section class="get">
+      <h2>Get it</h2>
+      <Open what="Open: the command">
+        One line to copy stands here when it is decided how framevise is packed and where it can be
+        downloaded. No command is written here before it works on a Mac that has nothing.
+      </Open>
+    </section>
+
+    <section class="start">
+      <h2>Start in the folder where your films may live</h2>
+      <div class="hosts">
+        {
+          HOSTS.map(({ name, lines }) => (
+            <div>
+              <h3>{name}</h3>
+              <pre>{lines.map((line) => <code>{line}</code>)}</pre>
+              <Copy text={lines.join(" && ")} name={`the two lines for ${name}`} />
+            </div>
+          ))
+        }
+      </div>
+      <p>
+        The first line writes the director, the agents and the skills into that folder and nowhere
+        else. The second starts your agent there. Claude Code asks whether you trust the folder. Until
+        you say yes, it asks again before each thing framevise does.
+      </p>
+    </section>
+
+    <section class="say">
+      <h2>Then say what you want</h2>
+      <p>{SENTENCE}</p>
+      <Copy text={SENTENCE} name="the sentence" />
+    </section>
+
+    <section class="apple">
+      <div class="dialog" aria-hidden="true">
+        <b>“Framevise” Not Opened</b>
+        <p>Apple could not verify “Framevise” is free of malware that may harm your Mac.</p>
+        <span class="done">Done</span>
+        <span>Move to Trash</span>
+      </div>
+      <div class="why">
+        <h2>Your Mac will stop the app once</h2>
+        <p>
+          The app has no signature from Apple yet. That needs a paid Apple developer membership, and
+          framevise has none so far. So your Mac can't tell who made it, and asks you.
+        </p>
+        <ol>
+          <li>Open Framevise. Click <b>Done</b>, not Move to Trash.</li>
+          <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and go down to Security.</li>
+          <li>Click <b>Open Anyway</b> and confirm it is you.</li>
+          <li>Click <b>Open Anyway</b> once more. From then on it opens like any other app.</li>
+        </ol>
+        <p class="fine">The button stays there for about an hour. If it is gone, open Framevise again.</p>
+      </div>
+    </section>
+
+    <section class="gone">
+      <h2>Remove it all</h2>
+      <div>
+        <div class="line">
+          <pre><code>framevise uninstall</code></pre>
+          <Copy text="framevise uninstall" name="the command that removes framevise from a folder" />
+        </div>
+        <p>
+          This takes away what the install wrote into a folder. A file you changed yourself is only
+          removed after you say so. Your films stay.
+        </p>
+        <p>
+          framevise keeps its own data in two folders, which you can put in the trash:
+          <code>~/Library/Application Support/framevise</code> and
+          <code>~/Library/Application Support/Framevise App</code>
+        </p>
+        <Open what="Open: the last step">
+          How the program itself and the tools it brings are removed depends on the way it is packed.
+        </Open>
+      </div>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .page {
+    padding: clamp(112px, 10vw, 180px) var(--side) 40px;
+  }
+  h1 {
+    font-size: clamp(50px, 9.6vw, 176px);
+    margin-left: -0.04em;
+  }
+  .needs {
+    margin-top: 36px;
+    max-width: 26em;
+    font-size: clamp(21px, 1.9vw, 30px);
+    line-height: 1.38;
+  }
+  h2 {
+    font-size: clamp(32px, 3.6vw, 60px);
+  }
+  h3 {
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  section {
+    margin-top: clamp(90px, 9.5vw, 160px);
+  }
+  section p {
+    max-width: 33em;
+    line-height: 1.44;
+    color: var(--text-2);
+  }
+  pre {
+    margin: 0;
+    overflow-x: auto;
+  }
+  code {
+    font: 400 clamp(16px, 1.45vw, 23px) / 1.6 "Geist Mono", monospace;
+    color: var(--text);
+  }
+  p code {
+    font-size: 0.86em;
+    overflow-wrap: anywhere;
+  }
+
+  .hosts {
+    margin: 36px 0 32px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--deck);
+    box-shadow:
+      inset 0 1px 0 var(--lip),
+      0 0 0 1px var(--line);
+  }
+  .hosts > div {
+    display: grid;
+    grid-template-columns: 9em 1fr auto;
+    gap: 12px 24px;
+    align-items: center;
+    padding: 22px 24px;
+  }
+  .hosts > div + div {
+    border-top: 1px solid var(--line);
+  }
+  .hosts code {
+    display: block;
+  }
+  .hosts code::before {
+    content: "$ ";
+    color: var(--agent);
+  }
+
+  .say {
+    position: relative;
+    margin-right: calc(var(--side) * -1);
+    padding: clamp(32px, 4vw, 64px) var(--side) clamp(36px, 4.6vw, 76px) clamp(24px, 4vw, 64px);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .say h2 {
+    font-size: clamp(20px, 1.7vw, 28px);
+    letter-spacing: -0.02em;
+    color: var(--ink-2);
+  }
+  .say p {
+    max-width: 14em;
+    margin: 18px 0 30px;
+    font-size: clamp(40px, 6.4vw, 116px);
+    font-weight: 600;
+    line-height: 0.98;
+    letter-spacing: -0.045em;
+    color: inherit;
+  }
+
+  .dialog {
+    justify-self: center;
+    width: min(300px, 100%);
+    padding: 26px 20px 18px;
+    border-radius: 22px;
+    background: #2b2b2d;
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.12),
+      0 30px 80px rgb(0 0 0 / 0.55);
+    font-size: 16px;
+    line-height: 1.35;
+    text-align: center;
+  }
+  .dialog b {
+    font-weight: 600;
+  }
+  .dialog p {
+    margin: 10px 0 20px;
+    color: var(--text);
+    font-size: 15px;
+  }
+  .dialog span {
+    display: block;
+    margin-top: 8px;
+    padding: 9px;
+    border-radius: 9px;
+    background: #48484b;
+  }
+  .dialog .done {
+    outline: 3px solid var(--owner);
+    outline-offset: 2px;
+  }
+  .why h2 {
+    max-width: 11em;
+  }
+  .why p {
+    margin-top: 24px;
+  }
+  .why ol {
+    margin: 28px 0 0;
+    padding-left: 1.4em;
+    list-style: decimal;
+    max-width: 31em;
+  }
+  .why li {
+    padding: 5px 0 5px 6px;
+  }
+  .why li::marker {
+    color: var(--owner);
+    font-weight: 600;
+  }
+  .why b {
+    font-weight: 600;
+  }
+  .why .fine {
+    font-size: 18px;
+  }
+  .line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    max-width: 33em;
+    padding: 14px 14px 14px 22px;
+    border-radius: 10px;
+    background: var(--deck);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+  .gone p {
+    margin: 24px 0;
+  }
+
+  @media (min-width: 861px) {
+    .get {
+      display: grid;
+      grid-template-columns: 27% 1fr;
+    }
+    .start h2 {
+      max-width: 13em;
+    }
+    .start > p {
+      margin-left: 27%;
+    }
+    .say {
+      margin-left: 14vw;
+    }
+    .apple {
+      display: grid;
+      grid-template-columns: 40% 1fr;
+      column-gap: 6vw;
+      align-items: center;
+    }
+    .gone {
+      display: grid;
+      grid-template-columns: 27% 1fr;
+      margin-bottom: 120px;
+    }
+  }
+  @media (max-width: 860px) {
+    .say {
+      margin-left: calc(var(--side) * -1);
+    }
+    .hosts > div {
+      grid-template-columns: 1fr auto;
+    }
+    .hosts pre {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    pre code {
+      font-size: 15px;
+      white-space: pre-wrap;
+    }
+    .get :global(.open),
+    .gone > div {
+      margin-top: 24px;
+    }
+    .dialog {
+      margin: 0 auto 44px;
+    }
+    .gone {
+      margin-bottom: 80px;
+    }
+  }
+</style>

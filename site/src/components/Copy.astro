@@ -1,0 +1,38 @@
+---
+interface Props {
+  text: string;
+  /** What is copied, for who cannot see it. */
+  name: string;
+}
+const { text, name } = Astro.props;
+---
+
+<button type="button" class="key" data-copy={text}>
+  <span aria-hidden="true">Copy</span><span class="sr" aria-live="polite">Copy {name}</span>
+</button>
+
+<script>
+  for (const key of document.querySelectorAll<HTMLElement>("[data-copy]")) {
+    const [seen, said] = key.querySelectorAll("span");
+    const before = said?.textContent ?? "";
+    key.addEventListener("click", async () => {
+      const done = await navigator.clipboard.writeText(key.dataset.copy ?? "").then(
+        () => "Copied",
+        () => "Not allowed",
+      );
+      if (seen) seen.textContent = done;
+      if (said) said.textContent = done;
+      setTimeout(() => {
+        if (seen) seen.textContent = "Copy";
+        if (said) said.textContent = before;
+      }, 2000);
+    });
+  }
+</script>
+
+<style>
+  .key {
+    flex: none;
+    min-width: 96px;
+  }
+</style>

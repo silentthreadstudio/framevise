@@ -1,0 +1,126 @@
+---
+import Open from "../components/Open.astro";
+import Page from "../layouts/Page.astro";
+import { SITE } from "../site.ts";
+---
+
+<Page
+  title="About framevise"
+  description="framevise is made by Silent Thread, a game studio and dev-tools Lab from Colombia, founded by Esteban Estrada."
+  share="about"
+  noindex
+>
+  <div class="page">
+    <h1>Made by<br />Silent Thread<i class="dot"></i></h1>
+    <Open what="Draft: the whole page waits for Esteban's words">
+      The part in the middle is the studio's own public text. The rest is written for him to change.
+    </Open>
+    <p class="big">
+      <a href={SITE.studio.url}>A game studio and dev-tools Lab</a> from Colombia, founded by Esteban
+      Estrada. framevise is one of the Lab's tools.
+    </p>
+    <blockquote>
+      <p>
+        For years I built products for other companies. That was my main thread: the work everyone could
+        see, with someone else's name on it.
+      </p>
+      <p>
+        At night, on one machine, I kept building my own things. Small games, plugins, dev tools nobody
+        asked for. That was the silent thread.
+      </p>
+      <footer>Esteban Estrada, founder</footer>
+    </blockquote>
+    <Open what="Open: why framevise">
+      In his words: what he wanted to make when he began it, what the other tools gave him instead, and
+      what a film has to have before he calls it finished.
+    </Open>
+    <section>
+      <h2>How it is made</h2>
+      <p>
+        framevise is written with coding agents and directed by a person, the way its films are. Every
+        film shown here was made with AI. What to make, what to refuse and when it is finished was
+        decided by hand.
+      </p>
+      <p>
+        Its source is under the <a href={SITE.licence.url}>{SITE.licence.name}</a> licence. Write to
+        <a href="https://x.com/silentthreadhq">@silentthreadhq</a> or
+        <a href="https://x.com/Codestz_Dev">@Codestz_Dev</a> on X.
+      </p>
+    </section>
+  </div>
+</Page>
+
+<style>
+  .page {
+    padding: clamp(150px, 19vw, 330px) var(--side) 130px;
+  }
+  h1 {
+    font-size: clamp(56px, 11.4vw, 210px);
+    line-height: 0.88;
+    margin-bottom: 56px;
+  }
+  /* The last dot hangs on the studio's thread. */
+  h1 .dot {
+    position: relative;
+  }
+  h1 .dot::before {
+    content: "";
+    position: absolute;
+    left: calc(50% - 1px);
+    bottom: 90%;
+    width: 2px;
+    height: 200vh;
+    background: var(--dot);
+  }
+  .page {
+    position: relative;
+    overflow: clip;
+  }
+  .big {
+    margin: clamp(70px, 8vw, 140px) 0;
+    max-width: 19em;
+    font-size: clamp(30px, 4vw, 70px);
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .big a {
+    text-decoration-thickness: 3px;
+    text-decoration-color: var(--dot);
+  }
+  blockquote {
+    max-width: 29em;
+    margin-bottom: 64px;
+    font-size: clamp(20px, 1.8vw, 29px);
+    line-height: 1.45;
+  }
+  blockquote p + p {
+    margin-top: 20px;
+  }
+  blockquote footer {
+    margin-top: 20px;
+    font-size: 18px;
+    color: var(--text-2);
+  }
+  section {
+    margin-top: clamp(90px, 9vw, 150px);
+  }
+  section p {
+    margin-top: 24px;
+    max-width: 31em;
+    color: var(--text-2);
+  }
+  @media (max-width: 860px) {
+    /* The thread hangs from under the header here. */
+    :global(body > header) {
+      background: var(--well);
+    }
+  }
+  @media (min-width: 861px) {
+    blockquote,
+    blockquote + :global(.open) {
+      margin-left: 41%;
+    }
+  }
+</style>

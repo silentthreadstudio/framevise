@@ -1,0 +1,33 @@
+---
+import Page from "../layouts/Page.astro";
+---
+
+<Page title="Not here. framevise" description="This page did not make it into the film." noindex>
+  <div>
+    <h1>Cut<i class="dot"></i></h1>
+    <p>This page did not make it into the film.</p>
+    <a class="key go" href="/">Back to the first scene</a>
+  </div>
+</Page>
+
+<style>
+  div {
+    min-height: calc(100vh - 80px);
+    min-height: calc(100svh - 80px);
+    display: flex;
+    flex-direction: column;
+    justify-content: end;
+    align-items: start;
+    padding: 120px var(--side) 64px;
+  }
+  h1 {
+    font-size: clamp(130px, 33vw, 620px);
+    line-height: 0.78;
+    letter-spacing: -0.06em;
+    margin-left: -0.05em;
+  }
+  p {
+    margin: 40px 0 26px;
+    font-size: clamp(22px, 2.2vw, 36px);
+  }
+</style>
