@@ -62,6 +62,7 @@ export function Look(props: PageProps) {
     first: shown?.key,
     chosen: shown?.key,
     timed: true,
+    begins: !draft.writing,
   });
   const several = answers.length > 1;
   const choose = (id: string) => {

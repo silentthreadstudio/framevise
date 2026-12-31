@@ -133,6 +133,8 @@ export function useClips(props: {
   onSeek?: ((item: Item) => void) | undefined;
   /** The time beside it says where it stands, so it shows that picture and rests on no other. */
   timed?: boolean;
+  /** They play once by themselves as the page opens, without a sound. */
+  begins?: boolean;
   /** What a clip rests on is looked for: a raw screen colour in its middle is passed over. */
   telling?: boolean;
   /** What the up and down arrows go by. */
@@ -187,7 +189,37 @@ export function useClips(props: {
   const sounding = clips.filter((item) => item.media?.sound !== false && inView(item));
   const leads = sounding.find(({ key }) => key === (asked ?? props.first)) ?? sounding[0];
   useEffect(() => group.lead(leads?.key), [group, leads?.key]);
-  const heard = quiet ? undefined : leads;
+  /** They go by themselves, until their end or until he does something. */
+  const [itself, setItself] = useState(false);
+  const runs = useStanding(group, ({ playing }) => playing);
+  useEffect(() => {
+    if (!runs) setItself(false);
+  }, [runs]);
+  const began = useRef<number>(undefined);
+  const there = !checking && ready.size > 0;
+  const { begins } = props;
+  useEffect(() => {
+    if (!there || began.current === round) return;
+    // He wrote before they were there: they do not begin under his hands later either.
+    if (!begins) {
+      began.current = round;
+      return;
+    }
+    const start = () => {
+      // Where nobody sees the window they wait until somebody does.
+      if (document.hidden || began.current === round) return;
+      began.current = round;
+      const { wanted, playing, frames } = group.current();
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (calm || playing || wanted > 0) return;
+      group.around(0, frames - 1);
+      setItself(true);
+    };
+    start();
+    document.addEventListener("visibilitychange", start);
+    return () => document.removeEventListener("visibilitychange", start);
+  }, [there, begins, round, group]);
+  const heard = quiet || itself ? undefined : leads;
 
   /** The note in the bar, when it is on what is watched here. */
   const open = pen.open?.at.step === step ? pen.open : undefined;
@@ -260,7 +292,9 @@ export function useClips(props: {
     const item =
       items.find(({ key }) => key === chosen) ?? (group.current().wanted > 0 ? leads : undefined);
     if (item?.round !== round) return undefined;
-    group.pause();
+    // He had not gone to this second himself, so his words are not on it.
+    if (itself) group.go(0);
+    else group.pause();
     const about = aboutIt(item);
     // What he writes on is what he sees: the picture that stood for all of it goes.
     if (about.time !== undefined) wake();
@@ -463,10 +497,12 @@ export function useClips(props: {
     moving: clips.length > 0,
     ready: ready.size > 0,
     onHear: ({ key }) => {
+      setItself(false);
       setQuiet(heard?.key === key);
       setAsked(key);
     },
     hear: (key) => {
+      setItself(false);
       setQuiet(false);
       setAsked(key);
     },

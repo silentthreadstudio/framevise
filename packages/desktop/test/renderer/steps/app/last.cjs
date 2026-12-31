@@ -130,6 +130,17 @@ module.exports = async ({ app, win }) => {
   parts.look = async () => {
     await make("look-tall");
     await opened("look-tall", "looks");
+    // It plays once by itself, unheard, and is then at its start again.
+    const plays = "document.documentElement.dataset.playing !== undefined";
+    await until(plays, "it plays by itself");
+    await expect(
+      "[...document.querySelectorAll('.see-card video')].every((v) => v.muted)",
+      "without a sound",
+    );
+    await until(
+      `!(${plays}) && document.querySelector('.readout').dataset.wanted === '0'`,
+      "once, and back at its start",
+    );
     // The button names the one that is large; a yes takes that one.
     await expect(
       "document.querySelector('.key-yes').textContent === 'This look, A'",
