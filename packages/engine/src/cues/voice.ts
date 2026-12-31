@@ -1,6 +1,6 @@
 /**
- * The voice sources (plan § 3.3): one mark per word start and end, `<source id>:<word id>.start|end`,
- * placed on the film through the beat that plays that word, by its `plays` or its `voice` slice.
+ * The voice sources: one mark per word start and end, `<source id>:<word id>.start|end`, placed on
+ * the film through the beat that plays that word, by its `plays` or its `voice` slice.
  */
 import { type BeatFilm, beatPlays, filmSources, shortName } from "@framevise/spec";
 import type { MarkSource } from "./build.ts";

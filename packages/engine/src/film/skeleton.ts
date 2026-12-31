@@ -10,9 +10,9 @@ import type { Format, FormatId, Runners, WindowedFilm } from "@framevise/spec";
  * is leaving out `decorationBelowY`. Its captions box ends where the title box does and holds two
  * lines. It has no `camera.minScale`: nothing reads it, and no 4:5 film has given a value.
  *
- * Text floors are cap heights (D89: 40 px at 1080). 9:16 is 54 and 1:1 is 50 because both are
- * watched at phone width, and 1:1 also in desktop feeds. 4:5 is 1080 wide, so a phone shows it at
- * the scale of the other two, and it is a feed post like 1:1: 50.
+ * Text floors are cap heights (40 px at 1080). 9:16 is 54 and 1:1 is 50 because both are watched at
+ * phone width, and 1:1 also in desktop feeds. 4:5 is 1080 wide, so a phone shows it at the scale of
+ * the other two, and it is a feed post like 1:1: 50.
  */
 export const NEW_FORMATS: Record<FormatId, { root: string; format: Format }> = {
   "16x9": {

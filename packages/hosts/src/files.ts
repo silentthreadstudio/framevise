@@ -1,6 +1,6 @@
 /**
- * What a host plan asks the installer to do (seam S8, plan § 5.4). A plan is data: the installer
- * applies it and records each write in `.fv/install.json` as an `InstalledFile` or a `MergedEntry`.
+ * What a host plan asks the installer to do. A plan is data: the installer applies it and records
+ * each write in `.fv/install.json` as an `InstalledFile` or a `MergedEntry`.
  */
 import { createHash } from "node:crypto";
 import type { FilePath, ReleaseAssetId, Version } from "@framevise/spec";

@@ -1,6 +1,6 @@
 /**
- * engine/process: the stage machine over a film's stage graph, loaded as data (S3, D11). Its state
- * is the journal's alone (a `stage` row is a submission, a `gate` row a gate's state), so a restarted
+ * engine/process: the stage machine over a film's stage graph, loaded as data. Its state is the
+ * journal's alone (a `stage` row is a submission, a `gate` row a gate's state), so a restarted
  * engine carries on where it stopped.
  *
  * Submissions count per round: a gate sent back with `changes` opens a new round, and the stage is
@@ -8,17 +8,18 @@
  *
  * In `film` mode a stage is done once it is submitted and its gate, if any, is approved; work on
  * any other stage is refused, naming what the engine expected, and only the current stage's gate
- * may be decided. In `lab` mode (D13) a gate does not hold the stages after it: submitting a later
- * stage journals each earlier undecided gate as `skipped: lab`, never as passed. Back in `film`
- * mode, `promote()` reopens the first skipped gate (and skips again any later gate lab mode opened
+ * may be decided. In `lab` mode a gate does not hold the stages after it: submitting a later stage
+ * journals each earlier undecided gate as `skipped: lab`, never as passed. Back in `film` mode,
+ * `promote()` reopens the first skipped gate (and skips again any later gate lab mode opened
  * ahead), and each approval opens the next one.
  *
  * A submission records the hashes of its step's inputs (`inputs.ts`), and its approval records them
- * but those compared until then alone (`UNTIL_APPROVED`): a gate whose inputs changed in between is not approved, and its step is asked again. When a
- * redone stage's gate is approved, a later approved gate is kept if what it rests on is byte for
- * byte as recorded (D66); any other goes back to pending, so no approval stands on rejected work
- * (D32), and in film mode its step is asked again. In film mode a submit that finds an earlier
- * approval's inputs changed opens that approval again and asks for its step again.
+ * but those compared until then alone (`UNTIL_APPROVED`): a gate whose inputs changed in between is
+ * not approved, and its step is asked again. When a redone stage's gate is approved, a later
+ * approved gate is kept if what it rests on is byte for byte as recorded; any other goes back to
+ * pending, so no approval stands on rejected work, and in film mode its step is asked again. In
+ * film mode a submit that finds an earlier approval's inputs changed opens that approval again and
+ * asks for its step again.
  *
  * Where the look is written from a pick, a newer pick asks for the look step again, and for the
  * build, whose scenes still wear the old look: neither has a gate of its own to bring it back.
@@ -104,8 +105,8 @@ export interface Process {
   askAgainIfChanged(gateId: string): void;
   /**
    * In film mode only the current stage's gate may be decided. Approving a redone stage's gate
-   * reopens each later approved gate whose inputs changed (D32, D66); approving opens the next
-   * skipped one. `pick` names one of the options the stage's latest submission offered.
+   * reopens each later approved gate whose inputs changed; approving opens the next skipped one.
+   * `pick` names one of the options the stage's latest submission offered.
    */
   decide(gateId: string, verdict: Verdict, note?: string, pick?: string): GateDecideResponse;
   wait(gateId: string, maxMs?: number): Promise<GateWaitResponse>;
@@ -118,8 +119,8 @@ export interface Process {
   checkJob(kind: string, path?: string): void;
   /**
    * In `film` mode, reopens the first gate skipped in lab mode once the stages before it are done,
-   * and puts back to `skipped: lab` any later gate lab mode opened ahead (not one D32 reopened), so
-   * the gates open one at a time. Returns the gate rows it journaled.
+   * and puts back to `skipped: lab` any later gate lab mode opened ahead (not one a redo reopened),
+   * so the gates open one at a time. Returns the gate rows it journaled.
    */
   promote(): Gate[];
 }
@@ -516,7 +517,7 @@ export function openProcess({
       }
       const all = views();
       const cur = current(all);
-      // A later pending gate whose latest decision is an approval was reopened by D32, not
+      // A later pending gate whose latest decision is an approval was reopened by a redo, not
       // opened ahead by lab mode: it stays pending.
       const ahead: Gate[] = all
         .slice((cur?.index ?? all.length) + 1)

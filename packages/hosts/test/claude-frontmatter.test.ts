@@ -8,7 +8,7 @@ import { parseDocument } from "yaml";
 import { type FileEntry, generate, plan } from "../src/index.ts";
 import { agentSource, everyProfile, profiles, STEPS } from "./helpers.ts";
 
-/** Claude Code's agent frontmatter keys (research § 1, `sub-agents.md`). */
+/** Claude Code's agent frontmatter keys (its `sub-agents.md`). */
 const CLAUDE_AGENT_KEYS = new Set([
   "name",
   "description",
@@ -30,7 +30,7 @@ const CLAUDE_AGENT_KEYS = new Set([
   "initialPrompt",
 ]);
 
-/** The Agent Skills keys plus Claude Code's skill extensions (research § 2). */
+/** The Agent Skills keys plus Claude Code's skill extensions. */
 const CLAUDE_SKILL_KEYS = new Set([
   "name",
   "description",

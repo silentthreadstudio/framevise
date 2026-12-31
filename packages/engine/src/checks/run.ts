@@ -12,9 +12,9 @@
  * - `.fv/sound/<video>/voice.wav`: the voice part that is in a video (`media/sound.ts`), or, where
  *   no video has a kept part, `sound/stems/voice.wav`, the voice stem of an imported film.
  *
- * Loudness is read on deliverables only (D68). Joins and picture compare against a published table
- * and an approved render, which a film folder does not hold, and determinism renders compositions:
- * none of the three is judged here.
+ * Loudness is read on deliverables only. Joins and picture compare against a published table and an
+ * approved render, which a film folder does not hold, and determinism renders compositions: none of
+ * the three is judged here.
  *
  * What a film does not have does not apply, said in one line and passed: no voice, no trigger, no
  * effect, or a silence the film's own files plan. What could not be judged is never passed.
@@ -169,7 +169,7 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
  * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "aeb513643e0e1412";
+export const FLOORS_SOURCE = "12b9d735a0421d04";
 
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 16;

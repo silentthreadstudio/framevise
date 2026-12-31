@@ -1,7 +1,7 @@
 /**
- * The Runner port (S4, ADR 008): a job kind declares its resources from measured peaks and runs
- * through a context the scheduler hands it. The scheduler admits each process the runner starts,
- * not the runner itself, so a slot is held exactly while a job's process lives.
+ * The Runner port: a job kind declares its resources from measured peaks and runs through a context
+ * the scheduler hands it. The scheduler admits each process the runner starts, not the runner
+ * itself, so a slot is held exactly while a job's process lives.
  */
 import type { Drew, JobId, MadeFile, Resources } from "@framevise/spec";
 import type { Exit, SpawnOptions } from "./proc/index.ts";
@@ -69,7 +69,7 @@ export interface RunContext {
  */
 export class PaidError extends Error {}
 
-/** What a run returns: its output and the credits it spent (A19; 0 for local work). */
+/** What a run returns: its output and the credits it spent (0 for local work). */
 export interface RunResult {
   /**
    * What the job was charged in all. After `spend()`, a figure lower than the journaled one is

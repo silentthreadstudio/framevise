@@ -1,4 +1,4 @@
-/** engine/checks: the mechanical critics, each returning its findings (plan § 2.2, AC5, A7). */
+/** engine/checks: the mechanical critics, each returning its findings. */
 export { checkContinuity, type PageNames, pageNames } from "./continuity.ts";
 export { checkCueRange, checkSync, SYNC_FRAMES } from "./cues.ts";
 export {
@@ -47,8 +47,6 @@ export {
   STILL_MEASURE,
 } from "./renders.ts";
 export {
-  A7_CHECKS,
-  AC5_CHECKS,
   type CheckKind,
   type CheckReport,
   type Finding,

@@ -1,6 +1,6 @@
 /**
- * `plan(host, profile, source)`: the files and config entries one host gets (seam S8, ADR 003). Pure:
- * it reads nothing and writes nothing, so the installer, `install --check` and the tests share it.
+ * `plan(host, profile, source)`: the files and config entries one host gets. Pure: it reads nothing
+ * and writes nothing, so the installer, `install --check` and the tests share it.
  */
 import { join } from "node:path";
 import { FilePath, type Host, ReleaseAssetId, Version } from "@framevise/spec";
@@ -16,7 +16,7 @@ const ADAPTERS = { claude: planClaude, opencode: planOpenCode } as const;
 /** Where each host keeps the skills, from the project folder. */
 const SKILLS = { claude: ".claude/skills", opencode: ".opencode/skills" } as const;
 
-/** A Claude path variable no other host substitutes (research § 2). */
+/** A Claude path variable no other host substitutes. */
 const CLAUDE_TOKEN = "${CLAUDE_";
 
 const where = (w: FileWrite) => (w.kind === "file" ? w.path : `${w.file} ${w.pointer}`);

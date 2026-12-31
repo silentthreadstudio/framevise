@@ -1,6 +1,6 @@
 /**
- * A test's deadline ends the programs it started (DEBT-34 verify r2 N1): under bun a timed-out
- * test abandoned its ffmpeg, which outlived the scratch folder and failed later, unrelated tests.
+ * A test's deadline ends the programs it started: under bun a timed-out test abandoned its ffmpeg,
+ * which outlived the scratch folder and failed later, unrelated tests.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -408,7 +408,7 @@ describe("withSignal", () => {
   });
 
   // As the reap of a program's group did for one started unscoped: a child it left behind goes,
-  // whether it holds the program's pipes or not (DEBT-68 note N2, the r5 leftover probe).
+  // whether it holds the program's pipes or not.
   for (const [how, child] of [
     ["holding its pipes", "sleep 32 &"],
     ["with pipes of its own", "sleep 32 >/dev/null 2>&1 &"],
@@ -519,8 +519,8 @@ describe("withSignal", () => {
     }
   });
 
-  // The r2 drain probe: a child in a group of its own holds the pipes, so the exit is seen before
-  // the run settles, and the program's pid and group are no longer its own.
+  // A child in a group of its own holds the pipes, so the exit is seen before the run settles, and
+  // the program's pid and group are no longer its own.
   test("signals nothing once it has seen the exit, while the pipes drain", async () => {
     const script =
       'const { spawn } = require("node:child_process");' +
@@ -609,14 +609,14 @@ describe("a scoped program's runner", () => {
     }
   }
 
-  // The r2 between probe: no time passes between the program's start and its runner's end.
+  // No time passes between the program's start and its runner's end.
   test("takes the program along when it is killed as the program starts", async () => {
     for (let i = 0; i < 5; i++) {
       await orphans((pidFile) => `echo $$ > ${pidFile}; kill -KILL -RUNNER; exec sleep 24`);
     }
   });
 
-  // The r2 delay probe: the runner's group is killed a moment after the program is seen running.
+  // The runner's group is killed a moment after the program is seen running.
   test("takes the program along when it is killed soon after the program starts", async () => {
     for (const delay of [0, 0, 10, 10, 50]) {
       await orphans(
@@ -673,8 +673,8 @@ describe("test from the deadline helper", () => {
     assert.equal(signal.aborted, false);
   });
 
-  // The r5 tla probe: node starts the first test during the await, so the file has no test left
-  // to finish when the second registers.
+  // Node starts the first test during the await, so the file has no test left to finish when the
+  // second registers.
   test("shares work with a test registered after a top-level await", async () => {
     const file = join(mkdtempSync(join(tmp.dir, "tla-")), "tla.test.mts");
     const helper = JSON.stringify(join(import.meta.dirname, "../helpers/deadline.ts"));
@@ -706,8 +706,8 @@ describe("test from the deadline helper", () => {
 
   for (const nextFile of ["a plain node:test file", "a file that uses the helper"]) {
     test(`ends the work its tests share when its file ends, before ${nextFile}`, async () => {
-      // The r5 orphan probe: a test that times out awaiting a cached build, in the second of three
-      // files (bun runs them in one process, so the first is not the one that times out).
+      // A test that times out awaiting a cached build, in the second of three files (bun runs them
+      // in one process, so the first is not the one that times out).
       const dir = mkdtempSync(join(tmp.dir, "orphan-"));
       const pidFile = join(dir, "cached.pid");
       const seenFile = join(dir, "seen-by-next");

@@ -1,5 +1,5 @@
 /**
- * `framevise uninstall [--host claude|opencode] [--scope folder|project|user]` (plan § 5.5): removes exactly the
+ * `framevise uninstall [--host claude|opencode] [--scope folder|project|user]`: removes exactly the
  * files and config elements `.fv/install.json` records, for one host or every one. A file edited by
  * hand goes too, as the host would still read it, and its text is kept in `.fv/kept/`. The `fv`
  * link stays: every project on the machine shares it.

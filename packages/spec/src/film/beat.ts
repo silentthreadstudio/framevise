@@ -1,4 +1,4 @@
-/** beats/<id>/beat.json: one per beat, owned by the builder of that beat (plan § 3.2). */
+/** beats/<id>/beat.json: one per beat, owned by the builder of that beat. */
 import { z } from "zod";
 import {
   AssetId,

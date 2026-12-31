@@ -1,7 +1,7 @@
 /**
- * Lab mode (D13): later stages run before a gate is decided, each gate run past is journaled as
- * `skipped: lab` (never as passed), and promotion to film mode reopens the skipped gates one at a
- * time, in stage order.
+ * Lab mode: later stages run before a gate is decided, each gate run past is journaled as `skipped:
+ * lab` (never as passed), and promotion to film mode reopens the skipped gates one at a time, in
+ * stage order.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -207,7 +207,7 @@ describe("process in lab mode", () => {
       }));
   });
 
-  describe("a later approved gate when an earlier stage's redo is approved (D32)", () => {
+  describe("a later approved gate when an earlier stage's redo is approved", () => {
     /** Lab runs past research and concept's gate is approved; returns a promoted film-mode process. */
     function approvedAhead(rig: Rig) {
       const lab = rig.process("lab");
@@ -268,10 +268,10 @@ describe("process in lab mode", () => {
       }));
   });
 
-  describe("D32 on three stages, with concept and look reopened by research's redo", () => {
+  describe("a redo over three stages, with concept and look reopened by research's redo", () => {
     /**
      * Lab runs past research, sends concept back, redoes and approves it, then approves look. Film
-     * promotes, sends research back, redoes and approves it: D32 reopens concept and look.
+     * promotes, sends research back, redoes and approves it: that reopens concept and look.
      */
     function reopenedByResearch(rig: Rig) {
       const open = threeStageGraph(rig);

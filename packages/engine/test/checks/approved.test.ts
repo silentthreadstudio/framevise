@@ -4,10 +4,10 @@
  * comment); the suite is skipped when it or a film is missing. Films are told by their line's
  * number, never by name or path.
  *
- * The rests and the still share must hold: the rules were loosened to agree with these films
- * (D112, D119). Every other failure is printed for the owner, not asserted. A finished file has no
- * page and no beats: text size is judged by pixels alone, so a drawing can read as a line of text
- * and no `glanceAreas` applies; black and stills the film meant cannot be declared.
+ * The rests and the still share must hold: the rules were loosened to agree with these films. Every
+ * other failure is printed for the owner, not asserted. A finished file has no page and no beats:
+ * text size is judged by pixels alone, so a drawing can read as a line of text and no `glanceAreas`
+ * applies; black and stills the film meant cannot be declared.
  */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";

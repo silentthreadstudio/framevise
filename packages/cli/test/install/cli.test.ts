@@ -1,4 +1,4 @@
-/** The real `framevise install|update|uninstall` binary: flags, JSON and exit codes (plan § 4.1). */
+/** The real `framevise install|update|uninstall` binary: flags, JSON and exit codes. */
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";

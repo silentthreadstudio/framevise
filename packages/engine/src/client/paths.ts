@@ -1,7 +1,7 @@
 /**
- * The engine home: one folder per user holding the journal (D3), the socket, the lock file, the
- * film registry and the gate page's session token. `FRAMEVISE_HOME` moves it (tests never touch
- * the real one).
+ * The engine home: one folder per user holding the journal, the socket, the lock file, the film
+ * registry and the gate page's session token. `FRAMEVISE_HOME` moves it (tests never touch the real
+ * one).
  */
 import { homedir } from "node:os";
 import { join } from "node:path";

@@ -1,8 +1,8 @@
 /**
- * Measurements on rendered files (plan § 2.2, `measure.*`): length and size, loudness, the pixels
- * that change across a join, SSIM against a reference, stills, motion, blank frames, frames as RGB
- * or averaged down, where a sound peaks and how loud it is around a cut. Each runs ffprobe
- * or ffmpeg; frames and samples pass through a temporary `.noindex` folder, removed afterwards.
+ * Measurements on rendered files: length and size, loudness, the pixels that change across a join,
+ * SSIM against a reference, stills, motion, blank frames, frames as RGB or averaged down, where a
+ * sound peaks and how loud it is around a cut. Each runs ffprobe or ffmpeg; frames and samples pass
+ * through a temporary `.noindex` folder, removed afterwards.
  */
 import {
   closeSync,

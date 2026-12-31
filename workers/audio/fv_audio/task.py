@@ -1,4 +1,4 @@
-"""The voice tasks' side of the worker contract (S5): `<task> --in job.json --out result.json`, and the
+"""The voice tasks' side of the worker contract: `<task> --in job.json --out result.json`, and the
 checks their inputs share. The job's shapes are in packages/spec (src/workers/voice.ts); these hand checks
 hold the same bounds, and tests/test_voice_jobs.py runs sample jobs through both."""
 

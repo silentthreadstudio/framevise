@@ -1,4 +1,4 @@
-/** One line of manifest.jsonl: append-only, written only by the engine (plan § 3.2). */
+/** One line of manifest.jsonl: append-only, written only by the engine. */
 import { z } from "zod";
 import { AssetId, Path, Slug } from "./common.ts";
 

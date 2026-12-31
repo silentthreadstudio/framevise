@@ -1,4 +1,4 @@
-/** `concept.json` (D87): each option's facts, stated beside the prose of `concepts.md`. */
+/** `concept.json`: each option's facts, stated beside the prose of `concepts.md`. */
 import { z } from "zod";
 import { TextLine } from "../api/api.ts";
 import { FilePath, Slug } from "../film/common.ts";

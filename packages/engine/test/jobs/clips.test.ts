@@ -1,9 +1,8 @@
 /**
- * Clips in a composition (DEBT-130): the pinned CLI draws a `<video>`'s exact pixels, frames drawn
- * before that are drawn again, its cache clean-up takes nothing from a job, and a job that cannot
- * fit on the disk, or fills it, fails in one sentence. Every clip is made here. The disk cases run
- * stand-ins for the CLI; the pixels and the clean-up are checked with the real CLI under the GPU
- * lock.
+ * Clips in a composition: the pinned CLI draws a `<video>`'s exact pixels, frames drawn before that
+ * are drawn again, its cache clean-up takes nothing from a job, and a job that cannot fit on the
+ * disk, or fills it, fails in one sentence. Every clip is made here. The disk cases run stand-ins
+ * for the CLI; the pixels and the clean-up are checked with the real CLI under the GPU lock.
  */
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";

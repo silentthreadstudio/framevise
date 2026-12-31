@@ -1,6 +1,6 @@
 /**
- * Engine API v0 (S2): the requests and responses the CLI and the room exchange with the engine,
- * and the events it streams. Field names follow the JSON the host loop reads (plan § 4).
+ * Engine API v0: the requests and responses the CLI and the room exchange with the engine, and the
+ * events it streams. Field names follow the JSON the host loop reads.
  */
 import { z } from "zod";
 import { Box, FilePath, FormatId, Path, Slug, TextLine, VISIBLE } from "../film/common.ts";
@@ -36,7 +36,7 @@ export const Step = z.strictObject({
   expects: z.array(Path),
   allowedJobs: z.array(z.string().min(1)),
   parallel: z.boolean().optional(),
-  /** The stage's own rules, one per line (D86); absent when the stage has none. */
+  /** The stage's own rules, one per line; absent when the stage has none. */
   brief: z.array(z.string().min(1)).min(1).optional(),
 });
 export type Step = z.infer<typeof Step>;

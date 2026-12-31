@@ -1,4 +1,4 @@
-/** The process port on `node:child_process`: the Node twin (AC11), which Bun can load as well. */
+/** The process port on `node:child_process`: the Node twin, which Bun can load as well. */
 import { spawn as nodeSpawn } from "node:child_process";
 import {
   childEnv,

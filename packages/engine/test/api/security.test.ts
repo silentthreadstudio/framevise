@@ -1,7 +1,6 @@
 /**
- * The engine's security surface against a real engine (the verifier's T6 probe, kept as tests):
- * private files, the gate page's token, Host and Origin checks, body caps, and film paths that
- * resolve only to registered folders.
+ * The engine's security surface against a real engine: private files, the gate page's token, Host
+ * and Origin checks, body caps, and film paths that resolve only to registered folders.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";

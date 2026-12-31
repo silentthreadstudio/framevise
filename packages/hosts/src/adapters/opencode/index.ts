@@ -1,9 +1,9 @@
 /**
- * OpenCode V2 (plan § 5.2, § 5.4), built on Agentry's `build-opencode` converter: agents converted to
- * V2 frontmatter (`description`, `mode`, `permissions`, hex `color`; never `name`, `tools` or
- * `permission`), skills copied with portable frontmatter only, the loop rules listed in the project
- * `opencode.jsonc` `instructions` (D26), and the CLI allowed by `shell` rules unless the owner
- * declined. An agent that answers the user becomes `default_agent`. No Stop hook (D6).
+ * OpenCode V2, built on Agentry's `build-opencode` converter: agents converted to V2 frontmatter
+ * (`description`, `mode`, `permissions`, hex `color`; never `name`, `tools` or `permission`),
+ * skills copied with portable frontmatter only, the loop rules listed in the project
+ * `opencode.jsonc` `instructions`, and the CLI allowed by `shell` rules unless the owner declined.
+ * An agent that answers the user becomes `default_agent`. No Stop hook.
  */
 import { z } from "zod";
 import { COLORS, DENIABLE_TOOLS } from "../../canon/capabilities.ts";

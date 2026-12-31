@@ -1,10 +1,10 @@
 /**
- * The checks run on rendered files: length (AC5: every format holds the film's frames at its
- * size), loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of
- * the published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render),
- * freeze (A7) and motion (on the pixels): a still or nearly still stretch over 1 s is a warning and
- * over 2.5 s fails (D119), and motion holds the film still for at most 30 %; and
- * blank (no pure-white frame, and no pure-black one outside the film's intended black).
+ * The checks run on rendered files: length (every format holds the film's frames at its size),
+ * loudness (−16.0 ± 0.5 LUFS, a true-peak ceiling), joins (each cut within ± 0.5 points of the
+ * published table), picture (SSIM ≥ 0.99 per sampled frame against the approved render), freeze and
+ * motion (on the pixels): a still or nearly still stretch over 1 s is a warning and over 2.5 s
+ * fails, and motion holds the film still for at most 30 %; and blank (no pure-white frame, and no
+ * pure-black one outside the film's intended black).
  */
 import type { BeatFilm, Film, FormatId, StillSpan } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
@@ -68,13 +68,13 @@ export async function checkLength(
 export interface LoudnessLimits {
   /** Integrated loudness target, LUFS. */
   target: number;
-  /** How far from the target, LU; 0.5 by default (AC5). */
+  /** How far from the target, LU; 0.5 by default. */
   tolerance?: number;
   /** True-peak ceiling, dBTP. */
   maxDbtp: number;
 }
 
-/** How far from its target loudness may be, LU (AC5). */
+/** How far from its target loudness may be, LU. */
 export const LOUDNESS_TOLERANCE = 0.5;
 
 /** How far under the ceiling a correction of an encoded sound aims its peak, dB. */
@@ -176,7 +176,7 @@ export async function checkJoins(
   input: {
     files: FormatFiles;
     published: Partial<Record<FormatId, readonly PublishedJoin[]>>;
-    /** Percentage points; 0.5 by default (AC5). */
+    /** Percentage points; 0.5 by default. */
     tolerance?: number;
   },
   exec: Exec = localExec,
@@ -212,7 +212,7 @@ export async function checkJoins(
   return report("joins", findings);
 }
 
-/** The SSIM every sampled frame must reach (AC5). */
+/** The SSIM every sampled frame must reach. */
 export const SSIM_FLOOR = 0.99;
 
 /**
@@ -256,7 +256,7 @@ export async function checkPicture(
 }
 
 /**
- * A rest, a stretch still or nearly still, judged alike by freeze and motion (D119): over
+ * A rest, a stretch still or nearly still, judged alike by freeze and motion: over
  * `REST_WARN_SECONDS` it is a warning, over `MAX_STILL_SECONDS` it fails unless declared.
  */
 export const REST_WARN_SECONDS = 1;
@@ -266,9 +266,9 @@ export const MAX_NEAR_STILL_SECONDS = MAX_STILL_SECONDS;
 export const FREEZE_NOISE = 0.0008;
 
 /**
- * The declared spans a stretch overlaps, and whether they cover all of it but a frame of rounding
- * (D77). A stretch they cover passes; any other is judged whole, so a declaration buys
- * no allowance beside it or between two spans.
+ * The declared spans a stretch overlaps, and whether they cover all of it but a frame of rounding.
+ * A stretch they cover passes; any other is judged whole, so a declaration buys no allowance beside
+ * it or between two spans.
  */
 function declaredOver(
   s: Still,
@@ -412,7 +412,7 @@ export const MOTION_SHARE = 0.0029;
  * quiet frame pairs above are not: a film drawn on twos or threes reads as moving.
  */
 export const STILL_MEASURE: StillMeasure = { seconds: 0.5, levels: 8, area: 0.01 };
-/** The most of a film that may stand still, declared holds included (D90). */
+/** The most of a film that may stand still, declared holds included. */
 export const MAX_STILL_SHARE = 0.3;
 
 /**
@@ -424,8 +424,8 @@ export const MAX_STILL_SHARE = 0.3;
  *
  * Each format also gets one finding on the share of the file that stands still (`STILL_MEASURE`),
  * at most `MAX_STILL_SHARE`: short holds count, and so do declared ones, since a declaration
- * excuses a long stretch and never the total (D90). `share: false`
- * leaves it out, for a file that is not a whole film (one beat's render).
+ * excuses a long stretch and never the total. `share: false` leaves it out, for a file that is not
+ * a whole film (one beat's render).
  */
 export async function checkMotion(
   input: { files: FormatFiles; film?: Pick<Film, "intendedStill">; share?: boolean },

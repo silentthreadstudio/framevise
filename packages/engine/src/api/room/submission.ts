@@ -1,9 +1,9 @@
 /**
  * What a gate's board shows: the files the stage's `expects` name and, for styleframes, the moments
  * of its plan. All of it is read from the disk as it is now, under the media route's confinement:
- * nothing here records what was there at submit (DEBT-89). A downloaded film may be hostile and
- * other requests wait while this runs, so it gives way between slices, and the walk, the plan and
- * its moments are bounded.
+ * nothing here records what was there at submit. A downloaded film may be hostile and other
+ * requests wait while this runs, so it gives way between slices, and the walk, the plan and its
+ * moments are bounded.
  *
  * In a folder framevise saves videos in (`film/animatic/`, `film/renders/`, a beat's own
  * `renders/`) a new film lists only what framevise recorded making, by path and hash (`madeHere`),

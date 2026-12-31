@@ -1,7 +1,7 @@
 /**
- * AC4 with a fake host: the engine and the host are killed while a `gate wait` holds, the owner
- * decides in the terminal, and the restarted loop gets the decision once (the scripted half of the
- * kill test that proof 2 runs live in each host).
+ * With a fake host: the engine and the host are killed while a `gate wait` holds, the owner decides
+ * in the terminal, and the restarted loop gets the decision once (the scripted half of the kill
+ * test that `rt.ts` runs live in each host).
  */
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";

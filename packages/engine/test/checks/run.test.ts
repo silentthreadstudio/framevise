@@ -278,7 +278,7 @@ describe("runChecks over a film folder", () => {
     const rests = async (dir: string) =>
       (await run(dir, ["motion"]))[0]?.findings.flatMap((f) => f.note ?? []);
     assert.deepEqual(await rests(held), []);
-    // Undeclared, the same hold is a warning (D119).
+    // Undeclared, the same hold is a warning.
     assert.deepEqual(await rests(bare), ["a rest of 1.20 s"]);
   });
 
@@ -748,7 +748,7 @@ describe("runChecks over a film folder", () => {
     ];
     assert.equal(
       hash(judging),
-      "73b0007257515284",
+      "465c5c2a1ff03996",
       "a file the checks judge by changed: raise RULES (checks/run.ts) if the judging changed, then put the new hash here",
     );
   });

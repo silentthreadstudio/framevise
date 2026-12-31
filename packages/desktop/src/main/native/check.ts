@@ -44,8 +44,8 @@ export async function runCheck(win: BrowserWindow, native: NativeAdapter, check:
 }
 
 /**
- * A 1x PNG of the page through CDP, as the spike captured (capturePage returns the 2x backing store on Retina).
- * The first capture after load is thrown away (ADR 004).
+ * A 1x PNG of the page through CDP (capturePage returns the 2x backing store on Retina). The first
+ * capture after load is thrown away.
  */
 async function capture(win: BrowserWindow): Promise<Buffer> {
   const cdp = win.webContents.debugger;

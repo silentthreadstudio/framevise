@@ -1,4 +1,4 @@
-/** The Db port on `node:sqlite`: the Node twin (AC11), which Bun can load as well. */
+/** The Db port on `node:sqlite`: the Node twin, which Bun can load as well. */
 import { DatabaseSync } from "node:sqlite";
 import type { Db, OpenDb, Row } from "./port.ts";
 

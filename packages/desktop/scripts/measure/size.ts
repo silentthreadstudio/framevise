@@ -1,4 +1,4 @@
-/** Sizes of the built `.app`, DMG and zip against ADR 004's budget, and the SHA-256 of each download. */
+/** Sizes of the built `.app`, DMG and zip against the budget, and the SHA-256 of each download. */
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";

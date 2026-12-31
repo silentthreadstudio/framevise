@@ -1,9 +1,9 @@
 /**
- * Autostart (ADR 001): when no engine answers, the client starts the engine's `serve` detached in
- * the engine home, its output going to `engine.log` there, and waits until it answers. Of
- * clients starting at once, only the one that creates `engine.starting` starts an engine; the
- * others wait for it, also once that client is gone: the file names the engine it started. Should
- * two engines start anyway, the journal takes one writer and the second exits.
+ * Autostart: when no engine answers, the client starts the engine's `serve` detached in the engine
+ * home, its output going to `engine.log` there, and waits until it answers. Of clients starting at
+ * once, only the one that creates `engine.starting` starts an engine; the others wait for it, also
+ * once that client is gone: the file names the engine it started. Should two engines start anyway,
+ * the journal takes one writer and the second exits.
  *
  * `ps eww` shows a process's start-up environment to every program of the same user, a film's own
  * code included, so the engine is started without the secrets; it reads them from `secrets.env`.

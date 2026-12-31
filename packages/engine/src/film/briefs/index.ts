@@ -1,4 +1,4 @@
-/** Each stage's own rules (D86): `next` returns them with its step, and no other stage's. */
+/** Each stage's own rules: `next` returns them with its step, and no other stage's. */
 import type { DEFAULT_STAGES } from "@framevise/spec";
 import { BRIEF as assemble } from "./assemble.ts";
 import { BRIEF as beat } from "./beat.ts";

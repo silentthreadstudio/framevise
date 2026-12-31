@@ -277,7 +277,7 @@ describe("checkFreeze", () => {
     assert.match(r.findings[0]?.message ?? "", /holds still from 1\.0\d\d s to 4\.0\d\d s/);
   });
 
-  // D119: over 1 s is a warning, over 2.5 s fails.
+  // Over 1 s is a warning, over 2.5 s fails.
   test("says nothing at 1 s, warns from a frame over it, fails a frame over 2.5 s", {
     timeout: 60_000,
   }, async () => {
@@ -325,7 +325,7 @@ describe("checkFreeze", () => {
       })
     ).findings.map((f) => [f.ok, f.message]);
 
-  // Owner, D77: a declared span exempts freeze as it does motion.
+  // A declared span exempts freeze as it does motion.
   test("passes a still the film declares, and fails it undeclared", {
     timeout: 60_000,
   }, async () => {
@@ -348,8 +348,7 @@ describe("checkFreeze", () => {
     ]);
   });
 
-  // Verifier recheck round 4, B2, as for motion: a still the declared spans cover only in part,
-  // beyond a frame of rounding, is judged whole.
+  // A still the declared spans cover only in part, beyond a frame of rounding, is judged whole.
   test("fails whole a still that declared spans cover only in part", {
     timeout: 60_000,
   }, async () => {
@@ -445,9 +444,9 @@ describe("checkMotion", () => {
     assert.ok(r.ok, JSON.stringify(r.findings));
   });
 
-  // Verifier round 2, F1: at 60 fps a frame changes half as much. A pan of 1 px a frame across a
-  // 1400 px window at 60 fps is 2 px a frame at 30 fps, which passes; per frame it changes by
-  // under 20 throughout, so a per-frame floor failed it.
+  // At 60 fps a frame changes half as much. A pan of 1 px a frame across a 1400 px window at 60 fps
+  // is 2 px a frame at 30 fps, which passes; per frame it changes by under 20 throughout, so a
+  // per-frame floor failed it.
   test("passes at 60 fps the pan it passes at 30 fps", { timeout: 60_000 }, async () => {
     const at60 = await pan(at("pan-60.mp4"), { ...MOVING, fps: 60, window: 1400, seconds: 3 });
     const at30 = await pan(at("pan-30.mp4"), { ...MOVING, window: 1400, seconds: 3, step: 2 });
@@ -462,8 +461,8 @@ describe("checkMotion", () => {
     ]);
   });
 
-  // Owner, D77: a still slide where only a cursor blinks or a small dot
-  // crosses stays nearly still: each changes under 0.1 % of the frame, under the 0.29 % share.
+  // A still slide where only a cursor blinks or a small dot crosses stays nearly still: each
+  // changes under 0.1 % of the frame, under the 0.29 % share.
   test("fails a still slide where only a cursor blinks or a small dot crosses", {
     timeout: 60_000,
   }, async () => {
@@ -483,9 +482,9 @@ describe("checkMotion", () => {
     }
   });
 
-  // Owner, D77: typing alone on a still screen is nearly still, like a
-  // lone cursor. The verifier's clip (recheck round 4): 28 px code at 1080p, 12 characters a
-  // second, changes at most 0.09 % of the frame per 1/30 s, under the 0.29 % share.
+  // Typing alone on a still screen is nearly still, like a lone cursor. The clip: 28 px code at
+  // 1080p, 12 characters a second, changes at most 0.09 % of the frame per 1/30 s, under the 0.29 %
+  // share.
   test("fails code typed on a still editor, which freeze fails too", {
     timeout: 60_000,
   }, async () => {
@@ -523,8 +522,8 @@ describe("checkMotion", () => {
     );
   });
 
-  // Owner, D77: a caption's word highlight on a still frame is motion.
-  // Each highlight changes 0.39-0.41 % of the frame by over 2; by over 4, 0.26 %, which failed it.
+  // A caption's word highlight on a still frame is motion. Each highlight changes 0.39-0.41 % of
+  // the frame by over 2; by over 4, 0.26 %, which failed it.
   test("passes a still frame where only a caption's words light up in turn", {
     timeout: 60_000,
   }, async () => {
@@ -534,7 +533,7 @@ describe("checkMotion", () => {
     assert.match(String(message), /^no nearly still stretch over 2\.5 s/);
   });
 
-  // Verifier round 2, N4: what motion catches beyond freeze.
+  // What motion catches beyond freeze.
   test("fails a still under grain and a heavily compressed still, which freeze passes", {
     timeout: 60_000,
   }, async () => {
@@ -558,7 +557,7 @@ describe("checkMotion", () => {
     }
   });
 
-  // Owner, D77: stillness is exempt only where the film declares it.
+  // Stillness is exempt only where the film declares it.
   test("passes an opening hold the film declares, and fails it undeclared", {
     timeout: 60_000,
   }, async () => {
@@ -595,8 +594,8 @@ describe("checkMotion", () => {
     );
   });
 
-  // Verifier recheck round 4, B2: a declaration covers a stretch, all but a frame of rounding, or
-  // the stretch is judged whole; it buys no allowance beside it or between two spans.
+  // A declaration covers a stretch, all but a frame of rounding, or the stretch is judged whole; it
+  // buys no allowance beside it or between two spans.
   test("passes a stretch only when declared spans cover all of it, else fails it whole", {
     timeout: 60_000,
   }, async () => {
@@ -640,8 +639,8 @@ describe("checkMotion", () => {
     ]);
   });
 
-  // Verifier round 2, N5: spans in stream time, as freeze reports them. One second of pattern at
-  // 10 fps, then 2 s still at 30 fps: counted by frame at 30 fps, the still would start at 0.333 s.
+  // Spans in stream time, as freeze reports them. One second of pattern at 10 fps, then 2 s still
+  // at 30 fps: counted by frame at 30 fps, the still would start at 0.333 s.
   test("times a span by the stream's clock, as freeze does, at a varying frame rate", {
     timeout: 60_000,
   }, async () => {
@@ -664,7 +663,7 @@ describe("checkMotion", () => {
   });
 });
 
-// D90: what is nearly still adds up, however it is cut up and whatever the film declares.
+// What is nearly still adds up, however it is cut up and whatever the film declares.
 describe("checkMotion's still share", () => {
   const SIZE = { w: 128, h: 72, seconds: 4 };
   const shares = (r: Awaited<ReturnType<typeof checkMotion>>) =>

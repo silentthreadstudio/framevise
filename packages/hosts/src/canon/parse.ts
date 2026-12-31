@@ -1,7 +1,6 @@
 /**
  * Turns the source into checked agents and skills, rendered with the profile. Every frontmatter key
- * is known: mapped, dropped by a named rule, or an error (plan § 5.4), so nothing reaches a host by
- * accident.
+ * is known: mapped, dropped by a named rule, or an error, so nothing reaches a host by accident.
  */
 import { ReleaseAssetId, Version } from "@framevise/spec";
 import { z } from "zod";
@@ -150,7 +149,7 @@ function parseAgent(id: string, text: string, sidecarText: string | undefined): 
     fail(where, `color "${String(color)}" is not one of Claude's eight colour names`);
   }
   const sidecarWhere = `agents/${id}.fv.yaml`;
-  // The sidecar is the only place an agent's version can live (plan § 5.5), so it is required.
+  // The sidecar is the only place an agent's version can live, so it is required.
   if (sidecarText === undefined) fail(sidecarWhere, "missing: it holds the agent's version");
   const sidecar = AgentSidecar.safeParse(parseYaml(sidecarText));
   if (!sidecar.success) {

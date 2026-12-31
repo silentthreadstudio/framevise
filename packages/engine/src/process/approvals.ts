@@ -160,7 +160,7 @@ export function openApprovals({
         what: "reopened",
         reason: why,
         // In film mode the owner is never asked about what was made before the change, hashes
-        // recorded or not. A process that hashes nothing has D32 alone.
+        // recorded or not. A process that hashes nothing only knows that the step was redone.
         resend: !lab && inputsNow !== undefined,
       });
       review.push({ gate_id: gate.id, stage: v.stage.id, status: "pending" });

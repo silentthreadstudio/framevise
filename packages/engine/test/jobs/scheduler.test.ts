@@ -1,7 +1,7 @@
 /**
- * The scheduler with fake jobs (AC6, A1): real processes (`children/sleeper.ts`) on each process
- * adapter, admitted against declared memory, GPU slots and headroom, recorded as they start and
- * exit, with each job's history read back from the journal.
+ * The scheduler with fake jobs: real processes (`children/sleeper.ts`) on each process adapter,
+ * admitted against declared memory, GPU slots and headroom, recorded as they start and exit, with
+ * each job's history read back from the journal.
  */
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";

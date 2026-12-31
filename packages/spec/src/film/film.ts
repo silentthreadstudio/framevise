@@ -1,6 +1,6 @@
 /**
- * film.json: the root of a film (plan § 3.2, ADR 002). A film is either a list of beats or one
- * composition with named windows, never both.
+ * film.json: the root of a film. A film is either a list of beats or one composition with named
+ * windows, never both.
  */
 import { z } from "zod";
 import { StepLimits } from "../steps/clock.ts";
@@ -165,13 +165,13 @@ export const BeatRef = z.strictObject({
         dur: z.number().positive(),
         params: z.unknown().optional(),
       }),
-      /** Declared: nothing carries in (D64). */
+      /** Declared: nothing carries in. */
       z.strictObject({ kind: z.literal("hard-cut"), reason: Said }),
     ])
     .optional(),
   /**
-   * What this beat hands to the next (D64): an element of its page, the name it has on the next
-   * page when that differs, and how it transforms.
+   * What this beat hands to the next: an element of its page, the name it has on the next page when
+   * that differs, and how it transforms.
    */
   carries: z
     .array(z.strictObject({ element: ElementName, becomes: ElementName.optional(), how: Said }))
@@ -262,7 +262,7 @@ export type PageRunners = z.infer<typeof PageRunners>;
 
 /**
  * What draws a film's pages, all of them, at the version the film pins, so it renders the same on
- * every machine (plan R6). The default in release.json only seeds new films.
+ * every machine. The default in release.json only seeds new films.
  */
 export const Runners = z.union([HyperframesRunners, PageRunners], {
   error: 'pin what draws the pages, one of "hyperframes" and "page", at a version such as "1.0.0"',

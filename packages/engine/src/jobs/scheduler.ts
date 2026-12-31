@@ -1,22 +1,21 @@
 /**
- * The job scheduler (ADR 008): every heavy job passes through one FIFO queue of tickets. A job that
- * spends credits is refused at submit when the film has no cap for its provider, or when its
- * estimate would pass that cap; opening a budget gate instead comes with the process engine. A ticket
- * is admitted when the running declarations leave room for it: the memory budget, a GPU slot for
- * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
- * A job takes its ticket at submit and keeps it until it ends: every process it starts waits under
- * that ticket, so a job keeps its place before and between processes and the jobs behind it wait.
- * A light GPU job is the first exception: it takes seconds and somebody waits for it, so it passes
- * the jobs before it that have to wait, one at a time.
- * A job that spends a provider's credits is the other: while it asks for no process it waits
- * on the network, and the jobs behind it start as they fit. Its credits are journaled as soon as
- * its runner reports them, and count toward the cap however the job ends. A record the journal
- * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
- * written again until the journal takes it. A refused write that only shows how a job goes is
- * logged and nothing else. The cap is checked at submit, and again right before a paid request is
- * sent, against what is charged by then. Nothing is sent without one: a film with no cap for the
- * provider, a cap of 0, one written under another spelling of the provider's name and a cap that
- * cannot be read all refuse the job.
+ * The job scheduler: every heavy job passes through one FIFO queue of tickets. A job that spends
+ * credits is refused at submit when the film has no cap for its provider, or when its estimate
+ * would pass that cap; opening a budget gate instead comes with the process engine. A ticket is
+ * admitted when the running declarations leave room for it: the memory budget, a GPU slot for a
+ * GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work. A job
+ * takes its ticket at submit and keeps it until it ends: every process it starts waits under that
+ * ticket, so a job keeps its place before and between processes and the jobs behind it wait. A
+ * light GPU job is the first exception: it takes seconds and somebody waits for it, so it passes
+ * the jobs before it that have to wait, one at a time. A job that spends a provider's credits is
+ * the other: while it asks for no process it waits on the network, and the jobs behind it start as
+ * they fit. Its credits are journaled as soon as its runner reports them, and count toward the cap
+ * however the job ends. A record the journal refuses once a job has ended is kept here, counts at
+ * the higher of the two figures, and is written again until the journal takes it. A refused write
+ * that only shows how a job goes is logged and nothing else. The cap is checked at submit, and
+ * again right before a paid request is sent, against what is charged by then. Nothing is sent
+ * without one: a film with no cap for the provider, a cap of 0, one written under another spelling
+ * of the provider's name and a cap that cannot be read all refuse the job.
  *
  * Which figure counts for a job:
  * - the provider's figure replaces the estimate, also when it is lower;
@@ -383,10 +382,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   /**
    * Why the film's cap refuses this job, or `undefined` when it fits. A job that spends credits
-   * must declare an estimate (ADR 008), and its film a cap. What is left is the cap, minus the
-   * credits the journal holds for jobs that are over (done, failed, cancelled, or cut off by an
-   * engine that died), minus, for each job still queued or running, the larger of its estimate and
-   * what it has been charged.
+   * must declare an estimate, and its film a cap. What is left is the cap, minus the credits the
+   * journal holds for jobs that are over (done, failed, cancelled, or cut off by an engine that
+   * died), minus, for each job still queued or running, the larger of its estimate and what it has
+   * been charged.
    */
   const overBudget = (job: LiveJob): string | undefined => {
     const { provider } = job;

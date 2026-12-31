@@ -32,7 +32,7 @@ const version = (name: string): string =>
 const EPOCH = Date.parse("2026-01-01T12:00:00Z");
 /** What the page's `performance.now()` reads as it loads, in every take. */
 const CLOCK_START_MS = 1000;
-/** D89: the smallest capital a phone shows well, on a frame 1080 wide. */
+/** The smallest capital a phone shows well, on a frame 1080 wide. */
 export const MIN_CAP_PX = 40;
 /** Generous: a 60 s hold at full scale on a busy machine still fits. */
 const STEP_LIMIT_MS = 300_000;

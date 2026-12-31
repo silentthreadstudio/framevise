@@ -1,7 +1,7 @@
 /**
- * `manifest.jsonl` (plan § 3.2): one `Asset` per line, append-only, written only by the engine.
- * Every row is checked with the spec's schema before any is written, and an id already in the file
- * (or twice in one append) is refused, so a row is never replaced.
+ * `manifest.jsonl`: one `Asset` per line, append-only, written only by the engine. Every row is
+ * checked with the spec's schema before any is written, and an id already in the file (or twice in
+ * one append) is refused, so a row is never replaced.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

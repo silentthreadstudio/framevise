@@ -4,9 +4,9 @@
  * starts no process. The key and voice id are read fresh for each job (`secrets.ts`) and go only
  * into the request: every error is written here, never passed on from `fetch` or the server, since
  * either may quote the URL, a header or part of a key. A folder that already holds a take is
- * refused, so a paid take is never written over (D66), and so is one that a link leads to or that
- * is not inside the film. All of it is looked at again right before the speech request: a take, a
- * link or a file that arrived while the job waited stops it, with nothing sent.
+ * refused, so a paid take is never written over, and so is one that a link leads to or that is not
+ * inside the film. All of it is looked at again right before the speech request: a take, a link or
+ * a file that arrived while the job waited stops it, with nothing sent.
  *
  * A 200 from the speech request may be billed, so what it sent is never thrown away: when no take
  * comes of it (unusable, cut off, cancelled, unwritable), the audio and the alignment that arrived

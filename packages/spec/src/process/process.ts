@@ -1,7 +1,7 @@
 /**
- * The stage graph as data (plan § 2.4, S3): its order changes per film without code (D11).
- * In `film` mode the engine refuses out-of-order work; in `lab` mode later stages may run ahead,
- * and each skipped gate is recorded as skipped, never as passed.
+ * The stage graph as data: its order changes per film without code. In `film` mode the engine
+ * refuses out-of-order work; in `lab` mode later stages may run ahead, and each skipped gate is
+ * recorded as skipped, never as passed.
  */
 import { z } from "zod";
 import { Path, Slug } from "../film/common.ts";
@@ -32,7 +32,7 @@ export const ProcessDefinition = z.strictObject({
 });
 export type ProcessDefinition = z.infer<typeof ProcessDefinition>;
 
-/** The default order, from the ux map (D11). `script` locks the sources before the build. */
+/** The default order. `script` locks the sources before the build. */
 export const DEFAULT_STAGES = [
   "research",
   "concept",

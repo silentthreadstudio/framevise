@@ -1,22 +1,24 @@
 /**
- * What a check returns (plan § 2.2, `check(kind)` → findings): findings for what it measured,
- * each passing, failing or not judged, so a report shows what was looked at as well as what failed.
+ * What a check returns: findings for what it measured, each passing, failing or not judged, so a
+ * report shows what was looked at as well as what failed.
  */
 import type { FormatId } from "@framevise/spec";
 
-/** AC5's mechanical checks: they must pass on the approved masters. */
-export const AC5_CHECKS = ["length", "sync", "loudness", "joins", "picture"] as const;
-/** The checks A7 added: their results are reported; a failure on a master goes to the owner. */
-export const A7_CHECKS = ["determinism", "freeze", "onsets", "floors"] as const;
-
 export type CheckKind =
-  | (typeof AC5_CHECKS)[number]
-  | (typeof A7_CHECKS)[number]
+  | "length"
+  | "sync"
+  | "loudness"
+  | "joins"
+  | "picture"
+  | "determinism"
+  | "freeze"
+  | "onsets"
+  | "floors"
   /** A cue that resolves before the film starts or after it ends. */
   | "cue-range"
-  /** Pure-white frames, and pure-black ones outside the film's intended black (D56). */
+  /** Pure-white frames, and pure-black ones outside the film's intended black. */
   | "blank"
-  /** A nearly still stretch on the rendered pixels, beside freeze (D58). */
+  /** A nearly still stretch on the rendered pixels, beside freeze. */
   | "motion"
   /** A beat boundary whose voice is not silent around the cut. */
   | "voice-cuts"
@@ -24,7 +26,7 @@ export type CheckKind =
   | "word-cuts"
   /** A region that turns into a flat dark or light box during a transition. */
   | "fade-boxes"
-  /** A beat change where nothing carries and no hard cut is declared, or a carry is broken (D64). */
+  /** A beat change where nothing carries and no hard cut is declared, or a carry is broken. */
   | "continuity"
   /** An on-screen text that is not up long enough to be read. */
   | "reading-time";

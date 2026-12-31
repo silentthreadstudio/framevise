@@ -118,7 +118,7 @@ describe("a page drawn again with the real CLI", () => {
     });
   });
 
-  // What a script can reach, as measured; nothing shuts it (DEBT-211 reports the choice).
+  // What a script can reach, as measured; nothing shuts it.
   test("lets its script reach its own server and any other local port", real, async (t) => {
     const script = `const said = [ask(location.origin + "/index.html").slice(0, 3),
   ask("/..%2f..%2fsecret.txt").slice(0, 3), ask("file:///etc/hosts"),

@@ -1,8 +1,8 @@
 /**
- * The journal: the engine's process state in one SQLite file per user (D3, ADR 001). Every append
- * goes to one log, scoped by film, so the log is the event history and each record's latest row is
- * its current state. One process holds the file: WAL in exclusive locking mode refuses a second
- * writer at open, and the OS drops the lock if the engine dies.
+ * The journal: the engine's process state in one SQLite file per user. Every append goes to one
+ * log, scoped by film, so the log is the event history and each record's latest row is its current
+ * state. One process holds the file: WAL in exclusive locking mode refuses a second writer at open,
+ * and the OS drops the lock if the engine dies.
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";

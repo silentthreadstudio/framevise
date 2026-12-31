@@ -1,8 +1,8 @@
 /**
- * install, `install --check`, update and uninstall (plan § 5.5, D30), over a `Context` so the tests
- * run them on temp folders. Every read of `.fv/install.json` goes through `validateInstall`, and of
- * a shipped `release.json` through `validateRelease`. Everything that can refuse is checked before
- * the first write; the record is written last.
+ * install, `install --check`, update and uninstall, over a `Context` so the tests run them on temp
+ * folders. Every read of `.fv/install.json` goes through `validateInstall`, and of a shipped
+ * `release.json` through `validateRelease`. Everything that can refuse is checked before the first
+ * write; the record is written last.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -63,7 +63,7 @@ type Shared = Pick<InstallProfile, "voice" | "music">;
 
 /**
  * The name every generated rule, permission and hook calls, recorded in `.fv/profile.json` and
- * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it (D15).
+ * returned: always `framevise`. The `fv` alias, when linked, is only allowed beside it.
  */
 const CLI = "framevise";
 
@@ -332,7 +332,7 @@ export function check(ctx: Context, options: CheckOptions): { ok: boolean; drift
   return { ok: found.length === 0, drift: found };
 }
 
-/** Brings every recorded host up to this release with the saved answers (plan § 5.5). */
+/** Brings every recorded host up to this release with the saved answers. */
 export async function update(ctx: Context, scope: InstallScope) {
   const unpinned = layout(scope, ctx.project, ctx.home, ctx.env);
   const release = readRelease(ctx.source);

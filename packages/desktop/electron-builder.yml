@@ -1,4 +1,4 @@
-# The macOS desktop app: an unsigned DMG and zip (D21). `bun run package` builds the shell and the program, then this.
+# The macOS desktop app: an unsigned DMG and zip. `bun run package` builds the shell and the program, then this.
 # No Developer ID and no notarisation: the bundle gets an ad-hoc signature only, which Apple Silicon needs
 # to run it at all and which lets Gatekeeper offer "Open Anyway" (docs/install.md).
 appId: com.silentthreadstudio.framevise

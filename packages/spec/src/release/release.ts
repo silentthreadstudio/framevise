@@ -1,7 +1,7 @@
 /**
- * release.json (seam S10, plan § 5.5, D30): shipped in the npm package by the release script. It
- * lists every agent and skill with its version and hash, the host versions framevise supports, and
- * what each workflow needs from the machine. `framevise doctor` checks the floors and requirements.
+ * release.json: shipped in the npm package by the release script. It lists every agent and skill
+ * with its version and hash, the host versions framevise supports, and what each workflow needs
+ * from the machine. `framevise doctor` checks the floors and requirements.
  */
 import { z } from "zod";
 import { ownKeys, Slug, Version } from "../film/common.ts";
@@ -14,7 +14,7 @@ export { Version };
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex digits");
 export type Sha256 = z.infer<typeof Sha256>;
 
-/** The oldest OpenCode framevise installs into (D28). */
+/** The oldest OpenCode framevise installs into. */
 export const OPENCODE_FLOOR = "2.6.4";
 
 /**
@@ -64,7 +64,7 @@ export const ReleaseManifest = z.strictObject({
   skills: z.array(ReleaseAsset),
   floors: z.strictObject({
     opencode: OpenCodeFloor,
-    /** The Claude Code version proof 2 tests. */
+    /** The oldest Claude Code version that was tested. */
     claude: Version,
   }),
   requirements: z.strictObject({

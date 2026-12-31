@@ -1,6 +1,6 @@
 /**
- * The `fv` alias (D15). It lives apart from `main.ts` so a command (the installer) can import it at
- * run time: a command importing the entry module would deadlock against its top-level await on Node.
+ * The `fv` alias. It lives apart from `main.ts` so a command (the installer) can import it at run
+ * time: a command importing the entry module would deadlock against its top-level await on Node.
  */
 import {
   accessSync,

@@ -1,6 +1,6 @@
 /**
- * Frames on disk (ADR 008): renders run in chunks of at most 120 frames, so a failure re-renders a
- * chunk, not a film, and every folder frames are written to is kept out of Spotlight.
+ * Frames on disk: renders run in chunks of at most 120 frames, so a failure re-renders a chunk, not
+ * a film, and every folder frames are written to is kept out of Spotlight.
  */
 import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";

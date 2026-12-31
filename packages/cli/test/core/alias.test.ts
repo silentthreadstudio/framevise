@@ -1,4 +1,4 @@
-/** The `fv` alias is linked beside `framevise` only when no `fv` is on the PATH (D15). */
+/** The `fv` alias is linked beside `framevise` only when no `fv` is on the PATH. */
 import assert from "node:assert/strict";
 import {
   chmodSync,

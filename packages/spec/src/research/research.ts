@@ -1,6 +1,6 @@
 /**
- * What backs a number in a film (D57): a saved measurement of the subject, or a source. The engine's
- * fact check reads both; the files that span these shapes are its to check.
+ * What backs a number in a film: a saved measurement of the subject, or a source. The engine's fact
+ * check reads both; the files that span these shapes are its to check.
  */
 import { z } from "zod";
 import { TextLine } from "../api/api.ts";

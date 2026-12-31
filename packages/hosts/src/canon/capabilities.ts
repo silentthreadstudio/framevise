@@ -1,7 +1,7 @@
 /**
- * What an agent may be denied (plan § 5.1, research § 5 "Capability names"). Capabilities are a deny
- * list: Claude `disallowedTools`, OpenCode `permissions` deny rules. There is no browser capability,
- * because the engine owns the browser and no host has a portable one.
+ * What an agent may be denied. Capabilities are a deny list: Claude `disallowedTools`, OpenCode
+ * `permissions` deny rules. There is no browser capability, because the engine owns the browser and
+ * no host has a portable one.
  */
 
 /** Each Claude tool an agent may deny, and the OpenCode V2 action it becomes. */

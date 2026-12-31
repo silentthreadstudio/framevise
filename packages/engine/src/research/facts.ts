@@ -1,6 +1,6 @@
 /**
- * The fact check (D57): every number the film narrates (`script.md`) or shows (`world.text`) needs
- * a fact in `research/facts.json` with a source, a valid measurement or a reason it claims nothing.
+ * The fact check: every number the film narrates (`script.md`) or shows (`world.text`) needs a fact
+ * in `research/facts.json` with a source, a valid measurement or a reason it claims nothing.
  */
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";

@@ -1,6 +1,5 @@
 /**
- * Edge cases against plan() and reconcile(), first written as the verifier's probes (T8 round 3).
- * Each test name states the bar.
+ * Edge cases against plan() and reconcile(). Each test name states the bar.
  */
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: literal Claude variables are the inputs under test
 import assert from "node:assert/strict";

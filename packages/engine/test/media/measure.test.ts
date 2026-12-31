@@ -135,8 +135,8 @@ describe("motion", () => {
     assert.ok(Math.min(...m.shares) > 0.04, JSON.stringify(m.shares));
   });
 
-  // Verifier round 2, F1: a change per frame halves at 60 fps. Stated per 1/30 s, the same pan
-  // (120 px a second across a 1920 px window) measures the same at 24, 30 and 60 fps.
+  // A change per frame halves at 60 fps. Stated per 1/30 s, the same pan (120 px a second across a
+  // 1920 px window) measures the same at 24, 30 and 60 fps.
   test("states change per 1/30 s: one pan measures the same at 24, 30 and 60 fps", {
     timeout: 60_000,
   }, async () => {
@@ -169,10 +169,10 @@ describe("motion", () => {
     for (const m of [m24, m60]) assert.ok(Math.abs(m / m30 - 1) < 0.15, `${m24}, ${m30}, ${m60}`);
   });
 
-  // Verifier recheck round 4, N1: a change is compared with `over` before it is rounded to a
-  // whole level. Each 10 px block of a 720 px gray frame flips one column by `step` and back, so
-  // its 72 px average changes by step / 10 a frame. 2.2 per 1/30 s is over 2 at 30, 60 and 24 fps;
-  // rounded to whole levels a frame it read 2 and 1 at 30 and 60 fps, which were not over.
+  // A change is compared with `over` before it is rounded to a whole level. Each 10 px block of a
+  // 720 px gray frame flips one column by `step` and back, so its 72 px average changes by step /
+  // 10 a frame. 2.2 per 1/30 s is over 2 at 30, 60 and 24 fps; rounded to whole levels a frame it
+  // read 2 and 1 at 30 and 60 fps, which were not over.
   test("compares a change with `over` before rounding it, at 30, 60 and 24 fps", {
     timeout: 60_000,
   }, async () => {

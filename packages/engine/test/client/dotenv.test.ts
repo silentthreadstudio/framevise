@@ -1,8 +1,8 @@
 /**
- * A `.env` in the folder an engine is started in, a film's own, gives it nothing (DEBT-111): no
- * provider key or voice id, no program to run, no other home. Under Bun, which loads that file by
- * itself, on Node, and compiled. Every key is fake and every process gets an environment built
- * here, so nothing of the real one is read.
+ * A `.env` in the folder an engine is started in, a film's own, gives it nothing: no provider key
+ * or voice id, no program to run, no other home. Under Bun, which loads that file by itself, on
+ * Node, and compiled. Every key is fake and every process gets an environment built here, so
+ * nothing of the real one is read.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";

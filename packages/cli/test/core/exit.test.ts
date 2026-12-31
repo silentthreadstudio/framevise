@@ -1,4 +1,4 @@
-/** Each engine refusal and client failure maps to its stable exit code (plan § 4.1). */
+/** Each engine refusal and client failure maps to its stable exit code. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EngineError, EngineUnavailableError } from "@framevise/engine/client";

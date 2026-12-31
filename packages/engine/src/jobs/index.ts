@@ -1,4 +1,4 @@
-/** engine/jobs: the scheduler every heavy job passes through, and its runners (ADR 008, S4). */
+/** engine/jobs: the scheduler every heavy job passes through, and its runners. */
 export {
   ASSEMBLE_KIND,
   type AssembleJob,

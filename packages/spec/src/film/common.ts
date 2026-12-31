@@ -1,6 +1,6 @@
 /**
- * Building blocks shared by film.json, beat.json and the manifest (plan § 3.2).
- * Plain data only: no transforms, dates or maps, so every schema emits as JSON Schema.
+ * Building blocks shared by film.json, beat.json and the manifest. Plain data only: no transforms,
+ * dates or maps, so every schema emits as JSON Schema.
  */
 import { z } from "zod";
 
@@ -86,7 +86,7 @@ export type Box = z.infer<typeof Box>;
 /**
  * A named mark on the timeline: a source's id and what it marks (`voice:w12.start`), a beat cue
  * (`beat:b3.cue:stamp`) or `data:<series>.<key>`. Beats reference marks by name; `framevise cues
- * build` resolves them (plan § 3.3). `validateFilm` refuses a prefix that is no source of the film.
+ * build` resolves them. `validateFilm` refuses a prefix that is no source of the film.
  */
 export const MarkRef = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*:\S+$/);
 export type MarkRef = z.infer<typeof MarkRef>;

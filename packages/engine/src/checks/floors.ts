@@ -1,9 +1,9 @@
 /**
- * The floors check (A7): text on the rendered frames is no smaller than the format's floor. A
- * design can pass its floor and the render fail it (the lyrics film's 9:16 did), so this reads
- * pixels, not the composition. The floors are cap heights, so the check finds lines of text (runs
- * of glyph-sized marks that contrast with the background and sit side by side, punctuation
- * included) and labels of one or two glyphs, and measures each one's cap height:
+ * The floors check: text on the rendered frames is no smaller than the format's floor. A design can
+ * pass its floor and the render fail it (one in 9:16 did), so this reads pixels, not the
+ * composition. The floors are cap heights, so the check finds lines of text (runs of glyph-sized
+ * marks that contrast with the background and sit side by side, punctuation included) and labels of
+ * one or two glyphs, and measures each one's cap height:
  *
  * - the line's baseline is fitted through its marks' feet, so a tilted tag keeps its capitals;
  *   marks off the baseline (descenders, brackets, quotes) are not measured;
@@ -115,7 +115,7 @@ export interface TextLine {
 
 /**
  * The least cap height any text is held to, px on a frame whose short side is 1080, scaled to the
- * format (D89): a film may ask for more, never less.
+ * format: a film may ask for more, never less.
  */
 export const MIN_TEXT_CAP_PX = 40;
 

@@ -1,10 +1,10 @@
 /**
- * The cue table (plan § 3.3, `cues.json`, derived): every time a beat references (triggers, cues,
- * sfx) resolved to film seconds and snapped to a frame number per format; a cue that names its own
- * time for a format snaps that time in that format. Picture, sound and the sync check read this one
- * table, so they cannot drift. A time is its beat's own, another beat's cue, or a mark of one of
- * the sources given; the resolver knows no kind of source. Pure: the caller reads the film folder
- * and the sources' files, validates them (`validateFilm`), and writes the table.
+ * The cue table (`cues.json`, derived): every time a beat references (triggers, cues, sfx) resolved
+ * to film seconds and snapped to a frame number per format; a cue that names its own time for a
+ * format snaps that time in that format. Picture, sound and the sync check read this one table, so
+ * they cannot drift. A time is its beat's own, another beat's cue, or a mark of one of the sources
+ * given; the resolver knows no kind of source. Pure: the caller reads the film folder and the
+ * sources' files, validates them (`validateFilm`), and writes the table.
  *
  * A film may come from a stranger, so what it can cost is bounded here: the length of a name, which
  * the table and the issues repeat, the issues listed, the cues in a chain, which is followed on a

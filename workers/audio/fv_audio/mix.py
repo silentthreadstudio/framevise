@@ -1,4 +1,4 @@
-"""The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
+"""The mix task: `uv run --project workers/audio mix --in job.json --out result.json`.
 
 The default settings were proven on a finished film. A voice bus (clips of the
 takes, matched by loudness where there is more than one (before the compressor and once more after the

@@ -9,10 +9,10 @@
  *      submit or an approval refused over changed inputs, which asks for that step again;
  *   B2 a decision goes only to a pending gate, and in film mode only to the current stage's;
  *   B3 approving a redo (the gate's previous decision was `changes`) leaves no later gate approved
- *      (D32) unless its inputs are as recorded (D66), a first approval reopens nothing, and no
- *      approval leaves one approved as `kept` whose inputs differ; one whose inputs are as recorded,
- *      with nothing it rests on asked again, stays approved; and an approval records inputs the
- *      files still hold;
+ *      unless its inputs are as recorded, a first approval reopens nothing, and no approval leaves
+ *      one approved as `kept` whose inputs differ; one whose inputs are as recorded, with nothing
+ *      it rests on asked again, stays approved; and an approval records inputs the files still
+ *      hold;
  *   B4 promotion never journals `skipped: lab` over a gate a redo reopened;
  * and when a run finishes:
  *   B5 film: every gate is approved, each after the last redo approval of every gate before it or
@@ -306,7 +306,7 @@ function randomStep(w: Walk, mode: Mode, r: () => number) {
   }
 }
 
-/** Follows only the refusals' hints, approving every gate, until `next()` answers null (B7). */
+/** Follows only the refusals' hints, approving every gate, until `next()` answers null. */
 function drive(w: Walk, mode: Mode) {
   w.log.push(`-- drive ${mode} --`);
   const p = w.open(mode);

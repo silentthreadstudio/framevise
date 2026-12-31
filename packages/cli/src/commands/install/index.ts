@@ -1,14 +1,13 @@
 /**
- * `framevise install --host claude|opencode [--check]` (plan § 5): writes the host's
- * agents, skills and loop rules (D26: framevise-owned files, never AGENTS.md or CLAUDE.md), records
- * them in `.fv/install.json` and the answers in `.fv/profile.json`.
- * The answer says when `framevise` is not on the PATH, with the command that fixes it (`path_fix`,
- * or on stderr without `--json`), and ends with the next step.
- * The folder is written down in the engine home, for `uninstall --everything`.
- * `--check` writes nothing and exits 4 naming each drifted path.
+ * `framevise install --host claude|opencode [--check]`: writes the host's agents, skills and loop
+ * rules (framevise-owned files, never AGENTS.md or CLAUDE.md), records them in `.fv/install.json`
+ * and the answers in `.fv/profile.json`. The answer says when `framevise` is not on the PATH, with
+ * the command that fixes it (`path_fix`, or on stderr without `--json`), and ends with the next
+ * step. The folder is written down in the engine home, for `uninstall --everything`. `--check`
+ * writes nothing and exits 4 naming each drifted path.
  *
  * The answers: `--no-permissions` leaves the CLI allow rules out, `--stop-hook` opts in to the
- * Claude Code Stop hook (D6), `--model` sets the host's model (a Claude alias or `claude-…` id; an
+ * Claude Code Stop hook, `--model` sets the host's model (a Claude alias or `claude-…` id; an
  * OpenCode `provider/model#variant`). A flag left out keeps the answer saved in `.fv/profile.json`;
  * `--permissions`, `--no-stop-hook` and `--no-model` put a saved answer back to its default.
  *

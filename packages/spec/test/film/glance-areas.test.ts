@@ -1,4 +1,4 @@
-/** `glanceAreas` in beat.json: parts of the frame whose small text is seen and not read (D119). */
+/** `glanceAreas` in beat.json: parts of the frame whose small text is seen and not read. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { Beat } from "../../src/film/beat.ts";

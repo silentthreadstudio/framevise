@@ -1,7 +1,8 @@
 /**
- * The audio worker's mix task (S5): the job's `input` and the result's `output`. The worker in
+ * The audio worker's mix task: the job's `input` and the result's `output`. The worker in
  * workers/audio holds hand checks with the same bounds, and a parity test keeps the two agreeing.
- * Paths are strings the worker resolves against the job file's folder; times are film seconds unless noted.
+ * Paths are strings the worker resolves against the job file's folder; times are film seconds
+ * unless noted.
  */
 import { z } from "zod";
 import { Duck, Hold, VoiceBus } from "../film/film.ts";

@@ -31,7 +31,7 @@ import { alike, markBytes } from "./marks.ts";
 import { drawing, runUp } from "./run-up.ts";
 import { STAGE, type Staged, type Unlike } from "./stage.ts";
 
-/** Near-lossless (ADR 003): the film is packed once more, by ffmpeg, when it is put together. */
+/** Near-lossless: the film is packed once more, by ffmpeg, when it is put together. */
 const QUALITY = 14;
 /** A draft is packed once and thrown away: a third of the size, and still clear to look at. */
 const DRAFT_QUALITY = 24;

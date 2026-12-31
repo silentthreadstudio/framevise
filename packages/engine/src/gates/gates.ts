@@ -1,7 +1,7 @@
 /**
- * engine/gates: the gate lifecycle for one film (plan § 2.2). A gate is pending, decided or skipped
- * in lab mode; a decision is journaled first and then projected into the film folder (S9, D3). The
- * process decides when a gate may open; this module keeps the records and answers the waits.
+ * engine/gates: the gate lifecycle for one film. A gate is pending, decided or skipped in lab mode;
+ * a decision is journaled first and then projected into the film folder. The process decides when a
+ * gate may open; this module keeps the records and answers the waits.
  */
 import {
   Decision,
@@ -17,15 +17,15 @@ import { parseRecord, RefusalError } from "../process/refusal.ts";
 import { assertNoteId, project } from "./projection.ts";
 
 /**
- * The gate-id grammar the desktop's deep links accept (`framevise://gate/<id>`, T1): an ASCII
- * letter or digit, then letters, digits, `.`, `_` or `-`, 128 characters at most.
+ * The gate-id grammar the desktop's deep links accept (`framevise://gate/<id>`): an ASCII letter or
+ * digit, then letters, digits, `.`, `_` or `-`, 128 characters at most.
  */
 export const GATE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** What a refusal on a gate skipped in lab mode tells the caller to do next. */
 export const SKIPPED_HINT = "promote the film to film mode: its skipped gates open in order";
 
-/** The longest a `wait` holds, well inside the hosts' 2-minute shell timeout (plan § 4.2). */
+/** The longest a `wait` holds, well inside the hosts' 2-minute shell timeout. */
 export const MAX_WAIT_MS = 45_000;
 
 /**

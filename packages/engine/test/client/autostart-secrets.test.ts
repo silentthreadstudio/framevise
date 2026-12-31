@@ -1,7 +1,7 @@
 /**
  * A secret exported in the shell does not reach an engine the client starts, where `ps eww` would
- * show it to every program of the same user (DEBT-96). The keys are fake; the client and its engine
- * get an environment built here, so nothing of the real one is in what `ps` prints.
+ * show it to every program of the same user. The keys are fake; the client and its engine get an
+ * environment built here, so nothing of the real one is in what `ps` prints.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

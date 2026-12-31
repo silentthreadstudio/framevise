@@ -1,10 +1,10 @@
 /**
- * engine/api: the running engine (ADR 001). It takes the journal first, which admits one writer,
- * so a second engine started on the same home stops there and touches nothing. Then it opens the
- * gate page on 127.0.0.1 with a fresh session token, the room API beside it on the same listener,
- * answers the API on the Unix socket, and writes the lock file last, once it answers. It removes
- * only the files it put in the home (`owned.ts`), and ends once its socket or lock is no longer
- * there (`watch.ts`).
+ * engine/api: the running engine. It takes the journal first, which admits one writer, so a second
+ * engine started on the same home stops there and touches nothing. Then it opens the gate page on
+ * 127.0.0.1 with a fresh session token, the room API beside it on the same listener, answers the
+ * API on the Unix socket, and writes the lock file last, once it answers. It removes only the files
+ * it put in the home (`owned.ts`), and ends once its socket or lock is no longer there
+ * (`watch.ts`).
  */
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

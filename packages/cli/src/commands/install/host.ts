@@ -1,6 +1,6 @@
 /**
- * What the installer reads from the machine: the host's version (D28 refuses OpenCode below its
- * floor), the shipped `release.json` when there is one, the CLI name to write (D15) and whether
+ * What the installer reads from the machine: the host's version (OpenCode below its floor is
+ * refused), the shipped `release.json` when there is one, the CLI name to write and whether
  * `framevise` is on the PATH.
  */
 import { execFileSync } from "node:child_process";
@@ -77,7 +77,7 @@ function below(version: string, floor: string): boolean {
   return false;
 }
 
-/** Refuses OpenCode older than the release's floor, or 2.6.4 without a release (D28). */
+/** Refuses OpenCode older than the release's floor, or 2.6.4 without a release. */
 export function checkFloor(
   host: Host,
   version: string,

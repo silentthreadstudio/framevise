@@ -1,4 +1,4 @@
-/** The transport port on `node:http`: the Node twin (AC11), which Bun can load as well. */
+/** The transport port on `node:http`: the Node twin, which Bun can load as well. */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { type Handler, IDLE_TIMEOUT_S, type Listen } from "./port.ts";
 

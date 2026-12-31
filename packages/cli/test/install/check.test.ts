@@ -1,4 +1,4 @@
-/** `framevise install --check`: names each drifted path and writes nothing (plan § 5.4). */
+/** `framevise install --check`: names each drifted path and writes nothing. */
 import assert from "node:assert/strict";
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

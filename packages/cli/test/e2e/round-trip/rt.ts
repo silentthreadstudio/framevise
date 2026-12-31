@@ -1,5 +1,5 @@
 /**
- * The proof 2 round-trip harness (T10), run by hand on the owner's Mac with the real hosts:
+ * The round-trip harness, run by hand on the owner's Mac with the real hosts:
  *
  *   bun packages/cli/test/e2e/round-trip/rt.ts setup <claude|opencode> [--memory claude-md|claude-local-md]
  *   bun packages/cli/test/e2e/round-trip/rt.ts checks <claude|opencode>
@@ -9,10 +9,10 @@
  *   bun packages/cli/test/e2e/round-trip/rt.ts clean <root>
  *
  * `setup` builds a sandbox (see sandbox.ts) and prints the commands for the session. `checks` runs
- * the research's "Verify live in P2" checks that need no model in a throwaway sandbox; `scripted`
- * runs those that need one (scripted.ts), resuming a batch in `<out>`. `kill` is
- * the kill test's blow. `collect` copies the journal rows, the engine log and the host's
- * transcripts out of a sandbox; `clean` removes the sandbox, its host login included.
+ * the checks that need no model in a throwaway sandbox; `scripted` runs those that need one
+ * (scripted.ts), resuming a batch in `<out>`. `kill` is the kill test's blow. `collect` copies the
+ * journal rows, the engine log and the host's transcripts out of a sandbox; `clean` removes the
+ * sandbox, its host login included.
  */
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import {
@@ -42,7 +42,7 @@ import {
 } from "./sandbox.ts";
 import { runScripted } from "./scripted.ts";
 
-/** proof 2 runs on this OpenCode only, at the path D28 names. */
+/** The round trip runs on this OpenCode only, at the path its installer gives. */
 const OPENCODE = { version: "2.6.4", bin: join(homedir(), ".opencode", "bin", "opencode") };
 
 /** The session's OpenCode model: free on OpenCode 2.6.4, with no key and no login. */
@@ -68,7 +68,7 @@ function inFilm(sandbox: Sandbox, file: string, args: string[]): SpawnSyncReturn
 function hostVersion(host: Host, bin: string): string {
   const out = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000 }).stdout.trim();
   if (host === "opencode" && !out.includes(OPENCODE.version)) {
-    throw new Error(`proof 2 runs on OpenCode ${OPENCODE.version} only (D28); ${bin} is ${out}`);
+    throw new Error(`the round trip runs on OpenCode ${OPENCODE.version} only; ${bin} is ${out}`);
   }
   return out;
 }
@@ -145,7 +145,7 @@ async function collect(sandbox: Sandbox, out: string): Promise<unknown> {
     if (existsSync(projects)) cpSync(projects, join(out, "claude-projects"), { recursive: true });
     files.push("claude-projects/");
   } else {
-    // Subagent sessions too: they show whether a subagent ever gated (D27).
+    // Subagent sessions too: they show whether a subagent ever gated.
     for (const { id, json } of await exportOpencodeSessions(sandbox)) {
       writeFileSync(join(out, `opencode-${id}.json`), json);
       files.push(`opencode-${id}.json`);

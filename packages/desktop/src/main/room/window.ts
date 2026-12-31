@@ -1,4 +1,4 @@
-/** How main builds the window the bridge is exposed in (ADR 004): what the renderer may and may not do. */
+/** How main builds the window the bridge is exposed in: what the renderer may and may not do. */
 import type { WebContents, WebPreferences } from "electron";
 
 /** An isolated, sandboxed renderer with no Node, seeing only what the preload exposes. */

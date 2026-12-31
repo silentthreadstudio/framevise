@@ -1,6 +1,6 @@
 /**
- * The stage machine in film mode over the toy graph: the loop end to end, and AC3's refusals, each
- * an `out_of_order` (the CLI's exit 3) naming the expected step, with nothing written.
+ * The stage machine in film mode over the toy graph: the loop end to end, and its refusals, each an
+ * `out_of_order` (the CLI's exit 3) naming the expected step, with nothing written.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -11,7 +11,7 @@ import { assertRefused, FILM, toy, withFilm } from "./toy.ts";
 const RESEARCH = `${FILM}.research`;
 const CONCEPT = `${FILM}.concept`;
 
-/** T1's deep-link gate-id rule (packages/desktop/src/main/native/deep-link.ts), copied, not imported. */
+/** The app's deep-link gate-id rule (packages/desktop/src/main/native/deep-link.ts), copied, not imported. */
 const DEEP_LINK_GATE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 describe("process in film mode", () => {
@@ -240,7 +240,7 @@ describe("process in film mode", () => {
       assert.throws(open(twice), /gate research appears twice/);
     }));
 
-  test("makes every gate id <film>.<gate>, within T1's deep-link gate-id rule", () =>
+  test("makes every gate id <film>.<gate>, within the app's deep-link gate-id rule", () =>
     withFilm((rig) => {
       const p = rig.process();
       p.submit("research");

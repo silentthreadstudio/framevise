@@ -1,8 +1,7 @@
 /**
- * The worker contract (S5): a worker task run as its own program with `--in job.json --out
- * result.json` (`uv run --project workers/<w> <task>` in Python, `node workers/<w>/src/main.ts` in
- * TypeScript), with progress as JSON lines on stdout. Python reads these through the emitted JSON
- * Schema.
+ * The worker contract: a worker task run as its own program with `--in job.json --out result.json`
+ * (`uv run --project workers/<w> <task>` in Python, `node workers/<w>/src/main.ts` in TypeScript),
+ * with progress as JSON lines on stdout. Python reads these through the emitted JSON Schema.
  */
 import { z } from "zod";
 import { JobId } from "../jobs/jobs.ts";

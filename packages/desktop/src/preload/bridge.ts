@@ -1,6 +1,6 @@
 /**
- * The preload bridge (seam S7): the only native surface the renderer sees, as `window.framevise`.
- * Main and preload share the channel names from here.
+ * The preload bridge: the only native surface the renderer sees, as `window.framevise`. Main and
+ * preload share the channel names from here.
  */
 
 /** Main sends a gate id on this channel whenever it routes to a gate. */

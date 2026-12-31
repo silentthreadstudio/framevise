@@ -1,4 +1,4 @@
-/** The Homebrew cask for a local build of Framevise.app (unsigned, D21). Pure: tap.ts writes it. */
+/** The Homebrew cask for a local build of Framevise.app (unsigned). Pure: tap.ts writes it. */
 
 export interface CaskInput {
   version: string;

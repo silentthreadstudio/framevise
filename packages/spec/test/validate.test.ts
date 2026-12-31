@@ -15,7 +15,7 @@ const rules = (input: FilmInput) => validateFilm(input).map((i) => i.rule);
 /** The windowed fixture's film.json, parsed, to change one field per test. */
 const windowedFilm = () => WindowedFilm.parse(loadFixture("valid/windowed-film").film);
 
-describe("valid films (AC8)", () => {
+describe("valid films", () => {
   test("a beat film passes", () => {
     assert.deepEqual(validateFilm(loadFixture("valid/beat-film")), []);
   });
@@ -25,7 +25,7 @@ describe("valid films (AC8)", () => {
   });
 });
 
-describe("invalid films (AC8)", () => {
+describe("invalid films", () => {
   test("rejects a beat with no root for a declared format", () => {
     const issues = validateFilm(loadFixture("invalid/missing-format"));
     assert.deepEqual(

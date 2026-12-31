@@ -1,4 +1,4 @@
-/** `framevise update`: unedited files follow the release, edited ones wait in .fv/pending (D30). */
+/** `framevise update`: unedited files follow the release, edited ones wait in .fv/pending. */
 import assert from "node:assert/strict";
 import {
   appendFileSync,

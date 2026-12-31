@@ -1,9 +1,9 @@
 /**
- * The mix through the audio worker (plan § 2.2, D4): the engine turns the Film Spec and its cue
- * table into the worker's `mix` job (S5, shaped as `workers/audio/README.md` documents it), runs
- * `uv run --project workers/audio mix`, and reads its result. Loudness is the worker's call: the
- * engine reads the result's `flags`, never compares levels itself. The job's shape is not yet a
- * schema in @framevise/spec, so it goes to the worker as built here, unchecked on this side.
+ * The mix through the audio worker: the engine turns the Film Spec and its cue table into the
+ * worker's `mix` job (shaped as `workers/audio/README.md` documents it), runs `uv run --project
+ * workers/audio mix`, and reads its result. Loudness is the worker's call: the engine reads the
+ * result's `flags`, never compares levels itself. The job's shape is not yet a schema in
+ * @framevise/spec, so it goes to the worker as built here, unchecked on this side.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

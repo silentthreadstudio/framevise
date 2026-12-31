@@ -7,13 +7,13 @@ import { createReadStream } from "node:fs";
 
 export const MIB = 1024 * 1024;
 
-/** ADR 004's size budget for the installed app (the spike's 320 MiB, engine stub included). */
+/** The size budget for the installed app. */
 export const APP_BUDGET_MIB = 320;
 
-/** The idle memory budget, in MB of summed footprint (ADR 004, spike condition 4). */
+/** The idle memory budget, in MB of summed footprint. */
 export const FOOTPRINT_BUDGET_MB = 300;
 
-/** The launch-time target the spike measured against (check 4: ≤ 1.5 s). */
+/** The launch-time target. */
 export const LAUNCH_BUDGET_MS = 1500;
 
 export const mib = (bytes: number) => bytes / MIB;
@@ -47,7 +47,7 @@ export interface ProcessFootprint {
   bytes: number;
 }
 
-/** Per-process phys_footprint from `footprint -j`, summed the way the spike summed it (check 5). */
+/** Per-process phys_footprint from `footprint -j`, and their sum. */
 export function footprintOf(json: unknown): { processes: ProcessFootprint[]; total: number } {
   const list = (json as { processes?: unknown }).processes;
   if (!Array.isArray(list)) throw new Error("footprint JSON has no processes array");

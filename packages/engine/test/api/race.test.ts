@@ -1,8 +1,8 @@
 /**
- * The cold-start race (the verifier's T6 probe, kept as tests), on the runtime running the suite:
- * two engines started at once on one home leave exactly one serving, three clients from cold
- * reach one engine, and a dead engine's lock and socket stop nobody. A slow first start, with one
- * client that gave up on it or was stopped, still leaves one engine.
+ * The cold-start race, on the runtime running the suite: two engines started at once on one home
+ * leave exactly one serving, three clients from cold reach one engine, and a dead engine's lock and
+ * socket stop nobody. A slow first start, with one client that gave up on it or was stopped, still
+ * leaves one engine.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

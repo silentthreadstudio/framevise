@@ -1,5 +1,5 @@
 /**
- * @framevise/engine/client: how the CLI and the desktop app talk to the engine (S2). Imports
+ * @framevise/engine/client: how the CLI and the desktop app talk to the engine. Imports
  * @framevise/spec only, so clients never pull in server code.
  *
  * `connect()` reaches the engine on its Unix socket, starting it when none answers, and refuses an

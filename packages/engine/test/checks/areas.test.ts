@@ -1,6 +1,6 @@
 /**
- * The areas a beat names as seen and not read (`glanceAreas`, D119): what they leave out of the
- * text floor, what they never do, and what the report says of each.
+ * The areas a beat names as seen and not read (`glanceAreas`): what they leave out of the text
+ * floor, what they never do, and what the report says of each.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";

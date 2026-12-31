@@ -1,9 +1,9 @@
 /**
- * Applies `reconcile`'s actions for one host (plan § 5.5): writes and deletes files, puts a
- * hand-edited file's new version in `.fv/pending/<path>` and asks, takes an edited file away on
- * uninstall with its text kept in `.fv/kept/`, merges and unmerges config elements, and returns what
- * to record. install, update and uninstall all go through here;
- * `drift` is the read-only twin behind `install --check`.
+ * Applies `reconcile`'s actions for one host: writes and deletes files, puts a hand-edited file's
+ * new version in `.fv/pending/<path>` and asks, takes an edited file away on uninstall with its
+ * text kept in `.fv/kept/`, merges and unmerges config elements, and returns what to record.
+ * install, update and uninstall all go through here; `drift` is the read-only twin behind `install
+ * --check`.
  */
 import {
   existsSync,

@@ -1,10 +1,10 @@
 /**
- * The audio worker's voice tasks (S5): each job's `input` and result's `output`. `speak` turns script
- * lines into a Kokoro take; `align` finds the words of any audio in its text and writes `words.json`
- * in the shape the engine's `parseWords` reads, with times in seconds from the start of the audio
- * file. A word is a run of characters with no space. Each task needs its own optional install group.
- * workers/audio holds hand checks with the same bounds, and a parity test keeps the two agreeing. The
- * model and its revision are pinned in the worker, so no job names one.
+ * The audio worker's voice tasks: each job's `input` and result's `output`. `speak` turns script
+ * lines into a Kokoro take; `align` finds the words of any audio in its text and writes
+ * `words.json` in the shape the engine's `parseWords` reads, with times in seconds from the start
+ * of the audio file. A word is a run of characters with no space. Each task needs its own optional
+ * install group. workers/audio holds hand checks with the same bounds, and a parity test keeps the
+ * two agreeing. The model and its revision are pinned in the worker, so no job names one.
  */
 import { z } from "zod";
 import { ownKeys } from "../film/common.ts";

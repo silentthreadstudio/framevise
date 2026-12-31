@@ -38,7 +38,7 @@ import {
   VISIBLE,
 } from "./api.ts";
 
-/** The one cross-origin caller the room routes answer: the desktop app's own scheme (T25). */
+/** The one cross-origin caller the room routes answer: the desktop app's own scheme. */
 export const ROOM_ORIGIN = "framevise-room://app";
 
 /** The longest film title the room is told, in characters. */
@@ -281,7 +281,7 @@ export function excusedWords({ areas, more, wide, changed = [], uncompared }: Ro
 /**
  * The files the `expects` of the stage's latest submission name, folders expanded, sorted by path.
  * They are today's disk, not a record of the submit: a file added, changed or removed since shows
- * as it is now, and nothing says so (DEBT-89).
+ * as it is now, and nothing says so.
  */
 /** The id of a voice, a song and the effects that he took. */
 export const TakenParts = z.partialRecord(SoundPart, Slug);

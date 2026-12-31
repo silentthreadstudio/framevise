@@ -1,7 +1,7 @@
 /**
  * `framevise asset add`: the one way a sound, a picture, a clip or a font enters a film, with where
- * it came from written down once. Licences are recorded as stated and judged nowhere (D50). Also
- * what the assets add to a check's answer: warnings, which fail nothing.
+ * it came from written down once. Licences are recorded as stated and judged nowhere. Also what the
+ * assets add to a check's answer: warnings, which fail nothing.
  */
 import { z } from "zod";
 import { Asset, AssetCapability, ProviderId } from "../film/asset.ts";

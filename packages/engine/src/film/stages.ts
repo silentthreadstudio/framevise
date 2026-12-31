@@ -13,8 +13,8 @@ import { ANIMATIC, DELIVERABLE_RENDERS } from "./fingerprint.ts";
 type StageId = (typeof DEFAULT_STAGES)[number];
 
 /**
- * The order a new film runs in: the whole film is approved as an animatic before its look (D125),
- * and the look is picked from style frames before it is written down.
+ * The order a new film runs in: the whole film is approved as an animatic before its look, and the
+ * look is picked from style frames before it is written down.
  */
 const FILM_ORDER: readonly StageId[] = [
   "research",
@@ -147,7 +147,7 @@ const FILM_GATES: ReadonlySet<string> = new Set([
   "film",
 ]);
 
-/** Those of a film made before its look was picked from style frames (D81, D93). */
+/** Those of a film made before its look was picked from style frames. */
 const EARLIER_GATES: ReadonlySet<string> = new Set([...FILM_GATES, "research", "look"]);
 
 /** An order a new film is or was made with, and what its steps have of their own. */

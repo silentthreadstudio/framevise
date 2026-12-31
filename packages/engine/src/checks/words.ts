@@ -1,5 +1,5 @@
 /**
- * Voice slice points never cut inside a word (D70): a slice that starts or ends inside one of the
+ * Voice slice points never cut inside a word: a slice that starts or ends inside one of the
  * aligner's words clips it, wherever the picture cuts. Judged from the word timings, not from
  * loudness, so a slice point in a breath or in room tone between words passes. The voice stem is
  * read only to see that it is not silent where the words say the voice speaks.

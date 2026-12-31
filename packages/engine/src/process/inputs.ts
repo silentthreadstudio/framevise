@@ -1,8 +1,8 @@
 /**
  * The inputs of an approval: what the step it approves was made from, and what it showed. They are
- * hashed when the step is submitted (`hashes.ts`), recorded with the approval, and compared with the
- * files as they are later, so an approval stands through a redo exactly when nothing it rests on
- * changed (D32, D66). This table is the one list.
+ * hashed when the step is submitted (`hashes.ts`), recorded with the approval, and compared with
+ * the files as they are later, so an approval stands through a redo exactly when nothing it rests
+ * on changed. This table is the one list.
  */
 import type { Journal } from "../journal/index.ts";
 
@@ -42,9 +42,9 @@ export type Input =
   | "film videos";
 
 /**
- * By step, what its approval rests on. `script` is the grey film: no cue, beat length or page of
- * it counts (D128). A step not listed rests on its own outputs. `research` and `look` have an
- * approval in an earlier film only, whose `styleframes` rests on `STILLS_OF_ONE_LOOK`.
+ * By step, what its approval rests on. `script` is the grey film: no cue, beat length or page of it
+ * counts. A step not listed rests on its own outputs. `research` and `look` have an approval in an
+ * earlier film only, whose `styleframes` rests on `STILLS_OF_ONE_LOOK`.
  */
 export const APPROVAL_INPUTS: Record<string, readonly Input[]> = {
   research: ["idea.md", "research outputs"],

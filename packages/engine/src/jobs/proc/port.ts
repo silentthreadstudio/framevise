@@ -1,8 +1,8 @@
 /**
  * The process port: how the scheduler starts a job's process, on `Bun.spawn` or on
- * `node:child_process` (plan § 7 rule 9, AC11). Each process starts as the leader of its own
- * process group, so `kill` reaches everything it started (a headless Chrome too). No process gets
- * a secret: each adapter passes `childEnv` as its environment.
+ * `node:child_process`. Each process starts as the leader of its own process group, so `kill`
+ * reaches everything it started (a headless Chrome too). No process gets a secret: each adapter
+ * passes `childEnv` as its environment.
  */
 import { SECRET_NAMES } from "../secrets.ts";
 

@@ -1,8 +1,8 @@
 /**
- * What a command prints and the code it exits with (plan § 4.1). Every outcome, a refusal included,
- * is one JSON value on stdout: compact on one line with `--json`, indented otherwise. A string in it
- * may hold what a person or a film wrote, so every character that could drive a terminal or reorder
- * what it shows is printed as its `\u` escape, which reads back as the same character.
+ * What a command prints and the code it exits with. Every outcome, a refusal included, is one JSON
+ * value on stdout: compact on one line with `--json`, indented otherwise. A string in it may hold
+ * what a person or a film wrote, so every character that could drive a terminal or reorder what it
+ * shows is printed as its `\u` escape, which reads back as the same character.
  *
  * Exit codes: 0 ok · 1 internal error · 2 usage · 3 refused (out of order) · 4 validation misses ·
  * 5 engine unavailable · 6 budget or memory refusal.

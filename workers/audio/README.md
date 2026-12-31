@@ -1,6 +1,6 @@
 # workers/audio
 
-The Python audio worker. The engine runs it as a separate process through the worker contract (S5) and
+The Python audio worker. The engine runs it as a separate process through the worker contract and
 exchanges JSON files with it; no TypeScript code imports it. It needs [uv](https://docs.astral.sh/uv/) and
 `ffmpeg` on the PATH (run as a separate program, for decoding and the voice compressor).
 

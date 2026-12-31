@@ -1,4 +1,4 @@
-/** engine/media: assemble per format, mix through the audio worker, measure (plan § 2.2). */
+/** engine/media: assemble per format, mix through the audio worker, measure. */
 export {
   type Assembled,
   type AssembleInput,

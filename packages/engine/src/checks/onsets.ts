@@ -1,9 +1,9 @@
 /**
- * The onsets check (A7): an effect's sound lands from 1 frame before its picture cue to 3 after
- * (the owner's call, the research's tolerance), aiming for 1 to 2 after, where motion was measured
- * to read with its sound (34-58 ms at 30 fps). Outside -1 to +3 it fails; outside 1-2 it passes
- * with a note. The sound is read in the effect's own file, over the
- * span the mix plays, and placed where the mix starts it. Which point of the sound is timed:
+ * The onsets check: an effect's sound lands from 1 frame before its picture cue to 3 after, aiming
+ * for 1 to 2 after, where motion was measured to read with its sound (34-58 ms at 30 fps). Outside
+ * -1 to +3 it fails; outside 1-2 it passes with a note. The sound is read in the effect's own file,
+ * over the span the mix plays, and placed where the mix starts it. Which point of the sound is
+ * timed:
  *
  * - a sound that hits hard (a tick, a knock, a run of key ticks) by its first hit;
  * - a sound that swells (a slide, a pen stroke) by its onset;
@@ -16,7 +16,7 @@ import { type Exec, localExec } from "../media/exec.ts";
 import { soundPoints } from "../media/measure.ts";
 import { type CheckReport, type Finding, report } from "./report.ts";
 
-/** The window an effect's sound must land in, frames after its cue (A7, the owner's call). */
+/** The window an effect's sound must land in, frames after its cue. */
 export const ONSET_FRAMES = { min: -1, max: 3 } as const;
 /** The target inside it; outside, the effect passes with a note. */
 export const ONSET_TARGET = { min: 1, max: 2 } as const;

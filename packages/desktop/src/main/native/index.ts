@@ -1,6 +1,6 @@
 /**
- * The native adapter (seam S7, main side): deep links, the window's focus and the notification.
- * Everything that reaches the renderer goes through the preload bridge.
+ * The native adapter (main side): deep links, the window's focus and the notification. Everything
+ * that reaches the renderer goes through the preload bridge.
  */
 import {
   app,

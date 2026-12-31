@@ -1,7 +1,7 @@
 /**
- * .fv/install.json (seam S10, plan § 5.5, D30): what `framevise install` wrote, per host, so that
- * `framevise update` replaces only unedited files and `framevise uninstall` removes exactly these.
- * The user-scope record has the same shape.
+ * .fv/install.json: what `framevise install` wrote, per host, so that `framevise update` replaces
+ * only unedited files and `framevise uninstall` removes exactly these. The user-scope record has
+ * the same shape.
  */
 import { z } from "zod";
 import { FilePath, ownKeys } from "../film/common.ts";
@@ -127,7 +127,7 @@ export const OpenCodeModel = z
 /** The answers that change what a host gets. `permissions` false drops the CLI allow rules. */
 export const ClaudeProfile = z.strictObject({
   permissions: z.boolean(),
-  /** The opt-in Stop hook (D6). */
+  /** The opt-in Stop hook. */
   stopHook: z.boolean(),
   model: ClaudeModel.optional(),
 });
@@ -137,16 +137,16 @@ export const OpenCodeProfile = z.strictObject({
 });
 
 /**
- * .fv/profile.json (plan § 5.3): the installer's answers and the CLI name it recorded, so
- * `framevise update` re-renders after an upgrade without asking again. One model per host, each
- * checked in that host's form.
+ * .fv/profile.json: the installer's answers and the CLI name it recorded, so `framevise update`
+ * re-renders after an upgrade without asking again. One model per host, each checked in that host's
+ * form.
  */
 export const InstallProfile = z.strictObject({
   $schema: z.string().optional(),
   specVersion: z.literal(0),
   /**
    * The name every generated rule, permission and hook calls. The installer records `framevise`,
-   * even when it linked `fv`; `fv` stays in the schema so an older profile still reads (D15).
+   * even when it linked `fv`; `fv` stays in the schema so an older profile still reads.
    */
   cli: z.enum(["fv", "framevise"]),
   hosts: z.strictObject({

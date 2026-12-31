@@ -1,6 +1,6 @@
 /**
- * Colour difference for the sRGB check: sRGB (D65) to CIELAB, then CIEDE2000 (Sharma, Wu and Dalal 2005), the same
- * metric the spike's compare tool used.
+ * Colour difference for the sRGB check: sRGB (D65) to CIELAB, then CIEDE2000 (Sharma, Wu and Dalal
+ * 2005).
  */
 
 export type Lab = readonly [l: number, a: number, b: number];

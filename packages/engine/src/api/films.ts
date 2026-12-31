@@ -1,9 +1,9 @@
 /**
- * The films the engine serves, resolved from the registry (`films.json`, see client/registry.ts).
- * A request's `film` is an unconfined string by design (T3 verify N6): it must be an absolute path
- * whose real path is a registered folder, or it is `not_found` before process or the journal see
- * it. Each film gets exactly one process (and so one gates instance), because gate waits are woken
- * in memory by that instance's writes.
+ * The films the engine serves, resolved from the registry (`films.json`, see client/registry.ts). A
+ * request's `film` is an unconfined string by design: it must be an absolute path whose real path
+ * is a registered folder, or it is `not_found` before process or the journal see it. Each film gets
+ * exactly one process (and so one gates instance), because gate waits are woken in memory by that
+ * instance's writes.
  */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";

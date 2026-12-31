@@ -1,4 +1,4 @@
-/** The process port on each adapter this runtime loads: `Bun.spawn` and its Node twin (AC11). */
+/** The process port on each adapter this runtime loads: `Bun.spawn` and its Node twin. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { gone, SLEEPER, SPAWNS } from "./helpers.ts";

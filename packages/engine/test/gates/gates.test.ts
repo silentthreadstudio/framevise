@@ -1,6 +1,6 @@
 /**
  * Gate waits: a long poll with a cap that answers from the journal, so a decision made before a
- * restart comes back after it (AC4 at unit level), once in the journal and the same on every ask.
+ * restart comes back after it, once in the journal and the same on every ask.
  */
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";

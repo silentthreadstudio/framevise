@@ -96,7 +96,7 @@ for (const { name, listen } of LISTENS) {
           files: [{ path: "research/subject.md", kind: "document", bytes: 11 }],
           truncated: false,
         });
-        // Today's disk, not the submit's: DEBT-89 records what was there.
+        // Today's disk, not the submit's.
         writeFileSync(join(room.film, "research/subject.md"), "rewritten since");
         assert.equal((await gate())?.submission?.files[0]?.bytes, 15);
 

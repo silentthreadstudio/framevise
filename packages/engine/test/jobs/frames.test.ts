@@ -1,4 +1,4 @@
-/** Chunks of at most 120 frames and frame folders kept out of Spotlight (ADR 008). */
+/** Chunks of at most 120 frames and frame folders kept out of Spotlight. */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";

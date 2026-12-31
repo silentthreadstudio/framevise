@@ -1,13 +1,13 @@
 /**
- * The checks that read the cue table: trigger sync (AC5: every trigger within 1 frame of its word,
- * in every format) and cue range (no cue before the film starts or after it ends).
+ * The checks that read the cue table: trigger sync (every trigger within 1 frame of its word, in
+ * every format) and cue range (no cue before the film starts or after it ends).
  */
 import { type Beat, type BeatFilm, beatPlays, type CueTime, type FormatId } from "@framevise/spec";
 import { type CueTable, toFrame, type Word, wordMark } from "../cues/index.ts";
 import { beatStarts, filmSeconds } from "../media/mix.ts";
 import { type CheckReport, type Finding, report } from "./report.ts";
 
-/** How far a trigger may sit from its word, in frames (AC5). */
+/** How far a trigger may sit from its word, in frames. */
 export const SYNC_FRAMES = 1;
 
 /** The trigger name that means the end of the beat's last voice slice, not a word. */

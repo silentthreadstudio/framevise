@@ -1,5 +1,5 @@
 /**
- * Measures a packaged Framevise.app for the T2 handoff and prints Markdown table rows. macOS only.
+ * Measures a packaged Framevise.app and prints Markdown table rows. macOS only.
  *
  *   bun run measure size                         sizes of out/ against the budget, SHA-256 of each download
  *   bun run measure idle  [--app <path>] [--idle 60]

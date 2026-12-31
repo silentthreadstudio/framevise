@@ -8,7 +8,7 @@
  * message for the Director in quotes, it is `start` for a person at a terminal, else the list too.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
- * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
+ * when no `fv` is on the PATH; the installer calls it and allows `fv` only when it links.
  *
  * The folder it is called in, a film's own, gives it nothing: the flags above (`RUN_FLAGS`) stop Bun
  * taking that folder's `.env`, `bunfig.toml` and `tsconfig.json`, a compiled binary takes

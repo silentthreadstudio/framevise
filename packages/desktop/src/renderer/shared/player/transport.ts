@@ -1,7 +1,7 @@
 /**
- * The one player's position. Frame n is sought at the middle of the frame, (n + 0.5) / fps (ADR
- * 004), and what is on screen is what `requestVideoFrameCallback` reports, never what was asked
- * for. One seek is under way at a time; what is asked meanwhile is sought once it lands.
+ * The one player's position. Frame n is sought at the middle of the frame, (n + 0.5) / fps, and
+ * what is on screen is what `requestVideoFrameCallback` reports, never what was asked for. One seek
+ * is under way at a time; what is asked meanwhile is sought once it lands.
  */
 
 /** What the transport uses of a video element. */

@@ -1,11 +1,11 @@
 /**
- * Reading a film folder (plan § 3.1). Every path a film names is relative to its folder and is read
- * as written: a `~`, a leading space or a `%2e` is part of the name, never expanded, trimmed or
- * decoded. A path must pass the spec's `FilePath` (no NUL or other control character, no `..`, not
- * absolute), and the file it reaches, symlinks followed, must still lie inside the folder. It is
- * opened without waiting and read from the descriptor that was checked: a regular file with no
- * other hard link, as the media route takes it, and `film.json`, the styleframe plan and
- * `concept.json` no larger than `RECORD_MAX_BYTES`.
+ * Reading a film folder. Every path a film names is relative to its folder and is read as written:
+ * a `~`, a leading space or a `%2e` is part of the name, never expanded, trimmed or decoded. A path
+ * must pass the spec's `FilePath` (no NUL or other control character, no `..`, not absolute), and
+ * the file it reaches, symlinks followed, must still lie inside the folder. It is opened without
+ * waiting and read from the descriptor that was checked: a regular file with no other hard link, as
+ * the media route takes it, and `film.json`, the styleframe plan and `concept.json` no larger than
+ * `RECORD_MAX_BYTES`.
  */
 import { closeSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, posix, relative, sep } from "node:path";

@@ -1,4 +1,4 @@
-/** The measured peaks every runner declares from (A18). */
+/** The measured peaks every runner declares from. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { Resources } from "@framevise/spec";

@@ -1,6 +1,6 @@
 /**
  * What `secrets.env` gives a runner: only names the engine keeps out of its environment, and no
- * part of a pasted line as part of a value (DEBT-111). Every value is fake.
+ * part of a pasted line as part of a value. Every value is fake.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

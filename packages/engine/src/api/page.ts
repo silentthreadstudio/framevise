@@ -1,19 +1,19 @@
 /**
  * The gate page: where the owner reads what a stage submitted, approves it or asks for changes,
- * without the desktop app (D5, D108). It shows what the gate board shows, in the board's words: the
- * film's folder, the files (documents, pictures, sound and video), the options with what the critic
- * said beside each, and what holds an approval back. It runs no script, so what a browser cannot
- * say about a half-written picture or video is looked for here (`faultIn`). Only what is surely
- * broken holds an approval; what the page is not sure of, or cannot show whole, the owner opens
- * from the film folder and ticks.
+ * without the desktop app. It shows what the gate board shows, in the board's words: the film's
+ * folder, the files (documents, pictures, sound and video), the options with what the critic said
+ * beside each, and what holds an approval back. It runs no script, so what a browser cannot say
+ * about a half-written picture or video is looked for here (`faultIn`). Only what is surely broken
+ * holds an approval; what the page is not sure of, or cannot show whole, the owner opens from the
+ * film folder and ticks.
  *
  * It is served on 127.0.0.1 only, separately from the API, and answers nothing without the engine's
- * per-session token (ADR 001), so another local page or process cannot decide a gate. It also
- * refuses any Host but its own loopback address (a rebound DNS name), and a decision posted from
- * another origin, since the token travels in a URL that hosts print. The decision goes through the
- * film's one process, so it wakes the clients waiting on the gate. The room's origin is refused
- * here: it is allowed on `/room/v0/*` only, whose media route serves the pictures and videos, so
- * no file outside the film is named or served. All text of a film is untrusted and is escaped.
+ * per-session token, so another local page or process cannot decide a gate. It also refuses any
+ * Host but its own loopback address (a rebound DNS name), and a decision posted from another
+ * origin, since the token travels in a URL that hosts print. The decision goes through the film's
+ * one process, so it wakes the clients waiting on the gate. The room's origin is refused here: it
+ * is allowed on `/room/v0/*` only, whose media route serves the pictures and videos, so no file
+ * outside the film is named or served. All text of a film is untrusted and is escaped.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { closeSync, readSync } from "node:fs";

@@ -1,6 +1,6 @@
 /**
- * Issues found in release.json and .fv/install.json. Like the film (ADR 002), each file is checked in
- * two steps: its shape, which the emitted JSON Schema mirrors, then the rules JSON Schema cannot
+ * Issues found in release.json and .fv/install.json. Like the film, each file is checked in two
+ * steps: its shape, which the emitted JSON Schema mirrors, then the rules JSON Schema cannot
  * express, such as a path listed twice.
  */
 import type { z } from "zod";

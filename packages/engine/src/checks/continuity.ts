@@ -1,8 +1,8 @@
 /**
- * Object constancy (D64): at each beat change the outgoing beat carries something into the next, or
- * the next declares a hard cut, and every carry a beat declares holds in every format. A carried
- * name is an element's `id`, or one of the names in its `data-k` (a canvas lists what it draws
- * there), looked for on the page that is the beat's root for the format.
+ * Object constancy: at each beat change the outgoing beat carries something into the next, or the
+ * next declares a hard cut, and every carry a beat declares holds in every format. A carried name
+ * is an element's `id`, or one of the names in its `data-k` (a canvas lists what it draws there),
+ * looked for on the page that is the beat's root for the format.
  *
  * It reads the page's markup, not what shows: a hidden element counts, one a script creates is not
  * seen, and pages loaded by `data-composition-src` are not read. What is never drawn does not

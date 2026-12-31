@@ -685,7 +685,7 @@ q.oninput = () => {
 };`;
 const typeCat = [...click, { do: "type", text: "cat" }, { do: "hold", ms: 1500 }];
 
-/** DEBT-94's probes of a cancel and an answer that meet within one step of the clock. */
+/** A cancel and an answer that meet within one step of the clock. */
 const MEETING: [name: string, script: string, server: string, outcomes: string][] = [
   [
     "quick cancels",

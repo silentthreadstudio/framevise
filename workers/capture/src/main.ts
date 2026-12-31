@@ -1,7 +1,7 @@
 /**
- * The capture worker (S5): `node workers/capture/src/main.ts --in job.json --out result.json`.
- * Progress goes to stdout as JSON lines. Exit 0 with a result, 1 with a failed result, 2 when the
- * job file cannot be read at all.
+ * The capture worker: `node workers/capture/src/main.ts --in job.json --out result.json`. Progress
+ * goes to stdout as JSON lines. Exit 0 with a result, 1 with a failed result, 2 when the job file
+ * cannot be read at all.
  */
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";

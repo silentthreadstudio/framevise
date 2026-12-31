@@ -1,6 +1,6 @@
 /**
  * Jobs as the engine API carries them: what a job kind declares, what a client asks to run, and the
- * state a job is in (S4, ADR 008). The runners themselves live in the engine.
+ * state a job is in. The runners themselves live in the engine.
  */
 import { z } from "zod";
 import { Path } from "../film/common.ts";

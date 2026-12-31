@@ -1,11 +1,11 @@
 /**
- * The round-trip sandbox (proof 2): one temp folder per host session. It holds a HOME, the host's
- * config folders inside it, an engine home, a `bin` folder with the host and a `framevise` shim,
- * and the round-trip film, with framevise installed into the film folder for that host. The host
- * and every `framevise` call see only this folder: never the real HOME, ~/.claude, ~/.opencode,
- * ~/.config/opencode or the real engine home.
- * OpenCode's file tools (read, glob, grep, edit) are denied any path outside it. That is not a
- * jail: a shell command the owner approves can still reach the whole disk.
+ * The round-trip sandbox: one temp folder per host session. It holds a HOME, the host's config
+ * folders inside it, an engine home, a `bin` folder with the host and a `framevise` shim, and the
+ * round-trip film, with framevise installed into the film folder for that host. The host and every
+ * `framevise` call see only this folder: never the real HOME, ~/.claude, ~/.opencode,
+ * ~/.config/opencode or the real engine home. OpenCode's file tools (read, glob, grep, edit) are
+ * denied any path outside it. That is not a jail: a shell command the owner approves can still
+ * reach the whole disk.
  *
  * `session.sh` starts the host there with a clean environment (`env -i`), so nothing in the
  * owner's shell (keys, XDG paths, rc files) reaches the session, and records the host's PID for
@@ -51,7 +51,7 @@ const JOURNAL = join(
  */
 export const TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
 
-/** An instruction file put in the film folder before install (research "Verify live" item 5). */
+/** An instruction file put in the film folder before install. */
 export type Memory = "claude-md" | "claude-local-md";
 const MEMORY_FILE: Record<Memory, string> = {
   "claude-md": "CLAUDE.md",
@@ -116,13 +116,13 @@ export interface SandboxOptions {
   memory?: Memory;
   /** OpenCode's model for the session, `provider/model`, written to the sandbox's global config. */
   model?: string;
-  /** Another host installed into the same film too (research "Verify live" item 4). */
+  /** Another host installed into the same film too. */
   also?: { host: Host; bin: string };
   /** The runtime `framevise` runs on, and so the engine it autostarts; this one by default. */
   runtime?: string;
   /**
-   * Claude only: install the opt-in Stop hook (`--stop-hook`, research "Verify live" item 10),
-   * and have the `framevise` shim log each `hook stop` call, read back by `hookCalls`.
+   * Claude only: install the opt-in Stop hook (`--stop-hook`), and have the `framevise` shim log
+   * each `hook stop` call, read back by `hookCalls`.
    */
   stopHook?: boolean;
 }
@@ -139,8 +139,8 @@ export interface HookCall {
 const HOOK_LOG = "hook.log";
 
 /**
- * Builds the sandbox and installs framevise into the film for `host` (project scope, D7) through
- * the real binary. Throws with the installer's output when it fails.
+ * Builds the sandbox and installs framevise into the film for `host` (project scope) through the
+ * real binary. Throws with the installer's output when it fails.
  */
 export function createSandbox(options: SandboxOptions): Sandbox {
   const { host } = options;
@@ -207,8 +207,8 @@ export function createSandbox(options: SandboxOptions): Sandbox {
     const global = {
       ...(options.model ? { model: options.model } : {}),
       permissions: [
-        // A global `shell * ask`, so the session shows whether the project's `framevise *`
-        // allow holds under it (item 9).
+        // A global `shell * ask`, so the session shows whether the project's `framevise *` allow
+        // holds under it.
         { action: "shell", resource: "*", effect: "ask" },
         // OpenCode lets read, glob, grep and edit reach any path by default, and a free model's
         // provider then sees what they return: keep those tools inside the sandbox.

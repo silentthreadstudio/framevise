@@ -7,7 +7,7 @@ export const BRIEF: readonly string[] = [
   "Given a picture, link or film as a reference: note it in research/references.md, as fv-research says.",
   "Find how the subject really works, and what real data, run or recording could drive the picture.",
   "Find what is proven to work for this audience, not only facts about the subject.",
-  "Never invent or estimate a number, fact or quote. Unknown is an answer (D57).",
+  "Never invent or estimate a number, fact or quote. Unknown is an answer.",
   "A number from the web needs the url, title and date you retrieved it. Open the page itself.",
   "When the subject can be run or measured on this machine, measure it instead of trusting a claim.",
   `Each measurement: research/measurements/<id>/measurement.json with ${fields}.`,

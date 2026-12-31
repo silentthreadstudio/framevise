@@ -1,8 +1,8 @@
 /**
- * The recordings a film plays (plan § 3.3): which take frame each film frame shows, the marks
- * `<source id>:<event>` a beat names, what a beat draws frame by frame (`take.json`) and where its
- * key sounds fall. An event is placed where the drawn frames bring it on screen, so picture, cues
- * and sound cannot drift.
+ * The recordings a film plays: which take frame each film frame shows, the marks `<source
+ * id>:<event>` a beat names, what a beat draws frame by frame (`take.json`) and where its key
+ * sounds fall. An event is placed where the drawn frames bring it on screen, so picture, cues and
+ * sound cannot drift.
  */
 import {
   type Beat,

@@ -1,6 +1,6 @@
 /**
- * The Db port (S6): the small SQL surface the journal needs, so one journal runs on `bun:sqlite`
- * and on `node:sqlite` (ADR 001, AC11). Each runtime adapter in this folder implements it.
+ * The Db port: the small SQL surface the journal needs, so one journal runs on `bun:sqlite` and on
+ * `node:sqlite`. Each runtime adapter in this folder implements it.
  */
 
 /** A value SQLite binds or returns, as both runtimes read it with their default options. */

@@ -1,11 +1,11 @@
 /**
- * Measured peaks (ADR 008, A18): what each job kind declares to the scheduler, with where the
- * figure came from. A runner declares from this table; a runner with no row here is refused in
- * review. Memory is the peak footprint on a 16 GB M1 Pro (A2), GPU-heavy means WebGL on ANGLE
- * Metal or an MPS model; a HyperFrames render is in software raster but still takes the GPU slot,
- * since the owner runs one render at a time and it loads the CPU heavily. demucs and beat_this
- * run on the CPU (demucs fails on MPS) and have no measured memory peak yet, so they have no row.
- * A runner that starts no process holds no slot, so its row declares nothing to admit.
+ * Measured peaks: what each job kind declares to the scheduler, with where the figure came from. A
+ * runner declares from this table; a runner with no row here is refused in review. Memory is the
+ * peak footprint on a 16 GB M1 Pro, GPU-heavy means WebGL on ANGLE Metal or an MPS model; a
+ * HyperFrames render is in software raster but still takes the GPU slot, since the owner runs one
+ * render at a time and it loads the CPU heavily. demucs and beat_this run on the CPU (demucs fails
+ * on MPS) and have no measured memory peak yet, so they have no row. A runner that starts no
+ * process holds no slot, so its row declares nothing to admit.
  */
 import type { Resources } from "@framevise/spec";
 
@@ -34,8 +34,8 @@ export const PEAKS = {
     memGb: 5,
     gpu: "heavy",
     source:
-      "4.8 GB, the most seen of all of Chrome's processes together while it drew and packed the " +
-      "brick film (1080x1350 at 60, many canvases) on the graphics chip; 2.4 GB for 6 s of it and " +
+      "4.8 GB, the most seen of all of Chrome's processes together while it drew and packed a " +
+      "film (1080x1350 at 60, many canvases) on the graphics chip; 2.4 GB for 6 s of it and " +
       "0.8 GB for a page of HTML, a clip and 3D (2026-12-26)",
   },
   // Seconds of work that a maker waits for, beside a clip that is filmed.

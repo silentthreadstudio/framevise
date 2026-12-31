@@ -1,7 +1,7 @@
 /**
- * Engine API v0 (S2) on the Unix socket: `GET /v0/info` and one `POST /v0/<route>` per request
- * type. Every body is parsed with the spec's schema at this boundary, before process or the
- * journal see it (T4 verify N4). A refusal answers with its `ApiError` body as is.
+ * Engine API v0 on the Unix socket: `GET /v0/info` and one `POST /v0/<route>` per request type.
+ * Every body is parsed with the spec's schema at this boundary, before process or the journal see
+ * it. A refusal answers with its `ApiError` body as is.
  */
 import {
   AssembleRequest,

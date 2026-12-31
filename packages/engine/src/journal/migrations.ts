@@ -1,12 +1,12 @@
 /**
- * The journal schema, as versioned migrations that run on open (ADR 001). `PRAGMA user_version`
- * holds how many have run. Append a migration to change the schema; never edit a shipped one.
+ * The journal schema, as versioned migrations that run on open. `PRAGMA user_version` holds how
+ * many have run. Append a migration to change the schema; never edit a shipped one.
  */
 import type { Db } from "./db/port.ts";
 
 export const MIGRATIONS: readonly string[] = [
-  // 1 · schema v0: one append-only log for every film in the user's journal (D3). `seq` orders
-  // the log across kinds; a record's current state is its latest row for (film, kind, key).
+  // 1 · schema v0: one append-only log for every film in the user's journal. `seq` orders the log
+  // across kinds; a record's current state is its latest row for (film, kind, key).
   `CREATE TABLE log (
      seq  INTEGER PRIMARY KEY AUTOINCREMENT,
      film TEXT NOT NULL,

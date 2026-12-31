@@ -1,4 +1,4 @@
-/** Idle memory as summed phys_footprint over the app's processes (ADR 004, spike check 5: 60 s idle). */
+/** Idle memory as summed phys_footprint over the app's processes (60 s idle). */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

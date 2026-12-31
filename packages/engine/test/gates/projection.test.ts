@@ -1,6 +1,6 @@
 /**
- * The projection (D3, S9): decisions and notes written into the film folder, rebuilt from the
- * journal alone, so deleting it and projecting again gives the same bytes.
+ * The projection: decisions and notes written into the film folder, rebuilt from the journal alone,
+ * so deleting it and projecting again gives the same bytes.
  */
 import assert from "node:assert/strict";
 import {

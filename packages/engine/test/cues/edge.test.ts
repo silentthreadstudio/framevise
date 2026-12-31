@@ -1,4 +1,4 @@
-/** Edge cases of the cue table, from the verifier's probes (P1-P10). */
+/** Edge cases of the cue table. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CueTime } from "@framevise/spec";
@@ -7,7 +7,7 @@ import { beat, beatRef, film } from "./film.ts";
 
 const rules = (issues: readonly { rule: string }[]) => issues.map((i) => i.rule);
 
-test("P1 a word on the boundary of two adjacent slices is placed once, in the later slice", () => {
+test("a word on the boundary of two adjacent slices is placed once, in the later slice", () => {
   const f = film([
     beatRef("a", 2, { slice: [0, 1], at: 0 }),
     beatRef("b", 2, { slice: [1, 2], at: 0.5 }),
@@ -17,7 +17,7 @@ test("P1 a word on the boundary of two adjacent slices is placed once, in the la
   assert.equal(v.marks.get("voice:w.start"), 2.5);
 });
 
-test("P2 self-referencing and two-step cue cycles give one mark-cycle issue each", () => {
+test("self-referencing and two-step cue cycles give one mark-cycle issue each", () => {
   const f = film([beatRef("a", 2), beatRef("b", 2)]);
   const beats = {
     a: beat("a", { cues: { self: { mark: "beat:a.cue:self" }, x: { mark: "beat:b.cue:y" } } }),
@@ -28,7 +28,7 @@ test("P2 self-referencing and two-step cue cycles give one mark-cycle issue each
   assert.equal(table.cues.length, 0);
 });
 
-test("P3 a long acyclic chain of cue references resolves (depth 2000)", () => {
+test("a long acyclic chain of cue references resolves (depth 2000)", () => {
   const n = 2000;
   const cues: Record<string, CueTime> = { c0: { t: 0.5 } };
   for (let i = 1; i < n; i++) cues[`c${i}`] = { mark: `beat:a.cue:c${i - 1}`, offset: 0.001 };
@@ -42,7 +42,7 @@ test("P3 a long acyclic chain of cue references resolves (depth 2000)", () => {
   assert.ok(last && Math.abs(last.t - (0.5 + (n - 1) * 0.001)) < 1e-9);
 });
 
-test("P4 names like Object keys never resolve through Object.prototype", () => {
+test("names like Object keys never resolve through Object.prototype", () => {
   const beats = {
     a: beat("a", {
       triggers: {
@@ -57,7 +57,7 @@ test("P4 names like Object keys never resolve through Object.prototype", () => {
   assert.equal(table.cues.length, 0);
 });
 
-test("P5 a word id holding dots resolves, with a negative offset", () => {
+test("a word id holding dots resolves, with a negative offset", () => {
   const f = film([beatRef("a", 3, { slice: [0, 3], at: 0.25 })]);
   const words = parseWords([{ id: "w.1.x", text: "hi", start: 1, end: 1.5 }]);
   const beats = { a: beat("a", { triggers: { t: { mark: "voice:w.1.x.end", offset: -0.1 } } }) };
@@ -68,7 +68,7 @@ test("P5 a word id holding dots resolves, with a negative offset", () => {
   assert.equal(cue.frames["16x9"], toFrame(1.65, 30));
 });
 
-test("P6 a word two overlapping slices play is an unplaced-word issue, not a silent pick", () => {
+test("a word two overlapping slices play is an unplaced-word issue, not a silent pick", () => {
   const f = film([
     beatRef("a", 2, { slice: [0, 2], at: 0 }),
     beatRef("b", 2, { slice: [1, 3], at: 0 }),
@@ -78,13 +78,13 @@ test("P6 a word two overlapping slices play is an unplaced-word issue, not a sil
   assert.deepEqual(rules(buildCues({ film: f, beats, words }).issues), ["unplaced-word"]);
 });
 
-test("P7 a cue name holding / and ~ gets an escaped JSON Pointer", () => {
+test("a cue name holding / and ~ gets an escaped JSON Pointer", () => {
   const beats = { a: beat("a", { triggers: { "a/b~c": { mark: "voice:nope.start" } } }) };
   const { issues } = buildCues({ film: film([beatRef("a", 2)]), beats, words: [] });
   assert.equal(issues[0]?.path, "/triggers/a~1b~0c");
 });
 
-test("P8 parseWords refuses junk", () => {
+test("parseWords refuses junk", () => {
   const junk: unknown[] = [
     null,
     {},
@@ -100,7 +100,7 @@ test("P8 parseWords refuses junk", () => {
   for (const bad of junk) assert.throws(() => parseWords(bad));
 });
 
-test("P9 a film beat missing from the beats record is an unknown-beat issue", () => {
+test("a film beat missing from the beats record is an unknown-beat issue", () => {
   const f = film([beatRef("a", 2), beatRef("b", 2)]);
   const beats = { a: beat("a", { triggers: { t: { t: 1 } } }) };
   const { issues, table } = buildCues({ film: f, beats, words: [] });
@@ -114,7 +114,7 @@ test("P9 a film beat missing from the beats record is an unknown-beat issue", ()
   );
 });
 
-test("P10 a cue before film 0 resolves to a negative frame with no issue (T15 flags it)", () => {
+test("a cue before film 0 resolves to a negative frame with no issue", () => {
   const f = film([beatRef("a", 2, { slice: [0, 2], at: 0 })]);
   const beats = { a: beat("a", { triggers: { t: { mark: "voice:w.start", offset: -1 } } }) };
   const words = [{ id: "w", text: "x", start: 0.1, end: 0.2 }];

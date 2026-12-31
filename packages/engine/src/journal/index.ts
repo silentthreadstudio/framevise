@@ -1,4 +1,4 @@
-/** engine/journal: the single writer's SQLite store (ADR 001, S6). */
+/** engine/journal: the single writer's SQLite store. */
 export type { Db, OpenDb, Row, SqlValue, Statement } from "./db/port.ts";
 export {
   type DecisionEntry,

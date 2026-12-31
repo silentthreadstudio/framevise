@@ -1,6 +1,6 @@
 /**
- * Validates a film in two steps (ADR 002): the shape of each file, then the rules that span files,
- * which JSON Schema cannot express. Pure: the caller reads the folder and resolves the sources' marks.
+ * Validates a film in two steps: the shape of each file, then the rules that span files, which JSON
+ * Schema cannot express. Pure: the caller reads the folder and resolves the sources' marks.
  */
 import type { z } from "zod";
 import { Beat } from "./beat.ts";

@@ -1,9 +1,9 @@
 /**
- * Claude Code (plan § 5.2): the source rendered with the profile under `.claude/`, each agent told to
- * load its skills first; the loop rules as a framevise-owned rule file (D26); the CLI allowed in
+ * Claude Code: the source rendered with the profile under `.claude/`, each agent told to load its
+ * skills first; the loop rules as a framevise-owned rule file; the CLI allowed in
  * `.claude/settings.json` unless the owner declined; and the Stop hook only when the profile opts
- * in (D6). A source with an agent that answers the user also gets that agent as the folder's own and
- * the hooks that ask the engine before a step is skipped.
+ * in. A source with an agent that answers the user also gets that agent as the folder's own and the
+ * hooks that ask the engine before a step is skipped.
  *
  * For a user there are only the agents and the skills: his settings and rules stay as they are, and
  * the hooks and the loop rules are in the agents' own pages.

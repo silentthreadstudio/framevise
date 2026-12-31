@@ -1,4 +1,4 @@
-/** Markdown with YAML frontmatter, parsed rather than matched line by line (plan § 5.4). */
+/** Markdown with YAML frontmatter, parsed rather than matched line by line. */
 import { parse, stringify } from "yaml";
 
 export interface Markdown {

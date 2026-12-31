@@ -26,7 +26,7 @@ describe("emitted JSON Schema", () => {
   });
 });
 
-describe("JSON Schema validates the same fixtures (AC8)", () => {
+describe("JSON Schema validates the same fixtures", () => {
   const film = compile("film.v0.json");
   const beat = compile("beat.v0.json");
 

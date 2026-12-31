@@ -1,8 +1,8 @@
 /**
- * `reconcile(record, plan, disk)`: what install, update and uninstall do with one host's files
- * (plan § 5.5). It compares what `.fv/install.json` recorded, what this release plans and what is on
- * disk, and returns actions; the installer applies them and asks where an action says to. An empty
- * plan is an uninstall.
+ * `reconcile(record, plan, disk)`: what install, update and uninstall do with one host's files. It
+ * compares what `.fv/install.json` recorded, what this release plans and what is on disk, and
+ * returns actions; the installer applies them and asks where an action says to. An empty plan is an
+ * uninstall.
  */
 import type { InstalledFile, InstalledHost, MergedEntry } from "@framevise/spec";
 import {

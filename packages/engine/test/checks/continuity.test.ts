@@ -1,6 +1,6 @@
 /**
- * The continuity check (D64) on film folders made here: scene pages with empty named holders, and
- * no render. What matters most: a carry that is not kept fails, and nothing unread passes.
+ * The continuity check on film folders made here: scene pages with empty named holders, and no
+ * render. What matters most: a carry that is not kept fails, and nothing unread passes.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, truncateSync, writeFileSync } from "node:fs";

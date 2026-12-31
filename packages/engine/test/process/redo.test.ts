@@ -1,6 +1,6 @@
 /**
- * Which approvals stand through a redo (D66) and what a change under an approval does. The graph has
- * the ids of every approval there is, as a film has whose look was approved before its stills; each
+ * Which approvals stand through a redo and what a change under an approval does. The graph has the
+ * ids of every approval there is, as a film has whose look was approved before its stills; each
  * step's inputs are named values here, not files.
  */
 import assert from "node:assert/strict";

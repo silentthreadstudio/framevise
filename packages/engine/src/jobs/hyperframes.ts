@@ -1,24 +1,23 @@
 /**
- * The HyperFrames render runner (plan § 2.2, A10): renders a composition's frames to a PNG
- * sequence through the HyperFrames CLI at the version the film pins, one chunk of at most 120
- * frames per process, in software raster so a frame renders the same every time. Frames land in a
- * `.noindex` folder as `frame_000000.png`, numbered by film frame. A chunk whose frames are all
- * there is not rendered again, but only when the folder's stamp shows they came from the same
- * project, pin, composition, fps and raster; otherwise the frames are cleared first, so a film is
- * never rendered with two versions or two rasters. The stamp names the composition,
- * not its content: after editing a composition, the caller clears its frame folder. A chunk's
- * frames are judged in the chunk's own output folder, before any of them joins the frame folder,
- * so the check never reads another chunk's frames. That folder is outside the film, under the
- * engine home, so a renderer at work writes no frame through a link that arrives in the film. A chunk whose
- * frames come out blank (white, or black outside the intended black; a GPU timeout once wrote
- * white frames while the render
- * reported success), or cannot all be read, is discarded and rendered once more, and a blank or
- * unreadable retry fails the job (D56). A clip in a composition is drawn from PNG frames that
+ * The HyperFrames render runner: renders a composition's frames to a PNG sequence through the
+ * HyperFrames CLI at the version the film pins, one chunk of at most 120 frames per process, in
+ * software raster so a frame renders the same every time. Frames land in a `.noindex` folder as
+ * `frame_000000.png`, numbered by film frame. A chunk whose frames are all there is not rendered
+ * again, but only when the folder's stamp shows they came from the same project, pin, composition,
+ * fps and raster; otherwise the frames are cleared first, so a film is never rendered with two
+ * versions or two rasters. The stamp names the composition, not its content: after editing a
+ * composition, the caller clears its frame folder. A chunk's frames are judged in the chunk's own
+ * output folder, before any of them joins the frame folder, so the check never reads another
+ * chunk's frames. That folder is outside the film, under the engine home, so a renderer at work
+ * writes no frame through a link that arrives in the film. A chunk whose frames come out blank
+ * (white, or black outside the intended black; a GPU timeout once wrote white frames while the
+ * render reported success), or cannot all be read, is discarded and rendered once more, and a blank
+ * or unreadable retry fails the job. A clip in a composition is drawn from PNG frames that
  * HyperFrames extracts into its cache, so its pixels are the ones ffmpeg decodes. Those frames are
  * large: a job is refused before it draws only where the disk cannot even hold the frames it must
  * write, is stopped while it draws once the free disk falls under a margin, and fails in one
- * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts/`),
- * and the frames are stamped with the ffmpeg that drew them. Local work: 0 credits (A19).
+ * sentence where the disk filled up all the same. Web fonts are kept with the film (`fonts/`), and
+ * the frames are stamped with the ffmpeg that drew them. Local work: 0 credits.
  *
  * The CLI says nothing while it draws, so it is watched by the pictures it makes (`attended`): its
  * temporary folder is put inside the job's own, where its captured frames, Chrome's profile and

@@ -1,6 +1,6 @@
 /**
- * The engine home deleted by hand while its engine runs (DEBT-171): a second engine starts there,
- * and the first one, when it stops, leaves every file of the second in place.
+ * The engine home deleted by hand while its engine runs: a second engine starts there, and the
+ * first one, when it stops, leaves every file of the second in place.
  */
 import assert from "node:assert/strict";
 import { lstatSync, rmSync } from "node:fs";

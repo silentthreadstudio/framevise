@@ -1,7 +1,7 @@
 /**
- * What a beat plan says about a beat change (D64): what the beat carries into the next one, a
- * declared hard cut, and the techniques it uses. All optional and additive: films without them stay
- * valid, and Zod and the emitted JSON Schema agree on every case.
+ * What a beat plan says about a beat change: what the beat carries into the next one, a declared
+ * hard cut, and the techniques it uses. All optional and additive: films without them stay valid,
+ * and Zod and the emitted JSON Schema agree on every case.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";

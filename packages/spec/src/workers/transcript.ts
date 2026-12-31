@@ -1,11 +1,11 @@
 /**
- * The audio worker's transcript task (S5): its job's `input`, its result's `output`, and the
+ * The audio worker's transcript task: its job's `input`, its result's `output`, and the
  * `transcript.json` it writes. A clip's words with times, hesitation sounds marked, the measured
  * pauses, one stretch of room tone, and the stretches with sound and no word, since the model can
- * miss words. Times are seconds from the start of the clip's sound. The
- * words are in the shape the engine's `parseWords` reads. The task needs its own optional install
- * group. workers/audio holds hand checks with the same bounds, and a parity test keeps the two
- * agreeing. The model and its revision are pinned in the worker, so no job names one.
+ * miss words. Times are seconds from the start of the clip's sound. The words are in the shape the
+ * engine's `parseWords` reads. The task needs its own optional install group. workers/audio holds
+ * hand checks with the same bounds, and a parity test keeps the two agreeing. The model and its
+ * revision are pinned in the worker, so no job names one.
  */
 import { z } from "zod";
 

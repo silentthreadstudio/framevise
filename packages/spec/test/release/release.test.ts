@@ -103,7 +103,7 @@ describe("a ComfyUI model name", () => {
   });
 });
 
-describe("the OpenCode floor (D28)", () => {
+describe("the OpenCode floor", () => {
   /** Zod and the emitted JSON Schema must give the same answer for every version. */
   const floorSchema = ajv.compile(z.toJSONSchema(OpenCodeFloor));
   const accepts = (version: string) => {

@@ -1,10 +1,10 @@
 /**
- * The determinism check (A7): a composition renders the same frames every time. Two seconds are
- * rendered twice, then once more starting cold in the middle of that span, and every frame is
- * compared across the three. A second render that differs catches clock reads (HyperFrames
- * 0.10.52 seeds `Math.random` and `crypto.getRandomValues`, so those render alike; a wall-clock
- * source such as `performance.timeOrigin` does not); a cold start that differs catches state
- * carried from frame to frame, such as damping.
+ * The determinism check: a composition renders the same frames every time. Two seconds are rendered
+ * twice, then once more starting cold in the middle of that span, and every frame is compared
+ * across the three. A second render that differs catches clock reads (HyperFrames 0.10.52 seeds
+ * `Math.random` and `crypto.getRandomValues`, so those render alike; a wall-clock source such as
+ * `performance.timeOrigin` does not); a cold start that differs catches state carried from frame to
+ * frame, such as damping.
  *
  * The runner renders in software raster, where renders and cold starts come out byte-identical. On
  * GPU raster a warm and a cold render drew text edges a hair apart (at most 6 of 255), and a second
@@ -26,7 +26,7 @@ import { type Exec, localExec } from "../media/exec.ts";
 import { type ImageDiff, imageDiff } from "../media/measure.ts";
 import { type CheckReport, type Finding, report, span } from "./report.ts";
 
-/** How long the rendered span is, seconds (A7). */
+/** How long the rendered span is, seconds. */
 export const DETERMINISM_SECONDS = 2;
 
 /** Frames that differ pass when every channel is within `maxDelta` and SSIM is at least `ssim`. */

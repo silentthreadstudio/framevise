@@ -343,7 +343,7 @@ for (let k = 1; k <= 3; k++) writeFileSync(out + "/frame_00000" + k + ".png", ""
     });
   }
 
-  // The verifier's cases: nine that drew the wrong font without a word, and right ones that failed.
+  // Nine cases that drew the wrong font without a word, and right ones that failed.
   const Z = "'Zzfv Test', serif";
   const N = "'Zzfv Nowhere'";
   const root = 'document.getElementById("root")';

@@ -1,7 +1,7 @@
 /**
- * Review frames must be drawn in sRGB (ADR 004, spike condition 2). On Electron 45 under macOS the switch only
- * works on the real command line, not through `app.commandLine.appendSwitch`, so the app relaunches itself once
- * with it.
+ * Review frames must be drawn in sRGB. On Electron 45 under macOS the switch only works on the real
+ * command line, not through `app.commandLine.appendSwitch`, so the app relaunches itself once with
+ * it.
  */
 
 export const SRGB_SWITCH = "--force-color-profile=srgb";

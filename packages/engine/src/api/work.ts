@@ -1,8 +1,9 @@
 /**
  * The film work the engine does itself, through the job scheduler: beat renders and styleframe
  * stills, and the videos assembled from them (`make.ts`). One render request runs its jobs one
- * after the other, format by format (D69), and a film's requests run one at a time, so two never
- * write the same frames. A request is answered within 45 s; while it renders, the same request made again waits on it and submits nothing.
+ * after the other, format by format, and a film's requests run one at a time, so two never write
+ * the same frames. A request is answered within 45 s; while it renders, the same request made again
+ * waits on it and submits nothing.
  *
  * What draws the pages is what the film pins: HyperFrames leaves a scene as frames, and framevise
  * itself (`jobs/page-film.ts`) as one video in the frames' place, with the same stamp. A video that

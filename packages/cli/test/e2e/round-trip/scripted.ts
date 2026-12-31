@@ -1,11 +1,11 @@
 /**
- * The research's "Verify live in P2" items that need a model, run unattended against one host:
- * 3 (skill loading and a relative reference), 4 (the same skill in both hosts' folders), 5 (Claude
- * loads the loop rules with and without CLAUDE.md or CLAUDE.local.md), 6 (`claude --debug` scan),
- * 7 (skill preloading), 13 (description triggering, 3 runs per prompt), 15 (a loaded skill after
- * compaction) and 16 (subagent model inheritance); for OpenCode also 8 (a 130 s command) and
- * 12 (polling a pending gate), which the live Claude session measured; for Claude also 10 (the
- * opt-in Stop hook, which OpenCode has no counterpart for).
+ * The checks of a real host that need a model, by number, run unattended against one host: 3 (skill
+ * loading and a relative reference), 4 (the same skill in both hosts' folders), 5 (Claude loads the
+ * loop rules with and without CLAUDE.md or CLAUDE.local.md), 6 (`claude --debug` scan), 7 (skill
+ * preloading), 13 (description triggering, 3 runs per prompt), 15 (a loaded skill after compaction)
+ * and 16 (subagent model inheritance); for OpenCode also 8 (a 130 s command) and 12 (polling a
+ * pending gate), which the live Claude session measured; for Claude also 10 (the opt-in Stop hook,
+ * which OpenCode has no counterpart for).
  *
  * Each run gets a fresh sandbox, so no run sees another's film state. Results go to
  * `<out>/results.jsonl` (one line per run) and each transcript to `<out>/raw/`; a run already in

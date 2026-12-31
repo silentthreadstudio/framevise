@@ -1,8 +1,8 @@
 /**
- * The projection (S9, D3): the journal's gates, decisions and notes for one film, written into its
- * folder so the film stays portable and agents can read them. Derived only from the journal: each
- * run rewrites `decisions/<gate-slug>.json` and `notes/<note-id>.json` and removes any other JSON
- * file there, so deleting the folders and projecting again gives the same bytes. Files are written
+ * The projection: the journal's gates, decisions and notes for one film, written into its folder so
+ * the film stays portable and agents can read them. Derived only from the journal: each run
+ * rewrites `decisions/<gate-slug>.json` and `notes/<note-id>.json` and removes any other JSON file
+ * there, so deleting the folders and projecting again gives the same bytes. Files are written
  * read-only; agents never edit them. A link in the way is refused (`filmPath`): the journal keeps
  * what could not be copied.
  */

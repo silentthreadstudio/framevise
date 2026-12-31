@@ -1,10 +1,10 @@
 /**
- * Assembly (plan § 2.2, stage 8): each format's beat renders joined on straight cuts, in film
- * order, with the mix muxed in, or a silent track. Each beat covers its share of the film's clock
- * (`beatSpans`); a render one frame longer drops its last frame, one a frame shorter holds it, and
- * one further off is refused. A transition lies inside the incoming beat, so its picture is that
- * beat's own and every beat enters on a straight cut. A full picture comes at least every half
- * second, so a player finds any time at once.
+ * Assembly: each format's beat renders joined on straight cuts, in film order, with the mix muxed
+ * in, or a silent track. Each beat covers its share of the film's clock (`beatSpans`); a render one
+ * frame longer drops its last frame, one a frame shorter holds it, and one further off is refused.
+ * A transition lies inside the incoming beat, so its picture is that beat's own and every beat
+ * enters on a straight cut. A full picture comes at least every half second, so a player finds any
+ * time at once.
  *
  * `assemble` writes the cue table beside the videos, as tests and comparisons read it; the engine's
  * job encodes with `assembleFormat`, which writes the video and nothing else.

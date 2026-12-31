@@ -1,11 +1,11 @@
 /**
- * `framevise hook stop`: the opt-in Claude Code Stop hook (D6). Claude reads exit 2 from a Stop
- * hook as "keep working" with stderr as the instruction, so the hook exits 2 only while a gate of
- * the film is pending: the main session opened it and must go back to `gate wait`, or, when no
- * decision can come of it now, do what the engine's refusal of that wait says. Everything else
- * lets the stop through with exit 0, so the hook never blocks a stop by accident: no film, no
- * engine, an engine refusal, unreadable input, or `stop_hook_active` (Claude is already continuing
- * because of this hook, which keeps it from looping).
+ * `framevise hook stop`: the opt-in Claude Code Stop hook. Claude reads exit 2 from a Stop hook as
+ * "keep working" with stderr as the instruction, so the hook exits 2 only while a gate of the film
+ * is pending: the main session opened it and must go back to `gate wait`, or, when no decision can
+ * come of it now, do what the engine's refusal of that wait says. Everything else lets the stop
+ * through with exit 0, so the hook never blocks a stop by accident: no film, no engine, an engine
+ * refusal, unreadable input, or `stop_hook_active` (Claude is already continuing because of this
+ * hook, which keeps it from looping).
  *
  * `framevise hook guard` (`guard.ts`) holds the steps of a new film, and `framevise hook listen`
  * (`listen.ts`) wakes its Director when the user writes to the team.

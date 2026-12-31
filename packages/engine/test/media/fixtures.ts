@@ -338,12 +338,11 @@ export async function captionHighlight(path: string, signal?: AbortSignal): Prom
 }
 
 /**
- * Code typed on a still editor, as the verifier's recheck round 4 drew it: 4 s of 1080p at 30 fps,
- * 28 px monospace light grey on dark grey, 12 characters a second, a 3 px cursor blinking each
- * half second. `typed-fira-28.png` is its last line fully typed (`  const res = await fetch(...)`
- * at x 120, y 284, under two lines of code at y 200 and 242), drawn with PIL as the verifier's
- * probe draws it, in Fira Code Nerd Font Mono Regular (SIL Open Font License 1.1): 17 px a
- * character at 28 px, as Menlo is, and the same share of the frame changing. A box of the
+ * Code typed on a still editor: 4 s of 1080p at 30 fps, 28 px monospace light grey on dark grey, 12
+ * characters a second, a 3 px cursor blinking each half second. `typed-fira-28.png` is its last
+ * line fully typed (`  const res = await fetch(...)` at x 120, y 284, under two lines of code at y
+ * 200 and 242), drawn with PIL in Fira Code Nerd Font Mono Regular (SIL Open Font License 1.1): 17
+ * px a character at 28 px, as Menlo is, and the same share of the frame changing. A box of the
  * background hides what is not typed yet, uncovering one character at a time.
  */
 export async function typing(path: string, signal?: AbortSignal): Promise<string> {

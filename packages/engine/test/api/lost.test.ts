@@ -1,6 +1,6 @@
 /**
- * Real engines that lose their home (DEBT-182): the first ends by itself, with its jobs and every
- * program it started, and the second engine and its files are left as they are.
+ * Real engines that lose their home: the first ends by itself, with its jobs and every program it
+ * started, and the second engine and its files are left as they are.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";

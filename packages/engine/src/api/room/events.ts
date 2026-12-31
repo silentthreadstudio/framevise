@@ -1,6 +1,6 @@
 /**
- * The room's event stream (Q11): server-sent events for gate, note and job changes. They come from
- * the journal itself, wrapped so that every writer is heard: an event goes out once its row is
+ * The room's event stream: server-sent events for gate, note and job changes. They come from the
+ * journal itself, wrapped so that every writer is heard: an event goes out once its row is
  * committed, and a transaction that rolls back sends none.
  */
 import type { RoomEvent } from "@framevise/spec";

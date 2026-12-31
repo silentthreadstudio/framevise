@@ -1,7 +1,7 @@
 /**
  * User scope where the host's config folder is itself a link (dotfiles): the owner chose that
- * folder, so install, update and uninstall all work through it (T9 recheck round 6, N5 and N7).
- * A link to a missing folder on the way to it is refused before anything is linked or written (N9).
+ * folder, so install, update and uninstall all work through it. A link to a missing folder on the
+ * way to it is refused before anything is linked or written.
  */
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

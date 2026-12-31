@@ -1,6 +1,6 @@
 /**
- * `.fv/pending` is a write and delete path too: a symbolic link anywhere on it is refused before the
- * first write, so nothing lands or disappears outside the install (T9 verifier round 4, N1).
+ * `.fv/pending` is a write and delete path too: a symbolic link anywhere on it is refused before
+ * the first write, so nothing lands or disappears outside the install.
  */
 import assert from "node:assert/strict";
 import {
@@ -44,7 +44,7 @@ async function refusedUntouched(rig: Rig, away: string, run: () => Promise<unkno
   assert.deepEqual([snapshot(rig.project), snapshot(rig.home), snapshot(away)], before);
 }
 
-test("E: .fv/pending linked outside: update refuses and writes nothing there", () =>
+test(".fv/pending linked outside: update refuses and writes nothing there", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
@@ -53,7 +53,7 @@ test("E: .fv/pending linked outside: update refuses and writes nothing there", (
     await refusedUntouched(rig, away, () => update(rig.ctx, "project"));
   }));
 
-test("F: .fv/pending linked outside: install refuses and deletes nothing there", () =>
+test(".fv/pending linked outside: install refuses and deletes nothing there", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     mkdirSync(join(away, ".claude/agents"), { recursive: true });
@@ -65,7 +65,7 @@ test("F: .fv/pending linked outside: install refuses and deletes nothing there",
     );
   }));
 
-test("G: a deeper link (.fv/pending/.claude) is refused as well", () =>
+test("a deeper link (.fv/pending/.claude) is refused as well", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
@@ -75,7 +75,7 @@ test("G: a deeper link (.fv/pending/.claude) is refused as well", () =>
     await refusedUntouched(rig, away, () => update(rig.ctx, "project"));
   }));
 
-test("H: user scope, ~/.fv/pending linked outside: update refuses", () =>
+test("user scope, ~/.fv/pending linked outside: update refuses", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
@@ -111,7 +111,7 @@ test("removeAt never deletes through a link between its stop folder and the file
     assert.deepEqual(snapshot(away), before);
   }));
 
-test("D1: a link at .fv/pending/.claude/skills is refused before update writes", () =>
+test("a link at .fv/pending/.claude/skills is refused before update writes", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
@@ -121,7 +121,7 @@ test("D1: a link at .fv/pending/.claude/skills is refused before update writes",
     await refusedUntouched(rig, away, () => update(rig.ctx, "project"));
   }));
 
-test("D2: a pending file that is itself a link to an outside file is never deleted through", () =>
+test("a pending file that is itself a link to an outside file is never deleted through", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
@@ -134,7 +134,7 @@ test("D2: a pending file that is itself a link to an outside file is never delet
     assert.equal(readFileSync(join(away, "victim.md"), "utf8"), "victim\n");
   }));
 
-test("D3: .fv/pending/.opencode linked outside: an OpenCode install refuses", () =>
+test(".fv/pending/.opencode linked outside: an OpenCode install refuses", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     mkdirSync(join(away, "agents"));
@@ -146,7 +146,7 @@ test("D3: .fv/pending/.opencode linked outside: an OpenCode install refuses", ()
     );
   }));
 
-test("D4: user scope, ~/.fv/pending/claude linked outside: update refuses", () =>
+test("user scope, ~/.fv/pending/claude linked outside: update refuses", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
@@ -156,7 +156,7 @@ test("D4: user scope, ~/.fv/pending/claude linked outside: update refuses", () =
     await refusedUntouched(rig, away, () => update(rig.ctx, "user"));
   }));
 
-test("D5: uninstall through a linked .fv/pending refuses and keeps both sides", () =>
+test("uninstall through a linked .fv/pending refuses and keeps both sides", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
@@ -166,7 +166,7 @@ test("D5: uninstall through a linked .fv/pending refuses and keeps both sides", 
     await refusedUntouched(rig, away, () => uninstall(rig.ctx, "project"));
   }));
 
-test("W1: .fv/pending swapped for a link while update asks: nothing lands outside", () =>
+test(".fv/pending swapped for a link while update asks: nothing lands outside", () =>
   withRig(async (rig) => {
     const away = outside(rig);
     await install(rig.ctx, { host: "claude", scope: "project", answers: {} });
@@ -185,7 +185,7 @@ test("W1: .fv/pending swapped for a link while update asks: nothing lands outsid
     assert.deepEqual(snapshot(away), {});
   }));
 
-test("S1, S2: removeAt refuses a file outside its root, even when the root is a name prefix", () =>
+test("removeAt refuses a file outside its root, even when the root is a name prefix", () =>
   withRig((rig) => {
     mkdirSync(join(rig.root, "project2"));
     writeFileSync(join(rig.root, "project2/x"), "v\n");

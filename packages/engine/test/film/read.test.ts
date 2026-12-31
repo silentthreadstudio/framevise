@@ -1,6 +1,6 @@
 /**
- * The film file reader (T3 verify N6): a path stays inside its film folder and is read as written.
- * Each case gets a fresh temp folder; nothing outside it is read or written.
+ * The film file reader: a path stays inside its film folder and is read as written. Each case gets
+ * a fresh temp folder; nothing outside it is read or written.
  */
 import assert from "node:assert/strict";
 import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

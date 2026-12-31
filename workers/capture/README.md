@@ -2,7 +2,7 @@
 
 The capture worker records a portrait take of a film's demo: a code editor above, the film's page below,
 driven by a **tape** (a list of steps, never a script). It runs as a separate program through the worker
-contract (S5); nothing imports it. It needs Node 24 or newer.
+contract; nothing imports it. It needs Node 24 or newer.
 
 ```sh
 bun install --cwd workers/capture --frozen-lockfile

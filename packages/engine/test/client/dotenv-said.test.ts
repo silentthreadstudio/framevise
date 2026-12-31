@@ -1,8 +1,7 @@
 /**
- * What the engine says it dropped never holds a part of a value (DEBT-111): a secret that stands
- * where a name belongs becomes a variable under Bun, so only known settings are said by name. The
- * engine started by hand and `engine.log` of an autostart, under Bun and compiled. Every value is
- * fake.
+ * What the engine says it dropped never holds a part of a value: a secret that stands where a name
+ * belongs becomes a variable under Bun, so only known settings are said by name. The engine started
+ * by hand and `engine.log` of an autostart, under Bun and compiled. Every value is fake.
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

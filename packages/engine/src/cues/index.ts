@@ -1,4 +1,4 @@
-/** engine/cues: mark sources turn into marks, then the frame-snapped cue table (plan § 3.3). */
+/** engine/cues: mark sources turn into marks, then the frame-snapped cue table. */
 export {
   beatFile,
   type Cue,
