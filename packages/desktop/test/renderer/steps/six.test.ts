@@ -13,8 +13,11 @@ import { electronWithoutDockIcon, removeElectronCopy } from "../electron-app.ts"
 import { runScenario } from "../electron-run.ts";
 
 const DESKTOP = join(import.meta.dirname, "../../..");
-const CHIP = "-v error -f lavfi -i color=s=640x360:d=0.1 -c:v h264_videotoolbox -f null -";
-const runnable = process.platform === "darwin" && spawnSync("ffmpeg", CHIP.split(" ")).status === 0;
+const VIRTUAL = ["-n", "kern.hv_vmm_present"];
+const runnable =
+  process.platform === "darwin" &&
+  spawnSync("ffmpeg", ["-version"]).status === 0 &&
+  spawnSync("sysctl", VIRTUAL, { encoding: "utf8" }).stdout.trim() !== "1";
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-six-")));
 
 afterAll(() => {

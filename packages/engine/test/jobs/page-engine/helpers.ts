@@ -17,12 +17,15 @@ export const CHROME = typeof chrome === "string" ? chrome : "";
 /** Options of a test that needs the browser: skipped, and saying so, where it is absent. */
 export const real = { timeout: 330_000, skip: typeof chrome === "string" ? false : chrome.why };
 
-/** A virtual Mac, as GitHub's are, has no video chip: there Chrome packs no video. */
-const CHIP = "-v error -f lavfi -i color=s=640x360:d=0.1 -c:v h264_videotoolbox -f null -";
-const packs = () => spawnSync("ffmpeg", CHIP.split(" "), { timeout: 20_000 }).status === 0;
+/** A virtual Mac, as GitHub's are, has no video chip that Chrome packs a video with. */
+const virtual = () =>
+  spawnSync("sysctl", ["-n", "kern.hv_vmm_present"], { encoding: "utf8" }).stdout?.trim() === "1";
 
-/** Options of a test that films: skipped, and saying so, also where the machine has no video chip. */
-export const onChip = { ...real, skip: real.skip || (packs() ? false : "it has no video chip") };
+/** Options of a test that films: skipped, and saying so, also on a virtual Mac. */
+export const onChip = {
+  ...real,
+  skip: real.skip || (virtual() ? "a virtual Mac has no video chip" : false),
+};
 
 /** The size of the test pages. */
 export const SIZE = { w: 320, h: 240 };

@@ -197,12 +197,11 @@ module.exports = async ({ app, win }) => {
   await everySize("hm-films-three-states");
   // Who asked his computer for less movement sees none.
   const moving = "document.querySelector('.step.home').getAnimations({ subtree: true }).length";
+  if (!(await js(moving))) throw new Error("nobody moves while the team works");
   const still = (value) =>
     debug.sendCommand("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-motion", value }],
     });
-  await still("no-preference");
-  await until(`${moving} > 0`, "the team moves while it works");
   await still("reduce");
   await until(`${moving} === 0`, "all stand still");
   await still("");

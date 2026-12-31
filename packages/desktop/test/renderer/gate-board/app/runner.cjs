@@ -6,6 +6,8 @@ const Module = require("node:module");
 const electron = require("electron");
 
 const { app } = electron;
+// The same on every machine: a virtual Mac asks for less movement. A test that means it says so.
+app.commandLine.appendSwitch("force-prefers-no-reduced-motion");
 app.setActivationPolicy?.("prohibited");
 app.dock?.hide();
 app.setPath("userData", process.env.USER_DATA);
