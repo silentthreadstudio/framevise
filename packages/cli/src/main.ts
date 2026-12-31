@@ -280,6 +280,8 @@ const OPTIONS: Record<string, string> = {
   "--sound":
     "a finished sound file, the sound of the page's whole clock: with --from 12 it is heard from its second 12",
   "--draft": "half the size and quick, to look at once",
+  "--anew":
+    "film all of it again; without it, only the seconds that look different are filmed again",
   "say --voice":
     "which English voice, such as af_heart, am_michael or bm_george; af_heart without it",
   "--as":
