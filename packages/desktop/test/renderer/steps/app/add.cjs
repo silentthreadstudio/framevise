@@ -44,6 +44,17 @@ module.exports = async ({ app, win }) => {
   };
 
   const about = () => js("document.querySelector('.topic-key b')?.textContent");
+  /** On the film that is open: where words go that he has not begun, and what is seen of many. */
+  const follows = async () => {
+    await press(".topic-key");
+    await press(".topic-list .about-one");
+    await until(`${field}.value === '' && document.activeElement === ${field}`, "about all of it");
+    same(await about(), "The whole film", "as he chose");
+    await js("document.activeElement.blur()");
+    await key("ArrowRight", undefined, true);
+    await type("Slower");
+    same(await about(), "This moment, 0:01", "his words follow him to a second");
+  };
 
   const walk = async (film, step) => {
     const at = `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && document.querySelector('.key')`;
@@ -118,4 +129,5 @@ module.exports = async ({ app, win }) => {
   await walk("table", "plan");
   await walk("look-wide", "looks");
   await walk("next", "cut");
+  await follows();
 };
