@@ -65,6 +65,8 @@ A direction is not a style. It says what the video **is**, so that somebody who 
 
 On the sheet each one is an answer: the film in a `title` of one sentence, a short `line`, **one quick grey sketch** of what one mostly sees in `file`, and in `from` the finds it grew from. The Art Director draws the sketches in minutes, all in the same grey, so that none looks better than the others. No designed picture: the first one becomes the film, and the other directions are dead. The one you would take has `"suggested": true`. The user picks it themselves.
 
+**For a showpiece you MUST bring at least one direction that could not be made with one place and one view:** what happens in it needs the picture itself to become something else on the way. If all of them would work as one long shot, look again. Where the film goes is a part of the idea and has a cause in it, not a tour of effects.
+
 **If a direction brings a name for the film,** it stands alone in `name`, such as `"name": "Night Oven"`, and not in the title. The film is called so once the user takes it.
 
 **A doubt belongs to its direction:** `weak` in that answer, one short line, at most 60 letters. The app shows it under its words. `say` is one or two sentences, and no list of what is wrong with each.

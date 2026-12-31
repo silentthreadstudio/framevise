@@ -18,7 +18,7 @@ It also says what we do not know yet. The next step, Tests, answers exactly thos
 Answer these four for yourself. If one is hard to answer, the moments will not save it.
 
 1. **In one line:** what happens in this video, with a beginning and an end.
-2. **The big moment:** the one people will tell others about. Everything before it prepares it, and nothing before it is as strong.
+2. **The big moment:** the one people will tell others about. Everything before it prepares it, and nothing before it is as strong. Write down the sentence a viewer would tell a friend, "it is the one where ...", and the second at which one sees it. If the sentence only names the subject or the style, there is nothing to tell yet.
 3. **The ending:** the last picture, and what it gives back from the beginning.
 
 4. **What will nobody expect?** One moment, better two, that a viewer could not have guessed from the first ten seconds, and understands at once when it comes. A plan can be clear, true to every wish, and still leave people cold. For each such moment write five ideas, throw away the first ones, and take the one that uses something already in the film (a word on the page, a thing left lying there). If the answer is weak, do not go on to the tests; go back to the direction.

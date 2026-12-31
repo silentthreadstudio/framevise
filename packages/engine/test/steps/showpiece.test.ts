@@ -37,6 +37,7 @@ describe("the size", () => {
     assert.equal(film().size, "showpiece");
     assert.match(await says("Size:"), /^Size: showpiece\./);
     assert.equal(await says("Time"), "Time for Explore: 0 of 20 minutes.");
+    assert.match(await says("Size:"), /could not be made with one place and one view/);
   });
 
   test("stands with a yes that changes nothing, and can be changed later", async () => {
