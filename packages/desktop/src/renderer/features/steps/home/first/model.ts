@@ -34,9 +34,19 @@ export const lacking = (tools: readonly Tool[]): Tool[] =>
     .map(({ tool }) => tool)
     .filter(({ state }) => state !== "ready");
 
+/** Offered beside them and never ticked for him: it is by far the largest. */
+export const CHOICE: ToolId = "voices";
+
 /** What only some films need; it is never asked for here. */
 export const optional = (tools: readonly Tool[]): Tool[] =>
-  tools.filter((tool) => !tool.onlyWhenMissing && !KIT.some(({ id }) => id === tool.id));
+  tools.filter(
+    ({ id, onlyWhenMissing }) =>
+      !onlyWhenMissing && id !== CHOICE && !KIT.some((one) => one.id === id),
+  );
+
+/** What the button gets, said so that nobody takes it for more than that. */
+export const getWords = (tools: readonly Tool[]) =>
+  tools.length === 1 ? `Get ${tools[0]?.name}` : `Get these ${tools.length}`;
 
 const UNITS: Record<string, number> = { KB: 1e3, MB: 1e6, GB: 1e9 };
 

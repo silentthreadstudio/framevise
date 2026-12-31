@@ -1,6 +1,7 @@
 /**
- * The third step: what a first film needs of other makers, side by side, and one button for all.
- * Each can be opened for who makes it, the command to copy and the button for it alone.
+ * The third step: what a first film needs of other makers, side by side, the voice as a choice under
+ * them, and one button for those and what he ticked. Each of the first can be opened for who makes
+ * it, the command to copy and the button for it alone.
  */
 import type { Tool, ToolId } from "@framevise/spec";
 import { type RefObject, useRef, useState } from "react";
@@ -8,10 +9,10 @@ import type { Connection } from "../../../../shared/engine/index.ts";
 import { Icon } from "../../../../shared/ui/index.ts";
 import type { Member } from "../../team/team.ts";
 import { getterOf } from "../../tools/all.ts";
-import { comesFrom, FOR, says, tryNext } from "../../tools/model.ts";
+import { comesFrom, FOR, says, sizeOf, tryNext } from "../../tools/model.ts";
 import { DOUBLE_MS, Inside, Meter } from "../../tools/Tools.tsx";
 import type { useTools } from "../../tools/use-tools.ts";
-import { kitOf, lacking, optional, sumOf } from "./model.ts";
+import { CHOICE, getWords, kitOf, lacking, optional, sumOf } from "./model.ts";
 import { Stand, type Tone } from "./Stand.tsx";
 
 const TONE: Record<Tool["state"], Tone> = {
@@ -33,7 +34,11 @@ export function Get(props: {
   const began = useRef(0);
   const getter = getterOf(connection);
   const kit = kitOf(data);
-  const lacks = lacking(data);
+  const [ticked, setTicked] = useState(false);
+  const choice = data.find(({ id }) => id === CHOICE);
+  const takes = ticked && choice && choice.state !== "ready" ? [choice] : [];
+  const needs = lacking(data);
+  const lacks = [...needs, ...takes];
   const going = getting.now !== undefined || installing !== undefined;
   const wrong = lacks.filter(({ id, state }) => state === "failed" || getting.refused[id]);
   const size = sumOf(lacks);
@@ -65,7 +70,7 @@ export function Get(props: {
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
-        {done && lacks.length === 0 ? "The tools are here" : "Get the tools"}
+        {done && needs.length === 0 ? "The tools are here" : "Get the tools"}
       </h1>
       {(!first || going) && (
         <p className="start-say">
@@ -84,6 +89,16 @@ export function Get(props: {
             onToggle={() => setOpen(open === tool.id ? undefined : tool.id)}
           />
         ))}
+        {choice && (
+          <Choice
+            tool={choice}
+            ticked={ticked}
+            busy={going}
+            waits={getting.now === choice.id || getting.next.includes(choice.id)}
+            refused={getting.refused[choice.id] !== undefined && choice.state === "missing"}
+            onTick={setTicked}
+          />
+        )}
       </ul>
       {shown && (
         <section className="start-inside" id="start-inside" aria-label={`About ${shown.name}`}>
@@ -120,7 +135,7 @@ export function Get(props: {
               void getter.start(lacks.map(({ id }) => id));
             }}
           >
-            {first ? "Try again" : lacks.length === kit.length ? "Get all" : "Get the rest"}
+            {first ? "Try again" : getWords(lacks)}
             {size && <span>{size}</span>}
           </button>
         )
@@ -171,6 +186,52 @@ function Item(props: {
           </span>
         </button>
       </Stand>
+    </li>
+  );
+}
+
+/** The one he may leave out: a tick, and what it is and weighs in one line. */
+function Choice(props: {
+  tool: Tool;
+  ticked: boolean;
+  /** Something is being fetched: what that is does not change under way. */
+  busy: boolean;
+  waits: boolean;
+  refused: boolean;
+  onTick(on: boolean): void;
+}) {
+  const { tool, ticked, busy, waits, refused, onTick } = props;
+  const tone = refused ? "wrong" : TONE[tool.state];
+  return (
+    <li className="kit-choice" data-tool={tool.id} data-tone={tone}>
+      <label htmlFor="kit-choice">
+        {tone === "done" ? (
+          <Icon name="done" />
+        ) : (
+          <input
+            id="kit-choice"
+            type="checkbox"
+            checked={ticked}
+            disabled={busy}
+            onChange={({ target }) => onTick(target.checked)}
+          />
+        )}
+        <b>{tool.name}</b>
+        <span className="kit-for">{FOR[tool.id] ?? tool.does}</span>
+        <span className="kit-state">
+          {tone === "team" ? (
+            <Meter tool={tool} />
+          ) : tone === "done" ? (
+            "Ready"
+          ) : tone === "wrong" ? (
+            "Did not install"
+          ) : waits ? (
+            "Comes next"
+          ) : (
+            sizeOf(tool)
+          )}
+        </span>
+      </label>
     </li>
   );
 }

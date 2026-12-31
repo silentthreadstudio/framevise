@@ -78,7 +78,10 @@ module.exports = async ({ app, win }) => {
   // What this computer has decides whether the tools come next: he looks at each.
   await until("!document.querySelector('.start-folder')", "goes on by itself");
   await press(".start-way button", { nth: 1 });
-  await until("document.querySelectorAll('.start-kit li').length === 4", "the four tools");
+  await until(
+    "document.querySelectorAll('.start-kit li').length === 5",
+    "the four tools, and the voice",
+  );
   await everySize("hm-first-tools");
   await press(".start-kit button");
   await until("document.querySelector('.start-inside .tool-site')", "about the first one");

@@ -5,6 +5,7 @@ import type { SetupState } from "../../../src/preload/bridge.ts";
 import {
   doneOf,
   firstOpen,
+  getWords,
   lacking,
   optional,
   stepsOf,
@@ -44,10 +45,14 @@ describe("where he is", () => {
     expect(now(setup(), there, true)).toBe("tools");
   });
 
-  test("a press gets what a first film needs, and the rest is named as optional", () => {
+  test("a press gets what a first film needs, and the button says no more than that", () => {
     expect(lacking(KIT).map(({ id }) => id)).toEqual(["browser", "ffmpeg"]);
     expect(sumOf(lacking(KIT))).toBe("162 MB");
-    expect(optional(KIT).map(({ id }) => id)).toEqual(["voices"]);
+    // The voice is a choice on the page, so it is not among what is for later.
+    expect(optional([...KIT, tool("blender")]).map(({ id }) => id)).toEqual(["blender"]);
+    expect(getWords(lacking(KIT))).toBe("Get these 2");
+    expect(sumOf(KIT)).toBe("2.0 GB");
+    expect(getWords([tool("voices", { name: "Voices" })])).toBe("Get Voices");
     expect(sumOf([tool("uv")])).toBeUndefined();
   });
 
