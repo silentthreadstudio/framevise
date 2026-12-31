@@ -34,7 +34,7 @@ import { onEnd } from "../helpers/limits.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { FAKES, IDLE, jobHistory, SPAWNS } from "./helpers.ts";
-import { browsersOf, CHROME, onGpu, page, real, SIZE, VERSION } from "./page-engine/helpers.ts";
+import { browsersOf, CHROME, onChip, onGpu, page, SIZE, VERSION } from "./page-engine/helpers.ts";
 
 const tmp = scratch("fv-page-film-job-");
 after(tmp.cleanup);
@@ -134,7 +134,7 @@ function noting(started: (program: string, argv: readonly string[]) => void): Sp
 }
 
 describe("a scene filmed as a job", () => {
-  test("leaves one video of the length, size and rate asked for", real, (t) =>
+  test("leaves one video of the length, size and rate asked for", onChip, (t) =>
     onGpu(t, async () => {
       const s = setup(page(SECONDS));
       const cut = join(s.dir, VIDEO, "..");
@@ -161,7 +161,7 @@ describe("a scene filmed as a job", () => {
     }),
   );
 
-  test("is copied out of the film, and its time begins, only when its turn has come", real, (t) =>
+  test("is copied out of the film, and its time begins, only when its turn has come", onChip, (t) =>
     onGpu(t, async () => {
       const s = setup(page("window.draw = () => {};"), { limits: { noPictureMs: 2_000 } });
       const ahead = s.scheduler.submit({
@@ -182,7 +182,7 @@ describe("a scene filmed as a job", () => {
     }),
   );
 
-  test("shows a page as the checks do: with no transition caught on its way", real, (t) =>
+  test("shows a page as the checks do: with no transition caught on its way", onChip, (t) =>
     onGpu(t, async () => {
       const html = page(
         'window.draw = (t) => { b.style.background = t < 0.5 ? "#000" : "#fff"; };',
@@ -203,7 +203,7 @@ describe("a scene filmed as a job", () => {
 
   test(
     "says where the page is at fault, tries that once, and keeps the video of before",
-    real,
+    onChip,
     (t) =>
       onGpu(t, async () => {
         const started: string[] = [];
@@ -228,7 +228,7 @@ describe("a scene filmed as a job", () => {
       }),
   );
 
-  test("says why a file that is a link out of the film is not there", real, (t) =>
+  test("says why a file that is a link out of the film is not there", onChip, (t) =>
     onGpu(t, async () => {
       const s = setup(page("window.draw = () => fetch('notes.txt');"));
       writeFileSync(join(tmp.dir, "mine.txt"), "mine");
@@ -241,7 +241,7 @@ describe("a scene filmed as a job", () => {
     }),
   );
 
-  test("starts nothing where its video would go through a link", real, async () => {
+  test("starts nothing where its video would go through a link", onChip, async () => {
     const started: string[] = [];
     const s = setup(
       page(SECONDS),
@@ -257,7 +257,7 @@ describe("a scene filmed as a job", () => {
     nothingLeft();
   });
 
-  test("stops while there is still some room on the disk", real, (t) =>
+  test("stops while there is still some room on the disk", onChip, (t) =>
     onGpu(t, async () => {
       let free = 100;
       const s = setup(page(SLOW), { freeDiskGb: () => free, watchMs: 50 });
@@ -308,7 +308,7 @@ describe("a clip: one page from second to second, with its sound", () => {
     return { output, file, starts, seen: await probe(file) };
   };
 
-  test("is packed as a finished film, its sound cut and filled to its length", real, (t) =>
+  test("is packed as a finished film, its sound cut and filled to its length", onChip, (t) =>
     onGpu(t, async () => {
       const { output, file, starts, seen } = await clip({ sound: { path: "mix.wav", from: 1 } });
       assert.deepEqual(output, { path: "tests/clip.mp4", frames: 60, fps: 60, notes: [] });
@@ -326,7 +326,7 @@ describe("a clip: one page from second to second, with its sound", () => {
     }),
   );
 
-  test("as a draft is half the size, has 30 pictures a second and tells the page", real, (t) =>
+  test("as a draft is half the size, has 30 pictures a second and tells the page", onChip, (t) =>
     onGpu(t, async () => {
       const { file, starts, seen } = await clip({
         draft: true,
@@ -342,7 +342,7 @@ describe("a clip: one page from second to second, with its sound", () => {
     }),
   );
 
-  test("without a sound has no track, and one that cannot be is refused at once", real, (t) =>
+  test("without a sound has no track, and one that cannot be is refused at once", onChip, (t) =>
     onGpu(t, async () => {
       assert.equal((await clip({ draft: true })).seen.audio, undefined);
       await assert.rejects(clip({ from: 2 }), /from second 2 to second 2 shows nothing/);
@@ -383,7 +383,7 @@ describe("a scene whose browser or chip gives up", () => {
     ["renderer", "the page crashed the browser"],
     ["gpu-process", "the video chip gave up"],
   ] as const) {
-    test(`is made once more and says so: ${type} killed`, real, (t) =>
+    test(`is made once more and says so: ${type} killed`, onChip, (t) =>
       onGpu(t, async () => {
         const { s, job, output } = await killed(type, 1);
         assert.equal(job.status, "done", job.reason);
@@ -406,7 +406,7 @@ describe("a scene whose browser or chip gives up", () => {
     );
   }
 
-  test("twice is stopped with the sentence", real, (t) =>
+  test("twice is stopped with the sentence", onChip, (t) =>
     onGpu(t, async () => {
       const { s, job } = await killed("browser", 2);
       assert.equal(job.status, "failed");
@@ -420,7 +420,7 @@ describe("a scene whose browser or chip gives up", () => {
     }),
   );
 
-  test("and whose encoder fails twice is stopped with the sentence", real, (t) =>
+  test("and whose encoder fails twice is stopped with the sentence", onChip, (t) =>
     onGpu(t, async () => {
       const script = `window.draw = () => {
   if (top !== window) top.VideoEncoder.prototype.encode = () => { throw Error("no more"); };
@@ -466,10 +466,10 @@ describe("a cancelled scene leaves no program, no folder and no half a video", (
     ["as its browser starts", () => until(() => browsersOf(tmp.dir).length > 0)],
     ["while it draws", (s) => until(() => s.progress() > 0)],
   ] as [string, (s: ReturnType<typeof setup>) => Promise<unknown>][]) {
-    test(name, real, (t) => onGpu(t, () => cancelled(setup(page(SLOW)), when)));
+    test(name, onChip, (t) => onGpu(t, () => cancelled(setup(page(SLOW)), when)));
   }
 
-  test("just as its finished video would take the place of the old one", real, (t) =>
+  test("just as its finished video would take the place of the old one", onChip, (t) =>
     onGpu(t, async () => {
       let looked = () => {};
       const over = new Promise<void>((done) => {
@@ -490,7 +490,7 @@ describe("a cancelled scene leaves no program, no folder and no half a video", (
     }),
   );
 
-  test("while its video is put together", real, (t) =>
+  test("while its video is put together", onChip, (t) =>
     onGpu(t, async () => {
       let joining = () => {};
       const joined = new Promise<void>((done) => {

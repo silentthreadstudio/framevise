@@ -1,6 +1,7 @@
 /**
  * One small film through all six steps in the built app, hidden, over the real engine and the real
- * commands (app/six.cjs). It needs macOS, ffmpeg and the browser that framevise draws with.
+ * commands (app/six.cjs). It needs macOS, ffmpeg, the browser that framevise draws with
+ * and a video chip, which a virtual Mac has not.
  * FRAMEVISE_SHOTS=<folder> keeps a picture of each step.
  */
 import { afterAll, expect, test } from "bun:test";
@@ -12,7 +13,8 @@ import { electronWithoutDockIcon, removeElectronCopy } from "../electron-app.ts"
 import { runScenario } from "../electron-run.ts";
 
 const DESKTOP = join(import.meta.dirname, "../../..");
-const runnable = process.platform === "darwin" && spawnSync("ffmpeg", ["-version"]).status === 0;
+const CHIP = "-v error -f lavfi -i color=s=640x360:d=0.1 -c:v h264_videotoolbox -f null -";
+const runnable = process.platform === "darwin" && spawnSync("ffmpeg", CHIP.split(" ")).status === 0;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "fv-six-")));
 
 afterAll(() => {

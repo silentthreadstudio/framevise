@@ -21,7 +21,7 @@ import {
 import { localExec } from "../../../src/media/exec.ts";
 import { test } from "../../helpers/deadline.ts";
 import { scratch } from "../../media/fixtures.ts";
-import { onGpu, page, project, real, SIZE, VERSION } from "./helpers.ts";
+import { onChip, onGpu, page, project, real, SIZE, VERSION } from "./helpers.ts";
 
 const tmp = scratch("fv-keep-");
 after(tmp.cleanup);
@@ -212,7 +212,7 @@ test("a page that shows what it drew before is told from one that does not", rea
   }),
 );
 
-test("a draft on a page that is open is the one of a new page", real, (t) =>
+test("a draft on a page that is open is the one of a new page", onChip, (t) =>
   onGpu(t, async () => {
     for (const html of [MOVES, TRAIL]) {
       await keeping({ ...FILES, "index.html": html }, async ({ dir, keep, on }) => {

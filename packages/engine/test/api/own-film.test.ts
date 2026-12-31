@@ -21,7 +21,7 @@ import { frames, imageDiff, probe } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { onEnd } from "../helpers/limits.ts";
 import { settled } from "../helpers/spawning.ts";
-import { browsersOf, onGpu, real } from "../jobs/page-engine/helpers.ts";
+import { browsersOf, onChip, onGpu } from "../jobs/page-engine/helpers.ts";
 import { scratch, smallFormat, tone } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-own-film-");
@@ -169,7 +169,7 @@ async function floors({ dir, journal, spec }: ReturnType<typeof made>) {
 }
 
 describe("a film with a page for each scene", () => {
-  test("goes from new to a finished video with its sound in step, and is checked", real, (t) =>
+  test("goes from new to a finished video with its sound in step, and is checked", onChip, (t) =>
     onGpu(t, async () => {
       const f = made("whole", { a: 1, b: 1 });
       assert.deepEqual(f.spec.runners, { page: "1.0.0" });
@@ -205,7 +205,7 @@ describe("a film with a page for each scene", () => {
     }),
   );
 
-  test("makes again only the scene that changed, as a film from nothing has it", real, (t) =>
+  test("makes again only the scene that changed, as a film from nothing has it", onChip, (t) =>
     onGpu(t, async () => {
       const f = made("again", { a: 0.5, b: 0.5 });
       for (const id of ["a", "b"]) {
@@ -231,7 +231,7 @@ describe("a film with a page for each scene", () => {
 
   test(
     "cancelled keeps its finished scenes, goes on after them and leaves nothing half made",
-    real,
+    onChip,
     (t) =>
       onGpu(t, async () => {
         const f = made("cancelled", { a: 0.2, b: 1 });
@@ -263,40 +263,43 @@ describe("a film with a page for each scene", () => {
       }),
   );
 
-  test("gives a still of a moment and a scene that stops names itself and its second", real, (t) =>
-    onGpu(t, async () => {
-      const f = made("still", { a: 1 });
-      f.scene("a", "beats/a/index.html");
-      f.put("beats/a/index.html", page("#204060"));
-      f.put("styleframes/plan.json", { moments: [{ id: "hook", beat: "a", t: 0.5, why: "it" }] });
-      const { outputs } = await f.render("styleframes");
-      assert.equal(outputs[0]?.path, `styleframes/hook/${FORMAT}.png`);
-      const still = await frames(join(f.dir, `styleframes/hook/${FORMAT}.png`), [0]);
-      const lit = [...Array(10).keys()].map(
-        (k) => (still.read(0)[(16 * W + 16 + 32 * k) * 3] ?? 0) > 128,
-      );
-      still.close();
-      assert.deepEqual(
-        lit,
-        [...Array(10).keys()].map((k) => Boolean((15 >> k) & 1)),
-      );
+  test(
+    "gives a still of a moment and a scene that stops names itself and its second",
+    onChip,
+    (t) =>
+      onGpu(t, async () => {
+        const f = made("still", { a: 1 });
+        f.scene("a", "beats/a/index.html");
+        f.put("beats/a/index.html", page("#204060"));
+        f.put("styleframes/plan.json", { moments: [{ id: "hook", beat: "a", t: 0.5, why: "it" }] });
+        const { outputs } = await f.render("styleframes");
+        assert.equal(outputs[0]?.path, `styleframes/hook/${FORMAT}.png`);
+        const still = await frames(join(f.dir, `styleframes/hook/${FORMAT}.png`), [0]);
+        const lit = [...Array(10).keys()].map(
+          (k) => (still.read(0)[(16 * W + 16 + 32 * k) * 3] ?? 0) > 128,
+        );
+        still.close();
+        assert.deepEqual(
+          lit,
+          [...Array(10).keys()].map((k) => Boolean((15 >> k) & 1)),
+        );
 
-      f.put(
-        "beats/a/index.html",
-        page("#204060").replace("const i =", "if (t > 0.6) nothing.here(); const i ="),
-      );
-      const stopped = await settled(() => f.ask("all"));
-      assert.equal(stopped.status, "failed");
-      assert.match(
-        stopped.status === "failed" ? (stopped.misses[0]?.message ?? "") : "",
-        /scene a: the page's script failed at second 0\.63 \(index\.html, line \d+\): ReferenceError: .*Mend the script$/,
-      );
-    }),
+        f.put(
+          "beats/a/index.html",
+          page("#204060").replace("const i =", "if (t > 0.6) nothing.here(); const i ="),
+        );
+        const stopped = await settled(() => f.ask("all"));
+        assert.equal(stopped.status, "failed");
+        assert.match(
+          stopped.status === "failed" ? (stopped.misses[0]?.message ?? "") : "",
+          /scene a: the page's script failed at second 0\.63 \(index\.html, line \d+\): ReferenceError: .*Mend the script$/,
+        );
+      }),
   );
 });
 
 describe("a film whose scenes share one page", () => {
-  test("holds and loses no picture where a scene ends between two", real, (t) =>
+  test("holds and loses no picture where a scene ends between two", onChip, (t) =>
     onGpu(t, async () => {
       // 30.3 pictures each: the film's clock gives the scenes 30, 31 and 30.
       const f = made("shared", { a: 1.01, b: 1.01, c: 1.01 });

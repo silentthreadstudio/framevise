@@ -10,7 +10,7 @@ import { afterEach, beforeEach } from "node:test";
 import type { ClipRequest, MakeStarted } from "@framevise/spec";
 import { frames, probe } from "../../src/media/index.ts";
 import { test } from "../helpers/deadline.ts";
-import { onGpu, page, real } from "../jobs/page-engine/helpers.ts";
+import { onChip, onGpu, page, real } from "../jobs/page-engine/helpers.ts";
 import { refusal, rig } from "../steps/rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
@@ -158,7 +158,7 @@ function hits(file: string): number[] {
   return out;
 }
 
-test("a clip shows and sounds its seconds, at the end as at the start", real, (t) =>
+test("a clip shows and sounds its seconds, at the end as at the start", onChip, (t) =>
   onGpu(t, async () => {
     await toLooks();
     // White and a hit at the seconds 1.5 and 4.5 of the page's clock.
@@ -216,7 +216,7 @@ test("a clip shows and sounds its seconds, at the end as at the start", real, (t
   }),
 );
 
-test("a clip that is cancelled leaves nothing", real, (t) =>
+test("a clip that is cancelled leaves nothing", onChip, (t) =>
   onGpu(t, async () => {
     await toLooks();
     const slow = "window.draw = () => new Promise((r) => setTimeout(r, 70));";

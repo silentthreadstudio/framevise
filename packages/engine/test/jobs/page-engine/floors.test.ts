@@ -11,7 +11,7 @@ import { runChecks } from "../../../src/checks/run.ts";
 import { readFilm } from "../../../src/film/index.ts";
 import { test } from "../../helpers/deadline.ts";
 import { beatFilm, ffmpeg, scratch, smallFormat } from "../../media/fixtures.ts";
-import { draw, onGpu, page, real, VERSION } from "./helpers.ts";
+import { draw, onChip, onGpu, page, real, VERSION } from "./helpers.ts";
 
 const tmp = scratch("fv-page-floors-");
 after(tmp.cleanup);
@@ -83,7 +83,8 @@ describe("the text floors on a page framevise draws", () => {
       /a canvas stands there/,
     ],
   ] as const) {
-    test(name, real, (t) =>
+    // Without a chip of its own a machine draws the letters of a canvas otherwise the second time.
+    test(name, ok === null ? onChip : real, (t) =>
       onGpu(t, async () => {
         const folder = readFilm(await filmOf(html));
         const [report] = await runChecks(folder, ["floors"], { origin: async () => ({}) });

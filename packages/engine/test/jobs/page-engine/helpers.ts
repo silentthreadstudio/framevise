@@ -1,5 +1,5 @@
 /** Shared pieces of the suites that draw new pages in the real browser. */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
@@ -16,6 +16,13 @@ export const CHROME = typeof chrome === "string" ? chrome : "";
 
 /** Options of a test that needs the browser: skipped, and saying so, where it is absent. */
 export const real = { timeout: 330_000, skip: typeof chrome === "string" ? false : chrome.why };
+
+/** A virtual Mac, as GitHub's are, has no video chip: there Chrome packs no video. */
+const CHIP = "-v error -f lavfi -i color=s=640x360:d=0.1 -c:v h264_videotoolbox -f null -";
+const packs = () => spawnSync("ffmpeg", CHIP.split(" "), { timeout: 20_000 }).status === 0;
+
+/** Options of a test that films: skipped, and saying so, also where the machine has no video chip. */
+export const onChip = { ...real, skip: real.skip || (packs() ? false : "it has no video chip") };
 
 /** The size of the test pages. */
 export const SIZE = { w: 320, h: 240 };

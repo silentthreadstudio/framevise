@@ -10,14 +10,14 @@ import { LOOKS_KIND, looksRunner, placeIn } from "../../src/jobs/film-adds.ts";
 import { copyRunner, PUBLISH_KIND } from "../../src/jobs/film-copy.ts";
 import { createScheduler } from "../../src/jobs/scheduler.ts";
 import { openJournal } from "../../src/journal/index.ts";
-import { onGpu, real } from "../jobs/page-engine/helpers.ts";
+import { onChip, onGpu } from "../jobs/page-engine/helpers.ts";
 
 // Neither side divides by four, and its colours are written in another way than the layers'.
 const [W, H] = [322, 566];
 // So many that the place of the last picture in seconds is rounded down.
 const [FPS, FRAMES] = [30, 122];
 
-test("the film goes on into its outro, with the watermark on it, in its own size", real, (t) =>
+test("the film goes on into its outro, with the watermark on it, in its own size", onChip, (t) =>
   onGpu(t, async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "fv-mark-")));
     const journal = openJournal(join(dir, "journal.sqlite"));

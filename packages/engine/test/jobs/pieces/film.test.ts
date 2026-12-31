@@ -24,7 +24,7 @@ import { onEnd } from "../../helpers/limits.ts";
 import { tempJournal } from "../../journal/adapters.ts";
 import { ffmpeg, scratch } from "../../media/fixtures.ts";
 import { IDLE, SPAWNS } from "../helpers.ts";
-import { CHROME, onGpu, real, SIZE, VERSION } from "../page-engine/helpers.ts";
+import { CHROME, onChip, onGpu, SIZE, VERSION } from "../page-engine/helpers.ts";
 
 const tmp = scratch("fv-film-again-");
 after(tmp.cleanup);
@@ -138,7 +138,7 @@ async function apart(a: string, b: string, pictures: number[]): Promise<number> 
   return most;
 }
 
-test("a changed second is filmed again, the rest is the very film of before", real, (t) =>
+test("a changed second is filmed again, the rest is the very film of before", onChip, (t) =>
   onGpu(t, async () => {
     const { put, make } = await filmed();
     const first = await make();
@@ -164,7 +164,7 @@ test("a changed second is filmed again, the rest is the very film of before", re
   }),
 );
 
-test("a cut that moves by one picture is seen, and pieces meet with no pause", real, (t) =>
+test("a cut that moves by one picture is seen, and pieces meet with no pause", onChip, (t) =>
   onGpu(t, async () => {
     const { put, make } = await filmed();
     await make();
@@ -186,7 +186,7 @@ test("a cut that moves by one picture is seen, and pieces meet with no pause", r
   }),
 );
 
-test("a new sound is put on the pictures of before, with no browser", real, (t) =>
+test("a new sound is put on the pictures of before, with no browser", onChip, (t) =>
   onGpu(t, async () => {
     const { make, tone } = await filmed();
     const first = await make();
@@ -209,7 +209,7 @@ test("a new sound is put on the pictures of before, with no browser", real, (t) 
   }),
 );
 
-test("what moves everything has everything filmed again", real, (t) =>
+test("what moves everything has everything filmed again", onChip, (t) =>
   onGpu(t, async () => {
     const { put, make } = await filmed();
     await make();

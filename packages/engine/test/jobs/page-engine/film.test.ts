@@ -17,10 +17,10 @@ import {
   browsersOf,
   FAULTS,
   HANGS,
+  onChip,
   onGpu,
   page,
   project,
-  real,
   SIZE,
   VERSION,
 } from "./helpers.ts";
@@ -87,7 +87,7 @@ const numberAt = (p: Frames, picture: number, y: number) =>
   );
 
 describe("a scene filmed by the graphics chip", () => {
-  test("shows in each picture its own second, on the page, a canvas and a clip", real, (t) =>
+  test("shows in each picture its own second, on the page, a canvas and a clip", onChip, (t) =>
     onGpu(t, async () => {
       const clip = join(tmp.dir, "numbers.mp4");
       const bit = "255*mod(floor(N/pow(2\\,floor(X/40)))\\,2)";
@@ -145,7 +145,7 @@ window.draw = (t) => {
     }),
   );
 
-  test("comes out the same when it is filmed again, in the page's own colours", real, (t) =>
+  test("comes out the same when it is filmed again, in the page's own colours", onChip, (t) =>
     onGpu(t, async () => {
       const html = page("window.draw = (t) => { b.style.rotate = t * 90 + 'deg'; };", {
         css: `#b { position: fixed; left: 90px; top: 90px; width: 140px; height: 90px; filter: blur(3px); background: linear-gradient(red, blue) }`,
@@ -169,7 +169,7 @@ window.draw = (t) => {
     }),
   );
 
-  test("stands still where the page does: fine grain does not jump", real, (t) =>
+  test("stands still where the page does: fine grain does not jump", onChip, (t) =>
     onGpu(t, async () => {
       const html = page("window.draw = (t) => { b.style.translate = t * 20 + 'px'; };", {
         css: "svg { position: fixed; inset: 0; opacity: .18 } #b { position: fixed; left: 0; top: 220px; width: 20px; height: 20px; background: red }",
@@ -210,7 +210,7 @@ window.draw = () => {
   );
 
 describe("a page that remembers what it drew", () => {
-  test("is stopped where that is plain to see, and told what to write", real, (t) =>
+  test("is stopped where that is plain to see, and told what to write", onChip, (t) =>
     onGpu(t, async () => {
       assert.match(
         await stopped(film({ "index.html": COUNTING("") })),
@@ -219,7 +219,7 @@ describe("a page that remembers what it drew", () => {
     }),
   );
 
-  test("runs before the scene for as long as it says, but never before its start", real, (t) =>
+  test("runs before the scene for as long as it says, but never before its start", onChip, (t) =>
     onGpu(t, async () => {
       const counted = async (from: number) => {
         const files = { "index.html": COUNTING("window.film = { before: 0.5 };") };
@@ -246,7 +246,7 @@ describe("the witness, the browser's own picture", () => {
     });
   const big = { w: 640, h: 480 };
 
-  test("stops a film in which over 1 % of the picture is clearly off", real, (t) =>
+  test("stops a film in which over 1 % of the picture is clearly off", onChip, (t) =>
     onGpu(t, async () => {
       assert.match(
         await stopped(film({ "index.html": twoFaced(80, 40) }, big)),
@@ -255,7 +255,7 @@ describe("the witness, the browser's own picture", () => {
     }),
   );
 
-  test("notes a smaller part that a person can see, and nothing at an edge", real, (t) =>
+  test("notes a smaller part that a person can see, and nothing at an edge", onChip, (t) =>
     onGpu(t, async () => {
       const seen = await film({ "index.html": twoFaced(54, 54) }, big);
       assert.equal(seen.notes.length, 1);
@@ -268,7 +268,7 @@ describe("the witness, the browser's own picture", () => {
     }),
   );
 
-  test("finds a canvas away from the corner whole, which Chrome 158 cuts", real, (t) =>
+  test("finds a canvas away from the corner whole, which Chrome 158 cuts", onChip, (t) =>
     onGpu(t, async () => {
       const html = page(
         'const g = c.getContext("2d"); window.draw = () => { g.fillStyle = "#fff"; g.fillRect(0, 0, 200, 100); };',
@@ -290,7 +290,7 @@ describe("the witness, the browser's own picture", () => {
 describe("a broken page ends its film in one sentence, with", () => {
   // The scene is long enough that its middle is well: the fault is met while it is filmed.
   for (const [name, script, says] of FAULTS) {
-    test(name, real, (t) =>
+    test(name, onChip, (t) =>
       onGpu(t, async () => {
         // Chrome tells of an address a moment later than of the rest: on a busy computer some frames on.
         const second = name === "an address outside" ? "1.[3-9]" : "1.3";
@@ -299,7 +299,7 @@ describe("a broken page ends its film in one sentence, with", () => {
     );
   }
   for (const [name, script, says] of HANGS) {
-    test(name, real, (t) =>
+    test(name, onChip, (t) =>
       onGpu(t, async () => {
         const given = { limits: { noPictureMs: 2_000 } };
         assert.match(await stopped(film(broken(script), given)), says("1.3"));
@@ -307,7 +307,7 @@ describe("a broken page ends its film in one sentence, with", () => {
     );
   }
 
-  test("a background it asks for only when it is to be seen", real, (t) =>
+  test("a background it asks for only when it is to be seen", onChip, (t) =>
     onGpu(t, async () => {
       const html = page("window.draw = (t) => { if (t > 1.2) b.className = 'on'; };", {
         css: "#b { height: 90px } .on { background: url(late.svg) }",
@@ -327,7 +327,7 @@ describe("a broken page ends its film in one sentence, with", () => {
     }),
   );
 
-  test("a size no video has", real, (t) =>
+  test("a size no video has", onChip, (t) =>
     onGpu(t, async () => {
       const files = { "index.html": page("window.draw = () => {};") };
       await assert.rejects(
@@ -341,7 +341,7 @@ describe("a broken page ends its film in one sentence, with", () => {
     }),
   );
 
-  test("a chip that cannot pack", real, (t) =>
+  test("a chip that cannot pack", onChip, (t) =>
     onGpu(t, async () => {
       const script = `window.draw = (t) => {
   if (t > 1.2) top.VideoEncoder.prototype.encode = () => { throw Error("no more"); };
@@ -353,7 +353,7 @@ describe("a broken page ends its film in one sentence, with", () => {
     }),
   );
 
-  test("a chip that never answers", real, (t) =>
+  test("a chip that never answers", onChip, (t) =>
     onGpu(t, async () => {
       const script = `window.draw = (t) => {
   if (t > 1.2) top.VideoEncoder.prototype.flush = () => new Promise(() => {});
@@ -366,7 +366,7 @@ describe("a broken page ends its film in one sentence, with", () => {
   );
 });
 
-test("a slow page has the whole limit for each picture", real, (t) =>
+test("a slow page has the whole limit for each picture", onChip, (t) =>
   onGpu(t, async () => {
     // Ten pictures are asked for at a time, and take longer than one may.
     const html = page("window.draw = () => new Promise((r) => setTimeout(r, 300));");
@@ -385,7 +385,7 @@ describe("a film whose page is asked for its run-up ends, though the page", () =
   });
   const limits = { noPictureMs: 2_000 };
 
-  test("never answers", real, (t) =>
+  test("never answers", onChip, (t) =>
     onGpu(t, async () => {
       const said = await stopped(film(asked("for (;;);"), { limits }));
       assert.match(
@@ -395,7 +395,7 @@ describe("a film whose page is asked for its run-up ends, though the page", () =
     }),
   );
 
-  test("opens a dialog", real, (t) =>
+  test("opens a dialog", onChip, (t) =>
     onGpu(t, async () => {
       assert.match(
         await stopped(film(asked('alert("hi");'))),
@@ -408,7 +408,7 @@ describe("a film whose page is asked for its run-up ends, though the page", () =
     ["loses its browser", "kill", /^the browser closed by itself before its first picture$/],
     ["is cancelled", "cancel", /the person stopped it/],
   ] as const) {
-    test(name, real, (t) =>
+    test(name, onChip, (t) =>
       onGpu(t, async () => {
         const cancel = new AbortController();
         const over = withSignal(cancel.signal, () => film(asked("for (;;);"))).then(
@@ -429,7 +429,7 @@ describe("a film whose page is asked for its run-up ends, though the page", () =
   }
 });
 
-test("a page cannot make its time longer by telling of pictures nobody asked for", real, (t) =>
+test("a page cannot make its time longer by telling of pictures nobody asked for", onChip, (t) =>
   onGpu(t, async () => {
     const script = `window.draw = (t) => {
   if (t < 1.2) return;
@@ -444,7 +444,7 @@ test("a page cannot make its time longer by telling of pictures nobody asked for
   }),
 );
 
-test("a page cannot make its time longer by telling of pictures it does not draw", real, (t) =>
+test("a page cannot make its time longer by telling of pictures it does not draw", onChip, (t) =>
   onGpu(t, async () => {
     const script = `window.draw = (t) => {
   if (t < 1.2) return;
