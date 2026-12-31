@@ -89,4 +89,25 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.seconds-ready, .see-title')", "it is being made");
   await make("next");
   await until(shows(6), "the sixth round, in the place of the wait");
+
+  // The same on the other two that are watched: at rest it comes, and never over his words.
+  for (const [first, again, gate] of [
+    ["look-wide", "look-next", "look-wide.looks"],
+    ["moment", "moment-next", "hours.moment"],
+  ]) {
+    await make(first);
+    await go(gate, shows(1));
+    await pause(REST_MS);
+    await make(again);
+    await until(shows(2), `${gate}, its second round`);
+    await press(".bar-text");
+    await type("Slower here");
+    await make(again);
+    await until(line, `${gate}, said while he writes`);
+    await pause(REST_MS);
+    await expect(shows(2), "nothing moved under his words");
+    await press(".box-arrived .box-see");
+    await until(shows(3), `${gate}, on his press`);
+    await expect("document.querySelector('.bar-text').value.endsWith('Slower here')", "his words");
+  }
 };

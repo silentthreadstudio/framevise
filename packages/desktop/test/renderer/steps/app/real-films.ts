@@ -320,6 +320,19 @@ const make: Record<string, () => Promise<unknown>> = {
   },
   "next-note": () =>
     film("next").note({ text: "Softer light here.", at: { step: "cut" }, time: 8.1 }),
+  // The looks and the big moment once more, for a round that comes while he looks at the one before.
+  "look-next": () =>
+    film("look-wide").show("looks", looks("mp4", { say: `Again at ${new Date().toISOString()}.` })),
+  "moment-next": () =>
+    film("hours").show("moment", moment({ say: `Again at ${new Date().toISOString()}.` })),
+  // A film whose ways wait for him.
+  ways: async () => {
+    const one = film("ways");
+    await one.begin();
+    await one.invent("intent", { title: "Thirty Hours, its ways" });
+    await one.decide("intent", { verdict: "approve", pick: "dough" });
+    await one.invent("explore");
+  },
   "next-back": () => film("next").decide("cut", { verdict: "changes", note: "Slower, please." }),
   next: () => film("next").show("cut", cut({ say: `Shown again at ${new Date().toISOString()}.` })),
   // A film whose pictures are still being drawn, slowly, by a real page.
