@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { FilePath, FormatId, Slug, TextLine, VISIBLE } from "../film/common.ts";
+import { FilmSize } from "./size.ts";
 
 export const StepId = z.enum(["intent", "explore", "plan", "looks", "moment", "cut"]);
 export type StepId = z.infer<typeof StepId>;
@@ -83,6 +84,8 @@ export const SheetValue = z.strictObject({
   /** Of a song: what kind of song it is, in a few words. */
   line: TextLine.max(60).optional(),
   file: FilePath.optional(),
+  /** Of the row that says how big the film is: the size this value stands for, in any language. */
+  size: FilmSize.optional(),
 });
 export type SheetValue = z.infer<typeof SheetValue>;
 

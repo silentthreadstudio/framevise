@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { StepLimits } from "../steps/clock.ts";
+import { FilmSize } from "../steps/size.ts";
 import {
   AssetId,
   Box,
@@ -358,6 +359,8 @@ const FilmBase = z.strictObject({
     .optional(),
   /** Absent: every capability uses the profile default. */
   capabilities: FilmCapabilities.optional(),
+  /** How big it is meant to be; small where nobody said it. */
+  size: FilmSize.optional(),
   /** How many minutes the team has for a step, where the user wants others than framevise. */
   limits: StepLimits.optional(),
   /** Where a black picture is intended; absent, no black frame is. */

@@ -8,6 +8,7 @@ import { Decision, Note, Verdict } from "../api/api.ts";
 import { Slug } from "../film/common.ts";
 import { StepClock } from "./clock.ts";
 import { Shown, StepId } from "./sheet.ts";
+import { FilmSize } from "./size.ts";
 
 const Lines = z.array(z.string());
 /** The film's folder, absolute. */
@@ -33,6 +34,8 @@ export const StepNow = z.strictObject({
   closed: z.array(z.string()),
   /** Of a step that is not done; absent where an earlier framevise began it. */
   clock: StepClock.optional(),
+  /** How big the film is meant to be, once it was said. */
+  size: FilmSize.optional(),
   lines: Lines,
 });
 export type StepNow = z.infer<typeof StepNow>;

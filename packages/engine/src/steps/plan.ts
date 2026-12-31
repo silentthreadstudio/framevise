@@ -222,13 +222,19 @@ export function applyOrder(
     if (!own || own.value === value) continue;
     const others = list(own.others) as Json[];
     const taken = others.find((other) => other.value === value);
-    const { value: before, line, file } = own;
-    const was = { value: before, ...(line ? { line } : {}), ...(file ? { file } : {}) };
+    const { value: before, line, file, size } = own;
+    const was = {
+      value: before,
+      ...(line ? { line } : {}),
+      ...(file ? { file } : {}),
+      ...(size ? { size } : {}),
+    };
     own.value = value;
     delete own.line;
     delete own.file;
     if (taken?.line) own.line = taken.line;
     if (taken?.file) own.file = taken.file;
+    if (taken?.size) own.size = taken.size;
     if (taken) own.others = others.map((other) => (other === taken ? was : other));
   }
   if (rows.length > 0) next.rows = rows;

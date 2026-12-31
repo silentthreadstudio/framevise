@@ -10,6 +10,7 @@ import {
   type Miss,
   rowKind,
   Sheet,
+  type SheetRow,
   STEP_NAMES,
   type StepId,
   VISIBLE,
@@ -18,6 +19,7 @@ import {
 import { readFilmFile } from "../film/read.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { MOMENT, STEPS } from "./order.ts";
+import { SIZE_ROW } from "./size.ts";
 
 /** The most a sheet may hold, in bytes. */
 const SHEET_MAX = 256 * 1024;
@@ -242,8 +244,8 @@ const INSIDE: Record<string, readonly string[]> = {
   ],
   found: ["title", "line", "file", "source", "licence"],
   pictures: ["title", "file"],
-  rows: ["name", "value", "line", "file", "others", "kind"],
-  others: ["value", "line", "file"],
+  rows: ["name", "value", "line", "file", "others", "kind", "size"],
+  others: ["value", "line", "file", "size"],
   asked: ["time", "what", "done", "why"],
   came: ["note", "done", "what", "why", "at"],
   at: ["answer", "moment", "picture", "row", "time"],
@@ -351,6 +353,8 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return Array.isArray(value) && value.length > 0
         ? value.slice(0, 8)
         : [{ title: "Beginning", file: "tried/beginning.png" }];
+    case "size":
+      return "small";
     case "alsoMoment":
       return value === "true";
     case "say":
@@ -415,6 +419,23 @@ function misplaced(raw: Json, step: StepId): Miss[] {
       },
     ];
   });
+}
+
+/** What keeps a row from saying how big the film is, whichever of its values the user takes. */
+function sizeFaults(rows: readonly SheetRow[]): Miss[] {
+  const sized = rows.filter((row) => [row, ...(row.others ?? [])].some(({ size }) => size));
+  if (sized.length > 1)
+    return [{ message: 'Two rows have a "size". One says how big the film is.' }];
+  const [row] = sized;
+  const { size, others = [] } = row ?? {};
+  if (!row || (size && others.length === 1 && others[0]?.size && others[0].size !== size))
+    return [];
+  return [
+    write(
+      `The row "${row.name}" says how big the film is: it has one of the two sizes, and the other one in "others", each with its "size".`,
+      SIZE_ROW,
+    ),
+  ];
 }
 
 /** What Intent shows: ways to choose from, each with its picture, or one question in words. */
@@ -623,6 +644,7 @@ function counts(sheet: Sheet, step: StepId, again: boolean): Miss[] {
   const misses: Miss[] = [];
   const said = answers.length === 1 ? "one answer" : `${answers.length || "no"} answers`;
   if (step === "intent") misses.push(...intentFaults(sheet));
+  misses.push(...sizeFaults(sheet.rows ?? []));
   if (step === "moment" && (answers.length < 1 || answers.length > 2)) {
     misses.push(
       write(
