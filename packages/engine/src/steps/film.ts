@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import {
   asPlanned,
   type Decision,
+  type FilmSize,
   FormatId,
   type GateDecideResponse,
   holdsOrder,
@@ -17,6 +18,7 @@ import {
   LOOK_PARTS,
   type LookMix,
   lengthOf,
+  type Miss,
   type MomentOrder,
   momentChanges,
   momentsNow,
@@ -65,6 +67,8 @@ import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.
 import type { PictureOf } from "./preview.ts";
 import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
+import { hardLacks, hardLine, planLacks, type Tried } from "./showpiece.ts";
+import { sizeIn, sizeLine } from "./size.ts";
 import { isToolMark, type Suggests } from "./suggest.ts";
 import { openTalk, type Talk } from "./talk.ts";
 import { brings, holds } from "./words.ts";
@@ -285,9 +289,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const closed = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1).map((id) => STEP_NAMES[id]);
     const shown = lastShown(step);
     const { clock, lines: time } = timeOf(step, state);
+    const size = sizeIn(dir);
     const lines = [
       `Video ${slug}. Step: ${name}.`,
       ...time,
+      sizeLine(step, size, step === "moment" ? hardLine(planned().hard) : undefined),
       ...(suggests?.lacks(slug, step) ?? []),
     ];
     if (state === "waiting" && shown) {
@@ -355,6 +361,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return {
       ...{ film: slug, dir, step, state, name, skill, gets, who: [...who], closed },
       ...(clock ? { clock } : {}),
+      ...(size ? { size } : {}),
       lines,
     };
   };
@@ -587,7 +594,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const read = readSheet(dir, step, current()?.state === "changes" || wroteOn(step));
+      const again = current()?.state === "changes" || wroteOn(step);
+      const read = readSheet(dir, step, again, (sheet) => moreOf(step, sheet));
       const sheet = withShape(
         read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
         shape(),
@@ -678,6 +686,33 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return [
       `The sound lasts ${inSeconds(Math.round(sound * 10) / 10)}, and the moments ${inSeconds(all)} together: cut it to them.`,
     ];
+  };
+
+  /** The plan's moments as the user left them, and those of them that are hard to make. */
+  const planned = (): { plan: Tried[]; hard: Tried[] } => {
+    const moments = lastShown("plan")?.shown.sheet.moments ?? [];
+    const all = momentsNow(moments, planAnswer()?.moments ?? asPlanned(moments));
+    const plan = all.map(({ title }, i) => ({ n: i + 1, title }));
+    return { plan, hard: plan.filter((_, i) => all[i]?.moment?.hard) };
+  };
+
+  /** What a showpiece asks of a sheet beside what every film does. */
+  const moreOf = (step: StepId, sheet: Sheet): Miss[] => {
+    if (sizeIn(dir) !== "showpiece") return [];
+    if (step === "plan") return planLacks(sheet);
+    if (step === "looks" && sheet.alsoMoment) {
+      return [
+        {
+          message:
+            'This film is a showpiece: its hard moments are shown on their own, after the look. Take "alsoMoment" out.',
+        },
+      ];
+    }
+    if (step !== "moment") return [];
+    const { plan, hard } = planned();
+    const clock = timeOf(step, current()?.state ?? "open").clock;
+    const late = clock?.limit !== undefined && clock.used >= clock.limit;
+    return hardLacks(sheet, plan, hard, late);
   };
 
   /** What the user last said to the plan. */
@@ -797,13 +832,18 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** The film's shape. */
   const shape = () => FormatId.safeParse(Object.keys(formats())[0]).data;
 
-  /** The film's title and shape, which the user reads with the intent. */
-  const nameFilm = ({ title, format }: Pick<Sheet, "title" | "format">) => {
-    if (title === undefined && format === undefined) return;
+  /** The film's title and shape, which the user reads with the intent, and its size. */
+  const nameFilm = ({
+    title,
+    format,
+    size,
+  }: Pick<Sheet, "title" | "format"> & { size?: FilmSize | undefined }) => {
+    if (title === undefined && format === undefined && size === undefined) return;
     const film = readFilmJson(dir, "film.json") as Record<string, unknown> & {
       composition?: { roots?: unknown };
     };
     if (title !== undefined) film.title = title;
+    if (size !== undefined) film.size = size;
     if (format !== undefined) {
       const { root, format: shape } = NEW_FORMATS[format];
       film.formats = { [format]: shape };
@@ -812,6 +852,24 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const tmp = `.film.${randomBytes(4).toString("hex")}.tmp`;
     writeFileSync(filmPath(dir, tmp), `${JSON.stringify(film, null, 2)}\n`, { flag: "wx" });
     renameSync(filmPath(dir, tmp), filmPath(dir, "film.json"));
+  };
+
+  /**
+   * The film is as big as he said: what he changed counts at once, and with his yes to Intent what
+   * stood there. A later sheet that only repeats the row settles nothing.
+   */
+  const sizeByAnswer = (
+    step: StepId,
+    { rows = [] }: Sheet,
+    verdict: Decision["verdict"],
+    changes: NonNullable<RoomDecideRequest["changes"]> = [],
+  ) => {
+    const at = rows.findIndex(({ size }) => size !== undefined);
+    const row = rows[at];
+    const to = changes.find((one) => one.row === at + 1)?.value;
+    const taken = row?.others?.find(({ value }) => value === to);
+    const stands = step === "intent" && verdict === "approve" ? row : undefined;
+    nameFilm({ size: (taken ?? stands)?.size });
   };
 
   /** The film is called as the direction he took, where that one brings a name. */
@@ -976,6 +1034,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Say which answer the user picked: --pick with ${ids}. If it is not clear, ask them.`,
     );
     decided(step, { verdict: "approve", note, pick, from: "chat" });
+    sizeByAnswer(step, shown.sheet, "approve");
     nameByPick(step);
     toMakers(step);
     heardAnswers();
@@ -1141,8 +1200,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
     if (step === "plan" && (order || rows.length > 0)) {
       applyOrder(dir, shown.sheet, order, changes);
     }
-    if (verdict === "changes") return changed(step, choice);
+    if (verdict === "changes") {
+      const answer = changed(step, choice);
+      sizeByAnswer(step, shown.sheet, verdict, changes);
+      return answer;
+    }
     const answer = decided(step, { ...choice, verdict });
+    sizeByAnswer(step, shown.sheet, verdict, changes);
     nameByPick(step);
     toMakers(step);
     // With his yes nothing is shown again: the film has its new shape at once.

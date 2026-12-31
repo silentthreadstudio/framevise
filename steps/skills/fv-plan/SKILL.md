@@ -35,6 +35,16 @@ Five to nine, never more than twenty. One moment is one thing that happens.
 
 **Then look only at the sketches, one after the other.** What fills the frame, how near, from where? If the same arrangement stands in more than three of them, the film looks like one long shot: change the place, the size or the point of view where the story gives a cause.
 
+**A showpiece MUST also say in each moment, after the first, what is new in the picture** compared with the moment before. The user reads it in the plan, and `show plan` refuses one without it:
+
+```json
+"new": "The street is a paper model now, seen from above.", "newIn": ["material", "camera"]
+```
+
+- `newIn` is one or more of `place`, `material`, `camera`, `size` (of things) and `light`. A moment may rest: say so in `new`, and `newIn` is `[]`. Three rests in a row are refused.
+- New means that a stranger sees it with the sound off. New words, or one more thing of the same kind, are not new.
+- **Two or three moments have `"hard": true`:** the ones most likely to fail or to look cheap, the big one nearly always among them. They are made and shown before the film is made.
+
 How long things need, how music carries them, where to rest: [rhythm](references/rhythm.md). Ways to build a whole film, if the direction leaves it open: [ways to build](references/build.md).
 
 ## What you save and show

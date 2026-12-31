@@ -8,6 +8,7 @@ import { STEP_IDS, STEP_NAMES, type StepClock, type StepId, StepLimits } from "@
 import { readFilmJson } from "../film/read.ts";
 import type { Journal } from "../journal/index.ts";
 import { STEPS } from "./order.ts";
+import { sizeIn } from "./size.ts";
 
 /** From this share of the limit on, the step is brought to its end. */
 const ENDS = 2 / 3;
@@ -68,7 +69,7 @@ export function clockOf(
 
 /** The minutes that `step` of the film in `dir` may take; `wrong`: film.json cannot be followed. */
 export function limitOf(dir: string, step: StepId): { minutes: number | false; wrong?: string } {
-  const { minutes } = STEPS[step];
+  const minutes = STEPS[step].minutes[sizeIn(dir) ?? "small"];
   let limits: unknown;
   try {
     limits = (readFilmJson(dir, "film.json") as { limits?: unknown } | null)?.limits;

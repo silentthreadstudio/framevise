@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { FilePath, FormatId, Slug, TextLine, VISIBLE } from "../film/common.ts";
+import { FilmSize } from "./size.ts";
 
 export const StepId = z.enum(["intent", "explore", "plan", "looks", "moment", "cut"]);
 export type StepId = z.infer<typeof StepId>;
@@ -83,6 +84,8 @@ export const SheetValue = z.strictObject({
   /** Of a song: what kind of song it is, in a few words. */
   line: TextLine.max(60).optional(),
   file: FilePath.optional(),
+  /** Of the row that says how big the film is: the size this value stands for, in any language. */
+  size: FilmSize.optional(),
 });
 export type SheetValue = z.infer<typeof SheetValue>;
 
@@ -159,6 +162,8 @@ export const SheetSounds = z.strictObject({
 });
 export type SheetSounds = z.infer<typeof SheetSounds>;
 
+export const MOMENTS_MAX = 20;
+
 const Second = z.number().nonnegative();
 const inOrder = ({ from, to }: { from?: number | undefined; to?: number | undefined }) =>
   from === undefined || to === undefined || to > from;
@@ -172,6 +177,8 @@ export const SheetScene = z
     }),
     from: Second,
     to: Second,
+    /** The moment of the plan that it is, by its place there from 1: of a clip that tries several. */
+    moment: z.number().int().positive().max(MOMENTS_MAX).optional(),
   })
   .refine(inOrder, ENDS_LATER);
 export type SheetScene = z.infer<typeof SheetScene>;
@@ -202,11 +209,14 @@ export type SheetTake = z.infer<typeof SheetTake>;
 /** The most things the Director lists as changed without being asked. */
 export const OWN_MAX = 10;
 
-export const MOMENTS_MAX = 20;
 export const MomentSeconds = z.number().positive().max(600);
 
 /** The longest texts of a moment, in letters. */
-export const MOMENT_WORDS = { title: 40, see: 300, hear: 300, becomes: 300 } as const;
+export const MOMENT_WORDS = { title: 40, see: 300, hear: 300, becomes: 300, new: 120 } as const;
+
+/** What of the picture can be new in a moment, compared with the one before. */
+export const NewIn = z.enum(["place", "material", "camera", "size", "light"]);
+export type NewIn = z.infer<typeof NewIn>;
 
 /** One moment of the film: what one sees and hears in its seconds, with a quick grey sketch of it. */
 export const SheetMoment = z.strictObject({
@@ -217,8 +227,14 @@ export const SheetMoment = z.strictObject({
   hear: TextLine.max(MOMENT_WORDS.hear).optional(),
   /** How it turns into the next one. */
   becomes: TextLine.max(MOMENT_WORDS.becomes).optional(),
+  /** What is new in the picture, compared with the moment before: the user reads it. */
+  new: TextLine.max(MOMENT_WORDS.new).optional(),
+  /** Where that is; empty where nothing is new. */
+  newIn: z.array(NewIn).max(NewIn.options.length).optional(),
   /** The big moment. */
   big: z.literal(true).optional(),
+  /** One of the hardest to make: it is tried before the film is made. */
+  hard: z.literal(true).optional(),
 });
 export type SheetMoment = z.infer<typeof SheetMoment>;
 

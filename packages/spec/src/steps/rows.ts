@@ -51,8 +51,13 @@ export const rowKind = ({ kind, name }: SheetRow): RowKind | undefined => {
 
 /** All a row can be, what it is now among them. */
 export function rowValues(sheet: Sheet, row: SheetRow): RowValue[] {
-  const { value, line, file, others } = row;
-  const now: RowValue = { value, ...(line ? { line } : {}), ...(file ? { file } : {}) };
+  const { value, line, file, size, others } = row;
+  const now: RowValue = {
+    value,
+    ...(line ? { line } : {}),
+    ...(file ? { file } : {}),
+    ...(size ? { size } : {}),
+  };
   const kind = rowKind(row);
   if (kind === "shape" && sheet.format) {
     const { format } = sheet;
