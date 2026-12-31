@@ -107,6 +107,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: brew install --quiet ffmpeg
       - run: bun install --frozen-lockfile
+      - name: Fetch the sound tools
+        run: uv sync --project workers/audio --frozen
+      - name: Fetch the browser that draws
+        run: bun packages/spec/scripts/fetch-browser.ts
       - name: Fetch the browser of the capture tests
         run: bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture browser
       - run: bun scripts/gate.ts test:node test:audio test:capture
