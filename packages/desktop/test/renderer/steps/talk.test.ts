@@ -108,3 +108,20 @@ test("an engine that keeps no talk still has what was said with each round", () 
   expect(said.map(({ key }) => key)).toEqual(["round-1", "n-a", "round-2"]);
   expect(said[1]).toMatchObject({ tells: true, comment: { what: "It stays." } });
 });
+
+test("a clip that tries several moments is asked about as a whole, unless the Director asks", () => {
+  const asked = (scene: object, ask?: string) => {
+    const sheet = { say: "", scenes: [{ title: "The dot", from: 0, to: 2, ...scene }] };
+    const detail = {
+      gates: [{ gate: { stage: "moment" }, submission: { shown: { round: 1, media: [], sheet } } }],
+      talk: [{ what: "shown", step: "moment", round: 1, say: "", ...(ask ? { ask } : {}) }],
+    } as unknown as RoomFilmResponse;
+    const [one] = talkOf({ detail, step: "moment", rounds: [] });
+    return one?.kind === "shown" ? one.shown.ask : "nothing shown";
+  };
+  expect(asked({ moment: 3 })).toBe("Do these moments work?");
+  expect(asked({ moment: 3 }, "Do these three carry the film?")).toBe(
+    "Do these three carry the film?",
+  );
+  expect(asked({})).toBeUndefined();
+});

@@ -20,7 +20,7 @@ import { useDone } from "../export/use-done.ts";
 import { AfterFilm, Worn } from "../export/Worn.tsx";
 import type { Every } from "../layers/every.ts";
 import { Frames, usePicked, type Way, Ways, Which } from "../layers/Frames.tsx";
-import { question } from "../model.ts";
+import { question, triesMoments } from "../model.ts";
 import { StripClip } from "../page/StripClip.tsx";
 import { ofRound, type PageProps, parted, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
@@ -192,7 +192,10 @@ export function Watch(props: PageProps & { from?: number | undefined }) {
       : {
           whole: several
             ? { name: answers.length === 2 ? "Both versions" : "All versions", says: GENERAL }
-            : { name: "The whole big moment", says: GENERAL },
+            : {
+                name: triesMoments(sheet) ? "All these moments" : "The whole big moment",
+                says: GENERAL,
+              },
           one: several ? { name: "This version", says: "From start to end" } : undefined,
           moment: "This second",
         },
@@ -290,7 +293,9 @@ export function Watch(props: PageProps & { from?: number | undefined }) {
 
   const words = (
     <>
-      {sheet.title && sheet.ask && <p className="see-p">{sheet.ask}</p>}
+      {sheet.title && (sheet.ask || triesMoments(sheet)) && (
+        <p className="see-p">{question(step, sheet)}</p>
+      )}
       {sheet.say && <Say key={round} text={sheet.say} />}
       {sheet.weak && (
         <p className="see-quiet" dir="auto">

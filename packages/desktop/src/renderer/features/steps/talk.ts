@@ -13,6 +13,7 @@ import type {
   TeamAnswer,
 } from "@framevise/spec";
 import type { Comment, Round } from "./comments.ts";
+import { question, triesMoments } from "./model.ts";
 
 type Shown = Extract<RoomTalk, { what: "shown" }>;
 
@@ -82,6 +83,15 @@ function shownIn(detail: RoomFilmResponse, step: StepId): Shown[] {
   );
 }
 
+/** Beside a clip of several moments the page has no room for its question: it stands in the talk. */
+function asksOf(detail: RoomFilmResponse, { step, round, ask }: Shown): string | undefined {
+  if (ask || step !== "moment") return ask;
+  const row = detail.gates.find(({ gate }) => gate.stage === step);
+  const all = [...(row?.earlier ?? []), ...(row?.submission ? [row.submission] : [])];
+  const sheet = all.find(({ shown }) => shown?.round === round)?.shown?.sheet;
+  return sheet && triesMoments(sheet) ? question(step, sheet) : undefined;
+}
+
 export function talkOf(of: {
   detail: RoomFilmResponse;
   step: StepId;
@@ -145,8 +155,10 @@ export function talkOf(of: {
       if (round > 0) left(round);
       round = one.round;
       const of = rounds.find((some) => some.round === round);
+      const ask = asksOf(detail, one);
+      const shown = ask ? { ...one, ask } : one;
       all.push({
-        ...{ kind: "shown", key: `round-${round}`, shown: one, last: round === last },
+        ...{ kind: "shown", key: `round-${round}`, shown, last: round === last },
         ...{ asked: of?.asked ?? [], own: of?.own ?? [] },
       });
     } else if (one.what === "note") {

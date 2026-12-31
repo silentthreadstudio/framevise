@@ -38,9 +38,16 @@ const ASKS: Record<StepId, string> = {
   cut: "Is it done?",
 };
 
+/** One clip with moments of the plan one after the other: there is nothing to choose. */
+export const triesMoments = ({ scenes = [] }: Sheet) => scenes.some(({ moment }) => moment);
+
 /** The one question: the Director's own, else the step's. */
-export const question = (step: StepId, sheet: Sheet) =>
-  sheet.ask ?? (step === "intent" && sheet.answers ? "Which video is it?" : ASKS[step]);
+export function question(step: StepId, sheet: Sheet): string {
+  if (sheet.ask) return sheet.ask;
+  if (step === "intent" && sheet.answers) return "Which video is it?";
+  if (step === "moment" && triesMoments(sheet)) return "Do these moments work?";
+  return ASKS[step];
+}
 
 /** Whether Intent stands in two panes: a sheet in words alone is read on paper. */
 export const isPaned = ({ answers, rows, pictures }: Sheet) =>

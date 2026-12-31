@@ -15,6 +15,7 @@ import {
   onYes,
   pickOf,
   placeOf,
+  question,
   sourceOf,
   spotOf,
   standing,
@@ -81,6 +82,16 @@ describe("which screen", () => {
     expect(stepOf("lio.plan")).toBe("plan");
     const old = ["research", "concept", "script", "look", "styleframes", "beat", "film", "voice"];
     expect(old.map((gate) => stepOf(`lio.${gate}`))).toEqual(old.map(() => undefined));
+  });
+});
+
+describe("the question of a step", () => {
+  test("offers no choice where one clip tries several moments", () => {
+    const scene = { title: "The dot", from: 0, to: 2 };
+    const tries: Sheet = { say: "", scenes: [{ ...scene, moment: 3 }] };
+    expect(question("moment", { say: "", scenes: [scene] })).toBe("Which one is the big moment?");
+    expect(question("moment", tries)).toBe("Do these moments work?");
+    expect(question("moment", { ...tries, ask: "Do they carry it?" })).toBe("Do they carry it?");
   });
 });
 
