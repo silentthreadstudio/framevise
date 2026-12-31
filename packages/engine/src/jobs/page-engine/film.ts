@@ -41,6 +41,8 @@ const TOGETHER = 10;
 const PACKING_MS = 20_000;
 /** Two pictures that should be one may be clearly off in this share of their pixels, at most. */
 const OFF_MAX = 0.01;
+/** Seconds: a scene up to this long is held against its witness as it is made, and not before. */
+const SHORT_S = 10;
 /** From here on a page looks different where it was opened: one that remembers nothing has 0. */
 const OFF_SEEN = 0.0002;
 
@@ -234,8 +236,9 @@ async function filmed(
   };
   const remembers = async () =>
     notes.push(...remembered(await ask("__fvStage.remembered()"), middle / fps));
-  // Before the hour a long scene may take.
-  if (witness) await judged();
+  // Before the hour a long scene may take; a short one is made by the time this would have told.
+  const first = witness !== undefined && to - from > SHORT_S * fps;
+  if (first) await judged();
 
   // Anew: what that picture left in the page would else be in the film.
   if (!used) await open();
@@ -243,6 +246,7 @@ async function filmed(
   await before(from);
   writeFileSync(out, "");
   let frames = 0;
+  let doubt = false;
   const seen: Buffer[] = [];
   for (let at = from; at < to; at += TOGETHER) {
     const end = Math.min(to, at + TOGETHER);
@@ -254,7 +258,12 @@ async function filmed(
       seen.push(Buffer.from(marks, "base64"));
       frames = count;
       if (witness && at <= middle && middle < end) {
-        await remembers();
+        if (first) await remembers();
+        else {
+          // The film's own picture is the browser's: then it is painted well, and remembers nothing.
+          const { share, spots }: Unlike = await ask(`__fvStage.shows("${witness}")`);
+          doubt = share > OFF_SEEN || spots > 0;
+        }
       }
       // Chrome keeps a copy of each canvas in the page for every picture until it is swept.
       await browser.send("HeapProfiler.collectGarbage");
@@ -263,6 +272,11 @@ async function filmed(
   }
   if (frames !== to - from) {
     throw new GaveUp(`the video chip gave back ${frames} of ${to - from} pictures`, "try again");
+  }
+  if (doubt) {
+    // Which of the two it is, only a page that starts there tells.
+    await judged();
+    await remembers();
   }
   const marks = Buffer.concat(seen);
   if (used) {

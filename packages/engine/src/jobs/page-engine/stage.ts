@@ -327,6 +327,12 @@ window.__fvStage = {
     return unlike(kept.cold, pixels(own));
   },
 
+  /** The picture in the middle as the film has it, against the browser's own picture of it, a PNG. */
+  async shows(png) {
+    const own = await createImageBitmap(new Blob([Uint8Array.fromBase64(png)], { type: "image/png" }));
+    return unlike(kept.warm, pixels(own));
+  },
+
   /** The same picture as the film has it, against the one drawn by a page that started there. */
   remembered: () => unlike(kept.warm, kept.cold),
 
