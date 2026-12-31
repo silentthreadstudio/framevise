@@ -47,14 +47,14 @@ answers you.
 
 ## Six steps, and each waits for your yes
 
-| Step | What you get |
-|---|---|
-| **1. Intent** | You say it in your own words. Your film comes back in two sentences, with quick grey sketches. |
-| **2. Explore** | The team goes looking: songs, looks, facts with their sources, first tests. You like, refuse, or write back. |
-| **3. Film&nbsp;Plan** | The whole film in grey sketches, with its real seconds and its sound. |
-| **4. Look** | The same seconds in two or three looks, side by side. |
-| **5. Big&nbsp;moment** | The moment the film is made for, finished, before the rest is made. |
-| **6. Film** | All of it. You go through it frame by frame until it is right. |
+| Step                   | What you get                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **1. Intent**          | You say it in your own words. Your film comes back in two sentences, with quick grey sketches.               |
+| **2. Explore**         | The team goes looking: songs, looks, facts with their sources, first tests. You like, refuse, or write back. |
+| **3. Film&nbsp;Plan**  | The whole film in grey sketches, with its real seconds and its sound.                                        |
+| **4. Look**            | The same seconds in two or three looks, side by side.                                                        |
+| **5. Big&nbsp;moment** | The moment the film is made for, finished, before the rest is made.                                          |
+| **6. Film**            | All of it. You go through it frame by frame until it is right.                                               |
 
 [How one film went, from the first sentence to the last yes](https://framevise.silentthreadstudio.com/how-it-works).
 
@@ -69,12 +69,12 @@ You talk with the Director, and the Director sends the others to work. You see t
 Each film has its recipe: what stays, what has to be new every time, and how it moves. Bring your own idea, and another
 film comes out.
 
-| Launch a product | Tell a story | Create a character | Explain, or show an app |
-|---|---|---|---|
-| [Lío](showcase/lio/recipe.md) | [One circle](showcase/circle/recipe.md) | [The last panel](showcase/panel/recipe.md) | [LLM film](showcase/llm/recipe.md) |
-| [Bricks](showcase/bricks/recipe.md) | [The cursor](showcase/cursor/recipe.md) | [Hey, you](showcase/hey/recipe.md) | [Hey Juno](showcase/juno/recipe.md) |
-| [Orbe](showcase/orbe/recipe.md) | [Sign here](showcase/sign/recipe.md) | | |
-| [Brota](showcase/brota/recipe.md) | [Forty-seven noes](showcase/noes/credits.md) | | |
+| Launch a product                    | Tell a story                                 | Create a character                         | Explain, or show an app             |
+| ----------------------------------- | -------------------------------------------- | ------------------------------------------ | ----------------------------------- |
+| [Lío](showcase/lio/recipe.md)       | [One circle](showcase/circle/recipe.md)      | [The last panel](showcase/panel/recipe.md) | [LLM film](showcase/llm/recipe.md)  |
+| [Bricks](showcase/bricks/recipe.md) | [The cursor](showcase/cursor/recipe.md)      | [Hey, you](showcase/hey/recipe.md)         | [Hey Juno](showcase/juno/recipe.md) |
+| [Orbe](showcase/orbe/recipe.md)     | [Sign here](showcase/sign/recipe.md)         |                                            |                                     |
+| [Brota](showcase/brota/recipe.md)   | [Forty-seven noes](showcase/noes/credits.md) |                                            |                                     |
 
 Watch them [on the website](https://framevise.silentthreadstudio.com/recipes).
 

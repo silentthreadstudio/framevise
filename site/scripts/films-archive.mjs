@@ -15,7 +15,10 @@ import { fileURLToPath } from "node:url";
 import { wanted } from "../src/data/wanted.ts";
 
 /** The archive a build uses. A new one gets a new name, so an old build stays as it was. */
-const ARCHIVE = { release: "site-films-1", sha256: "b2c1ce6748f66e68c4c13cd5b16a54eca6a0cb7f4fd5cd414a9caf8f0011f0e0" };
+const ARCHIVE = {
+  release: "site-films-1",
+  sha256: "b2c1ce6748f66e68c4c13cd5b16a54eca6a0cb7f4fd5cd414a9caf8f0011f0e0",
+};
 
 const FOLDER = fileURLToPath(new URL("../films/", import.meta.url));
 const NAME = "films.tar";
