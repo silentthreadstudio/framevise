@@ -927,3 +927,8 @@ html[data-playing] .frame-asks {
     opacity: 0;
   }
 }
+
+/* In folded words that room would push a link under their own fold; the page keeps clear of the bar. */
+.step-page .say-words[data-short] a {
+  scroll-margin: 0;
+}
