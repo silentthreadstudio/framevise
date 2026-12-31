@@ -3,8 +3,9 @@
  * The `framevise` binary. Each command lives in `commands/<name>/index.ts`, whose default export is
  * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
  * never a command by itself. Every command takes `--json` and `--film <dir>`; what it prints and
- * its exit code come from `output/`. With no command, `help` or `--help` it lists them, and
- * `--help` after a command says what that one takes and what each option does.
+ * its exit code come from `output/`. With `help` or `--help` it lists them, and `--help` after a
+ * command says what that one takes and what each option does. With no command, or with a first
+ * message for the Director in quotes, it is `start` for a person at a terminal, else the list too.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
@@ -142,6 +143,10 @@ export const COMMANDS: Record<string, Listed> = {
   ),
   say: command("speak a text with the free English voice", () => import("./commands/say/index.ts")),
   show: command("show the user the step that is open", () => import("./commands/show/index.ts")),
+  start: command(
+    "open Claude Code or OpenCode with the Director, as framevise alone does",
+    () => import("./commands/start/index.ts"),
+  ),
   status: command(
     "show where a film stands and what waits on you",
     () => import("./commands/status/index.ts"),
@@ -226,7 +231,8 @@ function commandList(): Outcome {
   const lines = Object.entries(COMMANDS).map(([name, { about }]) => [name, about]);
   return {
     body: {
-      usage: "framevise <command>; framevise <command> --help says what it takes",
+      usage:
+        "framevise opens the Director; framevise <command>; framevise <command> --help says what it takes",
       commands: Object.fromEntries(lines),
     },
   };
@@ -264,6 +270,7 @@ const OPTIONS: Record<string, string> = {
   "--id": "a new name for the asset: lowercase words joined by -",
   "job --id": "a name for the take, or of the one to show; kokoro-<n> without it",
   "--with": "who speaks: kokoro, the free local voice, or elevenlabs; the film's choice without it",
+  "start --with": "the program to open, claude or opencode; it stays the one that opens",
   "--voice": "a Kokoro English voice, such as af_heart or bm_george; af_heart without it",
   "--speed": "how fast it speaks, from 0.8 to 2; 1 without it",
   "--capability":
@@ -329,10 +336,17 @@ function commandHelp(path: string[], command: Command): Outcome {
 
 const HELP = new Set(["--help", "-h"]);
 
+/** Whether a line that begins with `first` opens the Director: no command, or words for him. */
+const opens = (first: string | undefined) =>
+  first === undefined || /^--with(?:=|$)/.test(first) || /\S\s+\S/.test(first);
+
 async function dispatch(argv: string[]): Promise<Answer> {
   const words = argv.filter((arg) => arg !== "--json");
   const [first, ...after] = words;
   if (first === "--version" && after.length === 0) return version();
+  if (!argv.includes("--json") && process.stdin.isTTY && process.stdout.isTTY && opens(first)) {
+    return dispatch(["start", ...argv]);
+  }
   if (first === undefined || first === "help" || HELP.has(first)) {
     const topic = after.filter((arg) => arg !== "help" && !HELP.has(arg));
     return topic.length === 0 ? commandList() : dispatch([...topic, "--help"]);
@@ -342,7 +356,8 @@ async function dispatch(argv: string[]): Promise<Answer> {
   const load = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (load === undefined) {
     const names = Object.keys(COMMANDS).join("|");
-    throw new UsageError(`unknown command ${quoted(name)}: framevise <${names}> …`);
+    const hint = process.stdout.isTTY ? ". Words for the Director go in quotes" : "";
+    throw new UsageError(`unknown command ${quoted(name)}: framevise <${names}> …${hint}`);
   }
   let command = (await load()).default;
   let args = rest;
