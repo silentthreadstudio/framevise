@@ -1,5 +1,6 @@
 # The films, their pictures and their sound: made by scripts/films.mjs, never committed.
 films/
+films.tar
 
 node_modules/
 dist/

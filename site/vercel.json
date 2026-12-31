@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "astro",
+  "buildCommand": "node scripts/films-archive.mjs fetch && npm run build",
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
