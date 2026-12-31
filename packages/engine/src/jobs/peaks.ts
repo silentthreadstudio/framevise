@@ -14,6 +14,9 @@ export interface Peak extends Resources {
   source: string;
 }
 
+/** What a browser that waits with that page in it holds, GB, measured with `page-look`. */
+export const KEPT_GB = 2.6;
+
 /** What a mix holds over `PEAKS.mix`, GB a minute of film: every bus is in memory. */
 export const MIX_GB_PER_MINUTE = 1.4;
 
@@ -34,6 +37,15 @@ export const PEAKS = {
       "4.8 GB, the most seen of all of Chrome's processes together while it drew and packed the " +
       "brick film (1080x1350 at 60, many canvases) on the graphics chip; 2.4 GB for 6 s of it and " +
       "0.8 GB for a page of HTML, a clip and 3D (2026-12-26)",
+  },
+  // Seconds of work that a maker waits for, beside a clip that is filmed.
+  "page-look": {
+    memGb: 3.2,
+    gpu: "light",
+    source:
+      "3.1 GB, the sum of the footprints of all of Chrome's processes, each second, while it opened " +
+      "and drew a film of one minute at 1080x1920 whose page loads 523 pictures (2026-12-30); the " +
+      "same film's clip took 2.8 GB beside it, and the free memory of a 16 GB Mac went from 76 to 71 %",
   },
   assemble: {
     memGb: 1,

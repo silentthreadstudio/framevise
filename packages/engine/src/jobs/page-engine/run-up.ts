@@ -32,9 +32,16 @@ export async function drawing(browser: OpenPage, fps: number) {
   };
 }
 
-/** How many pictures a page that remembers what it drew wants drawn before any that is kept. */
-export async function runUp(browser: OpenPage, fps: number): Promise<number> {
-  const asked = browser.ask("window.film?.before ?? 0");
+/**
+ * How many pictures a page that remembers what it drew wants drawn before any that is kept; `where`
+ * asks the page for it.
+ */
+export async function runUp(
+  browser: OpenPage,
+  fps: number,
+  where = "window.film?.before ?? 0",
+): Promise<number> {
+  const asked = browser.ask(where);
   const before = await browser.within(asked, browser.still("window.film"));
   if (typeof before === "number" && before >= 0) return Math.ceil(before * fps);
   throw new PageStopped(

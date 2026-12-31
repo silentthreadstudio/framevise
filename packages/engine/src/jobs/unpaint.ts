@@ -172,6 +172,16 @@ export function unpaintedCopy(
   const copy = join(scratch, "project");
   const held = realpathSync.native(scratch);
   const leftOut = copyProject(film, { project, composition }, copy, held);
+  return { copy, file: unpaintIn(copy, composition, unpaint, held), leftOut };
+}
+
+/** Leaves `unpaint` unpainted in the page of a copy, which lies in `held`; gives the page's file. */
+export function unpaintIn(
+  copy: string,
+  composition: string,
+  unpaint: Unpaint,
+  held: string,
+): string {
   const file = join(copy, composition);
   // The one write into the copy goes to a real path inside the scratch folder, or not at all.
   if (!inside(held, join(realpathSync.native(dirname(file)), basename(file)))) {
@@ -181,5 +191,5 @@ export function unpaintedCopy(
   const added = unpaint === "none" ? PLAIN_STYLE : unpainting(unpaint);
   const end = html.lastIndexOf("</body>");
   writeFileSync(file, end < 0 ? html + added : html.slice(0, end) + added + html.slice(end));
-  return { copy, file, leftOut };
+  return file;
 }

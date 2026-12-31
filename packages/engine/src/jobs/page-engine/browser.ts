@@ -50,6 +50,8 @@ export interface Opening {
   stage?: string;
   /** Resolves once the browser may start, where `exec` has it wait for its turn. */
   turn?: Promise<void> | undefined;
+  /** Puts a file into the copy once the page asks for it, where it is not made whole at first. */
+  fetch?: (name: string) => void;
 }
 
 /** A browser at work, with one page in it. */
@@ -84,12 +86,34 @@ export interface OpenPage {
   screenshot(): Promise<Buffer>;
 }
 
+/** A browser that was started, until it is closed. */
+export interface Running {
+  page: OpenPage;
+  /** Rejects, with what is to be said, once anything breaks the page or the browser. */
+  broken: Promise<never>;
+  close(): Promise<void>;
+}
+
 /** Runs `use` with a browser of its own, which is gone when this ends, however it does. */
 export async function inBrowser<T>(
-  { root, w, h, work, chrome, limits, stage, turn }: Opening,
+  opening: Opening,
   exec: Exec,
   use: (page: OpenPage) => Promise<T>,
 ): Promise<T> {
+  const { page, broken, close } = await startBrowser(opening, exec);
+  try {
+    // Whatever `use` waits for, what breaks the browser ends it.
+    return await Promise.race([use(page), broken]);
+  } finally {
+    await close();
+  }
+}
+
+/** Starts a browser with an empty page; one that does not come about leaves nothing. */
+export async function startBrowser(
+  { root, w, h, work, chrome, limits, stage, turn, fetch }: Opening,
+  exec: Exec,
+): Promise<Running> {
   let at = AT_START;
   // The first thing that goes wrong is the one to tell: the others follow from it.
   let fail: (e: Error) => void = () => {};
@@ -119,7 +143,14 @@ export async function inBrowser<T>(
     `${look} that never settles`;
 
   const profile = mkdtempSync(join(work, "profile-"));
-  const gate = await pageGate(root, (what) => stop(deniedSentence(what, at)), stage);
+  const fetched = (name: string) => {
+    try {
+      fetch?.(name);
+    } catch (e) {
+      fail(e as Error);
+    }
+  };
+  const gate = await pageGate(root, (what) => stop(deniedSentence(what, at)), stage, fetched);
   const browser = launch(
     { chrome, profile, gate: gate.port, w, h, films: stage !== undefined },
     exec,
@@ -163,21 +194,27 @@ export async function inBrowser<T>(
     const told = () => fail(new BrowserGone(`the connection to the browser broke off ${at}`));
     setTimeout(told, ENDED_MS).unref();
   };
-  let close = () => {};
+  let ask = () => {};
+  const close = async () => {
+    ask();
+    await browser.stop();
+    gate.close();
+    discard(profile);
+  };
   let page: OpenPage | undefined;
   try {
     if (turn) await Promise.race([turn, broken]);
-    const { send, ask } = await within(
+    const { send, ask: asked } = await within(
       connect(profile, ended.signal, heard, lost).then((talk) => {
         // Some callers' way to run programs knows no stop: the browser is asked as well.
-        close = () => void talk.send("Browser.close").catch(() => {});
+        ask = () => void talk.send("Browser.close").catch(() => {});
         return blankPage(talk, w, h, () => at);
       }),
       // Nothing of the page was asked for yet: a part of the browser died, or this Mac is busy.
       () => new BrowserGone(`the browser did not start in ${limitMs / 1000} s`),
     );
     const askPage: OpenPage["ask"] = async (expression) => {
-      const answer = await ask(expression);
+      const answer = await asked(expression);
       if (answer?.fault) throw faulty(answer, at);
       return answer;
     };
@@ -224,13 +261,10 @@ export async function inBrowser<T>(
         return Buffer.from(data, "base64");
       },
     };
-    // Whatever `use` waits for, what breaks the browser ends it.
-    return await Promise.race([use(page), broken]);
-  } finally {
-    close();
-    await browser.stop();
-    gate.close();
-    discard(profile);
+    return { page, broken, close };
+  } catch (e) {
+    await close();
+    throw e;
   }
 }
 

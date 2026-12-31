@@ -26,6 +26,7 @@ import { basename, dirname, join, relative } from "node:path";
 import type { Drew, PageRunners } from "@framevise/spec";
 import { VERSION } from "../client/shipped.ts";
 import { filmPath } from "../film/confine.ts";
+import { fileDigest } from "../film/fingerprint.ts";
 import { packClip, packParts, partPacking } from "../media/assemble.ts";
 import { type Exec, execSignal, run } from "../media/exec.ts";
 import { probe } from "../media/measure.ts";
@@ -44,8 +45,9 @@ import { type FilmBorder, pageBase } from "./page-copy.ts";
 import { BrowserGone, GaveUp, PageStopped, secondOf } from "./page-engine/browser.ts";
 import { buildFor } from "./page-engine/chrome.ts";
 import { drawPage } from "./page-engine/draw.ts";
-import { type FilmedScene, filmScene, lookAt, type Seen } from "./page-engine/film.ts";
+import { type FilmedScene, filmDraft, filmScene, lookAt, type Seen } from "./page-engine/film.ts";
 import { IN_PAGE } from "./page-engine/in-page.ts";
+import { type Keep, type Kept, openKeep } from "./page-engine/keep.ts";
 import { STAGE } from "./page-engine/stage.ts";
 import { declared, PEAKS } from "./peaks.ts";
 import { makePieces } from "./pieces/make.ts";
@@ -112,6 +114,8 @@ export interface PageFilmOptions {
   freeDiskGb?: FreeDisk;
   /** How often a job looks at it, in milliseconds; 2000 by default. */
   watchMs?: number;
+  /** The browsers that stay open, for drafts and for looking what changed; without it, none does. */
+  keep?: Keep;
 }
 
 const WATCH_MS = 2_000;
@@ -125,6 +129,7 @@ const LEFT_BEHIND = /^\.(?:scene|clip|still)\.[0-9a-f-]+\.tmp\.(?:mp4|png)$/;
 export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
   const log = options.log ?? ((message) => console.error(`framevise engine: ${message}`));
   const free = diskSpace(options.freeDiskGb);
+  const keep = options.keep ?? openKeep({ keepMs: 0 });
   return {
     kind: PAGE_FILM_KIND,
     resources: () => declared(PEAKS["page-film"]),
@@ -164,11 +169,11 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
     const copy = projectCopy(input, scratch);
     if (input.still) return drawnStill(input, ctx, scratch, copy, short, options.limits);
     const notes: string[] = [];
+    let began = 0;
     let ms = 0;
     /** Runs what draws with a browser; once more, in a new one, when that gave up. */
     const drawn = async <T>(draw: (exec: Exec, turn: Promise<void>) => Promise<T>): Promise<T> => {
       const once = async () => {
-        let began = 0;
         let turn = () => {};
         const begins = new Promise<void>((come) => {
           turn = come;
@@ -211,6 +216,16 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
     };
     const { w, h, composition: page, runners } = input;
     const { limits } = options;
+    /** Runs what draws in a browser that is kept, while the job holds its turn. */
+    const inKept = <T>(draw: (kept: Kept) => Promise<T>): Promise<T> =>
+      drawn(() =>
+        ctx.hold(() => {
+          began = performance.now();
+          const { film, project } = input;
+          const on = { film, project, page, version: runners.page, w, h, kind: PAGE_FILM_KIND };
+          return keep.use({ ...on, limits }, AbortSignal.any([ctx.signal, short]), draw);
+        }),
+      );
     const wanted = { root: copy.root, page, version: runners.page, w, h, fps, scratch, limits };
     /** Films a stretch of the scene; its pictures have no times yet. */
     const filmed = async (
@@ -229,7 +244,12 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
 
     if (!clip || draft) {
       const raw = join(scratch, "scene.h264");
-      await filmed({ from, to }, { out: raw }, (part) => ctx.progress(part));
+      const progress = (part: number) => ctx.progress(part);
+      if (clip && draft) {
+        await inKept((kept) =>
+          filmDraft({ page, w, h, fps, limits, from, to, draft, out: raw }, kept, progress),
+        );
+      } else await filmed({ from, to }, { out: raw }, progress);
       await putInPlace(input, ctx.signal, async (file) => {
         if (!clip) return timed(input, raw, file, exec);
         const video = join(scratch, "scene.mp4");
@@ -266,7 +286,15 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
         return { ...film, video };
       },
       look: (stretches: readonly Seen[]) =>
-        drawn((exec, turn) => lookAt({ ...wanted, turn }, stretches, exec)),
+        inKept(async (kept) => {
+          const looked = await lookAt({ page, w, h, fps, limits }, stretches, kept);
+          // It read the film's files as they are by now, and what is made is made of the copy.
+          const as = (root: string) =>
+            Promise.all(looked.read.map((name) => fileDigest(join(root, name)).catch(() => "")));
+          const [seen, ours] = await Promise.all([as(kept.root), as(copy.root)]);
+          const one = seen.every((digest, i) => digest === ours[i]);
+          return one ? looked : { ...looked, same: looked.same.map(() => false) };
+        }),
       pack: (video, parts) => packParts({ video, fps, parts }, exec),
       progress: (pictures, packed) =>
         ctx.progress(DRAWN_SHARE * (pictures / (to - from)) + (1 - DRAWN_SHARE) * packed),

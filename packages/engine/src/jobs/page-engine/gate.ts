@@ -53,12 +53,13 @@ export interface Gate {
 
 /**
  * Opens the gate to the copy at `root`; `denied` is told of a thing before the page is. `stage` is
- * the HTML given at `STAGE_PAGE`.
+ * the HTML given at `STAGE_PAGE`. `fetch` puts a file into the copy right before it is looked for.
  */
 export async function pageGate(
   root: string,
   denied: (what: Denied) => void,
   stage?: string,
+  fetch: (name: string) => void = () => {},
 ): Promise<Gate> {
   // Its folder's real path: the copy itself may be made only once the browser's turn has come.
   const real = join(realpathSync.native(dirname(root)), basename(root));
@@ -81,7 +82,7 @@ export async function pageGate(
       response.writeHead(200, { "content-type": TYPES[".html"] }).end(stage);
       return;
     }
-    const name = serve(real, url.pathname, request, response, denied);
+    const name = serve(real, url.pathname, request, response, denied, fetch);
     if (name !== undefined) read.add(name);
   });
   server.on("connect", (request, socket) => {
@@ -106,11 +107,13 @@ function serve(
   request: IncomingMessage,
   response: ServerResponse,
   denied: (what: Denied) => void,
+  fetch: (name: string) => void,
 ): string | undefined {
   let name = path.slice(1);
   try {
     name = decodeURIComponent(name);
   } catch {}
+  if (!name.includes("\0")) fetch(name);
   // Judged on the descriptor it is then read from: a link in the copy opens nothing.
   const file = name.includes("\0") ? { why: "is no name" } : openSource(root, join(root, name));
   if ("why" in file) {

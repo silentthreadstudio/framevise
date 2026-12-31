@@ -15,11 +15,12 @@ import {
   readdirSync,
   readSync,
   realpathSync,
+  rmSync,
   statSync,
   writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileFault, printable } from "../client/registry.ts";
 import { inside, openSource } from "../film/confine.ts";
 
@@ -103,14 +104,92 @@ export function copyProject(
   const copy: Copy = { root: border.root, left: LINKED_MAX_BYTES, leftOut: [], opening };
   copyEntry(copy, at, { name: relative(border.dir, at), at: "" }, to, [held], false);
   stillThere(border);
-  const page = copy.leftOut.find((l) => composition === l.at || composition.startsWith(`${l.at}/`));
-  if (page) {
-    throw new CopyRefused(
-      `${page.name} ${page.why}, so framevise copies nothing of it: ${page.mend}`,
-    );
-  }
+  refuseWithout(composition, copy.leftOut);
   return told(copy.leftOut);
 }
+
+/** Refuses a copy that was made without its page. */
+function refuseWithout(composition: string, leftOut: readonly LeftOut[]): void {
+  const page = leftOut.find((l) => composition === l.at || composition.startsWith(`${l.at}/`));
+  if (!page) return;
+  throw new CopyRefused(
+    `${page.name} ${page.why}, so framevise copies nothing of it: ${page.mend}`,
+  );
+}
+
+/** A copy that takes a file of the project only once it is asked for. */
+export interface AskedCopy {
+  /**
+   * Takes one file, by its path in the project, where it is not there yet: judged as one of a whole
+   * copy is, and nothing where that would not hold it.
+   */
+  take(name: string): void;
+  /** Whether each file it took is still the one of the film; it lets go of those that are not. */
+  current(): boolean;
+  /** The sentence of what was not taken, as `copyProject` gives it. */
+  leftOut(): string | undefined;
+}
+
+/** Such a copy of `project`, at `to`, which is made here; `held` as for `copyProject`. */
+export function askedCopy(
+  border: FilmBorder,
+  { project, composition }: { project: string; composition: string },
+  to: string,
+  held: string,
+): AskedCopy {
+  const from = resolve(project);
+  const copy: Copy = { root: border.root, left: LINKED_MAX_BYTES, leftOut: [], opening: () => {} };
+  /** What each file that was taken was, so that another in its place is seen. */
+  const taken = new Map<string, string>();
+  mkdirSync(to);
+  return {
+    take(name) {
+      const at = relative(from, resolve(from, name));
+      if (at === "" || taken.has(at) || !inside(from, join(from, at))) return;
+      const parts = at.split(sep);
+      if (parts.some((part, i) => notDrawnFrom(part, i === 0))) return;
+      stillThere(border);
+      const is = stampOf(join(from, at));
+      if (!is || is.folder) return;
+      // Through a link on its way too: what links lead to is counted.
+      const linked = is.real !== join(realpathSync.native(from), at);
+      mkdirSync(dirname(join(to, at)), { recursive: true });
+      const entry = { name: relative(border.dir, join(from, at)), at };
+      copyEntry(copy, join(from, at), entry, join(to, at), [held], linked);
+      refuseWithout(composition, copy.leftOut);
+      if (existsSync(join(to, at))) taken.set(at, is.stamp);
+    },
+    current() {
+      stillThere(border);
+      const others = [...taken].filter(([at, stamp]) => stampOf(join(from, at))?.stamp !== stamp);
+      for (const [at] of others) {
+        rmSync(join(to, at), { force: true });
+        taken.delete(at);
+      }
+      return others.length === 0;
+    },
+    leftOut: () => told(copy.leftOut),
+  };
+}
+
+/** Which file a path leads to and its state, which any write changes; nothing for none. */
+function stampOf(path: string): { real: string; folder: boolean; stamp: string } | undefined {
+  try {
+    const real = realpathSync.native(path);
+    const is = statSync(real, { bigint: true });
+    const stamp = [real, is.dev, is.ino, is.size, is.mtimeNs, is.ctimeNs].join(" ");
+    return { real, folder: is.isDirectory(), stamp };
+  } catch {
+    // What is there and leads nowhere is judged as any other.
+    const link = lstatSync(path, { throwIfNoEntry: false });
+    return link && { real: "", folder: false, stamp: "" };
+  }
+}
+
+/** What no copy takes of a folder: `top` where it is the project's own. */
+const notDrawnFrom = (name: string, top: boolean) =>
+  // The renderer's own output and framevise's cache, which the drawing does not read.
+  name === "renders" || (top && /^\.(hyperframes|fv)$/.test(name)) || NOT_DRAWN_FROM.test(name);
 
 /** One sentence for each thing left out, or for each `node_modules` of hard links. */
 function told(leftOut: readonly LeftOut[]): string | undefined {
@@ -176,11 +255,7 @@ function copyEntry(
     }
     mkdirSync(to);
     for (const child of readdirSync(real)) {
-      // The renderer's own output and framevise's cache, which the drawing does not read.
-      if (child === "renders" || (open.length === 1 && /^\.(hyperframes|fv)$/.test(child))) {
-        continue;
-      }
-      if (NOT_DRAWN_FROM.test(child)) continue;
+      if (notDrawnFrom(child, open.length === 1)) continue;
       const next = { name: join(entry.name, child), at: join(entry.at, child) };
       copyEntry(copy, join(real, child), next, join(to, child), [...open, real], through);
     }
