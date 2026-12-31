@@ -62,6 +62,8 @@ export const StepYesRequest = FilmFolder.extend({
   pick: Slug.optional(),
   /** He brought this step along: its page is there, and it was not shown. */
   brought: z.boolean().optional(),
+  /** Of an intent he brought along: how big the film is, which no row has asked him. */
+  size: FilmSize.optional(),
 });
 export type StepYesRequest = z.infer<typeof StepYesRequest>;
 

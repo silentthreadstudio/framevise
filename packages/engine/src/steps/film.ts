@@ -342,7 +342,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       if (PAGES[step]) {
         lines.push(
           `If the user brought this step along, as a file or a text of theirs: save it as ${PAGES[step]} and run framevise yes ` +
-            `${step} '<their words with it>' --brought`,
+            `${step} '<their words with it>' --brought${step === "intent" ? " --size small, or --size showpiece" : ""}`,
         );
       }
     }
@@ -1001,7 +1001,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return { answer, now: now() };
   };
 
-  const yes: StepsFilm["yes"] = async ({ step, words, pick, brought }) => {
+  const yes: StepsFilm["yes"] = async ({ step, words, pick, brought, size }) => {
+    if (size !== undefined && !(brought && step === "intent")) {
+      throw refuse(
+        "--size goes only with an intent that the user brought along. Later a helper writes it into film.json, on the user's word.",
+      );
+    }
     if (brought) {
       const { state } = only(step);
       const sheet = broughtSheet(step);
@@ -1017,10 +1022,18 @@ export function openStepsFilm(options: StepsFilmOptions): {
         );
       }
       const note = broughtWith(step, words);
+      if (step === "intent" && size === undefined && sizeIn(dir) === undefined) {
+        throw refuse(
+          "Nobody has said yet how big this film is, and no row asks it of an intent that was brought along. " +
+            "Add --size showpiece or --size small, as the user wrote it. Did they write nothing about it? " +
+            "Then take small, and tell them in one line that it can be a showpiece.",
+        );
+      }
       const { shown } = await inTurn(() => copied(step, sheet, true));
       only(step);
       ask(step, shown);
       decided(step, { verdict: "approve", note, from: "chat", brought });
+      nameFilm({ size });
       return written(step);
     }
     const { seq, shown } = waiting(step);

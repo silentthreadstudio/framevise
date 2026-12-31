@@ -130,9 +130,10 @@ describe("a step", () => {
     await r.host.said("here is my script.md, make it");
     await r.begin();
     const brought = { brought: true };
-    assert.match(await refusal(r.yes("intent", "here is my script", brought)), /intent\.md is not/);
+    const intent = { ...brought, size: "small" } as const;
+    assert.match(await refusal(r.yes("intent", "here is my script", intent)), /intent\.md is not/);
     r.put("intent.md", "An old man sells umbrellas.");
-    const { answer } = await r.yes("intent", "here is my script", brought);
+    const { answer } = await r.yes("intent", "here is my script", intent);
     assert.equal(answer.decision.brought, true);
     // One message brings one step, and an idea brings none.
     r.put("explore.md", "Two ways.");

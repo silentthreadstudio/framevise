@@ -95,7 +95,7 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 
 **A series** has `series.md` in the folder that holds its film folders: the order of the next episodes and what is settled about each. Read it before Intent of every episode, and write there what the user settles about a later one.
 
-Begin at the first thing that is missing. One line of an idea: at Intent. If they bring a script, a plan or a chosen look, that step is **brought**: `framevise yes <id> "<their words>" --brought`, with its `.md` page in the folder, and tell them in one line what you skip. The words are from the message that brought it: the one that names the file or holds the text. One message brings one step. The look, the big moment and the film are never brought: show them once more and hear the yes.
+Begin at the first thing that is missing. One line of an idea: at Intent. If they bring a script, a plan or a chosen look, that step is **brought**: `framevise yes <id> "<their words>" --brought`, with its `.md` page in the folder, and tell them in one line what you skip. A brought Intent also needs `--size showpiece` or `--size small`, as they wrote it. The words are from the message that brought it: the one that names the file or holds the text. One message brings one step. The look, the big moment and the film are never brought: show them once more and hear the yes.
 
 **Notes on a finished film** are of two kinds:
 

@@ -106,6 +106,7 @@ const TAKES = new Set([
   "--film",
   "--after",
   "--pick",
+  "--size",
   "--dir",
   "--format",
   "--idea",

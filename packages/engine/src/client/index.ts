@@ -365,7 +365,10 @@ function isOther(paths: EnginePaths, pid: number, code: string | undefined): boo
   }
 }
 
-/** What the engine is making now, film by film: read as it is, since an older one may say it otherwise. */
+/**
+ * What the engine is making now, film by film, and the tool it installs, which its end would stop
+ * half way: read as it is, since an older one may say it otherwise.
+ */
 async function makes(paths: EnginePaths): Promise<string[]> {
   const all = registeredDirs(paths.home).map(async (film) => {
     const { body } = await send(paths.socket, "POST", "/v0/status", { film });
@@ -375,7 +378,12 @@ async function makes(paths: EnginePaths): Promise<string[]> {
     const now = some.filter(({ status }) => status === "queued" || status === "running");
     return now.length > 0 ? [`${name} (${now.map(({ kind }) => kind).join(", ")})`] : [];
   });
-  return (await Promise.all(all)).flat();
+  const { body } = await send(paths.socket, "POST", "/v0/tools", {});
+  const { tools } = (body ?? {}) as { tools?: unknown };
+  const installs = ((Array.isArray(tools) ? tools : []) as { name?: unknown; state?: unknown }[])
+    .filter(({ state }) => state === "installing")
+    .map(({ name }) => `${name} (install)`);
+  return [...(await Promise.all(all)).flat(), ...installs];
 }
 
 /** Asks the engine `pid` to stop, and waits until it has. */

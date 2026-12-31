@@ -15,7 +15,7 @@ export function sizeIn(dir: string): FilmSize | undefined {
 
 /** The row of Intent that asks for it, as the Director writes it. */
 export const SIZE_ROW =
-  '{ "name": "How big", "value": "Small, one joke in one place", "size": "small", ' +
+  '{ "name": "How big", "value": "Small, because one joke carries it", "size": "small", ' +
   '"others": [{ "value": "Showpiece, every scene another world", "size": "showpiece" }] }';
 
 /** What the size asks for in `step`, in one line. */

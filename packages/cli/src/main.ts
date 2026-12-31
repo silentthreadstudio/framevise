@@ -263,6 +263,7 @@ const OPTIONS: Record<string, string> = {
   "--pages":
     "what draws the film's pages: own, framevise itself, or hyperframes, in the earlier steps; own without it",
   "--brought": "the user brought this step along, as intent.md, explore.md or plan.md",
+  "--size": "how big the film of a brought intent is: small or showpiece",
   "yes --pick": "the id of the answer the user picked",
   "wait --notes": "wait for what the user writes to the team, where it does not come by itself",
   "--ideas": "a file with two or three ideas to see, such as show/ideas.json",

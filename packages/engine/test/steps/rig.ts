@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
-import type { HostAnswer, RoomFilmResponse, StepId } from "@framevise/spec";
+import type { FilmSize, HostAnswer, RoomFilmResponse, StepId } from "@framevise/spec";
 import { type ServeOptions, serve } from "../../src/api/index.ts";
 import { clientOn, EngineError } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
@@ -155,8 +155,11 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
       .filter((n) => n.state === "open" && !n.where.at?.mark)
       .map(({ id }) => ({ note: id, done: true, what: "Changed." }));
   };
-  const yes = (step: StepId, words: string, more: { pick?: string; brought?: boolean } = {}) =>
-    client.stepYes({ film: dir, step, words, ...more });
+  const yes = (
+    step: StepId,
+    words: string,
+    more: { pick?: string; brought?: boolean; size?: FilmSize } = {},
+  ) => client.stepYes({ film: dir, step, words, ...more });
 
   return {
     ...{ root, home, folder, dir, engine, token, client, host, app, decide, put, clip },
