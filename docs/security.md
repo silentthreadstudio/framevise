@@ -9,7 +9,8 @@ What framevise does on your Mac, whom it talks to, and what it does not protect 
 
 ## Apple has not checked the app
 
-Apple checks apps whose makers are in its paid developer programme. framevise is not in it yet. For you that means:
+framevise 0.1 is a beta for Macs with an Apple chip, and it is not signed with a certificate from Apple. Apple
+checks apps whose makers are in its paid developer programme, and framevise is not in it yet. For you that means:
 
 - **Your Mac stops the app once** if you downloaded it with a browser ([how to open it](install.md#why-your-mac-warns-you)).
   An app from the install command opens without that, and is checked by Apple no more than the other.
@@ -58,23 +59,26 @@ Each of these happens when you press its button, and not before:
 - **Add it for me** makes the link `~/.local/bin/framevise` to the program inside the app. It replaces a link that leads
   nowhere or to another copy of the app, and nothing else. If your terminal does not look in that folder, you get a line to
   paste, and the app does not touch your shell's settings.
-- **Use this folder** makes the folder you see, `~/Framevise` unless you chose another, and runs `framevise install` in it.
-  That asks Claude Code or OpenCode for its version and writes [what the agents need](#what-the-agents-may-do). It refuses
-  your home folder and those above it, since the Director would then answer you in every folder below.
-- **Get all** fetches four [tools](#the-tools) one after the other: Headless Chrome, ffmpeg, uv and the film tools.
+- **Use this folder**, **Use this project** and **Set it up everywhere** run `framevise install` for
+  [the place you chose](install.md#the-three-places). That asks Claude Code or OpenCode for its version and writes
+  [what the agents need](#what-the-agents-may-do). For a folder of its own or a project the app refuses your home folder and
+  those above it, since the Director would then answer you in every folder below.
+- **The button under the tools** fetches the [tools](#the-tools) you do not have, one after the other: Headless Chrome,
+  ffmpeg, uv and the film tools, and the voices if you ticked them.
 
-The line that starts your agent and the sentence for a first film are for you to copy. The app starts no agent and writes
+The line that opens the Director and the sentence for a first film are for you to copy. The app starts no agent and writes
 nothing into your terminal.
 
 ## What it reads and writes
 
-| Place                                         | What is there                                                                                                                       |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| The folder you set up for films               | The agents and skills, their settings in `.claude/` or `.opencode/` and `opencode.jsonc`, and `.fv/`, which says what was installed |
-| Each film's folder                            | The film: its pages, pictures, sound, clips and the finished files                                                                  |
-| `~/Library/Application Support/framevise`     | The engine's own folder: its record, its log, the list of your films and folders, and the tools it fetched                          |
-| `~/Library/Application Support/Framevise App` | The app's settings, where your films' folder is, and notes you have not sent                                                        |
-| `~/.local/bin`                                | The link `framevise`, and sometimes the short name `fv`                                                                             |
+| Place                                            | What is there                                                                                                                       |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| framevise's own folder, or a project you set up  | The agents and skills, their settings in `.claude/` or `.opencode/` and `opencode.jsonc`, and `.fv/`, which says what was installed |
+| `~/.claude` or `~/.config/opencode`, and `~/.fv` | Only if you set it up everywhere: the agents and skills, and what was installed. Your settings there are not changed                |
+| Each film's folder                               | The film: its pages, pictures, sound, clips and the finished files                                                                  |
+| `~/Library/Application Support/framevise`        | The engine's own folder: its record, its log, the list of your films and folders, and the tools it fetched                          |
+| `~/Library/Application Support/Framevise App`    | The app's settings, where your films' folder is, and notes you have not sent                                                        |
+| `~/.local/bin`                                   | The link `framevise`, and sometimes the short name `fv`                                                                             |
 
 The record holds each step that was shown, your decisions and your notes. In Claude Code it also holds what you write in a
 conversation that leads a film, because a yes from the chat is compared with it.
@@ -84,12 +88,12 @@ framevise needs no password and edits no shell profile. The agents can read and 
 
 ## When it goes to the internet
 
-| When                                                                                          | To whom                                                                                                                                                                                                      |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| You run the install command                                                                   | GitHub                                                                                                                                                                                                       |
-| You press **Get all**, or **Install for me** on a tool, or run `framevise tools install <id>` | Its makers, as the table below says                                                                                                                                                                          |
-| In Explore the team puts a web page on the table without a picture of it                      | That page, to fetch the picture it names for itself. If it names one, also the first page of that site and wherever the picture lies. Without cookies or a sign-in, over https, and only to public addresses |
-| You draw a film that uses HyperFrames, the renderer of earlier films                          | npm for HyperFrames, and Google Fonts for letters the film does not have. framevise switches its usage reports off                                                                                           |
+| When                                                                                                                | To whom                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| You run the install command                                                                                         | GitHub                                                                                                                                                                                                       |
+| You press the button for the tools in the first steps, or **Install** on one, or run `framevise tools install <id>` | Its makers, as the table below says                                                                                                                                                                          |
+| In Explore the team puts a web page on the table without a picture of it                                            | That page, to fetch the picture it names for itself. If it names one, also the first page of that site and wherever the picture lies. Without cookies or a sign-in, over https, and only to public addresses |
+| You draw a film that uses HyperFrames, the renderer of earlier films                                                | npm for HyperFrames, and Google Fonts for letters the film does not have. framevise switches its usage reports off                                                                                           |
 
 The pages of a new film are drawn without the internet: the browser gets the files of the film, and every other address is
 refused. The agents search the web and download songs, pictures and fonts with the means of Claude Code or OpenCode, under
@@ -116,19 +120,34 @@ a person at a terminal.
 
 ## What the agents may do
 
-`framevise install` changes the folder you run it in. For Claude Code it writes to `.claude/settings.json`:
+**In its own folder or in one project,** `framevise install` writes to that folder's `.claude/settings.json`:
 
-- **The Director answers you there.** In that folder it is the agent you talk to.
+- **The Director answers you there.** In that folder he is the agent you talk to. One that the project names already stays.
 - **`framevise` commands run without asking you each time,** once you trust the folder. One of them,
   `framevise python`, runs a Python script that lies in the film or came with a skill, and such a script can do whatever you
   can. The app sets a folder up in this way too. To be asked each time, run
   `framevise install --host claude --no-permissions` in the folder, also when it is set up already.
-- **Claude Code asks framevise before a tool is used,** with hooks that run `framevise hook`. This holds the steps: the
+- **Claude Code asks framevise before a tool is used,** with hooks that run `framevise hook`. This guard holds the steps: the
   Director writes words and makes nothing, no helper starts before its step is open, and a yes counts only when its words
   stand in what you wrote after the step was shown.
 
-For OpenCode it makes the Director the default agent and allows `framevise` commands in the same way, in `opencode.jsonc`.
-There are no such hooks there, so a yes counts only in the app.
+**Everywhere,** it writes agents and skills and no settings:
+
+- **Plain `claude` stays as it was.** The Director leads only a chat you open with `framevise` or `claude --agent fv-director`.
+- **The guard stands in the Director's own page,** so it works while he leads and in no other chat.
+- **`framevise` allows its own commands for that one start,** and lets Claude Code work in the folder for videos too. To be
+  asked each time, add `--scope user` to the command above.
+- **Every chat sees the names of the team and its skills.** Claude Code may then call one of them by itself in a chat about
+  something else.
+
+**In OpenCode there is no guard of ours yet,** so take framevise there as [an experiment](install.md#opencode-is-an-experiment).
+A folder gets the Director as its default agent and `framevise` commands are allowed, in `opencode.jsonc`. Everywhere, your
+settings stay as they are. The next step still opens only after your yes, which counts only in the app. But nothing
+stops the team from working ahead of it.
+
+**Who may do what.** Three things work only for a person at a terminal, and never for an agent or a script: `framevise`
+alone, which opens the Director; `framevise tools install`; and `framevise uninstall --everything`. The commands that set up,
+update or remove one place do not check who runs them.
 
 For all else the rules of Claude Code or OpenCode hold, as you set them: which files the agents may change, which commands
 they may run and where they may go on the web.

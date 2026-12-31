@@ -35,11 +35,14 @@ const INSTALL =
   "curl -fsSL https://github.com/silentthreadstudio/framevise/releases/latest/download/install.sh | sh";
 /** `scripts/test/install-command.test.ts` and `everything.test.ts` run what these two lines do. */
 const EVERYTHING = "framevise uninstall --everything";
+/** For a person at a terminal: `test/start/start.test.ts` has what it opens. */
+const OPENS = "framevise";
 
 /** Not run here: they need the network, a release, the app or a person, or are the whole gate. */
 const BY_HAND = [
   INSTALL,
   EVERYTHING,
+  OPENS,
   "git clone https://github.com/silentthreadstudio/framevise.git",
   "cd framevise",
   "bun install",
@@ -50,16 +53,29 @@ const BY_HAND = [
 ];
 
 const CHECKOUT = ["cd packages/cli", "bun link", 'export PATH="$(bun pm bin -g):$PATH"'];
-const FOLDER = ["mkdir -p ~/Framevise", "cd ~/Framevise", "framevise install --host claude"];
-const UPDATE = ["cd ~/Framevise", "framevise update"];
-const UNINSTALL = ["cd ~/Framevise", "framevise uninstall"];
+/** The three places, as the tables of the install page have them: set up, updated and removed. */
+const PLACES = {
+  folder: {
+    set: "framevise install --host claude --scope folder",
+    update: "framevise update --scope folder",
+    remove: "framevise uninstall --scope folder",
+  },
+  project: {
+    set: "framevise install --host claude --scope project",
+    update: "framevise update",
+    remove: "framevise uninstall",
+  },
+  user: {
+    set: "framevise install --host claude --scope user",
+    update: "framevise update --scope user",
+    remove: "framevise uninstall --scope user",
+  },
+};
 const UNLINK = [
   '[ "$(readlink "$(bun pm bin -g)/fv")" = framevise ] && rm "$(bun pm bin -g)/fv"',
   "cd /path/to/framevise/packages/cli",
   "bun unlink",
 ];
-/** As the app shows it when all is set up (`opens` in the desktop app's `setup/index.ts`). */
-const OPEN = ["cd ~/Framevise && claude"];
 /** A folder that was set up already is asked about again. */
 const ASKED = "framevise install --host claude --no-permissions";
 const ZPROFILE = `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`;
@@ -69,11 +85,8 @@ const SECRETS = "chmod 600 ~/Library/Application\\ Support/framevise/secrets.env
 
 /** What of each page is run by the tests below, in the order it stands there. */
 const RUN: Record<Page, string[]> = {
-  "README.md": OPEN,
-  "docs/install.md": [
-    ...[ZPROFILE, ...FOLDER, ...UPDATE, ...UNINSTALL],
-    ...[...CHECKOUT, ZSHRC, ...UNLINK],
-  ],
+  "README.md": [],
+  "docs/install.md": [ZPROFILE, ...CHECKOUT, ZSHRC, ...UNLINK],
   "docs/security.md": [SECRETS],
   "CONTRIBUTING.md": [],
 };
@@ -205,19 +218,40 @@ test("the pages' commands set framevise up from a checkout, and remove it", asyn
     const bin = join(home, ".bun", "bin");
 
     // These stand in the text of a page and in no block of it.
-    const other = "framevise install --host opencode";
-    const inText = { "docs/install.md": other, "docs/security.md": ASKED };
-    for (const [path, line] of Object.entries(inText)) {
-      assert.ok(PAGES[path as Page].includes(`\`${line}\``), path);
+    const { folder, project, user } = PLACES;
+    const inTables = [folder, project, user].flatMap((place) => Object.values(place));
+    for (const line of [...inTables, "framevise install --ways"]) {
+      assert.ok(PAGES["docs/install.md"].includes(`\`${line}\``), line);
     }
-    const said = sh([...CHECKOUT, ...FOLDER, other, ...UPDATE, "framevise new a-film"]);
+    assert.ok(PAGES["docs/security.md"].includes(`\`${ASKED}\``));
+    const other = folder.set.replace("claude", "opencode");
+    const said = sh([
+      ...[...CHECKOUT, folder.set, other, folder.update],
+      ...["cd ~/Framevise", "framevise new a-film"],
+    ]);
     assert.ok(existsSync(join(films, ".opencode")));
     assert.ok(existsSync(join(films, ".claude", "skills", "fv-directing", "SKILL.md")));
     assert.ok(existsSync(join(bin, "framevise")));
     assert.ok(!said.includes("not on the PATH"), said);
     assert.ok(existsSync(join(engine, "engine.lock")), "new started an engine");
 
-    assert.match(sh(OPEN), /Claude Code/);
+    const work = join(home, "work");
+    mkdirSync(work);
+    const own = join(home, ".claude", "settings.json");
+    const inWork = (lines: string[]) => sh([CHECKOUT[2] ?? "", "cd ~/work", ...lines]);
+    inWork([project.set, project.update, user.set, user.update]);
+    assert.ok(existsSync(join(work, ".claude", "rules", "fv-loop.md")));
+    assert.ok(existsSync(join(home, ".claude", "agents", "fv-director.md")));
+    assert.ok(!existsSync(own), "the user's settings are left alone");
+    const ways = JSON.parse(inWork(["framevise install --ways"])) as {
+      ways: { hosts: string[] }[];
+    };
+    assert.deepEqual(
+      ways.ways.map(({ hosts }) => hosts),
+      [["claude", "opencode"], ["claude"], ["claude"]],
+    );
+    inWork([user.remove, project.remove]);
+    assert.ok(!existsSync(join(work, ".claude")) && !existsSync(join(home, ".claude")));
 
     const settings = () => readFileSync(join(films, ".claude", "settings.json"), "utf8");
     assert.match(settings(), /Bash\(framevise/);
@@ -228,7 +262,7 @@ test("the pages' commands set framevise up from a checkout, and remove it", asyn
     assert.throws(() => sh([CHECKOUT[2] ?? "", EVERYTHING]), { stdout: /only by a person/ });
     assert.ok(existsSync(join(films, ".claude")) && existsSync(join(bin, "framevise")));
 
-    sh([CHECKOUT[2] ?? "", ...UNINSTALL, ...UNLINK]);
+    sh([CHECKOUT[2] ?? "", folder.remove, ...UNLINK]);
     assert.ok(!existsSync(join(films, ".claude")));
     assert.ok(existsSync(join(films, "a-film", "film.json")), "the film stays");
     assert.ok(!existsSync(join(bin, "framevise")));
