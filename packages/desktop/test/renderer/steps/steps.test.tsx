@@ -274,6 +274,15 @@ describe("a step on screen", () => {
     expect(comments).toContainEqual({ round: 2, key: "n-9", went: "Went into round 2" });
   });
 
+  test("the way the Director suggests is the one in front, so a yes takes that one", () => {
+    const detail = structuredClone(detailOf("ways"));
+    const explore = detail.gates.find(({ gate }) => gate.gate_id === "ways.explore");
+    const second = explore?.submission?.shown?.sheet.answers?.[1];
+    if (!second) throw new Error("no second way");
+    second.suggested = true;
+    expect(read(page("ways.explore", detail))).toContain("Yes, B");
+  });
+
   test("words that went with his answer and came back as a note are said once", () => {
     const detail = structuredClone(detailOf("again"));
     const [first] = detail.notes;

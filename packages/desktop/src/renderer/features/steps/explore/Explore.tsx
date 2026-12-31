@@ -129,9 +129,11 @@ export function Explore(props: ExploreProps) {
   const thing = things.find(({ id }) => id === opened);
   const pick = pending ? draft.pick : decision?.pick;
   const [looked, setLooked] = useState<string>();
+  // Until he looks at one himself, the one the Director suggests is the one in front.
+  const front = looked ?? pick ?? answers.find(({ suggested }) => suggested)?.id;
   const wayAt = Math.max(
     0,
-    answers.findIndex(({ id }) => id === (looked ?? pick)),
+    answers.findIndex(({ id }) => id === front),
   );
   const way = spot === "ways" ? answers[wayAt] : undefined;
   const several = answers.length > 1;
