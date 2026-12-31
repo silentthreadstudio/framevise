@@ -1,5 +1,5 @@
 /**
- * The bar in the window's title: the way to all films with how many wait, the film's title and what
+ * The bar under the window's strip: the way to all films with how many wait, the film's title and what
  * it waits for, its approvals, and one line about the agent. A film of the six steps has a line of
  * its own (StepsBar.tsx).
  */
@@ -36,7 +36,15 @@ export function Bar({
   if (gateId === null || gateId === "tools") {
     return (
       <Top
-        {...{ said: agentLine(status, [])?.words, status, films, gateId, missing, onFilms, onOpen }}
+        {...{
+          said: agentLine(status, [])?.words,
+          status,
+          films,
+          gateId,
+          missing,
+          onFilms,
+          onOpen,
+        }}
       />
     );
   }

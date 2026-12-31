@@ -173,7 +173,9 @@
   --control: 44px;
   --control-large: 44px;
   --control-hero: 52px;
-  --bar-height: 64px;
+  /* The window's own strip, and with it all that stays at the top. */
+  --strip-height: 38px;
+  --bar-height: calc(var(--strip-height) + 64px);
   --inspector: 320px;
 
   --time: 0.12s;

@@ -20,7 +20,7 @@ export function Move({ bridge }: { bridge: Pick<FrameviseBridge, "move"> }) {
   };
   return (
     <div className="step home" data-home="move">
-      <div className="move-bar" />
+      <div className="window-strip move-bar">framevise</div>
       <main className="home-page start">
         <section className="start-step">
           <h1 ref={heading} tabIndex={-1}>

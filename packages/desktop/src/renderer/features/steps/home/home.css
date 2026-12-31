@@ -6,7 +6,7 @@
 @import "./first/first.css";
 
 :root:has(.bar[data-home]) {
-  --bar-height: 84px;
+  --bar-height: calc(var(--strip-height) + 72px);
 }
 
 .step.home {
@@ -38,7 +38,7 @@
 .bar[data-home] {
   align-items: flex-end;
   gap: 28px;
-  padding: 0 var(--space-7) 0 max(28px, env(titlebar-area-x, 0px));
+  padding: 0 clamp(24px, 3.34vw, 56px);
   background: var(--dock);
   box-shadow: none;
   color: var(--text);
@@ -86,18 +86,6 @@
   color: var(--text-2);
   font-weight: var(--weight-strong);
   text-align: right;
-}
-
-/* framevise's own name closes the line, in the middle of its height: only the tabs hang low. */
-.bar[data-home] > .logo {
-  align-self: center;
-  height: 22px;
-}
-
-@media (max-width: 860px) {
-  .bar[data-home] > .logo {
-    display: none;
-  }
 }
 
 .home-turn [data-now],

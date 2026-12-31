@@ -3,7 +3,6 @@
  * page, and at the right end what waits for him or is missing on his computer.
  */
 import type { RoomFilmSummary } from "@framevise/spec";
-import { Logo } from "../../../shared/ui/index.ts";
 
 export function Top(props: {
   status: string;
@@ -72,7 +71,6 @@ export function Top(props: {
           {line}
         </button>
       )}
-      <Logo word />
     </header>
   );
 }

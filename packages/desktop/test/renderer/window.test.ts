@@ -27,10 +27,10 @@ const has =
 const MAIN = "/repo/packages/engine/src/main.ts";
 
 describe("the window buttons", () => {
-  test("stay at the middle of the bar at every zoom", () => {
-    expect(buttonPosition(1)).toEqual({ x: 14, y: 25 });
-    expect(buttonPosition(2)).toEqual({ x: 14, y: 57 });
-    expect(buttonPosition(0.5)).toEqual({ x: 14, y: 9 });
+  test("stay at the middle of the strip at every zoom", () => {
+    expect(buttonPosition(1)).toEqual({ x: 14, y: 12 });
+    expect(buttonPosition(2)).toEqual({ x: 14, y: 31 });
+    expect(buttonPosition(0.5)).toEqual({ x: 14, y: 3 });
   });
 
   test("zoom goes by steps, stops at its ends and resets", () => {

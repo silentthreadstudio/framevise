@@ -1,27 +1,42 @@
-/*
- * The bar in the window's title, over every screen. It drags the window; its button does not. Its
- * left padding clears the Mac's window buttons at every zoom, and is the usual one in full screen,
- * where there are none.
- */
-.bar {
+/* The window's strip: its buttons lie at the left end, so the name keeps clear of them on both. */
+.window-strip {
   position: sticky;
   top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--strip-height);
+  padding: 0 max(14px, env(titlebar-area-x, 0px));
+  background: var(--dock);
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: 500;
+  user-select: none;
+  app-region: drag;
+}
+
+.window-strip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The bar under it, over every screen. */
+.bar {
+  position: sticky;
+  top: var(--strip-height);
   z-index: 3;
   display: flex;
   align-items: center;
   gap: 14px;
-  height: var(--bar-height);
-  padding: 0 14px 0 max(14px, env(titlebar-area-x, 0px));
+  height: calc(var(--bar-height) - var(--strip-height));
+  padding: 0 14px;
   background: linear-gradient(var(--raise), var(--panel));
   box-shadow:
     inset 0 1px 0 var(--lip),
     0 1px 0 var(--deck);
   user-select: none;
-  app-region: drag;
-}
-
-.bar button {
-  app-region: no-drag;
 }
 
 .films-button {
@@ -277,12 +292,11 @@
 
 /*
  * The top of a film of the six steps: a film strip, the step now the largest. Its height is one for
- * the whole of a screen, so that nothing under it moves. All of it drags the window; the buttons do
- * not, and it keeps clear of the Mac's own.
+ * the whole of a screen, so that nothing under it moves. It begins where the pages under it begin.
  */
 .bar[data-strip] {
   gap: 16px;
-  padding: 0 clamp(16px, 1.95vw, 28px) 0 max(clamp(16px, 1.95vw, 28px), env(titlebar-area-x, 0px));
+  padding: 0 clamp(24px, 3.9vw, 56px);
   background: var(--dock);
   box-shadow: none;
   color: var(--text);
@@ -294,7 +308,7 @@
 }
 
 :root:has(.bar[data-strip="big"]) {
-  --bar-height: 118px;
+  --bar-height: calc(var(--strip-height) + 118px);
 }
 
 .steps-strip {

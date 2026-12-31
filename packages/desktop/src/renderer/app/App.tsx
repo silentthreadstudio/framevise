@@ -19,6 +19,7 @@ import { Bar } from "./Bar.tsx";
 import { go } from "./go.ts";
 import { NotRunning } from "./NotRunning.tsx";
 import type { Route } from "./route.ts";
+import { Strip } from "./Strip.tsx";
 import { isStarting, useSilent, useStart } from "./use-start.ts";
 import { nextWaiting } from "./words.ts";
 
@@ -43,12 +44,13 @@ export function App({
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
   const onOpen = useCallback((to: string | null) => go(route, to), [route]);
   const state = useConnection(connection);
-  const { data: films, reload } = useResource(
+  const { data: list, reload } = useResource(
     connection,
     "bar",
-    (client) => client.films(),
+    (client) => client.list(),
     () => true,
   );
+  const films = list?.films;
   // That the Director went, or came back, tells nobody: it is looked for while the team has the film.
   const theirs = films?.some((f) => f.film === gateId?.split(".")[0] && f.steps && !f.gate);
   useEffect(() => {
@@ -125,6 +127,7 @@ export function App({
 
   return (
     <div className="shell">
+      <Strip name={home ? undefined : (name ?? words(slug ?? ""))} />
       <Bar
         status={silent ? "silent" : starting ? "starting" : state.status}
         films={films}

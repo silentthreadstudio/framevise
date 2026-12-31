@@ -496,12 +496,10 @@
   height: 100vh;
 }
 
-/* The window is taken by its top, as on every page. */
+/* The window's strip lies over it: the page is as high as the window. */
 .move-bar {
   position: absolute;
   inset: 0 0 auto;
-  height: var(--bar-height);
-  app-region: drag;
 }
 
 .move-way {

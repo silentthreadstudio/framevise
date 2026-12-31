@@ -36,7 +36,7 @@ import {
 import { createSetup, setupHandler } from "./setup/index.ts";
 import { moveApp } from "./setup/move.ts";
 import { menuStateHandler, menuTemplate } from "./window/menu.ts";
-import { keepButtonsInTheBar, TITLE_BAR, zoom } from "./window/title-bar.ts";
+import { keepButtonsInTheStrip, TITLE_BAR, zoom } from "./window/title-bar.ts";
 
 // Before anything Electron keeps a file for, the single-instance lock first of all.
 takeOwnData(app);
@@ -194,7 +194,7 @@ function openWindow(): BrowserWindow {
     webPreferences: sandboxedPreferences(join(app.getAppPath(), "dist/preload/index.cjs")),
   });
   confineWindow(win.webContents, (url) => void shell.openExternal(url));
-  keepButtonsInTheBar(win);
+  keepButtonsInTheStrip(win);
   return win;
 }
 
