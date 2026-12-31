@@ -84,6 +84,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Fetch Electron
         run: bun scripts/gate.ts electron
+      - name: Fetch the sound tools
+        run: uv sync --project workers/audio --frozen
       - run: bun run test --shard=${{ matrix.part }}/4
 
   test-others:
