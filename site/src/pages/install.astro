@@ -174,11 +174,7 @@ const TOOLS = [
         <span>Move to Trash</span>
       </div>
       <div class="why">
-        <h2>Your Mac stops a browser download once</h2>
-        <p>
-          Apple checks apps whose makers are in its paid developer programme. framevise is new and does
-          not pay for it yet. So Apple has not checked this app, and your Mac tells you so.
-        </p>
+        <h2>From the browser, your Mac asks once</h2>
         <ol>
           <li>Open Framevise. Click <b>Done</b>, not <b>Move to Trash</b>.</li>
           <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and go down to <b>Security</b>.</li>
@@ -189,9 +185,8 @@ const TOOLS = [
           once for each version you download.
         </p>
         <p class="fine">
-          With the line for the terminal there is no warning: the Mac marks files from a browser, not
-          files fetched there. Apple has not checked those either. The line compares the app with the
-          sum in the release, and installs nothing if they differ.
+          The line for the terminal skips this. It compares the app with the sum in the release, and
+          installs nothing if they differ. <a href={`${SITE.repository}/blob/main/docs/SECURITY.md#who-checked-the-app`}>Why your Mac asks</a>.
         </p>
       </div>
     </section>

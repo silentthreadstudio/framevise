@@ -1,14 +1,15 @@
 # Install, update and remove framevise
 
-framevise 0.1 is a beta, and only for Macs with an Apple chip (M1 or later) and macOS 13 or later. You also need
-[Claude Code](https://claude.com/claude-code), signed in, or [OpenCode](https://opencode.ai) 2.6.4 or later, where
-framevise is [an experiment](#opencode-is-an-experiment).
+You need a Mac with an Apple chip (M1 or later) and macOS 13 or later, and
+[Claude Code](https://claude.com/claude-code), signed in, or [OpenCode](https://opencode.ai) 2.6.4 or later. The team
+works on your account there, and a film counts against its limits.
 
 - [The install command](#the-install-command)
 - [The download](#the-download)
 - [First steps](#first-steps)
 - [The three places](#the-three-places)
-- [OpenCode is an experiment](#opencode-is-an-experiment)
+- [The tools](#the-tools)
+- [In OpenCode](#in-opencode)
 - [Update](#update)
 - [Remove](#remove)
 - [Run from source](#run-from-source)
@@ -49,18 +50,12 @@ The same app, fetched with a browser.
    [newest release](https://github.com/silentthreadstudio/framevise/releases/latest).
 2. Open it and drag **Framevise** onto **Applications**. It cannot work from the disk image. If you open it there, it
    offers to move itself: **Move it for me**. An older Framevise in Applications then goes to the Trash.
-3. Open Framevise from Applications. Your Mac warns you once, as described below.
+3. Open Framevise from Applications. Your Mac asks once, as described below.
 4. Go on with the [first steps](#first-steps). The app adds the `framevise` command there.
 
-### Why your Mac warns you
+### Open it the first time
 
-**What happens.** If you download Framevise with a browser, your Mac does not open it the first time. It says that
-Apple could not check it for malware. The words differ a little from one macOS to the next.
-
-**Why.** Apple checks apps whose makers are in its paid developer programme. framevise is not in it yet. So the app is
-not signed with a certificate from Apple, Apple has not checked it, and your Mac tells you so.
-
-**How to open it.**
+An app from the browser needs your word once. With the install command you skip this.
 
 1. Open Framevise. In the message, click **Done**, not **Move to Trash**.
 2. Open **System Settings**, then **Privacy & Security**, and scroll down to **Security**.
@@ -68,11 +63,7 @@ not signed with a certificate from Apple, Apple has not checked it, and your Mac
    **Open Anyway** again.
 
 The button stays there for about an hour. If it is gone, open Framevise again. You do this once for each version you
-download.
-
-**With the install command there is no warning.** The Mac puts its mark on files from a browser, not on files fetched in
-the terminal. Apple has not checked those either. The command compares the download with the sum in the release, and
-installs nothing if they differ.
+download. [Why your Mac asks](SECURITY.md#who-checked-the-app).
 
 ### Check the download
 
@@ -171,9 +162,24 @@ This is for you at a terminal. When an agent or a script types `framevise`, it g
 `framevise` command, because your settings were left alone. In OpenCode, choose fv-director in the chat with Shift+Tab or
 `/agents`.
 
-## OpenCode is an experiment
+## The tools
 
-framevise works in OpenCode, with less to hold it:
+framevise brings none of these itself. It fetches each from its makers when you press the button. The app and its tools
+take about 1.1 GB, and the voice 1.8 GB more.
+
+| Tool                             | What for                                         | From                                 | To fetch |
+| -------------------------------- | ------------------------------------------------ | ------------------------------------ | -------- |
+| ffmpeg                           | Joins pictures and sound into a video            | Martin Riedl, who builds it for Macs | 57 MB    |
+| Headless Chrome                  | Draws every picture, without a window            | Google                               | 105 MB   |
+| uv, with Python, numpy and scipy | Mixes the sound                                  | Astral and pypi.org                  | 72 MB    |
+| Film tools, optional             | Six small libraries for 3D, movement and letters | npm                                  | 36 MB    |
+| Voices, optional                 | A free English voice, from macOS 15 on           | Hugging Face, pypi.org and GitHub    | 1.8 GB   |
+
+An ffmpeg or uv you already have is used. Your own Chrome is not touched.
+
+## In OpenCode
+
+The team, the steps and the app are the same. Three things differ from Claude Code:
 
 - **There is no guard.** In Claude Code, framevise is asked before the team uses a tool, and stops work on a step you have
   not opened yet. In OpenCode the team is only told to wait. The next step
@@ -181,7 +187,7 @@ framevise works in OpenCode, with less to hold it:
 - **A yes counts only in the app,** not in the chat.
 - **Your first message** goes into the chat, not behind `framevise`.
 
-If you have both, take Claude Code.
+If you have both, start with Claude Code.
 
 ## Update
 

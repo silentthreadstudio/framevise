@@ -7,13 +7,12 @@ What framevise does on your Mac, whom it talks to, and what it does not protect 
   what they read and write to the model provider you chose there.
 - A film is code. Only open films you trust.
 
-## Apple has not checked the app
+## Who checked the app
 
-framevise 0.1 is a beta for Macs with an Apple chip, and it is not signed with a certificate from Apple. Apple
-checks apps whose makers are in its paid developer programme, and framevise is not in it yet. For you that means:
+Apple checks apps whose makers are in its paid developer programme, and framevise is not in it yet. For you that means:
 
-- **Your Mac stops the app once** if you downloaded it with a browser ([how to open it](install.md#why-your-mac-warns-you)).
-  An app from the install command opens without that, and is checked by Apple no more than the other.
+- **Your Mac asks once** if you downloaded the app with a browser ([how to open it](install.md#open-it-the-first-time)).
+  An app from the install command opens without that. Apple has checked neither.
 - **The app carries an ad-hoc signature.** It shows whether the app was changed after it was built, and not who built it.
   This prints nothing when the app is whole:
 
@@ -140,7 +139,7 @@ a person at a terminal.
 - **Every chat sees the names of the team and its skills.** Claude Code may then call one of them by itself in a chat about
   something else.
 
-**In OpenCode there is no guard of ours yet,** so take framevise there as [an experiment](install.md#opencode-is-an-experiment).
+**In OpenCode there is no guard of ours yet** ([what differs there](install.md#in-opencode)).
 A folder gets the Director as its default agent and `framevise` commands are allowed, in `opencode.jsonc`. Everywhere, your
 settings stay as they are. The next step still opens only after your yes, which counts only in the app. But nothing
 stops the team from working ahead of it.
