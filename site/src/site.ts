@@ -16,6 +16,9 @@ export const SITE = {
 export const INSTALL =
   "curl -fsSL https://github.com/silentthreadstudio/framevise/releases/latest/download/install.sh | sh";
 
+/** Whether the first release is out. Until then the line finds nothing, and the install page says so. */
+export const RELEASED = false;
+
 /** The oldest OpenCode that `framevise install` accepts. */
 export const OPENCODE = "2.6.4";
 

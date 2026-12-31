@@ -1,7 +1,7 @@
 ---
 import Copy from "../components/Copy.astro";
 import Page from "../layouts/Page.astro";
-import { INSTALL, OPENCODE, SITE } from "../site.ts";
+import { INSTALL, OPENCODE, RELEASED, SITE } from "../site.ts";
 
 const HOSTS = [
   { name: "Claude Code", line: "cd ~/Framevise && claude" },
@@ -60,6 +60,14 @@ const TOOLS = [
 
     <section class="get">
       <h2>One line in a terminal</h2>
+      {
+        !RELEASED && (
+          <p class="soon">
+            <b>{SITE.version} is almost here.</b> This line works once the first release is out.{" "}
+            <a href={SITE.repository}>Watch the repository</a> to hear of it.
+          </p>
+        )
+      }
       <div class="line">
         <pre><code>{INSTALL.split("/").map((part, i) => <>{i > 0 && <>/<wbr /></>}<span>{part}</span></>)}</code></pre>
         <Copy text={INSTALL} name="the line that installs framevise" />
@@ -384,6 +392,9 @@ const TOOLS = [
     margin: 24px 0;
   }
 
+  .soon {
+    margin-top: 28px;
+  }
   .get .line {
     margin: 36px 0 32px;
     padding: 24px 24px 24px 26px;

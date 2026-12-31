@@ -1,5 +1,5 @@
 import { found, text } from "../lib/pages.ts";
-import { INSTALL, OPENCODE, SITE, STEPS } from "../site.ts";
+import { INSTALL, OPENCODE, RELEASED, SITE, STEPS } from "../site.ts";
 
 const docs = `${SITE.repository}/blob/main`;
 
@@ -23,7 +23,7 @@ Six steps: ${STEPS.join(", ")}. After each one the team stops and shows its work
 \`\`\`sh
 ${INSTALL}
 \`\`\`
-
+${RELEASED ? "" : "\nThe first release is not out yet. The line works once it is.\n"}
 Then the app's first steps make a folder for the films and fetch the tools. To begin a film, the person opens their agent in that folder and says what they want, for example: Make a 30 second video about why bread smells so good.
 
 ## Pages
