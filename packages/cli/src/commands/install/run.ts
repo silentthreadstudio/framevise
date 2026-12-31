@@ -375,7 +375,7 @@ export async function update(ctx: Context, scope: InstallScope) {
   return { ok: true, scope, cli: CLI, notes, ...out };
 }
 
-/** Removes exactly what is recorded, for one host or all; an edited file only after asking. */
+/** Removes exactly what is recorded, for one host or all; the text of an edited file is kept beside. */
 export async function uninstall(ctx: Context, scope: InstallScope, only?: Host) {
   const unpinned = layout(scope, ctx.project, ctx.home, ctx.env);
   readRelease(ctx.source);

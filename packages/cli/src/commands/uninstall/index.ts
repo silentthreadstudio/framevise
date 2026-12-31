@@ -1,13 +1,14 @@
 /**
  * `framevise uninstall [--host claude|opencode] [--scope folder|project|user]` (plan § 5.5): removes exactly the
  * files and config elements `.fv/install.json` records, for one host or every one. A file edited by
- * hand is removed only after asking; with `--json` or no terminal it is kept and listed. The `fv`
+ * hand goes too, as the host would still read it, and its text is kept in `.fv/kept/`. The `fv`
  * link stays: every project on the machine shares it.
  *
  * `--everything` takes all of framevise off this computer (`everything.ts`): it says what goes, asks
  * once and leaves the films. It is for a person at a terminal alone; `--yes` skips the question there.
  */
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { engineHome } from "@framevise/engine/client";
 import { escaped } from "../../control/index.ts";
 import type { Command } from "../../main.ts";
@@ -48,7 +49,13 @@ const uninstallCommand: Command = {
       if (values.yes === true) throw new UsageError("--yes goes with --everything");
       const host = parseHost(values.host);
       const { ctx, scope, way } = placed(values);
-      return { body: { ...(await uninstall(ctx, scope, host)), scope: way } };
+      const body = await uninstall(ctx, scope, host);
+      const base = scope === "user" ? ctx.home : ctx.project;
+      const lines = body.kept.map(
+        ({ path, copy }) =>
+          `framevise: you had edited ${path}: your text is in ${join(base, copy ?? path)}`,
+      );
+      return { body: { ...body, scope: way }, said: { lines } };
     }),
 };
 

@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { unfit } from "@framevise/engine/client";
 import type { SetupHost, SetupWay } from "../../preload/bridge.ts";
 import { programIn, said } from "./paths.ts";
 
@@ -75,14 +76,6 @@ export function readKept(kept: string): Kept {
 export function keep(kept: string, more: Kept): void {
   mkdirSync(dirname(kept), { recursive: true, mode: 0o700 });
   writeFileSync(kept, `${JSON.stringify({ ...readKept(kept), ...more })}\n`, { mode: 0o600 });
-}
-
-/** Why `folder` cannot be it. In his home itself the team would answer in every folder below. */
-export function unfit(folder: string, home: string, way: SetupWay = "folder"): string | undefined {
-  if (folder !== home && !home.startsWith(folder === "/" ? "/" : `${folder}/`)) return undefined;
-  return way === "project"
-    ? "Choose the folder of one project: this one holds everything you have."
-    : "Choose a folder of its own: this one holds everything you have.";
 }
 
 /** How long the setting up may take: it asks the host its version and writes small files. */

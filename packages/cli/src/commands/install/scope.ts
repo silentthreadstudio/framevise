@@ -148,6 +148,16 @@ export function pendingFile(lay: Layout, host: Host, path: string): string {
     : join(lay.fv, "pending", host, path);
 }
 
+/**
+ * Where the text of an edited file is kept once framevise is taken out. The host's own folder name is
+ * left out of it: Claude Code also reads the skills of a `.claude` that lies deeper.
+ */
+export function keptFile(lay: Layout, host: Host, path: string): string {
+  const prefix = PREFIX[host];
+  const plain = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+  return join(lay.fv, "kept", host, plain);
+}
+
 /** A path as the owner reads it: from the base folder when inside it. */
 export function shown(lay: Layout, file: string): string {
   const rel = relative(lay.base, file);

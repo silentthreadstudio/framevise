@@ -119,6 +119,7 @@ export {
   enginePaths,
   librariesFolder,
 } from "./paths.ts";
+export { unfit } from "./place.ts";
 export {
   type Registry,
   type RegistryEntry,

@@ -162,7 +162,7 @@ test("--everything takes its own out and leaves films, link targets and what oth
     );
     assert.deepEqual(
       Object.keys(snapshot(second)).filter((path) => !path.endsWith("/")),
-      [".claude/rules/fv-loop.md"],
+      [".fv/kept/claude/rules/fv-loop.md"],
     );
     assert.deepEqual(Object.keys(snapshot(rig.engine)), [
       "secrets.env",
@@ -176,7 +176,7 @@ test("--everything takes its own out and leaves films, link targets and what oth
     for (const path of [
       join(rig.engine, "secrets.env"),
       join(rig.engine, "tools/my-tool"),
-      join(second, ".claude/rules/fv-loop.md"),
+      join(second, ".fv/kept/claude/rules/fv-loop.md"),
     ]) {
       assert.ok(stays.includes(path), path);
     }

@@ -5,11 +5,12 @@
  */
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { unfit } from "@framevise/engine/client";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import type { SetupAsk, SetupState, SetupWay } from "../../preload/bridge.ts";
 import { loginShellPath } from "../room/login-path.ts";
 import { linkCommand, lookAtCommand } from "./command.ts";
-import { hostsIn, keep, prepare, readKept, setUpFor, suggested, unfit } from "./folder.ts";
+import { hostsIn, keep, prepare, readKept, setUpFor, suggested } from "./folder.ts";
 import { said, typed } from "./paths.ts";
 import { askWays, type Ways } from "./ways.ts";
 

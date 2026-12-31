@@ -1,11 +1,14 @@
 # Install, update and remove framevise
 
-You need a Mac with an Apple chip, macOS 13 or later, and [Claude Code](https://claude.com/claude-code) or
-[OpenCode](https://opencode.ai) 2.6.4 or later, signed in.
+framevise 0.1 is a beta, and only for Macs with an Apple chip (M1 or later) and macOS 13 or later. You also need
+[Claude Code](https://claude.com/claude-code), signed in, or [OpenCode](https://opencode.ai) 2.6.4 or later, where
+framevise is [an experiment](#opencode-is-an-experiment).
 
 - [The install command](#the-install-command)
 - [The download](#the-download)
 - [First steps](#first-steps)
+- [The three places](#the-three-places)
+- [OpenCode is an experiment](#opencode-is-an-experiment)
 - [Update](#update)
 - [Remove](#remove)
 - [Run from source](#run-from-source)
@@ -52,10 +55,10 @@ The same app, fetched with a browser.
 ### Why your Mac warns you
 
 **What happens.** If you download Framevise with a browser, your Mac does not open it the first time. It says that
-Apple could not check it for malware.
+Apple could not check it for malware. The words differ a little from one macOS to the next.
 
-**Why.** Apple checks apps whose makers are in its paid developer programme. framevise is new and does not pay for it
-yet. So Apple has not checked this app, and the Mac tells you so.
+**Why.** Apple checks apps whose makers are in its paid developer programme. framevise is not in it yet. So the app is
+not signed with a certificate from Apple, Apple has not checked it, and your Mac tells you so.
 
 **How to open it.**
 
@@ -91,61 +94,122 @@ As long as you have no film, the app takes you through four steps. What is done 
 1. **Command.** Claude Code and OpenCode call `framevise` to make your film. **Add it for me** links it at
    `~/.local/bin/framevise`. After the install command it is there already. If your terminal does not look in that
    folder, the app shows a line to paste once, and goes on when it works.
-2. **Folder.** One folder for all your films, `~/Framevise` unless you choose another. **Use this folder** makes it and
-   writes the agents, the skills and a few settings into it ([which ones](security.md#what-the-agents-may-do)). If you
-   have both Claude Code and OpenCode, you say which one makes your films.
-3. **Tools.** **Get all** fetches the four a first film works with, one after the other, about 270 MB: Headless Chrome,
-   ffmpeg, uv and the film tools. Open one to read what it is, who makes it and where it comes from. Keep Framevise open
-   until all are there.
-4. **First film.** The app shows two things to copy: the line that starts your agent in the folder, such as
-   `cd ~/Framevise && claude`, and a sentence to try. Say that one, or your own idea.
-
-Claude Code asks whether you trust the folder. Until you say yes, it asks before each `framevise` call.
+2. **Place.** Where you want framevise: **Its own folder**, **One project** or **Everywhere**. Its own folder is
+   `~/Framevise` unless you choose another. If you are not sure, take that one. You can read
+   [what each one does](#the-three-places). If you have both Claude Code and OpenCode, you say which one makes your films.
+3. **Tools.** One button gets the four a first film works with, one after the other, about 270 MB: Headless Chrome,
+   ffmpeg, uv and the film tools. It skips what you have already. Open one to read what it is, who makes it and where
+   it comes from. You can tick the free voice too, 1.8 GB more. Keep Framevise open until all are there.
+4. **First film.** The app shows two things to copy: the line that opens the Director, which is `framevise` in most cases,
+   and a sentence to try. Say that one, or your own idea.
 
 The film then opens in the app by itself, and there you look and decide. When a step waits for you, your Mac tells you
 with a notification, if you allow it. You may close the app while the team works. The engine goes on until you shut down
 or restart the Mac.
 
-Later you find the command, the folder and all tools under **Tools**, with the voices and Blender, which can wait until a
+Later you find the command, the place and all tools under **Tools**, with the voices and Blender, which can wait until a
 film asks for them.
 
 ### In the terminal
 
-The same without the app's steps. For OpenCode, write `opencode` in place of `claude`, so
-`framevise install --host opencode`:
+The same without the app's steps. First set up [one of the three places](#the-three-places). Then `framevise tools` lists
+the tools, and `framevise tools install <id>` gets one of them: `browser`, `ffmpeg`, `uv` or `film-tools`. It says what it
+fetches and asks once.
 
-```sh
-mkdir -p ~/Framevise
-cd ~/Framevise
-framevise install --host claude
-```
+## The three places
 
-`framevise tools` lists the tools, and `framevise tools install <id>` gets one of them: `browser`, `ffmpeg`, `uv` or
-`film-tools`. It says what it fetches and asks once.
+framevise is a team of agents and the skills they work with. They are small text files, and Claude Code or OpenCode has to
+find them. You choose where they go. The app asks you, or you type one of these:
+
+| Place              | Set it up                                                                  |
+| ------------------ | -------------------------------------------------------------------------- |
+| **Its own folder** | `framevise install --host claude --scope folder`                           |
+| **One project**    | In the project's folder: `framevise install --host claude --scope project` |
+| **Everywhere**     | `framevise install --host claude --scope user`                             |
+
+For OpenCode, write `opencode` in place of `claude`. You can have more than one place, and both programs in the same one.
+`framevise install --ways` shows what is set up where, and changes nothing.
+
+**Its own folder.** This makes `~/Framevise` and writes the team into it. You go there for videos and for nothing else.
+In that folder the Director answers you, also when you open it with `claude` alone. Your other folders stay as they are.
+
+**One project.** This writes the same into the project you are in. The Director then answers there in place of the usual
+Claude Code or OpenCode, and the project's videos are made in it. If the project already names an agent of its own, that
+one stays, and `framevise` opens the Director. Your home folder cannot be the project, since the Director would then answer in
+every folder below it.
+
+**Everywhere.** This puts the team beside your own agents and skills, and changes none of your settings. Plain `claude` and
+`opencode` open as before, without the Director. You call him with `framevise`. New videos go to `~/Framevise`, never into
+the project you are in, unless that project is set up itself. The price: every chat, in every project, lists framevise's
+skills and agents, also where you make no video. OpenCode reads the skills of Claude Code too.
+
+What exactly is written, by place and program:
+
+| Place                                 | Claude Code                                                                             | OpenCode                                                                         |
+| ------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Its own folder** or **One project** | `.claude/agents`, `.claude/skills`, `.claude/rules/fv-loop.md`, `.claude/settings.json` | `.opencode/agents`, `.opencode/skills`, `.opencode/fv-loop.md`, `opencode.jsonc` |
+| **Everywhere**                        | `~/.claude/agents`, `~/.claude/skills`                                                  | `~/.config/opencode/agents`, `~/.config/opencode/skills`                         |
+
+framevise's own files begin with `fv-`. In a settings file that is there already it adds its lines and leaves yours. Beside
+them lies a folder `.fv` (for **Everywhere**, in your home folder). It says what was written, so that it can be taken out again.
+
+### What `framevise` opens
+
+Type `framevise` in a terminal, and it opens Claude Code or OpenCode with the Director. It looks for him in this order:
+
+1. in the folder you are in, or one above it, if that is set up;
+2. everywhere, if you chose that. Then it opens in the folder you are in;
+3. in framevise's own folder, and opens there, wherever you are.
+
+If both programs can open him, it asks once which one you want and remembers it. `framevise --with claude` or
+`framevise --with opencode` changes that. With Claude Code you can say your idea at once, in quotes:
+`framevise "a video about bread"`.
+
+This is for you at a terminal. When an agent or a script types `framevise`, it gets the list of commands.
+
+**Everywhere, without `framevise`.** In Claude Code, start `claude --agent fv-director`. It then asks you before each
+`framevise` command, because your settings were left alone. In OpenCode, choose fv-director in the chat with Shift+Tab or
+`/agents`.
+
+## OpenCode is an experiment
+
+framevise works in OpenCode, with less to hold it:
+
+- **There is no guard.** In Claude Code, framevise is asked before the team uses a tool, and stops work on a step you have
+  not opened yet. In OpenCode the team is only told to wait. The next step
+  still opens only after your yes, but nothing stops the team from working ahead.
+- **A yes counts only in the app,** not in the chat.
+- **Your first message** goes into the chat, not behind `framevise`.
+
+If you have both, take Claude Code.
 
 ## Update
 
 Quit Framevise and run the install command again. It replaces the app and keeps your films, your tools and what
 framevise remembers. An engine that is making something finishes that first. The next start is the new version.
 
-Then bring the agents and skills in each folder for films up to date:
+The agents and skills are not updated with it. Do that for each place you set up:
 
-```sh
-cd ~/Framevise
-framevise update
-```
+| Place              | Update it                                   |
+| ------------------ | ------------------------------------------- |
+| **Its own folder** | `framevise update --scope folder`           |
+| **One project**    | In the project's folder: `framevise update` |
+| **Everywhere**     | `framevise update --scope user`             |
 
 A file you edited yourself is kept, and the new version of it is put into `.fv/pending/`, unless you say yes to
 replacing it.
 
 ## Remove
 
-**From one folder.** This takes out what `framevise install` wrote there. Your films stay:
+**One place.** This takes out what framevise wrote there. Your films stay, and so do your own files and settings. If you
+edited one of framevise's files, it goes too, so that nothing of framevise works on. Your text of it is kept in
+`.fv/kept`, and the command says where:
 
-```sh
-cd ~/Framevise
-framevise uninstall
-```
+| Place              | Remove it                                      |
+| ------------------ | ---------------------------------------------- |
+| **Its own folder** | `framevise uninstall --scope folder`           |
+| **One project**    | In the project's folder: `framevise uninstall` |
+| **Everywhere**     | `framevise uninstall --scope user`             |
 
 **All of it.** Quit Framevise. Then type this in a terminal, before you delete the app, because the command lies inside
 it:
@@ -164,7 +228,7 @@ If you moved a folder for films after it was set up, run `framevise uninstall` i
 | The engine, and its record of your films' steps and approvals | Your films                                                              |
 | The tools, libraries and voice models framevise fetched       | Tools that came from elsewhere, such as Homebrew                        |
 | The command in `~/.local/bin`                                 | The app                                                                 |
-| What framevise added to each folder it knows                  | Files in there that you edited                                          |
+| What framevise added to each of its places                    | Your text of framevise's files that you edited, in `.fv/kept`           |
 |                                                               | `secrets.env`, if you wrote keys into one, and voice takes you paid for |
 
 Then drag Framevise to the Trash, and delete `~/Library/Application Support/Framevise App`, which holds the app's own

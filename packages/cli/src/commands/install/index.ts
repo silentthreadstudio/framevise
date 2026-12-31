@@ -24,14 +24,14 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { BUILT, engineHome, SHIPPED, VERSION } from "@framevise/engine/client";
+import { BUILT, engineHome, SHIPPED, unfit, VERSION } from "@framevise/engine/client";
 import { ClaudeModel, Host, type InstallScope, OpenCodeModel } from "@framevise/spec";
 import { escaped } from "../../control/index.ts";
 import type { Answer, Command, Input } from "../../main.ts";
 import { EXIT, type Outcome, UsageError } from "../../output/index.ts";
 import { choose, noteFolder, ownFolder } from "./folders.ts";
 import { type Context, check, type Given, install } from "./run.ts";
-import { below, Refusal } from "./scope.ts";
+import { Refusal } from "./scope.ts";
 import type { Ask } from "./sync.ts";
 import { ways } from "./ways.ts";
 
@@ -165,10 +165,19 @@ function answers(host: Host | undefined, values: Input["values"]): Given {
   };
 }
 
+/** The other ways, where a folder is refused for the one that was asked for. */
+const INSTEAD: Record<Way, string> = {
+  folder:
+    "Name one with --film <dir>, or use --scope project in a project, or --scope user for all.",
+  project:
+    "Or use --scope folder for a folder of framevise's own, or --scope user for all your projects.",
+  user: "",
+};
+
 /** In a folder that holds the home too, the Director would answer in every project below. */
-function ownOnly({ project, home }: Context): void {
-  if (project !== home && !below(project, home)) return;
-  throw new Refusal(`${project} holds everything you have: name a folder of its own with --film`);
+function ownOnly({ ctx: { project, home }, way }: Placed): void {
+  const why = way === "user" ? undefined : unfit(project, home, way);
+  if (why) throw new Refusal(`${why} ${INSTEAD[way]}`);
 }
 
 /**
@@ -220,7 +229,7 @@ const installCommand: Command = {
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
-      if (place.way === "folder") ownOnly(ctx);
+      ownOnly(place);
       const body = await install(ctx, { host, scope, answers: given });
       keepPlace(place);
       if (values.opens === true) choose(engineHome(), { with: host });

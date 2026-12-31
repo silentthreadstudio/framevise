@@ -221,7 +221,7 @@ function program({ ctx, apps }: Place): Left[] {
   ];
 }
 
-/** Takes what framevise added out of each folder; an edited file stays, without a question. */
+/** Takes what framevise added out of each folder; the text of an edited file is kept there. */
 async function clearFolders({ ctx }: Place, folders: readonly SetUp[]) {
   const failed: Left[] = [];
   const kept: Left[] = [];
@@ -230,8 +230,11 @@ async function clearFolders({ ctx }: Place, folders: readonly SetUp[]) {
     try {
       if (odd) throw new Refusal(`its .fv/install.json names ${odd}, which framevise never writes`);
       const done = await uninstall({ ...quiet, project: dir }, scope);
-      for (const { path, why } of done.kept)
-        kept.push({ path: join(dir, path), why: `was ${why}` });
+      for (const { path, copy } of done.kept)
+        kept.push({
+          path: join(dir, copy ?? path),
+          why: `has your text of ${path}, which you edited`,
+        });
     } catch (e) {
       const why = e instanceof Refusal ? `still has it: ${e.message}` : `still has it: ${text(e)}`;
       failed.push({ path: dir, why });
