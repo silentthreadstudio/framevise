@@ -100,6 +100,8 @@ export interface PageFilmOutput {
    * the rest is as it was.
    */
   again?: { from: number; to: number }[];
+  /** Files of the page changed, and none of the pictures that were looked at. */
+  unseen?: true;
 }
 
 export interface PageFilmOptions {
@@ -254,7 +256,7 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
       ...[runners.page, buildFor(runners.page), VERSION, STAGE, IN_PAGE, release()],
       ...[packer.lines[0], partPacking(fps)],
     ]);
-    const { videos, again } = await makePieces({
+    const { videos, again, unseen } = await makePieces({
       ...{ from, to, fps, pieces, anew: input.anew === true, root: copy.root, scratch },
       async film(span, progress) {
         const raw = join(scratch, "scene.h264");
@@ -275,6 +277,7 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
     clearPieces(folder);
     const output: PageFilmOutput = {
       ...{ path, frames: to - from, fps, notes },
+      ...(unseen && { unseen }),
       ...(again && { again: again.map((span) => ({ from: span.from / fps, to: span.to / fps })) }),
     };
     return { credits: 0, output };
