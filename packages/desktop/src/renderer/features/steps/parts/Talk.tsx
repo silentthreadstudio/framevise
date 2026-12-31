@@ -589,7 +589,8 @@ export function AtIt(props: { detail: RoomFilmResponse; open: number; reads: boo
     lines.push({ key: "director", who: undefined, words: "Has your message and thinks" });
   }
   if (lines.length === 0) {
-    if (open === 0 || work?.director !== "away") return null;
+    if (open === 0) return <TimeLeft detail={detail} />;
+    if (work?.director !== "away") return null;
     return (
       <div className="talk-waits">
         <p role="status">Nobody reads this now. {GO_ON}, and your team has it.</p>

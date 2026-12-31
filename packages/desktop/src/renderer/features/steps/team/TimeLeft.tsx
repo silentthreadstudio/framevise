@@ -1,4 +1,4 @@
-/** How long the step still takes, by the limit it has: one quiet line where the team is at work. */
+/** How long the step still takes, by the limit it has, or what its rounds took: one quiet line. */
 import type { RoomFilmResponse } from "@framevise/spec";
 import { timeWords, useNow } from "./time.ts";
 
