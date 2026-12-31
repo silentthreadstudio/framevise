@@ -25,6 +25,18 @@ export function toolsIn(line: string): "look" | "install" | undefined {
   return args.every((arg) => arg.startsWith("-")) ? "look" : "install";
 }
 
+/**
+ * Whether `line` only reads what a command in the background printed, such as `framevise wait` that
+ * brought an answer: some conversations read it so, with the path Claude Code gave them.
+ */
+export function readsBackground(line: string): boolean {
+  const [program = "", ...args] = plainWords(line.replace(ERRORS_TOO, "")) ?? [];
+  if (!/^(?:cat|head|tail)$/.test(program)) return false;
+  const files = args.filter((arg) => !/^-?\d+$|^-[nc]\d*$/.test(arg));
+  const [file = "", more] = files;
+  return more === undefined && /^\/.*\/tasks\/\w+\.output$/.test(file) && !file.includes("/../");
+}
+
 /** The words of a plain command; undefined when a shell would do more than run one program. */
 export function plainWords(line: string): string[] | undefined {
   const words: string[] = [];

@@ -27,7 +27,14 @@ import type { Said, StepsFilm } from "./film.ts";
 import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { foundIn, handedIn, type Use, useOf } from "./pictures.ts";
-import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin, toolsIn } from "./shell.ts";
+import {
+  DIRECTOR,
+  NOT_A_HELPERS,
+  orderIn,
+  ordersWithin,
+  readsBackground,
+  toolsIn,
+} from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
 import { fromTheUser, ideaIn, withoutMarks } from "./words.ts";
 import { helpersIn, workOf } from "./work.ts";
@@ -323,6 +330,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       const before = own?.steps.now().step ? own : undefined;
       if (!order) {
         if (before) {
+          if (readsBackground(command)) return undefined;
           return (
             `You lead the film ${before.slug} and have only these commands, one at a time: ${COMMANDS}. ` +
             "Put the user's words in single quotes. Everything else is made by your helpers."

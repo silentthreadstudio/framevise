@@ -358,6 +358,13 @@ describe("the host's question", () => {
     }
     assert.match(await r.host.may("Monitor", { command: "rm -rf x" }), /only these commands/);
     assert.equal(await r.host.may("Monitor", { command: "framevise wait" }), "");
+    // What its own waiting printed, and nothing beside it.
+    const printed = "/private/tmp/claude-501/x/tasks/b12ab.output";
+    assert.equal(await r.host.may("Bash", { command: `cat ${printed}` }), "");
+    assert.equal(await r.host.may("Bash", { command: `tail -n 20 "${printed}"` }), "");
+    for (const command of [`cat ${printed} /etc/hosts`, `cat ${printed}; ls`, "cat /etc/hosts"]) {
+      assert.match(await r.host.may("Bash", { command }), /only these commands/);
+    }
     for (const path of ["intent.md", "tests/notes.md", "show/intent.json"]) {
       assert.equal(await r.host.write(path), "", path);
     }
