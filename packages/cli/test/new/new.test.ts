@@ -20,7 +20,10 @@ test("new then next gives the first stage, and a second new is refused", () =>
     const next = await framevise(["next", "--json"], dir, home);
     assert.equal(next.code, 0, next.stdout);
     assert.equal((next.json as { step: string }).step, "intent");
-    assert.deepEqual(next.json, now);
+    // The step's clock went on between the two commands.
+    const { clock: ran, ...answer } = next.json as { clock: { limit: number } };
+    const { clock: began, ...first } = now as { clock: { limit: number } };
+    assert.deepEqual([answer, ran.limit], [first, began.limit]);
 
     const again = await framevise(args, root, home);
     assert.equal(again.code, 4, again.stdout);
