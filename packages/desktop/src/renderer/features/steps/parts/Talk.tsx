@@ -14,6 +14,7 @@ import { Thumb } from "../Thumb.tsx";
 import type { Promised, Said } from "../talk.ts";
 import { takenOf } from "../talk.ts";
 import { Figure } from "../team/Figure.tsx";
+import { TimeLeft } from "../team/TimeLeft.tsx";
 import { atWork, memberOf } from "../team/team.ts";
 import type { BarState } from "../use-pen.ts";
 import { aroundOf } from "../watch/yours.ts";
@@ -597,18 +598,21 @@ export function AtIt(props: { detail: RoomFilmResponse; open: number; reads: boo
     );
   }
   return (
-    <ul className="at-it" aria-label="At work now">
-      {lines.slice(0, 3).map(({ key, who, words }, i) => {
-        const { id, name } = memberOf(who);
-        return (
-          <li key={key}>
-            <Figure who={id} works at={i} />
-            <span>
-              <b>{name}</b> <span dir="auto">{words}</span>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="at-it" aria-label="At work now">
+        {lines.slice(0, 3).map(({ key, who, words }, i) => {
+          const { id, name } = memberOf(who);
+          return (
+            <li key={key}>
+              <Figure who={id} works at={i} />
+              <span>
+                <b>{name}</b> <span dir="auto">{words}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <TimeLeft detail={detail} />
+    </>
   );
 }

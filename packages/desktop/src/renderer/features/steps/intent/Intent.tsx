@@ -32,6 +32,7 @@ import { type Part, Strip } from "../parts/Strip.tsx";
 import { changeKey } from "../Rows.tsx";
 import { Say } from "../Say.tsx";
 import { CrewStage } from "../team/Crew.tsx";
+import { clockOf } from "../team/time.ts";
 import type { BarState, Pen } from "../use-pen.ts";
 import { LATER } from "../who.ts";
 import { Ask } from "./Ask.tsx";
@@ -365,7 +366,7 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
           <p className="see-p" role="status" data-away={work?.away ? "" : undefined}>
             {work?.away
               ? LATER
-              : `The Director is ${sketches.length > 0 ? "drawing" : "reading"} it. One to three minutes.`}
+              : `The Director is ${sketches.length > 0 ? "drawing" : "reading"} it.${clockOf(detail)?.limit === undefined ? " One to three minutes." : ""}`}
           </p>
         </Head>
       </Page>

@@ -16,6 +16,7 @@ import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
 import { Said } from "../Said.tsx";
 import { isGrowing, STILL_MADE, TeamStage } from "../team/Stage.tsx";
+import { leftIn } from "../team/time.ts";
 import { type Item, isClip, ratioOf, useClips } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
 import { GO_ON, LATER } from "../who.ts";
@@ -237,14 +238,6 @@ function Seen(
       </div>
     </>
   );
-}
-
-/** How long it takes from now on, in the words of a person who waits. */
-export function leftIn(seconds: number): string {
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 2) return "About a minute left";
-  if (minutes < 90) return `About ${minutes} minutes left`;
-  return `About ${Math.round(minutes / 60)} hours left`;
 }
 
 export function Progress({ of, idle }: { of: RoomWork["making"]; idle: boolean }) {

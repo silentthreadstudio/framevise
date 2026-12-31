@@ -25,6 +25,7 @@ import {
 import { Box } from "../../../src/renderer/features/steps/parts/Box.tsx";
 import { sendWords } from "../../../src/renderer/features/steps/parts/StepBar.tsx";
 import { nameWidth } from "../../../src/renderer/features/steps/Rows.tsx";
+import { timeWords } from "../../../src/renderer/features/steps/team/time.ts";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
   addNote,
@@ -704,6 +705,17 @@ describe("the note he writes", () => {
     expect(sendWords(0, 2)).toBe("Send 2 changes to the Director");
     expect(sendWords(1, 2)).toBe("Send 1 comment and 2 changes");
     expect(sendWords(3, 0, true)).toBe("Send 3 comments");
+  });
+
+  test("the time of a step is said while it runs, and calmly once it is over", () => {
+    const at = "2026-12-30T10:00:00.000Z";
+    const clock = { used: 600, limit: 1200, running: true, at };
+    const later = (minutes: number) => Date.parse(at) + minutes * 60_000;
+    expect(timeWords(clock, later(2))).toBe("About 8 minutes left");
+    expect(timeWords(clock, later(10))).toBe("Taking longer than planned");
+    expect(timeWords({ ...clock, running: false }, later(2))).toBeUndefined();
+    expect(timeWords({ ...clock, limit: undefined }, later(2))).toBeUndefined();
+    expect(timeWords(undefined, later(2))).toBeUndefined();
   });
 
   test("a note that is changed keeps its place, and without words it is gone", () => {

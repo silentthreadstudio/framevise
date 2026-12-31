@@ -6,9 +6,11 @@
 import type { RoomFilmResponse, RoomWork } from "@framevise/spec";
 import { type CSSProperties, useContext } from "react";
 import { RoomContext } from "../parts/room.ts";
-import { crewOf, saidOf as crewSaid, sinceOf, useNow } from "./Crew.tsx";
+import { crewOf, saidOf as crewSaid, sinceOf } from "./Crew.tsx";
 import { Figure } from "./Figure.tsx";
 import { nameOf, type Place, saidOf } from "./hands.ts";
+import { TimeLeft } from "./TimeLeft.tsx";
+import { useNow } from "./time.ts";
 import { useHands } from "./use-hands.ts";
 
 /** What stands beside a page on which the film is seen to grow. */
@@ -89,6 +91,7 @@ export function TeamStage({ detail }: { detail: RoomFilmResponse }) {
           );
         })}
       </ul>
+      <TimeLeft detail={detail} />
     </div>
   );
 }

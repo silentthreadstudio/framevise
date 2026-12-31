@@ -907,6 +907,27 @@ button.copy-key[data-done] {
   flex: none;
 }
 
+/* How long the step still takes, under those who are at work. */
+.time-left {
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.box-crew > .time-left {
+  padding: 6px 14px 0;
+}
+
+.crew-stage > .time-left {
+  position: absolute;
+  inset: auto 0 0;
+  text-align: center;
+}
+
+/* The page says it where they are large. */
+:root:has(.step .crew-stage) .side .time-left {
+  display: none;
+}
+
 .composer {
   border-radius: var(--radius-picture);
   background: var(--raise);

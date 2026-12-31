@@ -6,19 +6,9 @@ import type { RoomFilmResponse } from "@framevise/spec";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GO_ON, minutes, NOBODY, spanOf, whoIn } from "../who.ts";
 import { Figure } from "./Figure.tsx";
+import { TimeLeft } from "./TimeLeft.tsx";
 import { does, onStep, SHOWN, type Worker, working } from "./team.ts";
-
-/** How often the minutes are counted again. */
-const COUNT_MS = 20_000;
-
-export function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), COUNT_MS);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
+import { useNow } from "./time.ts";
 
 /** Those to draw; where nobody is known to work, the Director at rest and what is known instead. */
 export function crewOf(detail: RoomFilmResponse, now: number) {
@@ -70,6 +60,7 @@ export function CrewLines({ detail }: { detail: RoomFilmResponse }) {
           );
         })}
       </ul>
+      <TimeLeft detail={detail} />
     </>
   );
 }
@@ -149,6 +140,7 @@ export function CrewStage({ detail }: { detail: RoomFilmResponse }) {
           </li>
         ))}
       </ul>
+      <TimeLeft detail={detail} />
     </div>
   );
 }
