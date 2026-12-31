@@ -12,8 +12,11 @@
   letter-spacing: -0.025em;
 }
 
-.page .page-words:has(.settings) .say {
-  font-size: min(var(--type-say), var(--type-lead));
+/* From here on the words over the rows would grow past this size and take their room. */
+@media (min-width: 1296px) {
+  .page .page-words:has(.settings) .say {
+    font-size: var(--type-lead);
+  }
 }
 
 .settings {
@@ -224,7 +227,7 @@
   height: 5px;
   margin-top: 6px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: color-mix(in srgb, currentColor 22%, transparent);
 }
 
