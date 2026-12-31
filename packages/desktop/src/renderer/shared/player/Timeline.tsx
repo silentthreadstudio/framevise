@@ -601,10 +601,16 @@ export function ruler(total: number, offset = 0, width = 0): { at: number; label
     total / s <= 12 && (!width || (width * s) / total >= (s < 1 ? WIDE_LABEL : LABEL));
   const step = STEPS.find(fits) ?? Math.ceil(total / 12 / 600) * 600;
   const first = Math.ceil(offset / step - 1e-6) * step - offset;
-  return Array.from({ length: Math.max(Math.ceil((total - first) / step - 1e-6), 0) }, (_, i) => ({
-    at: first + i * step,
-    label: moment(first + i * step + offset, step < 1 ? 1 : 0),
-  }));
+  const times = Array.from(
+    { length: Math.max(Math.ceil((total - first) / step - 1e-6), 0) },
+    (_, i) => ({
+      at: first + i * step,
+      label: moment(first + i * step + offset, step < 1 ? 1 : 0),
+    }),
+  );
+  // The end of the track would cut a time that has no room before it.
+  const room = step < 1 ? WIDE_LABEL : LABEL;
+  return times.filter(({ at }) => !width || ((total - at) / total) * width >= room);
 }
 
 /** More bars than this are thinner than a screen draws. */

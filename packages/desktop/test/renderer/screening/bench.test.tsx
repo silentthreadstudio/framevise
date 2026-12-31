@@ -222,6 +222,9 @@ describe("the lanes", () => {
       "0:04",
       "0:05",
     ]);
+    // Three seconds are left after 0:44: room for it on a wide track, and on a narrow one it is left out.
+    expect(ruler(47, 0, 865).at(-1)?.label).toBe("0:44");
+    expect(ruler(47, 0, 544).at(-1)?.label).toBe("0:40");
   });
 });
 
