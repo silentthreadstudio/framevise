@@ -57,7 +57,7 @@ export const EDGE = 12;
 export const ACROSS = 2 * EDGE + SMALL + APART + LARGE;
 /** With more regions than this each begins with one row, so that he sees more of them. */
 const FEW = 4;
-/** What "12 more" takes beside the question. */
+/** What "12 more" takes beside the question, and "At work". */
 const KEY = 104;
 
 /** The words over a region are never cut: so many lines hold the longest there may be. */
@@ -72,8 +72,8 @@ const NAME = 22;
 const READ_ALL = 30;
 
 /** `read` is how high all of his idea is, once he opened it. */
-function headOf({ title, said, things, kind }: Region, w: number, read?: number) {
-  const beside = things.length > w / TILE.w ? KEY : 0;
+function headOf({ title, said, things, kind, helpers, his }: Region, w: number, read?: number) {
+  const beside = things.length > w / TILE.w || helpers.length > 0 || his ? KEY : 0;
   const lines = {
     title: linesOf(title, 10.4, w - 2 * PAD - beside),
     said: said ? linesOf(said, 7.1, w - 2 * PAD - 18) : 0,
