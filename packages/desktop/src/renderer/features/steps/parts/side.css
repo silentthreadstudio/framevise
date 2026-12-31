@@ -1598,6 +1598,52 @@ html[data-side]
   }
 }
 
+/* The same for wide looks; what one look is in a line stays, for the panel does not say it. */
+html[data-side]
+  .step[data-step="looks"]
+  .page:has(.see-card:not([data-tall])):not(:has(.said-block, .mix)) {
+  display: flex;
+  flex-direction: column;
+
+  & > .page-words {
+    position: static;
+    flex: none;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 2px 20px;
+    width: auto;
+    padding-block: 10px 0;
+    mask-image: none;
+  }
+
+  & > .page-words::before,
+  & > .page-words > :is(.see-quiet, .look-more, .look-colours) {
+    display: none;
+  }
+
+  & > .page-words > :is(h1, .see-n, .see-p) {
+    margin: 0;
+  }
+
+  & > .page-words > h1 {
+    font-size: var(--type-lead);
+    letter-spacing: normal;
+  }
+
+  & > .page-words > .see-p {
+    flex: 1 1 100%;
+    color: var(--text-2);
+    font-size: var(--type-body);
+  }
+
+  & > .page-see {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+  }
+}
+
 /* The stage has all of the window. The way to the words about the film has its own place there: the
    film does not lie under it. */
 html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .about) .see-card {
