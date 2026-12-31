@@ -259,6 +259,7 @@ const OPTIONS: Record<string, string> = {
   "render --format":
     "only this format: 16x9, 9x16, 1x1 or 4x5; without it, every one of the film's, and a sketch's first",
   "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
+  "--title": "the film's name as people read it, one line; without it, made from <slug>",
   "--after": "the film this one is a new version of; it is made beside that one",
   "--pages":
     "what draws the film's pages: own, framevise itself, or hyperframes, in the earlier steps; own without it",
