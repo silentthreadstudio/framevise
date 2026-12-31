@@ -8,6 +8,8 @@ import {
   inSeconds,
   lengthOf,
   type Miss,
+  MOMENT_WORDS,
+  NewIn,
   rowKind,
   Sheet,
   type SheetRow,
@@ -106,6 +108,9 @@ const MEANT: Record<string, string> = {
   itbecomes: "becomes",
   turnsinto: "becomes",
   next: "becomes",
+  change: "new",
+  changes: "newIn",
+  difficult: "hard",
   song: "sound",
   music: "sound",
   audio: "sound",
@@ -122,9 +127,14 @@ const write = (why: string, corrected: string): Miss => ({
 
 /**
  * The sheet of `step`, or the refusal that says how to write it. `again`: the user asked for a change
- * of this step, so what they had chosen may stand alone.
+ * of this step, so what they had chosen may stand alone. `more`: what else this film asks of it.
  */
-export function readSheet(dir: string, step: StepId, again = false): Sheet {
+export function readSheet(
+  dir: string,
+  step: StepId,
+  again = false,
+  more: (sheet: Sheet) => Miss[] = () => [],
+): Sheet {
   const path = `show/${step}.json`;
   const refuse = (misses: Miss[]) =>
     new RefusalError({
@@ -157,7 +167,9 @@ export function readSheet(dir: string, step: StepId, again = false): Sheet {
   const parsed = Sheet.safeParse(raw);
   const misses = parsed.success ? [] : parsed.error.issues.flatMap((i) => faults(raw as Json, i));
   misses.push(...misplaced(raw as Json, step));
-  if (misses.length === 0 && parsed.success) misses.push(...counts(parsed.data, step, again));
+  if (misses.length === 0 && parsed.success) {
+    misses.push(...counts(parsed.data, step, again), ...more(parsed.data));
+  }
   if (misses.length > 0 || !parsed.success) throw refuse(misses);
   return parsed.data;
 }
@@ -201,6 +213,10 @@ type Issue = {
 /** One schema issue as sentences that name the place and the line to write. */
 function faults(raw: Json, issue: Issue): Miss[] {
   const path = issue.path.map(String);
+  // One word of a list in a list, such as a colour: the whole list is written anew.
+  if (issue.code !== "unrecognized_keys" && path.length > 2 && /^\d+$/.test(path.at(-1) ?? "")) {
+    path.pop();
+  }
   const inside = path.length > 1;
   const number = Number(path[1]) + 1;
   const at = !inside
@@ -249,7 +265,7 @@ const INSIDE: Record<string, readonly string[]> = {
   asked: ["time", "what", "done", "why"],
   came: ["note", "done", "what", "why", "at"],
   at: ["answer", "moment", "picture", "row", "time"],
-  moments: ["title", "seconds", "file", "see", "hear", "becomes", "big"],
+  moments: ["title", "seconds", "file", "see", "hear", "becomes", "new", "newIn", "big", "hard"],
   sounds: ["voice", "music", "effects"],
   scenes: ["title", "from", "to"],
   takes: ["id", "title", "file", "part", "line", "lines"],
@@ -325,6 +341,7 @@ function better(field: string, value: unknown, inside: boolean): unknown {
       return field === "part" ? "voice" : `film/${field}.wav`;
     case "suggested":
     case "big":
+    case "hard":
       return true;
     case "colours": {
       const found = JSON.stringify(value ?? "").match(/#[0-9a-f]{6}\b/gi) ?? [];
@@ -339,6 +356,12 @@ function better(field: string, value: unknown, inside: boolean): unknown {
     case "hear":
     case "becomes":
       return text ? oneLine(text).slice(0, 300) : "In a few words.";
+    case "new":
+      return text ? oneLine(text).slice(0, MOMENT_WORDS.new) : "We are nearer now.";
+    case "newIn": {
+      const said = JSON.stringify(value ?? "");
+      return NewIn.options.filter((one) => said.includes(one));
+    }
     case "sound":
       return "tried/song-cut.wav";
     case "rows":

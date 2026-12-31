@@ -66,6 +66,7 @@ import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.
 import type { PictureOf } from "./preview.ts";
 import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
+import { planLacks } from "./showpiece.ts";
 import { sizeIn, sizeLine } from "./size.ts";
 import { isToolMark, type Suggests } from "./suggest.ts";
 import { openTalk, type Talk } from "./talk.ts";
@@ -592,7 +593,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const show: StepsFilm["show"] = (step) =>
     inTurn(async () => {
       only(step);
-      const read = readSheet(dir, step, current()?.state === "changes" || wroteOn(step));
+      const again = current()?.state === "changes" || wroteOn(step);
+      const read = readSheet(dir, step, again, (sheet) =>
+        step === "plan" && sizeIn(dir) === "showpiece" ? planLacks(sheet) : [],
+      );
       const sheet = withShape(
         read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
         shape(),

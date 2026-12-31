@@ -209,7 +209,11 @@ export const MOMENTS_MAX = 20;
 export const MomentSeconds = z.number().positive().max(600);
 
 /** The longest texts of a moment, in letters. */
-export const MOMENT_WORDS = { title: 40, see: 300, hear: 300, becomes: 300 } as const;
+export const MOMENT_WORDS = { title: 40, see: 300, hear: 300, becomes: 300, new: 120 } as const;
+
+/** What of the picture can be new in a moment, compared with the one before. */
+export const NewIn = z.enum(["place", "material", "camera", "size", "light"]);
+export type NewIn = z.infer<typeof NewIn>;
 
 /** One moment of the film: what one sees and hears in its seconds, with a quick grey sketch of it. */
 export const SheetMoment = z.strictObject({
@@ -220,8 +224,14 @@ export const SheetMoment = z.strictObject({
   hear: TextLine.max(MOMENT_WORDS.hear).optional(),
   /** How it turns into the next one. */
   becomes: TextLine.max(MOMENT_WORDS.becomes).optional(),
+  /** What is new in the picture, compared with the moment before: the user reads it. */
+  new: TextLine.max(MOMENT_WORDS.new).optional(),
+  /** Where that is; empty where nothing is new. */
+  newIn: z.array(NewIn).max(NewIn.options.length).optional(),
   /** The big moment. */
   big: z.literal(true).optional(),
+  /** One of the hardest to make: it is tried before the film is made. */
+  hard: z.literal(true).optional(),
 });
 export type SheetMoment = z.infer<typeof SheetMoment>;
 

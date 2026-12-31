@@ -60,3 +60,55 @@ describe("the size", () => {
     assert.match(said, /The row "Tamaño" says how big the film is: it has one of the two sizes/);
   });
 });
+
+/** Six moments of a second and a half; `over` changes those it names, by their number. */
+const plan = (over: Record<number, object> = {}) => ({
+  moments: Array.from({ length: 6 }, (_, i) => ({
+    ...{ title: `Part ${i + 1}`, seconds: 1.5, file: `tried/plan-${i + 1}.png`, see: "A street." },
+    ...(i > 0 ? { new: "We are nearer now.", newIn: ["camera"] } : {}),
+    ...(i === 3 ? { big: true, hard: true } : {}),
+    ...(i === 4 ? { hard: true } : {}),
+    ...over[i + 1],
+  })),
+});
+const showpiece = () => r.put("film.json", JSON.stringify({ ...film(), size: "showpiece" }));
+
+describe("the plan of a showpiece", () => {
+  beforeEach(async () => {
+    await r.through("intent");
+    await r.through("explore");
+    showpiece();
+  });
+  const said = (over: Record<number, object>) => refusal(r.show("plan", plan(over)));
+
+  test("says in each moment what is new, and which are the hardest", async () => {
+    assert.match(await says("Size:"), /"new" and "newIn".*"hard": true/);
+    const none = { new: undefined, newIn: undefined };
+    const missing = await said({ 2: none, 5: { ...none, hard: undefined } });
+    assert.match(missing, /Missing in 2 "Part 2" and 5 "Part 5"\. Write in each: "new": "/);
+    assert.match(missing, /the hardest to make, have "hard": true.* Here one has it\./);
+    assert.match(
+      await said({ 3: { newIn: ["camera", "colour"] } }),
+      /number 3: "newIn" .*Write: "newIn": \["camera"\]/,
+    );
+    await r.show("plan", plan());
+  });
+
+  test("may rest for two moments, and not for three in a row", async () => {
+    const rest = { new: "Nothing: the same street.", newIn: [] };
+    assert.match(
+      await said({ 2: rest, 3: rest, 4: rest }),
+      /The moments 2 "Part 2", 3 "Part 3" and 4 "Part 4" bring nothing new in the picture/,
+    );
+    await r.show("plan", plan({ 2: rest, 3: rest, 5: rest, 6: rest }));
+    await r.decide("plan", { verdict: "approve" });
+    const page = readFileSync(join(r.dir, "plan.md"), "utf8");
+    assert.match(page, /\| It becomes \| New in the picture \| Sketch \|/);
+    assert.match(page, /Part 4 \(the big moment\) \(hard to make\).*We are nearer now\./);
+  });
+
+  test("asks nothing of a small film", async () => {
+    r.put("film.json", JSON.stringify({ ...film(), size: "small" }));
+    await r.show("plan");
+  });
+});

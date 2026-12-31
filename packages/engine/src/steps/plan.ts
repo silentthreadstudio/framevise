@@ -15,6 +15,7 @@ import {
   MOMENTS_MAX,
   type MomentOrder,
   momentsNow,
+  NewIn,
   type PlanDraft,
   type RoomDecideRequest,
   rowKind,
@@ -86,6 +87,10 @@ function readMoment(raw: unknown, n: number): { moment?: SheetMoment; faults: st
     if (length > most) {
       faults.push(`${called}: "${field}" has ${length} letters and may have ${most}.`);
     }
+  }
+  if (!SheetMoment.shape.newIn.safeParse(own.newIn).success) {
+    delete own.newIn;
+    faults.push(`${called}: "newIn" holds only ${NewIn.options.join(", ")}.`);
   }
   if (!FilePath.safeParse(own.file).success) own.file = `tried/plan-${n}.png`;
   const { data, error } = SheetMoment.safeParse(own);
@@ -274,6 +279,7 @@ export function writePage(
   const own = written(dir);
   const now = momentsNow(moments, order ?? moments.map((_, i) => ({ of: i + 1 })));
   const length = sheet.rows?.find((row) => rowKind(row) === "length");
+  const news = moments.some((one) => one.new);
   const lines = [
     OURS,
     `# ${title ?? "The film"}: the plan`,
@@ -287,11 +293,12 @@ export function writePage(
       return `- ${row.name}: ${value}`;
     }),
     "",
-    "| Seconds | Moment | We see | We hear | It becomes | Sketch |",
-    "|---|---|---|---|---|---|",
+    `| Seconds | Moment | We see | We hear | It becomes |${news ? " New in the picture |" : ""} Sketch |`,
+    `|---|---|---|---|---|---|${news ? "---|" : ""}`,
     ...now.map(({ title: name, see, seconds, at, moment }) => {
       const words = [cell(see ?? "not said yet"), cell(moment?.hear), cell(moment?.becomes)];
-      const big = moment?.big ? " (the big moment)" : "";
+      if (news) words.push(cell(moment?.new));
+      const big = `${moment?.big ? " (the big moment)" : ""}${moment?.hard ? " (hard to make)" : ""}`;
       return `| ${stamp(at)} to ${stamp(at + seconds)}, ${inSeconds(seconds)} | ${cell(name)}${big} | ${words.join(" | ")} | ${moment?.file ?? "none yet"} |`;
     }),
     "",

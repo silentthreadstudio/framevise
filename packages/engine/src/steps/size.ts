@@ -26,4 +26,6 @@ export function sizeLine(step: StepId, size: FilmSize | undefined): string {
   return size === "showpiece" ? `Size: showpiece.${ASKS[step] ?? ""}` : "Size: small.";
 }
 
-const ASKS: Partial<Record<StepId, string>> = {};
+const ASKS: Partial<Record<StepId, string>> = {
+  plan: ' Each moment says in "new" and "newIn" what is new in the picture, and two or three have "hard": true, the hardest to make.',
+};
