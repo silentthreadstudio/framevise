@@ -4,7 +4,14 @@ import { Play } from "../../shared/ui/index.ts";
 
 const BARS = [7, 13, 5, 17, 11, 19, 9, 15, 6];
 
-export function PlayKey({ url, name, wave }: { url: string; name: string; wave?: boolean }) {
+export function PlayKey(props: {
+  url: string;
+  name: string;
+  wave?: boolean;
+  /** How much of it was heard, from 0 to 1, for as long as it plays. */
+  onHeard?: (share: number | undefined) => void;
+}) {
+  const { url, name, wave, onHeard } = props;
   const element = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
@@ -25,11 +32,19 @@ export function PlayKey({ url, name, wave }: { url: string; name: string; wave?:
         src={url}
         crossOrigin="anonymous"
         preload="metadata"
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onTimeUpdate={({ currentTarget: { currentTime, duration } }) =>
-          setAt(duration ? currentTime / duration : 0)
-        }
+        onPlay={() => {
+          setPlaying(true);
+          onHeard?.(0);
+        }}
+        onPause={() => {
+          setPlaying(false);
+          onHeard?.(undefined);
+        }}
+        onTimeUpdate={({ currentTarget: { currentTime, duration, paused } }) => {
+          const share = duration ? currentTime / duration : 0;
+          setAt(share);
+          if (!paused) onHeard?.(share);
+        }}
         onLoadedMetadata={() => setFailed(false)}
         onError={() => setFailed(true)}
       />

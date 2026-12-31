@@ -31,13 +31,12 @@ import { Takes } from "../compare/Takes.tsx";
 import { Ask } from "../intent/Ask.tsx";
 import { Answered, YouWrote } from "../LookedBack.tsx";
 import { askedFor } from "../model.ts";
-import { Sentence } from "../page/Sentence.tsx";
 import { ratioOfFormat } from "../page/shown.ts";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
 import { type Part as Place, Strip } from "../parts/Strip.tsx";
-import { changeKey } from "../Rows.tsx";
+import { changeKey, Rows } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
 import { isGrowing, STILL_MADE, TeamStage } from "../team/Stage.tsx";
@@ -573,7 +572,7 @@ export function Plan(
                 />
               </section>
             )}
-            <Sentence
+            <Rows
               {...{ step, sheet, pen, update }}
               hide={found && found.at + 1}
               before={rowBefore}

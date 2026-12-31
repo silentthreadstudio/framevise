@@ -353,19 +353,20 @@ module.exports = async ({ app, win }) => {
   await press(".key-ways");
   await until(yes, "and to the ways again");
 
-  // The settings are one sentence: a word is changed by keyboard, and goes with the yes.
+  // The settings are rows: one is changed by keyboard, and goes with the yes.
   await opened("clear", "intent");
-  const word = (name) => `.word-key[aria-label^="${name}:"]`;
-  await user.tabTo(word("Shape"));
+  const row = (name) => `.setting-key[aria-label^="${name}:"]`;
+  const wide = "document.activeElement.textContent === '16:9, wide'";
+  await user.tabTo(row("Shape"));
   await key("Enter");
-  await until("document.activeElement.textContent === 'Wide'", "it opens on what it is now");
+  await until(wide, "it opens on what it is now");
   await key("Escape");
   await until(
-    `document.activeElement.matches('${word("Shape")}')`,
-    "closed, with the keyboard on its word",
+    `document.activeElement.matches('${row("Shape")}') && !document.querySelector('.options')`,
+    "closed, with the keyboard on its row",
   );
   await key("Enter");
-  await until("document.activeElement.textContent === 'Wide'", "open again");
+  await until(wide, "open again");
   await key("ArrowDown");
   await key("Enter");
   await until("document.querySelector('.cut-why')", "the picture is cut to it");

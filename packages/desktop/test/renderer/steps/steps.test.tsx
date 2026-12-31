@@ -24,7 +24,6 @@ import {
 } from "../../../src/renderer/features/steps/model.ts";
 import { Box } from "../../../src/renderer/features/steps/parts/Box.tsx";
 import { sendWords } from "../../../src/renderer/features/steps/parts/StepBar.tsx";
-import { nameWidth } from "../../../src/renderer/features/steps/Rows.tsx";
 import { timeWords } from "../../../src/renderer/features/steps/team/time.ts";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
@@ -97,7 +96,8 @@ describe("a step on screen", () => {
   test("Intent shows the film, what can be changed, and the answer it would take", () => {
     const html = page("clear.intent");
     expect(html).toContain("The loaf that takes thirty hours</h1>");
-    // The settings are one sentence; each word opens its choices, and there its sound plays.
+    // Each setting is a row that opens, and what can be heard of it plays without a choice.
+    expect(html).toContain("Press one to change it");
     expect(html).toContain('aria-label="Length: 60 seconds. Change it"');
     expect(html).toMatch(/id="pick-crumbs"[^>]*aria-pressed="true"/);
     expect(read(html)).toContain("Only crumbs are left Suggested");
@@ -121,7 +121,7 @@ describe("a step on screen", () => {
     expect(first?.comments.map(({ text, went }) => [text, went])).toEqual([
       ["Make it tall, for phones. 30 seconds is enough.", "Went into round 2"],
     ]);
-    expect(html).toContain("not 60 seconds 30 seconds , not wide tall , with calm");
+    expect(html).toContain("Length not 60 30 seconds Shape not 16:9, wide 9:16, tall Voice Calm");
   });
 
   test("before there is anything to judge he sees his idea, and each sketch in its place", () => {
@@ -402,12 +402,6 @@ describe("the rules", () => {
     expect(onYes("looks", { say: "x", alsoMoment: true })).toBe(
       "Yes settles the look and the big moment. The film comes next.",
     );
-  });
-
-  test("a long name of a row has two lines, and its words stay whole", () => {
-    expect(nameWidth(["Length", "Voice"])).toBe(6);
-    expect(nameWidth(["Length", "Words on screen"])).toBe(8);
-    expect(nameWidth(["Everything that is heard while nobody speaks"])).toBe(14);
   });
 
   test("a source opens only an address of the web, by its site's name", () => {

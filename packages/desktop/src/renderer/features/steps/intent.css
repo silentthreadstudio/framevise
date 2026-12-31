@@ -91,7 +91,7 @@
   text-wrap: pretty;
 }
 
-.pane :is(button, h2, .trait, .ask li) {
+.pane :is(button, h2, .ask li) {
   scroll-margin-block: var(--space-4) calc(var(--clear) + var(--space-2));
 }
 
@@ -130,234 +130,6 @@
   color: var(--owner);
   font-size: var(--type-label);
   font-weight: var(--weight-strong);
-}
-
-/* The rows */
-
-.traits {
-  display: grid;
-  gap: 4px;
-  margin: var(--space-5) 0 0;
-  padding: 0;
-  font-size: var(--type-body);
-  list-style: none;
-}
-
-.trait {
-  border-radius: var(--radius-card);
-  background: var(--panel);
-}
-
-.trait-head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: var(--row);
-  padding: 0 14px;
-}
-
-.trait-head > .icon {
-  width: 20px;
-  height: 20px;
-  margin-right: 11px;
-  color: var(--sign, var(--text-2));
-}
-
-.trait-name {
-  flex: none;
-  width: max(88px, var(--name, 0ch));
-  margin-right: var(--space-2);
-  color: var(--text-2);
-  line-height: 1.25;
-}
-
-.trait-name > span {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-
-.trait-value {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding-block: var(--space-2);
-}
-
-.trait-value b {
-  color: var(--now, var(--text));
-  font-weight: var(--weight-strong);
-}
-
-.trait s {
-  color: var(--text-2);
-}
-
-/* The word at its end is the button, and all of the row is where it is pressed. */
-.trait .trait-key,
-.trait .trait-undo {
-  flex: none;
-  min-width: 0;
-  min-height: var(--control);
-  margin-right: calc(-1 * var(--space-1));
-  padding: 0 var(--space-1);
-  background: none;
-  box-shadow: none;
-  color: var(--text-2);
-  font-size: var(--type-label);
-  text-decoration: underline;
-  text-decoration-color: var(--edge);
-  text-underline-offset: 3px;
-  transform: none;
-}
-
-.trait .trait-key {
-  position: static;
-}
-
-.trait .trait-key::after {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-card);
-  content: "";
-}
-
-.trait .trait-key:focus-visible {
-  outline: none;
-}
-
-.trait .trait-key:focus-visible::after {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-
-.trait :is(.play-key, .trait-undo) {
-  position: relative;
-  z-index: 1;
-}
-
-.trait:not([data-open]):has(.trait-key:hover) {
-  background: var(--raise);
-}
-
-.trait-head:has(.trait-key:hover) .trait-key,
-.trait .trait-undo:hover {
-  color: var(--text);
-}
-
-.trait[data-changed] {
-  --sign: var(--owner);
-  --now: var(--owner);
-  background: color-mix(in srgb, var(--owner) 13%, var(--deck));
-  box-shadow: inset 3px 0 0 var(--owner);
-}
-
-.trait[data-written] {
-  box-shadow: inset 0 0 0 2px var(--owner);
-}
-
-.trait .pencil-said {
-  width: calc(100% - 16px);
-  margin: 0 8px 8px;
-  font-size: var(--type-body);
-}
-
-.trait[data-open] {
-  background: var(--raise);
-  box-shadow: 0 0 0 1px var(--lit);
-}
-
-.trait-values {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 0 8px 8px;
-}
-
-.value {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: calc(var(--row) - 2px);
-  padding: 0 12px;
-  border-radius: var(--radius-card);
-  background: var(--key);
-  box-shadow: inset 0 1px 0 var(--lip);
-}
-
-.value[data-sound] {
-  padding-left: 8px;
-}
-
-.value[data-now] {
-  box-shadow: inset 0 0 0 2px var(--text);
-}
-
-.value > .icon {
-  color: var(--sign, currentColor);
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-
-.value > button[aria-pressed] {
-  position: static;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-2) 0;
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  font-weight: var(--weight-strong);
-  line-height: 1.3;
-  text-align: left;
-  transform: none;
-}
-
-.value > button[aria-pressed]::after {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-card);
-  content: "";
-}
-
-.value > button[aria-pressed]:focus-visible {
-  outline: none;
-}
-
-.value > button[aria-pressed]:focus-visible::after {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.value:has(> button[aria-pressed]:hover) {
-  background: var(--lit);
-}
-
-.trait-values .value[data-else] {
-  white-space: nowrap;
-  --sign: var(--owner);
-  grid-column-end: -1;
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--lit);
-  color: var(--text);
-  font-weight: var(--weight-strong);
-  text-align: left;
-}
-
-.trait-values .value[data-else]:hover {
-  background: var(--key);
-}
-
-.trait-values .value[data-else]:nth-child(odd) {
-  grid-column: 1 / -1;
 }
 
 .wave {
@@ -717,20 +489,6 @@ button.sight-key > .icon {
     margin-top: 6px;
   }
 
-  .traits {
-    gap: 3px;
-    margin-top: 16px;
-    font-size: var(--type-body);
-  }
-
-  .trait-head {
-    padding: 0 11px;
-  }
-
-  .trait-name {
-    width: 76px;
-  }
-
   .ask {
     margin-top: 18px;
   }
@@ -747,12 +505,6 @@ button.sight-key > .icon {
   .ask .ask-one {
     padding-inline: 11px;
     font-size: var(--type-body);
-  }
-
-  .value {
-    gap: 6px;
-    padding: 0 8px;
-    font-size: var(--type-label);
   }
 
   .wave {

@@ -1,0 +1,252 @@
+/* What the film is made with: a row for each thing, and in the open one all that it can be. */
+
+/* The rows need more of the page than a few words do, and the words over them less. */
+.step[data-form="page"]:has(.settings) {
+  --words: clamp(320px, 32.8vw, 520px);
+}
+
+.page .page-words:has(.settings) .see-title:not([data-long]) {
+  margin-bottom: 14px;
+  font-size: var(--type-page-long);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+
+.page .page-words:has(.settings) .say {
+  font-size: min(var(--type-say), var(--type-lead));
+}
+
+.settings {
+  width: 100%;
+  margin-top: 22px;
+}
+
+.page .settings > p {
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.settings ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setting {
+  /* What goes out softly at the foot of the words is not where a row ends. */
+  scroll-margin: 12px 0 36px;
+  border-radius: var(--radius-picture);
+  background: var(--panel);
+}
+
+.setting[data-open] {
+  outline: 2px solid var(--state-note);
+}
+
+.setting-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 16px;
+}
+
+.setting-key {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+}
+
+.page button.setting-key {
+  font: inherit;
+  text-align: left;
+}
+
+/* A press anywhere on the row opens it; its play key lies over that. */
+.page button.setting-key::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-picture);
+  content: "";
+}
+
+.page button.setting-key:focus-visible {
+  outline: none;
+}
+
+.page button.setting-key:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.setting:not([data-open]):has(button.setting-key:hover) {
+  background: var(--lit);
+}
+
+.setting-name {
+  flex: none;
+  width: clamp(76px, 6.4vw, 92px);
+  color: var(--text-2);
+  font-size: var(--type-body);
+  overflow-wrap: break-word;
+}
+
+.setting-value {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--type-body);
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.setting-value b {
+  font-weight: var(--weight-strong);
+}
+
+/* His own, until it is sent. */
+.setting[data-mine] .setting-value b {
+  color: var(--state-note);
+}
+
+/* What it was stands over what it is, and takes no room from it. */
+.setting-value s {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--type-label);
+}
+
+.setting-head > .icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.page .settings .setting button.play-key.round {
+  position: relative;
+  flex: none;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+}
+
+.page .settings .setting button.play-key.round:not(:active, :disabled) {
+  background: var(--on-dock-lit);
+  color: var(--text);
+}
+
+.options {
+  display: grid;
+  padding: 0 8px 8px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 10px;
+  border-radius: var(--radius-card);
+}
+
+.option:not([data-now]):has(.option-key:hover) {
+  background: var(--lit);
+}
+
+.option[data-now] {
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+.page button.option-key {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 6px 10px;
+  border-radius: var(--radius-card);
+  color: inherit;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  line-height: 1.25;
+  text-align: left;
+}
+
+.option-key > .icon {
+  width: 20px;
+}
+
+.option-dot {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+}
+
+.option[data-now] .option-dot {
+  border: 6px solid var(--deck);
+}
+
+.option-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.option-words small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  font-weight: var(--weight-plain);
+}
+
+.option[data-now] .option-words small {
+  color: inherit;
+}
+
+.page .settings .setting .option[data-now] button.play-key.round:not(:active, :disabled) {
+  background: var(--deck);
+  color: var(--play-top);
+}
+
+/* How far it is, in the colour of the words over it. */
+.option-heard {
+  display: block;
+  height: 5px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.option-heard::before {
+  display: block;
+  width: calc(var(--heard) * 100%);
+  height: 100%;
+  background: currentColor;
+  content: "";
+  transition: width 0.25s linear;
+}
+
+@media (max-width: 1100px) {
+  .setting-head {
+    padding-inline: 12px;
+  }
+
+  .setting-key {
+    gap: 8px;
+  }
+
+  .setting-name {
+    width: 70px;
+  }
+}

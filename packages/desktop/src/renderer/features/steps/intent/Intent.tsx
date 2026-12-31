@@ -1,6 +1,6 @@
 /**
- * Intent: the film in a few words, what it is made with as one sentence, and the Director's one
- * question; its sketches, or its ideas, play their part in the strip. Words come first: until there
+ * Intent: the film in a few words, the Director's one question, and what it is made with, a row
+ * for each thing; its sketches, or its ideas, play their part in the strip. Words come first: until there
  * is a sketch the page is read, not looked at.
  */
 import {
@@ -23,13 +23,12 @@ import { fileOf } from "../files.ts";
 import { areWays, question } from "../model.ts";
 import { widen } from "../page/area.ts";
 import { Decided } from "../page/Decided.tsx";
-import { Sentence } from "../page/Sentence.tsx";
 import { type PageProps, parted, ratioOfFormat, useShown } from "../page/shown.ts";
 import { Head } from "../page/Words.tsx";
 import { Page } from "../parts/Page.tsx";
 import { StepBar } from "../parts/StepBar.tsx";
 import { type Part, Strip } from "../parts/Strip.tsx";
-import { changeKey } from "../Rows.tsx";
+import { changeKey, Rows } from "../Rows.tsx";
 import { Say } from "../Say.tsx";
 import { CrewStage } from "../team/Crew.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
@@ -190,11 +189,10 @@ export function Intent(props: PageProps) {
               </p>
             )}
             {sheet.say && <Say key={round} text={sheet.say} />}
-            {/* Short of height, the question comes before the settings: it is never out of sight. */}
-            {tight >= 3 && asked}
-            <Sentence
+            {/* The question comes before the settings: it is never out of sight. */}
+            {asked}
+            <Rows
               {...{ step, sheet, before, pen, update }}
-              fold={asks}
               heard={(path) => (there(path) ? url(path) : undefined)}
             />
             {sheet.weak && (
@@ -202,7 +200,6 @@ export function Intent(props: PageProps) {
                 <strong>Not sure yet:</strong> {sheet.weak}
               </p>
             )}
-            {tight < 3 && asked}
           </div>
         </Head>
         {back && <Decided {...{ sheet, before }} />}
@@ -304,7 +301,11 @@ function useFit(
     }
     // All of it, opened by him, may run on.
     if (at.querySelector(".say-words:not([data-short])")) return;
-    if (box.scrollHeight > box.clientHeight + 1 && tight < TIGHTEST) setTight(tight + 1);
+    const ask = at.querySelector(".ask");
+    if (!ask) return;
+    // The settings under it are there to be scrolled to.
+    const foot = ask.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
+    if (foot + box.scrollTop > box.clientHeight - 1 && tight < TIGHTEST) setTight(tight + 1);
   });
   return tight;
 }

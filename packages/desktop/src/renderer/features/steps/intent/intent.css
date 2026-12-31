@@ -129,14 +129,6 @@
   letter-spacing: -0.025em;
 }
 
-.page .intent-words[data-asks] .sentence {
-  margin-top: 8px;
-}
-
-.page .intent-words[data-asks] .sentence p {
-  font-size: var(--type-body);
-}
-
 .page .intent-words[data-asks] .ask {
   margin-top: 16px;
 }

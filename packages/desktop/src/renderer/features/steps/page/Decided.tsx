@@ -5,7 +5,12 @@
 import { rowKind, type Sheet, type SheetRow, withShape } from "@framevise/spec";
 import { useState } from "react";
 import { Icon } from "../../../shared/ui/index.ts";
-import { phrase } from "./Sentence.tsx";
+
+/** A value among others in one line: what it adds after a dash or in brackets is left out. */
+function inLine(kind: string | undefined, value: string): string {
+  const short = value.split(/\s+[—–]\s+|\s+\(/)[0] ?? value;
+  return kind === "shape" ? short.toLowerCase() : short;
+}
 
 export function Decided(props: {
   sheet: Sheet;
@@ -19,7 +24,7 @@ export function Decided(props: {
     return { ...{ row, own, kind: rowKind(row) }, now: own?.to ?? row.value };
   });
   const short = ["length", "shape"].flatMap((kind) => said.filter((one) => one.kind === kind));
-  const line = short.map(({ kind, now }) => phrase(kind, now).word).join(", ");
+  const line = short.map(({ kind, now }) => inLine(kind, now)).join(", ");
   const rest = said.filter((one) => !short.includes(one));
   const seen = all ? rest : rest.filter(({ own }) => own);
   const hidden = rest.length - rest.filter(({ own }) => own).length;
