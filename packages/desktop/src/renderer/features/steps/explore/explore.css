@@ -101,8 +101,9 @@ button.spots-place:disabled {
   color: var(--deck);
 }
 
+/* What the team brought is in its blue, wherever it is new: yellow is his alone. */
 .spots-place em[data-tone="new"] {
-  background: var(--state-note);
+  background: var(--state-team);
   color: var(--deck);
 }
 
@@ -513,7 +514,7 @@ button.clip-key:focus-visible {
 }
 
 .tile-tags > span[data-new] {
-  background: var(--state-note);
+  background: var(--state-team);
   color: var(--deck);
   font-weight: var(--weight-strong);
 }
@@ -876,12 +877,8 @@ html[data-side] .step[data-film] .explore-dock:not(:has(.parts-strip, .timeline-
 /* That somebody is at it, and what is new there. */
 .explore-dock .parts-strip[data-named] .strip-name small {
   display: block;
-  color: var(--state-note);
-  font-size: var(--type-label);
-}
-
-.explore-dock .parts-strip[data-named] .strip-part[data-tone="agent"] small {
   color: var(--state-team);
+  font-size: var(--type-label);
 }
 
 .explore-dock .parts-strip[data-named] .strip-part[data-tone="yours"] small {
