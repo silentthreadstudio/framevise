@@ -20,6 +20,7 @@ import {
   ToolsResponse,
 } from "@framevise/spec";
 import type { RoomHandover } from "../../../preload/bridge.ts";
+import { named } from "../words.ts";
 
 /** The most of a text file the room reads, in bytes; a longer one is shown as cut short. */
 export const TEXT_BYTES_MAX = 2_000_000;
@@ -129,9 +130,14 @@ export function createRoomClient(
   const mediaUrl = (film: string, path: string, revision = "0") =>
     `${at(`media/${filePath(film, path)}`)}&rev=${encodeURIComponent(revision)}`;
 
+  const list = async () => {
+    const { films, ...more } = RoomFilmsResponse.parse(await get("films"));
+    return { ...more, films: films.map(named) };
+  };
+
   return {
-    films: async () => RoomFilmsResponse.parse(await get("films")).films,
-    list: async () => RoomFilmsResponse.parse(await get("films")),
+    films: async () => (await list()).films,
+    list,
     tools: async (again) => {
       const url = again ? `${at("tools")}&again=1` : at("tools");
       return ToolsResponse.parse(await read(url, (response) => response.json())).tools;

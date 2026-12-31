@@ -15,6 +15,7 @@ import {
   says as toolSays,
   tryNext,
 } from "../../../src/renderer/features/steps/tools/model.ts";
+import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
 
 const film = (slug: string, over: Partial<RoomFilmSummary> = {}): RoomFilmSummary => ({
   ...{ film: slug, title: slug, mode: "film", stage: "looks", gate: null, job: null },
@@ -70,6 +71,20 @@ describe("all films", () => {
       film("bread-2", { after: "bread" }),
     ]);
     expect(two.map(({ title }) => title)).toContain("Version 2 of Bread");
+  });
+
+  test("a film without a title is called by its folder, as a name", async () => {
+    const films = [
+      film("popcorn", { stage: null }),
+      film("popcorn-2", { after: "popcorn" }),
+      film("lio", { title: "lío" }),
+    ];
+    const client = createRoomClient({ origin: "http://127.0.0.1:1", token: "t" }, () =>
+      Promise.resolve(Response.json({ films })),
+    );
+    const named = await client.films();
+    expect(named.map(({ title }) => title)).toEqual(["Popcorn", "Popcorn 2", "lío"]);
+    expect(listed(named).map(({ title }) => title)).toContain("Version 2 of Popcorn");
   });
 
   test("are found by the words of their name, whatever their marks", () => {

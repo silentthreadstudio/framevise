@@ -24,6 +24,10 @@ export function words(slug: string): string {
   return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : slug;
 }
 
+/** A film that nobody has named yet is called by its folder, and read as a name all the same. */
+export const named = <T extends { film: string; title: string }>(one: T): T =>
+  one.title === one.film ? { ...one, title: words(one.film) } : one;
+
 export const stepName = (step: string) => STEPS[step]?.[0] ?? words(step);
 
 export const stepTitle = (step: string) => STEPS[step]?.[1] ?? `Approve: ${words(step)}`;

@@ -1,6 +1,6 @@
 /** How the films stand on the page: which first, what is said of each, and which a word finds. */
 import type { RoomFilmSummary, RoomUnopenedFilm } from "@framevise/spec";
-import { stepName } from "../../../shared/words.ts";
+import { stepName, words } from "../../../shared/words.ts";
 
 export type State = "waiting" | "stopped" | "making" | "team" | "done" | "gone";
 
@@ -49,7 +49,7 @@ function titleOf(film: RoomFilmSummary, films: readonly RoomFilmSummary[]): stri
   }
   const [first] = found;
   if (!first) return film.title;
-  const named = film.title !== film.film && film.title !== first.title;
+  const named = words(film.title) !== words(film.film) && film.title !== first.title;
   return named ? film.title : `Version ${found.length + 1} of ${first.title}`;
 }
 
