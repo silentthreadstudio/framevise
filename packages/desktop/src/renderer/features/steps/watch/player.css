@@ -483,6 +483,93 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   }
 }
 
+/* One row: play, the line, the time. What else there is comes when he writes on a second. */
+html:not([data-full]) .player[data-thin] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  column-gap: 12px;
+  height: 56px;
+  margin-bottom: 4px;
+
+  & :is(.controls, .transport, .steps, .transport-end) {
+    display: contents;
+  }
+
+  & :is(.steps button:not(.play), .mute, .tick),
+  & .playhead::before,
+  & .timeline > :not(.tl-ruler, .tl-over, .preview) {
+    display: none;
+  }
+
+  & .play {
+    height: 44px;
+    margin-inline: 0;
+  }
+
+  & .timeline {
+    --names: 0px;
+    order: 1;
+    grid-area: auto;
+  }
+
+  & .readout {
+    order: 2;
+  }
+
+  & .timecode {
+    min-width: 0;
+    font-size: var(--type-body);
+  }
+
+  & .length {
+    order: 3;
+    min-width: 0;
+    margin-left: -6px;
+  }
+
+  & .length::before {
+    content: "/ ";
+  }
+
+  & :is(.full, .player-help) {
+    order: 4;
+  }
+
+  & .tl-ruler {
+    grid-template-columns: minmax(0, 1fr);
+    height: 44px;
+  }
+
+  & .tl-ruler > :first-child {
+    display: none;
+  }
+
+  & .tl-ruler .tl-track {
+    background: linear-gradient(var(--lit), var(--lit)) center / 100% 4px no-repeat;
+  }
+
+  /* What has played, up to where he is. */
+  & .head-track::before {
+    position: absolute;
+    top: calc(50% - 2px);
+    right: 100%;
+    width: 100%;
+    height: 4px;
+    background: var(--text-2);
+    content: "";
+  }
+
+  & .playhead {
+    top: calc(50% - 9px);
+    bottom: auto;
+    width: 4px;
+    height: 18px;
+    margin-left: -2px;
+    border-radius: var(--radius-mark);
+  }
+}
+
 /* The picture on all of the screen */
 html[data-full] :is(.bar, .side, .see-over, .page-words) {
   display: none;

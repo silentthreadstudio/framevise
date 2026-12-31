@@ -580,6 +580,18 @@ describe("what is watched", () => {
   const trade =
     /\b(scenes?|takes?|sketch(es)?|animatic|styleframes?|beat|gate|stage|submission)\b/i;
 
+  test("a short look without a sound has one row to play it, and one with a sound has all of it", () => {
+    const player = (file: string) =>
+      /<section class="player"[^>]*>/.exec(
+        page(
+          "plan.looks",
+          watched("looks", { say: "One.", answers: [{ id: "a", title: "At once", file }] }),
+        ),
+      )?.[0];
+    expect(player("b.mp4")).toContain("data-thin");
+    expect(player("a.mp4")).not.toContain("data-thin");
+  });
+
   test("looks play together, and their parts are not mixed until he asks", () => {
     const told = answers.map((one, i) =>
       i === 0

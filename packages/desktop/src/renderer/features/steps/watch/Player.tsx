@@ -76,6 +76,8 @@ export function Player(props: {
   tracks?: Tracks | undefined;
   /** The scene that he writes on. */
   about?: string | undefined;
+  /** One row, with play, the line and the time: the room is the picture's. */
+  thin?: boolean;
 }) {
   const { clips, item, name, scenes, lanes, pictures, pins = [], stretches } = props;
   const { stands } = props;
@@ -102,7 +104,12 @@ export function Player(props: {
   const silent = stands ? stands.silent : still;
   const pin = props.onPin ?? (() => {});
   return (
-    <section className="player" aria-label={name} data-upright={upright ? "" : undefined}>
+    <section
+      className="player"
+      aria-label={name}
+      data-upright={upright ? "" : undefined}
+      data-thin={props.thin ? "" : undefined}
+    >
       <Controls
         transport={group}
         fps={rate}

@@ -1609,7 +1609,7 @@ html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .abo
  * from the team makes it higher, over the edge of the stage, and nothing below it moves.
  */
 @media (min-width: 1300px) {
-  html:not([data-side]) .step[data-film] .step-dock:has(> .player):has(> .box) {
+  html:not([data-side]) .step[data-film] .step-dock:has(> .player:not([data-thin])):has(> .box) {
     position: relative;
     grid-template-columns: minmax(0, 1fr);
 

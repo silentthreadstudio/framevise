@@ -37,6 +37,8 @@ import { Mix } from "./Mix.tsx";
 
 const COUNTS = ["one", "two", "three"];
 const NO_SCENES: [] = [];
+/** Up to so many seconds a clip without a sound is judged by eye alone, and needs no tracks. */
+const SHORT = 12;
 
 export function Look(props: PageProps) {
   const { step, detail, pen, row, draft, update, bar, back } = props;
@@ -159,6 +161,11 @@ export function Look(props: PageProps) {
       setWay("video");
     },
   });
+  /** He writes on a second, or did: then the line of time is there with all it has. */
+  const timed =
+    (writing?.time ?? writing?.range) !== undefined || clips.pins.length > 0 || stage.stands;
+  const media = shown?.media;
+  const thin = media?.sound === false && (media.seconds ?? 0) <= SHORT && !timed;
   const around = (from: number, to: number) => {
     stage.shut();
     clips.around(from, to);
@@ -323,7 +330,7 @@ export function Look(props: PageProps) {
       <div className="step-dock">
         {shown && isClip(shown) && (
           <Player
-            {...{ clips, lanes, pictures }}
+            {...{ clips, lanes, pictures, thin }}
             item={shown}
             name={`Look ${letter}`}
             scenes={NO_SCENES}
