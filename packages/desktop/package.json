@@ -7,9 +7,6 @@
   "description": "The desktop app (Electron): the director's room for review, gates and direction. Holds the compiled engine and starts it; never imports it.",
   "license": "Apache-2.0",
   "main": "dist/main/index.cjs",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "scripts": {
     "build": "bun build src/main/index.ts --target=node --format=cjs --external=electron --outfile=dist/main/index.cjs && bun build src/preload/index.ts --target=node --format=cjs --external=electron --outfile=dist/preload/index.cjs && rm -rf dist/renderer && bun build src/renderer/app/index.html --production --outdir=dist/renderer",
     "start": "bun run build && electron .",

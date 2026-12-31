@@ -5,9 +5,6 @@
   "type": "module",
   "description": "The framevise command line: drives the process through the engine client and installs host adapters.",
   "license": "Apache-2.0",
-  "exports": {
-    ".": "./src/index.ts"
-  },
   "bin": {
     "framevise": "./src/main.ts"
   },

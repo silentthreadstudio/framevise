@@ -1,7 +1,8 @@
 # Architecture
 
-framevise is a Bun-workspaces monorepo: TypeScript packages under `packages/`, Python workers under
-`workers/`. Every package changes for one reason, and dependencies point inward to `spec`.
+framevise is a Bun-workspaces monorepo: TypeScript packages under `packages/`, and under `workers/` programs
+of their own, one in Python and one for Node. Every package changes for one reason, and dependencies
+point inward to `spec`.
 
 ## The pieces
 
@@ -43,7 +44,7 @@ offered is refused.
 4. `desktop` imports `spec` and `@framevise/engine/client`. It starts the engine binary; it never imports it.
 5. `hosts` imports `spec` only.
 6. Nothing imports `cli` or `desktop`.
-7. Python workers are reached only as processes exchanging JSON files. No TypeScript imports Python.
+7. Workers are reached only as processes exchanging JSON files. No package imports one.
 8. Everything here is Apache-2.0. A GPL tool is run as a separate program, never linked or copied in.
 9. Bun-only APIs (`bun:sqlite`, `Bun.spawn`, `Bun.serve`) appear only in the engine's runtime adapters
    (`journal/db/`, `jobs/proc/`, `api/transport/`), each with a Node twin.

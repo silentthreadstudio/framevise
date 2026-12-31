@@ -12,7 +12,7 @@
  *  10. scripts/pack/main.ts, the shipped program's entry, imports the engine's and the command's
  *      main.ts and nothing else: the one place where both meet stays without logic of its own.
  *
- * Rule 7 (Python workers are reached only as processes) has nothing to check until a worker exists.
+ * Rule 7 (workers are reached only as processes) is not checked here.
  * Run: bun scripts/check-deps.ts [root]. Exit 0 when clean, 1 with one line per finding.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
