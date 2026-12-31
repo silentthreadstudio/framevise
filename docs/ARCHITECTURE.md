@@ -105,10 +105,21 @@ once more, and that is always said.
 
 - **A clip** (`engine/src/jobs/clip.ts`) is one page from one second to another with a finished sound file, as a
   finished video. As a draft it is half the size, has at most 30 pictures a second and is packed once.
+  It is kept in pieces of 2 seconds in the engine's home (`pieces/`), at most 3 GB of them. Made again, a piece
+  stays while the files the page read are the same; where one is another, the page draws ten pictures of each
+  second, and only the pieces that look different are filmed. What is smaller, fainter or shorter than that is
+  missed: `framevise clip --anew` films all of it.
 - **A scene** is kept as `.fv/frames/<scene>/<format>.noindex/scene.mp4` until its page changes, and `assemble` joins
   the scenes. A page in its scene's folder counts the scene's seconds. One in a folder of its own, that several
   scenes name, counts the film's: a change in it makes all of them again, and `cues build` writes the film's
   times beside it as `times.js`.
+
+**A maker's look** (`framevise picture`, job `picture`) and a draft use a browser that stays open with the page in
+it (`page-engine/keep.ts`), at most two of them, three minutes each. A picture is drawn once, and one second is
+asked for again after another: a page that then shows something else is drawn twice in new browsers, as for a
+check. Once a file the page read changes, a new browser loads it. A browser that waits ends when memory is short,
+when a job needs its memory and with the engine. In the scheduler a picture is a light job: it passes the heavy
+ones that wait, one at a time, and runs beside a clip.
 
 A check asks for a page's picture and for the list of what stands on it, and gets the same from both kinds
 (`engine/src/jobs/page-copies.ts` is the one place that chooses). What that list cannot tell:
