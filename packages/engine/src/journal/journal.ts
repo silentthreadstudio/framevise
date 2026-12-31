@@ -94,6 +94,8 @@ export type HostRow =
   | { session: ""; what: "unheard" | "heard"; at: string }
   /** The clock of the open step stands still, because nobody works or the computer slept, or goes on. */
   | { session: ""; what: "still" | "goes"; at: string }
+  /** The Director has read that two thirds of a step's time are over, or all of it (`markOf`). */
+  | { session: ""; what: "timed"; mark: string }
   /** `at` is missing of a film that an earlier framevise made. */
   | { session: ""; what: "began"; at?: string };
 

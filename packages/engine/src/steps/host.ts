@@ -537,6 +537,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     }
     journal.appendHost(led.slug, { session, what: "said", text: said });
     led.steps.heard();
+    if (event.reads) led.steps.timeRead();
     return { say: led.steps.now().lines.join("\n") };
   };
 
@@ -557,11 +558,11 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     return led?.steps.wrongFinds();
   };
 
-  /** Whether the conversation asks to show a step of the film it leads. */
-  const shows = (event: HostEvent) =>
-    event.kind === "may" &&
-    SHELLS.has(event.tool.toLowerCase()) &&
-    orderIn(text(event.input.command))?.name === "show";
+  /** The framevise command that the conversation is about to run. */
+  const ordered = (event: HostEvent) =>
+    event.kind === "may" && SHELLS.has(event.tool.toLowerCase())
+      ? orderIn(text(event.input.command))?.name
+      : undefined;
 
   /** `decide`, and with it the user's notes to the team where the Director reads the answer. */
   const answer: Host["answer"] = (event) => {
@@ -590,11 +591,13 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       const wrong = led.steps.wrongDraft();
       if (wrong) return { ...said, say: joined(said.say, wrong) };
     }
-    const letters = memory.team.hand(led);
+    const order = ordered(event);
+    // The answers of these two say the time themselves.
+    const letters = memory.team.hand(led, order !== "next" && order !== "show");
     if (!letters) return said;
     const { notes } = letters;
     // Read first, so that what is shown can answer it.
-    if (shows(event)) {
+    if (order === "show") {
       const deny = `Nothing was shown yet, because a note came before it.\n${letters.say}\nThen run framevise show again.`;
       return { deny, notes };
     }

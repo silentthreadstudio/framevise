@@ -58,7 +58,7 @@ import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
-import { clockOf, limitOf, timeLine } from "./clock.ts";
+import { clockOf, isMark, limitOf, markOf, timeLine } from "./clock.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
@@ -118,8 +118,15 @@ export interface StepsFilm {
   taken: Talk["taken"];
   /** The Director has the answers as they stand: their comments are read from now on. */
   heard(): void;
-  /** The notes to the team that nobody has read, in words, oldest first; undefined with none. */
-  letters(): { say: string; notes: string[] } | undefined;
+  /**
+   * The notes to the team that nobody has read, in words, oldest first; undefined with none. `time`:
+   * with them, or alone, that the time of the step comes to its end, under an id of its own.
+   */
+  letters(time?: boolean): { say: string; notes: string[] } | undefined;
+  /** Whether the end of the step's time is still to be told. */
+  timeEnds(): boolean;
+  /** The Director has the step's time as it stands: it is not told again. */
+  timeRead(): void;
   /** These notes have reached the Director's conversation. */
   read(notes: readonly string[]): void;
   /**
@@ -1378,7 +1385,37 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const unread = () => journal.notes(slug).filter((n) => n.to === "team" && !n.read);
 
-  const letters: StepsFilm["letters"] = () => {
+  /** What of the time nobody has told the Director yet, while somebody works. */
+  const untoldTime = () => {
+    const cur = current();
+    if (!cur) return undefined;
+    const { clock, lines } = timeOf(cur.step, cur.state);
+    const mark = clock?.running ? markOf(cur.step, clock) : undefined;
+    if (!mark || wasTold(mark)) return undefined;
+    return { mark, say: [`Video ${slug}. Step: ${STEP_NAMES[cur.step]}.`, ...lines].join("\n") };
+  };
+  const wasTold = (mark: string) =>
+    journal.host(slug).some(({ row }) => row.what === "timed" && row.mark === mark);
+  const told = (mark: string) => {
+    if (!wasTold(mark)) journal.appendHost(slug, { session: "", what: "timed", mark });
+  };
+  const timeRead: StepsFilm["timeRead"] = () => {
+    const cur = current();
+    const clock = cur && timeOf(cur.step, cur.state).clock;
+    const mark = clock && markOf(cur.step, clock);
+    if (mark) told(mark);
+  };
+
+  const letters: StepsFilm["letters"] = (time = false) => {
+    const written = userLetters();
+    const ends = time ? untoldTime() : undefined;
+    if (!ends) return written;
+    return {
+      say: [...(written ? [written.say] : []), ends.say].join("\n"),
+      notes: [...(written?.notes ?? []), ends.mark],
+    };
+  };
+  const userLetters = (): ReturnType<StepsFilm["letters"]> => {
     const notes = unread();
     if (notes.length === 0) return undefined;
     const lines = lastMarks(notes).map((n) => {
@@ -1412,6 +1449,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const read: StepsFilm["read"] = (ids) => {
     const at = new Date().toISOString();
     for (const n of unread()) if (ids.includes(n.id)) gates.putNote({ ...n, read: at });
+    for (const id of ids) if (isMark(id)) told(id);
   };
 
   const planRows = (page: string) => tableRows(readFileSync(filmPath(dir, page), "utf8")).rows;
@@ -1592,7 +1630,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   };
   return {
     steps: {
-      ...{ now, show, yes, change, wait, decide, note, letters, read },
+      ...{ now, show, yes, change, wait, decide, note, letters, read, timeRead },
+      timeEnds: () => untoldTime() !== undefined,
       ...{ message, answer, asked, talk: () => talk.read(), scenes, taken: talk.taken },
       ...{
         heard: heardAnswers,

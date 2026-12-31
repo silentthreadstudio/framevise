@@ -62,6 +62,8 @@ export interface WhoOptions {
   memory: HostMemory;
   films: Pick<Films, "byGate">;
   changed: (film: string) => void;
+  /** The time of the open step comes to its end while helpers work, and nobody told the Director. */
+  timeEnds?: (film: string) => void;
   graceMs?: number | undefined;
   signMs?: number | undefined;
   sleptMs?: number | undefined;
@@ -80,7 +82,7 @@ type Said = { who: RoomWho; left?: number | undefined };
 
 export function openWho(options: WhoOptions): Who {
   const { journal, memory, films, changed, graceMs = GRACE_MS, signMs = SIGN_MS } = options;
-  const { sleptMs = SLEPT_MS } = options;
+  const { sleptMs = SLEPT_MS, timeEnds } = options;
   const opened = Date.now();
   const told = new Map<string, string>();
   /** By film: the next look at it, and when it is due. */
@@ -267,6 +269,10 @@ export function openWho(options: WhoOptions): Who {
     const before = who.state === "unknown" && Date.parse(who.since) < opened;
     if (!waits && (who.state === "unheard" || before)) keepTime(slug, who.since);
     else if (waits || who.state === "working") keepTime(slug);
+    // One who rests alone may have asked the user something: that is no time to wake him.
+    if (who.state === "working" && who.agent !== DIRECTOR && film.steps?.timeEnds()) {
+      timeEnds?.(slug);
+    }
     const last = signs.get(slug)?.at ?? Date.now();
     const forgotten = who.state !== "working" && Date.now() - last > LEFT_MS;
     if (left !== undefined && !forgotten) later(slug, Math.max(left, 10));

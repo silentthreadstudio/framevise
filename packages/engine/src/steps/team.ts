@@ -3,7 +3,8 @@
  * is there to read them. While the Director is in its turn, a note comes with the answer to its next
  * hook; at rest, a listener that its host started ends with the note and wakes it. A note counts as
  * read once the host's side tells that it arrived (`handed`), and until then it is nobody's. Where
- * no host tells anything, as in OpenCode, the Director's own commands bring the notes.
+ * no host tells anything, as in OpenCode, the Director's own commands bring the notes. That the time
+ * of a step comes to its end goes the same way.
  */
 import type { HostListenResponse, RoomWork } from "@framevise/spec";
 import { MAX_WAIT_MS } from "../gates/index.ts";
@@ -38,16 +39,19 @@ export interface Team {
   works(film: Led, session: string, pid?: number): void;
   /** Its turn is over; `closed`: so is the conversation. */
   rests(film: Led, session: string, closed: boolean, pid?: number): void;
-  /** The unread notes, for the conversation that asks now; undefined with none, or while others are on their way. */
-  hand(film: Led): Letters | undefined;
+  /**
+   * The unread notes, for the conversation that asks now; undefined with none, or while others are on
+   * their way. Without `time` they say nothing of it: that is what it asks for already.
+   */
+  hand(film: Led, time?: boolean): Letters | undefined;
   handed(film: Led, notes: readonly string[]): void;
   /** Holds until there is a note, at most `maxMs`. */
   listen(film: Led, session: string, pid?: number, maxMs?: number): Promise<HostListenResponse>;
   /** Whether a host brings the notes of this film to its Director. */
   brought(slug: string): boolean;
   /** The unread notes for a command of the Director, read from then on; undefined where a host brings them. */
-  tell(film: Led): string | undefined;
-  /** `tell`, once there is something; undefined after `maxMs`. */
+  tell(film: Led, time?: boolean): string | undefined;
+  /** `tell`, with the time of the step, once there is something; undefined after `maxMs`. */
   tellNext(film: Led, maxMs?: number): Promise<string | undefined>;
   /**
    * For a `framevise wait` that runs: calls `told` once with the unread notes in words, at once where
@@ -55,8 +59,8 @@ export interface Team {
    * them too, and no other wait tells them again. The answer ends it.
    */
   awaits(film: Led, told: (say: string) => void): () => void;
-  /** A note to the team was written. */
-  wrote(film: Led): void;
+  /** A note to the team was written; `time`: the time of the step comes to its end while others work. */
+  wrote(film: Led, time?: boolean): void;
   director(slug: string): RoomWork["director"];
   /**
    * How the Director's turn stands, and since when: `gone` once its host has ended, `over` too when the
@@ -98,9 +102,9 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     return leader;
   };
 
-  const hand: Team["hand"] = (film) => {
+  const hand: Team["hand"] = (film, time = true) => {
     if (underway.has(film.slug)) return undefined;
-    const letters = film.steps.letters();
+    const letters = film.steps.letters(time);
     if (!letters) return undefined;
     const again = setTimeout(() => {
       underway.delete(film.slug);
@@ -116,17 +120,17 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     return leader !== undefined && alive(leader.pid);
   };
 
-  const tell: Team["tell"] = (film) => {
-    const letters = brought(film.slug) ? undefined : film.steps.letters();
+  const tell: Team["tell"] = (film, time) => {
+    const letters = brought(film.slug) ? undefined : film.steps.letters(time);
     if (letters) film.steps.read(letters.notes);
     return letters?.say;
   };
 
-  const wrote: Team["wrote"] = (film) => {
+  const wrote: Team["wrote"] = (film, time = false) => {
     for (const one of [...waiting]) if (one.slug === film.slug) one.end();
     const leader = leaders.get(film.slug);
     const end = leader?.listener?.end;
-    const letters = end && hand(film);
+    const letters = end && hand(film, time);
     if (!letters) return;
     end({ status: "notes", ...letters });
     // It wakes with them.
@@ -161,7 +165,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     brought,
     tell,
     tellNext: async (film, maxMs = MAX_WAIT_MS) => {
-      const now = tell(film);
+      const now = tell(film, true);
       if (now !== undefined) return now;
       await new Promise<void>((resolve) => {
         const end = () => {
@@ -173,7 +177,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
         const one = { slug: film.slug, end };
         waiting.add(one);
       });
-      return tell(film);
+      return tell(film, true);
     },
     works: ({ slug }, session, pid) => {
       take(slug, session, "on", pid);

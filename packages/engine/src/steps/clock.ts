@@ -86,6 +86,19 @@ export function limitOf(dir: string, step: StepId): { minutes: number | false; w
   };
 }
 
+const MARK = "time-";
+/** Whether `id`, among those of the notes, is a mark of the clock. */
+export const isMark = (id: string): boolean => id.startsWith(MARK);
+
+/**
+ * What the Director is told once without asking: that two thirds of the time are over, and that all
+ * of it is. The limit is in the name, so that one which the user changed is told as well.
+ */
+export function markOf(step: StepId, { used, limit }: StepClock): string | undefined {
+  if (limit === undefined || used < limit * ENDS) return undefined;
+  return `${MARK}${step}-${used < limit ? "ends" : "over"}-${limit / 60}`;
+}
+
 /** What the Director reads of the time; undefined where there is nothing to say. */
 export function timeLine(
   step: StepId,
