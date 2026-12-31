@@ -44,6 +44,7 @@ module.exports = async ({ app, win }) => {
   };
 
   const about = () => js("document.querySelector('.topic-key b')?.textContent");
+  const LONG = "The words sit too far left and leave before one has read them. ".repeat(12).trim();
   /** On the film that is open: where words go that he has not begun, and what is seen of many. */
   const follows = async () => {
     await press(".topic-key");
@@ -54,6 +55,23 @@ module.exports = async ({ app, win }) => {
     await key("ArrowRight", undefined, true);
     await type("Slower");
     same(await about(), "This moment, 0:01", "his words follow him to a second");
+    await selectAll();
+    await type(LONG);
+    await key("Enter");
+    const more = "document.querySelector('.mine-more')";
+    const tall = "document.querySelector('.mine-text[data-short]')?.clientHeight";
+    await until(`${more}?.textContent === 'Show all'`, "many words are folded");
+    const short = await js(tall);
+    await press(".mine-more");
+    await until(
+      `${more}.textContent === 'Show less' && ${more}.previousSibling.clientHeight > ${short}`,
+      "and are all there with one press",
+    );
+    const under =
+      "((at) => at.scrollHeight - at.scrollTop - at.clientHeight)(document.querySelector('.side-thread'))";
+    if (!((await js(under)) > 100)) throw new Error("the words he opened went out of sight");
+    await press(".mine-more");
+    await until(`${under} < 2`, "folded again, the newest is in sight");
   };
 
   const walk = async (film, step) => {

@@ -378,6 +378,21 @@ button.side-close:hover {
   white-space: pre-line;
 }
 
+.mine-text[data-short] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  overflow: hidden;
+}
+
+button.mine-more {
+  display: block;
+  min-height: 28px;
+  color: var(--state-note);
+  font-size: var(--type-label);
+  font-weight: var(--weight-strong);
+}
+
 .mine-state {
   display: flex;
   flex-wrap: wrap;

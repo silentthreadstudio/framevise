@@ -29,6 +29,9 @@ import { Suggest } from "./Suggest.tsx";
 import { AtIt, Talk } from "./Talk.tsx";
 import type { Suggested } from "./use-suggest.ts";
 
+/** He is at the foot of it, where the newest comes. */
+const isLow = (at: HTMLElement) => at.scrollHeight - at.scrollTop - at.clientHeight < 40;
+
 export function Panel(
   props: StepBarProps & {
     said: readonly Said[];
@@ -140,6 +143,20 @@ export function Panel(
     bar?.update((d) => bringBack(d, one.key));
     bar?.edit(mark);
   };
+  /** What he opens to read stays where it is, and the talk grows under it. */
+  const onFold = () => {
+    const at = thread.current;
+    if (!at) return;
+    low.current = false;
+    // The browser would hold on to what stands under his words, and push them up.
+    at.style.overflowAnchor = "none";
+    requestAnimationFrame(() => {
+      low.current = isLow(at);
+      requestAnimationFrame(() => {
+        at.style.overflowAnchor = "";
+      });
+    });
+  };
   const reads = said.some((one) => one.kind === "mine" && one.comment.state === "onit");
 
   const panel = (
@@ -164,7 +181,7 @@ export function Panel(
         tabIndex={0}
         aria-label="What was said"
         onScroll={({ currentTarget: at }) => {
-          low.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
+          low.current = isLow(at);
         }}
       >
         <div className="side-rounds" aria-live="polite">
@@ -177,6 +194,7 @@ export function Panel(
           )}
           <Talk
             {...{ said, detail, url, asks, onChange, onDrop }}
+            onFold={onFold}
             bar={back ? undefined : bar}
             see={props.see}
             around={props.around}

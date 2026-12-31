@@ -20,6 +20,7 @@ import type { BarState } from "../use-pen.ts";
 import { aroundOf } from "../watch/yours.ts";
 import { GO_ON } from "../who.ts";
 import { CopyKey } from "./CopyKey.tsx";
+import { Folded } from "./Folded.tsx";
 import { PlacesSaid } from "./Places.tsx";
 
 export function Talk(props: {
@@ -38,8 +39,10 @@ export function Talk(props: {
   door: Door | undefined;
   onChange(comment: Comment): void;
   onDrop(comment: Comment): void;
+  /** He opens or shuts long words. */
+  onFold(): void;
 }) {
-  const { said, detail, url, bar, asks, see, around, door, onChange, onDrop } = props;
+  const { said, detail, url, bar, asks, see, around, door, onChange, onDrop, onFold } = props;
   /** What was there as the talk opened stands; what comes after it comes in. */
   const [there] = useState(() => new Set(said.map(({ key }) => key)));
   return (
@@ -112,7 +115,7 @@ export function Talk(props: {
           <Mine
             key={one.key}
             {...{ comment: one.comment, idea: one.idea, tells: one.tells }}
-            {...{ detail, url, bar, see, around, door, onChange, onDrop }}
+            {...{ detail, url, bar, see, around, door, onChange, onDrop, onFold }}
           />
         ) : (
           <li
@@ -159,6 +162,7 @@ function Mine(props: {
   door: Door | undefined;
   onChange(comment: Comment): void;
   onDrop(comment: Comment): void;
+  onFold(): void;
 }) {
   const {
     comment: one,
@@ -172,6 +176,7 @@ function Mine(props: {
     door,
     onChange,
     onDrop,
+    onFold,
   } = props;
   const { state } = one;
   return (
@@ -206,11 +211,7 @@ function Mine(props: {
             }
           />
         )}
-        {one.text && (
-          <p className="mine-text" dir="auto">
-            {one.text}
-          </p>
-        )}
+        {one.text && <Folded text={one.text} onFold={onFold} />}
         <p className="mine-state">
           <span className="state-dot" aria-hidden="true" />
           {state === "done" || state === "notdone"
