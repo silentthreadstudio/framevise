@@ -87,11 +87,11 @@ describe("the new set, for the six steps of a film", () => {
   const steps = (host: (typeof HOSTS)[number]) => generate(host, profiles.plain, STEPS);
   const files = (host: (typeof HOSTS)[number]) => steps(host).filter((w) => w.kind === "file");
 
-  test("installs 7 agents and 29 skills, every one of them text", () => {
+  test("installs 7 agents and 30 skills, every one of them text", () => {
     for (const host of HOSTS) {
       const paths = files(host).map((f) => f.path);
       assert.equal(paths.filter((p) => dirname(p) === `.${host}/agents`).length, 7, host);
-      assert.equal(paths.filter((p) => basename(p) === "SKILL.md").length, 29, host);
+      assert.equal(paths.filter((p) => basename(p) === "SKILL.md").length, 30, host);
       for (const p of paths) assert.match(p, /\.(md|js|py|html)$/, p);
     }
   });
@@ -132,7 +132,7 @@ describe("the new set, for the six steps of a film", () => {
   });
 
   test("names no command but those of the six steps, and nobody's folder", () => {
-    const known = "new next show yes change wait answer picture clip say python export".split(" ");
+    const known = "new next show yes change wait answer picture clip say python export tools suggest".split(" ");
     for (const host of HOSTS) {
       for (const { path, content } of files(host)) {
         for (const [, name = ""] of content.matchAll(/`framevise ([a-z]+)/g)) {
