@@ -36,6 +36,8 @@ export const ClipRequest = Asked.extend({
   sound: z.string().min(1).optional(),
   /** Half the size, and quick. */
   draft: z.boolean().optional(),
+  /** Every picture is filmed, also those that are as they were. */
+  anew: z.boolean().optional(),
 });
 export type ClipRequest = z.infer<typeof ClipRequest>;
 

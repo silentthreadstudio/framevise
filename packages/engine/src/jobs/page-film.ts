@@ -3,7 +3,8 @@
  * folder is copied out of the film once the job's turn has come, the copy is filmed by the graphics
  * chip (`page-engine/film.ts`), and ffmpeg gives the packed pictures their times, with nothing
  * packed again. A clip is a film in itself, so its pictures are packed here as a finished film's
- * are, with its sound. The video is written beside its place under a name of its own and then renamed, so
+ * are, with its sound. It is kept in pieces (`pieces/`), so that a clip made again after a change
+ * films only the pieces that changed. The video is written beside its place under a name of its own and then renamed, so
  * a job that is cancelled or fails leaves no file that counts.
  *
  * A page at fault stops at once, in a sentence that names the scene, the second and what to do. A
@@ -20,10 +21,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { release } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 import type { Drew, PageRunners } from "@framevise/spec";
+import { VERSION } from "../client/shipped.ts";
 import { filmPath } from "../film/confine.ts";
-import { packClip } from "../media/assemble.ts";
+import { packClip, packParts, partPacking } from "../media/assemble.ts";
 import { type Exec, execSignal, run } from "../media/exec.ts";
 import { probe } from "../media/measure.ts";
 import { FONTS_ASKED } from "./fonts/record.ts";
@@ -39,9 +42,14 @@ import {
 } from "./hyperframes.ts";
 import { type FilmBorder, pageBase } from "./page-copy.ts";
 import { BrowserGone, GaveUp, PageStopped, secondOf } from "./page-engine/browser.ts";
+import { buildFor } from "./page-engine/chrome.ts";
 import { drawPage } from "./page-engine/draw.ts";
-import { filmScene } from "./page-engine/film.ts";
+import { type FilmedScene, filmScene, lookAt, type Seen } from "./page-engine/film.ts";
+import { IN_PAGE } from "./page-engine/in-page.ts";
+import { STAGE } from "./page-engine/stage.ts";
 import { declared, PEAKS } from "./peaks.ts";
+import { makePieces } from "./pieces/make.ts";
+import { clearPieces, openPieces, piecesFolder, type Span } from "./pieces/store.ts";
 import type { RunContext, Runner, RunResult } from "./runner.ts";
 import { unpaintedCopy } from "./unpaint.ts";
 
@@ -68,6 +76,8 @@ export interface PageFilmInput {
    * and the second of it that the first picture is shown at.
    */
   clip?: { sound?: { path: string; from: number } };
+  /** Every piece of a clip is filmed, also where one of before is as good. */
+  anew?: true;
   /** Half the size, at most 30 pictures a second and packed once: made to be looked at once. */
   draft?: true;
   /** One picture alone, `from`, which goes to `path` as a PNG, drawn as the checks draw it. */
@@ -85,6 +95,11 @@ export interface PageFilmOutput {
   fps: number;
   /** What a person should know of a scene that was made: a second try, a picture to look at. */
   notes: string[];
+  /**
+   * The seconds `[from, to)` of the page that were filmed for a clip of which something was kept;
+   * the rest is as it was.
+   */
+  again?: { from: number; to: number }[];
 }
 
 export interface PageFilmOptions {
@@ -146,75 +161,123 @@ export function pageFilmRunner(options: PageFilmOptions = {}): Runner {
     const scene = named(input);
     const copy = projectCopy(input, scratch);
     if (input.still) return drawnStill(input, ctx, scratch, copy, short, options.limits);
-    const raw = join(scratch, "scene.h264");
-    // A finished film is packed once more after it is drawn.
-    const drawnShare = input.clip && !draft ? DRAWN_SHARE : 1;
     const notes: string[] = [];
     let ms = 0;
-    const film = async () => {
-      let began = 0;
-      let turn = () => {};
-      const begins = new Promise<void>((come) => {
-        turn = come;
-      });
-      const exec: Exec = (argv, spawned) =>
-        ctx.exec(argv, {
-          ...spawned,
-          signal: stoppedBy(short),
-          beforeStart: () => {
-            copy.make();
-            began = performance.now();
-            turn();
-          },
+    /** Runs what draws with a browser; once more, in a new one, when that gave up. */
+    const drawn = async <T>(draw: (exec: Exec, turn: Promise<void>) => Promise<T>): Promise<T> => {
+      const once = async () => {
+        let began = 0;
+        let turn = () => {};
+        const begins = new Promise<void>((come) => {
+          turn = come;
         });
-      const { w, h, composition: page, runners } = input;
-      const { limits } = options;
-      const wanted = { root: copy.root, page, version: runners.page, w, h, fps, from, to, draft };
-      const filming = { ...wanted, out: raw, scratch, limits, turn: begins };
-      const filmed = await filmScene(filming, exec, (part) => ctx.progress(part * drawnShare));
-      ms = performance.now() - began;
-      return filmed;
+        const exec: Exec = (argv, spawned) =>
+          ctx.exec(argv, {
+            ...spawned,
+            signal: stoppedBy(short),
+            beforeStart: () => {
+              copy.make();
+              began = performance.now();
+              turn();
+            },
+          });
+        const done = await draw(exec, begins);
+        ms = performance.now() - began;
+        return done;
+      };
+      const again = async (e: unknown) => {
+        if (!(e instanceof BrowserGone || e instanceof GaveUp)) throw e;
+        short.throwIfAborted();
+        ctx.signal.throwIfAborted();
+        const what = e instanceof GaveUp ? e.what : e.message;
+        const cause = e.cause === undefined ? "" : ` (${e.cause})`;
+        log(`${scene} is made once more, in a new browser: ${e.message}${cause}`);
+        notes.push(`${scene} was made twice: ${what}`);
+        return once().catch((twice) => {
+          if (!(twice instanceof BrowserGone || twice instanceof GaveUp)) throw twice;
+          throw new PageStopped(
+            `${twice instanceof GaveUp ? twice.what : twice.message}, twice: try again, and if it ` +
+              "stays so, make the page lighter or close other programs",
+          );
+        });
+      };
+      return once()
+        .catch(again)
+        .catch((e) => {
+          throw said(e, input, copy);
+        });
     };
-    const again = async (e: unknown) => {
-      if (!(e instanceof BrowserGone || e instanceof GaveUp)) throw e;
-      short.throwIfAborted();
-      ctx.signal.throwIfAborted();
-      const what = e instanceof GaveUp ? e.what : e.message;
-      const cause = e.cause === undefined ? "" : ` (${e.cause})`;
-      log(`${scene} is made once more, in a new browser: ${e.message}${cause}`);
-      notes.push(`${scene} was made twice: ${what}`);
-      return film().catch((twice) => {
-        if (!(twice instanceof BrowserGone || twice instanceof GaveUp)) throw twice;
-        throw new PageStopped(
-          `${twice instanceof GaveUp ? twice.what : twice.message}, twice: try again, and if it ` +
-            "stays so, make the page lighter or close other programs",
-        );
-      });
+    const { w, h, composition: page, runners } = input;
+    const { limits } = options;
+    const wanted = { root: copy.root, page, version: runners.page, w, h, fps, scratch, limits };
+    /** Films a stretch of the scene; its pictures have no times yet. */
+    const filmed = async (
+      span: Span,
+      given: { out: string; marks?: true },
+      progress: (part: number) => void,
+    ): Promise<FilmedScene> => {
+      const film = await drawn((exec, turn) =>
+        filmScene({ ...wanted, ...span, ...given, draft, turn }, exec, progress),
+      );
+      notes.push(...film.notes.map((note) => `${scene}: ${note}`));
+      return film;
     };
-    const filmed = await film()
-      .catch(again)
-      .catch((e) => {
-        throw said(e, input, copy);
+    const exec: Exec = (argv, spawned) => ctx.exec(argv, { ...spawned, signal: stoppedBy(short) });
+    const { clip, of } = input;
+
+    if (!clip || draft) {
+      const raw = join(scratch, "scene.h264");
+      await filmed({ from, to }, { out: raw }, (part) => ctx.progress(part));
+      await putInPlace(input, ctx.signal, async (file) => {
+        if (!clip) return timed(input, raw, file, exec);
+        const video = join(scratch, "scene.mp4");
+        await timed(input, raw, video, exec);
+        await packClip({ videos: [video], file, fps, sound: heard(input), scratch }, exec);
       });
-    notes.push(...filmed.notes.map((note) => `${scene}: ${note}`));
-    const exec: Exec = (argv, spawned) =>
-      ctx.exec(argv, {
-        ...spawned,
-        signal: stoppedBy(short),
-        onLine: (line) => {
-          spawned?.onLine?.(line);
-          const packed = /^frame=(\d+)$/.exec(line)?.[1];
-          if (packed) ctx.progress(drawnShare + (1 - drawnShare) * (Number(packed) / (to - from)));
-        },
-      });
-    await putInPlace(input, raw, exec, ctx.signal);
-    const output: PageFilmOutput = { path, frames: to - from, fps, notes };
-    const { of } = input;
-    return {
-      credits: 0,
-      output,
-      ...(of && { drew: { frames: to - from, ms: Math.round(ms), of } }),
+      const output: PageFilmOutput = { path, frames: to - from, fps, notes };
+      return {
+        credits: 0,
+        output,
+        ...(of && { drew: { frames: to - from, ms: Math.round(ms), of } }),
+      };
+    }
+
+    // Its turn has to come before the copy is made, and the copy tells which browser is needed.
+    const packer = await run(
+      (argv, spawned) =>
+        ctx.exec(argv, { ...spawned, signal: stoppedBy(short), beforeStart: copy.make }),
+      ["ffmpeg", "-version"],
+    );
+    const folder = piecesFolder(scratch);
+    const pieces = openPieces(folder, [
+      ...[input.film.root, relative(input.film.dir, input.project), page, w, h, fps],
+      ...[runners.page, buildFor(runners.page), VERSION, STAGE, IN_PAGE, release()],
+      ...[packer.lines[0], partPacking(fps)],
+    ]);
+    const { videos, again } = await makePieces({
+      ...{ from, to, fps, pieces, anew: input.anew === true, root: copy.root, scratch },
+      async film(span, progress) {
+        const raw = join(scratch, "scene.h264");
+        const video = join(scratch, "scene.mp4");
+        const film = await filmed(span, { out: raw, marks: true }, progress);
+        await timed({ ...input, ...span }, raw, video, exec);
+        return { ...film, video };
+      },
+      look: (stretches: readonly Seen[]) =>
+        drawn((exec, turn) => lookAt({ ...wanted, turn }, stretches, exec)),
+      pack: (video, parts) => packParts({ video, fps, parts }, exec),
+      progress: (pictures, packed) =>
+        ctx.progress(DRAWN_SHARE * (pictures / (to - from)) + (1 - DRAWN_SHARE) * packed),
+    });
+    await putInPlace(input, ctx.signal, async (file) => {
+      await packClip({ videos, file, fps, sound: heard(input), scratch }, exec);
+    });
+    clearPieces(folder);
+    const output: PageFilmOutput = {
+      ...{ path, frames: to - from, fps, notes },
+      ...(again && { again: again.map((span) => ({ from: span.from / fps, to: span.to / fps })) }),
     };
+    return { credits: 0, output };
   }
 }
 
@@ -325,12 +388,38 @@ function projectCopy({ film, project, composition, from }: PageFilmInput, scratc
   };
 }
 
-/** Gives the packed pictures their times and a file, looks at it, and puts it in its place. */
+/** Gives the packed pictures their times and a file, and looks at it. */
+async function timed(input: PageFilmInput, raw: string, file: string, exec: Exec): Promise<void> {
+  const { fps, from, to, draft } = taken(input);
+  const { w, h } = draft ?? input;
+  const each = `1/(${fps}*TB)`;
+  await run(exec, [
+    ...["ffmpeg", "-v", "error", "-y", "-f", "h264", "-framerate", String(fps), "-i", raw],
+    ...["-c:v", "copy", "-bsf:v", `setts=ts=N*${each}:duration=${each}`],
+    ...["-video_track_timescale", String(fps * 512), "-movflags", "+faststart", file],
+  ]);
+  const { video } = await probe(file, exec);
+  if (video?.frames !== to - from || video.w !== w || video.h !== h) {
+    throw new Error(
+      `${basename(input.path)} came out as ${video?.frames ?? 0} pictures of ${video?.w} x ${video?.h}, ` +
+        `and not as ${to - from} of ${w} x ${h}: render again`,
+    );
+  }
+}
+
+/** The sound of a clip, from where its first picture stands: a draft's may be the one after. */
+function heard(input: PageFilmInput) {
+  const { fps, from } = taken(input);
+  const sound = input.clip?.sound;
+  const late = from / fps - input.from / input.fps;
+  return sound && { file: filmPath(input.film.dir, sound.path), from: sound.from + late };
+}
+
+/** Has the video written beside its place, and puts it there. */
 async function putInPlace(
   input: PageFilmInput,
-  raw: string,
-  exec: Exec,
   signal: AbortSignal,
+  write: (file: string) => Promise<void>,
 ): Promise<void> {
   const { path, runners, composition, clip } = input;
   const { fps, from, to, draft } = taken(input);
@@ -341,38 +430,20 @@ async function putInPlace(
   for (const file of readdirSync(filmPath(film, folder))) {
     if (LEFT_BEHIND.test(file)) rmSync(filmPath(film, join(folder, file), { linkItself: true }));
   }
-  const temp = filmPath(film, join(folder, `.scene.${randomUUID()}.tmp.mp4`));
-  const whole = filmPath(film, join(folder, `.clip.${randomUUID()}.tmp.mp4`));
+  const name = `.${clip ? "clip" : "scene"}.${randomUUID()}.tmp.mp4`;
+  const temp = filmPath(film, join(folder, name));
   try {
-    const each = `1/(${fps}*TB)`;
-    await run(exec, [
-      ...["ffmpeg", "-v", "error", "-y", "-f", "h264", "-framerate", String(fps), "-i", raw],
-      ...["-c:v", "copy", "-bsf:v", `setts=ts=N*${each}:duration=${each}`],
-      ...["-video_track_timescale", String(fps * 512), "-movflags", "+faststart", temp],
-    ]);
-    const { video } = await probe(temp, exec);
-    if (video?.frames !== to - from || video.w !== w || video.h !== h) {
-      throw new Error(
-        `${basename(path)} came out as ${video?.frames ?? 0} pictures of ${video?.w} x ${video?.h}, ` +
-          `and not as ${to - from} of ${w} x ${h}: render again`,
-      );
-    }
-    if (clip) {
-      const { sound } = clip;
-      // Where the first picture stands: a draft's may be the one after the clip's own first.
-      const late = from / fps - input.from / input.fps;
-      const heard = sound && { file: filmPath(film, sound.path), from: sound.from + late };
-      await packClip({ video: temp, file: whole, fps, sound: heard, draft: Boolean(draft) }, exec);
-    }
+    await write(temp);
     // Cancelled since the last program ended: the video there stays as it is.
     signal.throwIfAborted();
-    if (clip) return renameSync(whole, filmPath(film, path));
-    // Before the video is there, so none ever is without what it was drawn with.
-    const stamp = { page: runners.page, composition, fps, from, to, w, h, fonts: FONTS_ASKED };
-    writeFileSync(filmPath(film, join(folder, RENDER_STAMP)), JSON.stringify(stamp));
+    if (!clip) {
+      // Before the video is there, so none ever is without what it was drawn with.
+      const stamp = { page: runners.page, composition, fps, from, to, w, h, fonts: FONTS_ASKED };
+      writeFileSync(filmPath(film, join(folder, RENDER_STAMP)), JSON.stringify(stamp));
+    }
     renameSync(temp, filmPath(film, path));
   } finally {
-    for (const file of [temp, whole]) rmSync(file, { force: true });
+    rmSync(temp, { force: true });
   }
 }
 

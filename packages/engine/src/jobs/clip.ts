@@ -28,6 +28,8 @@ export interface Clip {
    * picture; a clip without it has no sound track. Cut, or filled with silence, to the clip's length.
    */
   sound?: { path: string; from: number };
+  /** All of it is filmed; else what is as it was in a clip made before is not. */
+  anew?: true;
   /** Half the size, at most 30 pictures a second, packed once: far quicker. */
   draft?: true;
   /** Where the video goes, by its path in the film. */
