@@ -28,7 +28,7 @@ How one video goes from a sentence to a film, with several people making it and 
 
 ## The program that holds the steps
 
-You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have seven commands:
+You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have these commands:
 
 - `framevise new <name> --format 9x16` starts a video, in the shape the user will show it: `16x9`, `9x16`, `1x1` or `4x5`. Every picture is made in it. With `--after <old name>` it is a new version, beside the old one.
 - `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
@@ -37,6 +37,7 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 - `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took, and is needed wherever there were answers. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
 - `framevise answer <note> "<your words>"` answers a message of theirs in the app. Without a note it says or asks something of your own there.
+- `framevise tools` shows what is on this computer, and `framevise suggest <tool> --why '<one sentence>'` suggests what is missing. **Before you promise a voice, a sample or 3D:** `fv-tools`.
 
 While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." Never say more than what is left of the time (below). That line is the whole message: write more only when you need them.
 
