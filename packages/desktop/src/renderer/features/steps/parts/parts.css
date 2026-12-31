@@ -213,9 +213,11 @@
   font-weight: var(--weight-strong);
 }
 
-/* As wide as a drawing, and so as tall. */
+/* As wide as a drawing, and so as tall; never too narrow for its word. */
 .strip-part[data-place] {
+  min-width: 52px;
   margin-left: 10px;
+  white-space: nowrap;
 }
 
 .strip-part[data-place] > .strip-blank {

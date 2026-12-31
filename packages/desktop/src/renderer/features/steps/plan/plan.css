@@ -362,9 +362,15 @@
   }
 }
 
-/* With the panel open the words of a part give room, so that the drawing stays the larger one. */
-html[data-side] .step[data-step="plan"] .page:has(> .page-words > .part-n) {
+/* With the panel open the words give room, so that the drawing stays the larger one. */
+html[data-side] .step[data-step="plan"] .page:has(> .page-words > .part-title) {
   --words: clamp(250px, 26vw, 420px);
+}
+
+/* What is said while the plan is made is a whole sentence: smaller, so that all under it is seen. */
+html[data-side] .page .page-words:not(:has(> .part-n)) > .part-title {
+  font-size: var(--type-page-long);
+  line-height: 1.08;
 }
 
 /*

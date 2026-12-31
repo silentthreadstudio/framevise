@@ -1511,10 +1511,16 @@ html[data-side] .step[data-film] .step-dock {
   max-width: min(156px, 72px * var(--ratio));
 }
 
-/* At the foot of the picture: its number stands at the top. */
+/*
+ * At the foot of the picture: its number stands at the top. A picture too low for both has it
+ * underneath, as no part of the number may be hidden.
+ */
 .strip-hard {
+  --both: 52px;
+  --left: calc(100cqw / var(--ratio) - var(--both));
+
   position: absolute;
-  bottom: 2px;
+  bottom: clamp(min(-26px, var(--left)), var(--left) * 999, 2px);
   left: 2px;
   display: grid;
   place-items: center;
@@ -1523,6 +1529,13 @@ html[data-side] .step[data-film] .step-dock {
   border-radius: var(--radius-mark);
   background: var(--dock);
   color: var(--text);
+}
+
+/* The number is smaller here. */
+@container (max-width: 80px) {
+  .strip-hard {
+    --both: 42px;
+  }
 }
 
 .strip-hard .icon {
