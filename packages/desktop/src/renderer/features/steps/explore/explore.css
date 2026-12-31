@@ -171,9 +171,14 @@ button.spots-place:disabled {
 }
 
 /* Nothing found yet: those who look for it have the place of the finds. */
-.spot:has(.spot-crew) {
+.spot:has(> .spot-crew),
+.topic-page:has(> .spot-crew) {
   display: flex;
   flex-direction: column;
+}
+
+.topic-page:has(> .spot-crew) {
+  min-height: 100%;
 }
 
 .spot-crew {
@@ -182,8 +187,13 @@ button.spots-place:disabled {
   min-height: 260px;
 }
 
+/* What is left of the time stands under them, also in a low window. */
 .spot-crew .crew-stage {
-  inset: 0;
+  inset: 0 0 34px;
+}
+
+.spot-crew .crew-stage > .time-left {
+  bottom: -30px;
 }
 
 /* What the team wants to know is its work: small and blue, and no question to him. */
@@ -258,56 +268,89 @@ button.spots-place:disabled {
 
 /* The finds */
 
-.tile {
-  min-width: 0;
-}
-
-.tile-face {
-  position: relative;
-  aspect-ratio: 16 / 10;
-  border-radius: var(--radius-card);
-}
-
 /*
- * How many stand in a row goes by the window and not by the page, so that they keep their columns and
- * their order as the panel opens beside them. In a low window they are smaller: a row is seen whole.
+ * A card has the shape of its picture, and those of a row are of one height and fill it. How many
+ * stand in a row goes by the width alone, so that they keep their order as the panel opens.
  */
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: start;
+  --high: 17cqw;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 24px 18px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-@media (min-width: 1300px) {
-  .tiles:not([data-few]) {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
+.tile {
+  flex: var(--ratio) 1 calc(var(--ratio) * var(--high));
+  /* Its keys and its name need as much; the last row is hardly higher than the others. */
+  min-width: 150px;
+  max-width: max(150px, var(--ratio) * var(--high) * 1.3);
 }
 
-@media (min-width: 960px) and (max-height: 860px) {
-  .tiles.tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .tile:not([data-words]) .tile-face {
-    aspect-ratio: 16 / 9;
-  }
+.tile-face {
+  position: relative;
+  aspect-ratio: var(--ratio);
+  border-radius: var(--radius-card);
 }
 
-@media (max-width: 760px) {
+@container spot (max-width: 760px) {
   .tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --high: 27cqw;
   }
 }
 
-@media (max-width: 460px) {
-  .tiles {
-    grid-template-columns: minmax(0, 1fr);
+/* A few stand beside the words, as large as the height of the page allows. */
+@container spot (min-width: 800px) {
+  .topic-page[data-few] {
+    display: grid;
+    grid-template-columns: minmax(280px, 1fr) auto;
+    gap: 0 40px;
   }
+
+  .topic-page[data-few] > .tiles {
+    --high: clamp(200px, 100cqh - 104px, 760px);
+    flex-wrap: nowrap;
+    width: min(100cqw - 320px, var(--sum) * var(--high) + (var(--n) - 1) * 18px);
+  }
+
+  .topic-page[data-few] .tile {
+    flex-basis: 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  /* One alone has all of the height: its name and its keys go on under the words. */
+  .topic-page[data-few][data-n="1"]:not(:has(.tile[data-words])) {
+    grid-template-rows: repeat(5, auto) 1fr;
+
+    & > .tiles,
+    & .tile {
+      display: contents;
+    }
+
+    & .tile-face {
+      grid-row: 1 / -1;
+      grid-column: 2;
+      align-self: start;
+      width: min(100cqw - 320px, var(--ratio) * clamp(200px, 100cqh - 8px, 860px));
+    }
+
+    & .tile > :not(.tile-face) {
+      grid-column: 1;
+      justify-self: start;
+    }
+  }
+}
+
+.tile-line {
+  max-width: 60ch;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  line-height: 1.45;
 }
 
 /* Words take the height that they need. */
@@ -363,11 +406,6 @@ button.spots-place:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-/* An upright one is seen whole. */
-.tile-looks[data-tall] > :is(canvas, img) {
-  object-fit: contain;
 }
 
 /* A clip small: a frame of it, its key, and where it plays */
@@ -511,6 +549,12 @@ button.clip-key:focus-visible {
   gap: 4px;
   max-width: calc(100% - 16px);
   pointer-events: none;
+}
+
+/* A sound has its sign at the left. */
+.tile[data-words] .tile-tags {
+  right: 8px;
+  left: auto;
 }
 
 .tile-tags > span {

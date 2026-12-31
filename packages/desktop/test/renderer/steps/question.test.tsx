@@ -48,3 +48,11 @@ test("before the first find nothing was found out, and those who look for it are
   expect(html).not.toContain("Listens");
   expect(read([picture("a", 1600, 900)], others, "Yes.")).toContain("The team found out: ");
 });
+
+test("a card takes the shape of its picture, and a few finds stand beside the words", () => {
+  const upright = read([picture("a", 1080, 1350)], []);
+  expect(upright).toContain("--ratio:0.8");
+  expect(upright).toContain('data-few=""');
+  const wide = [1, 2, 3].map((n) => picture(`w${n}`, 1920, 1080));
+  expect(read(wide, [])).not.toContain("data-few");
+});

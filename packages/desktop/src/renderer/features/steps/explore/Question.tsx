@@ -4,14 +4,17 @@
  * is, and it says why it is asked.
  */
 import type { FindMark, RoomFilmResponse, RoomHelper } from "@framevise/spec";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { CrewStage } from "../team/Crew.tsx";
 import { memberOf } from "../team/team.ts";
 import { NOBODY_WORKS } from "../who.ts";
 import { type Asked, LOOSE } from "./questions.ts";
-import { Tile } from "./Tile.tsx";
+import { ratioOf, Tile } from "./Tile.tsx";
 import type { Thing } from "./things.ts";
+
+/** So wide, in pictures as wide as they are high, the finds still have room beside the words. */
+const FEW = 3.3;
 
 /** Who is on `question`: those whose brief says it, else those whose brief says none. */
 function helpersOn(all: readonly RoomHelper[], question: string) {
@@ -68,82 +71,91 @@ export function Question(props: {
   /** Nothing to see yet: those who look for it have the place of the finds. */
   const empty = looking && n === 0;
   const helpers = helpersOn(props.helpers, question);
+  const sum = finds.reduce((all, thing) => all + ratioOf(thing), 0);
   return (
     <main className="spot">
       {props.above}
-      <header className="topic">
-        {his && (
-          <p className="topic-his" data-answered={answer ? "" : undefined}>
-            <span className="state-dot" aria-hidden="true" />
-            {answer ? "You were asked" : "A question for you"}
-          </p>
-        )}
-        {looking ? (
-          <h1 ref={props.heading} tabIndex={-1} className="topic-team" dir="auto">
-            <span className="state-dot" aria-hidden="true" />
-            <span>
-              {empty || !answer ? "Being looked into: " : "The team found out: "}
-              {question}
-            </span>
-          </h1>
-        ) : (
-          <h1 ref={props.heading} tabIndex={-1} className="topic-title" dir="auto">
-            {question}
-          </h1>
-        )}
-        {answer && (
-          <p className="topic-answer" data-large={looking && !empty ? "" : undefined} dir="auto">
-            {answer}
-          </p>
-        )}
-        {his && !answer && (
-          <>
-            <p className="topic-answer" dir="auto">
-              <b>Why we ask:</b> {asked.why}
+      <div
+        className="topic-page"
+        data-n={n}
+        data-few={n > 0 && sum <= FEW ? "" : undefined}
+        style={{ "--n": n, "--sum": sum } as CSSProperties}
+      >
+        <header className="topic">
+          {his && (
+            <p className="topic-his" data-answered={answer ? "" : undefined}>
+              <span className="state-dot" aria-hidden="true" />
+              {answer ? "You were asked" : "A question for you"}
             </p>
-            {props.onReply && (
-              <button type="button" className="topic-reply" onClick={props.onReply}>
-                Write your answer
-              </button>
-            )}
-          </>
+          )}
+          {looking ? (
+            <h1 ref={props.heading} tabIndex={-1} className="topic-team" dir="auto">
+              <span className="state-dot" aria-hidden="true" />
+              <span>
+                {empty || !answer ? "Being looked into: " : "The team found out: "}
+                {question}
+              </span>
+            </h1>
+          ) : (
+            <h1 ref={props.heading} tabIndex={-1} className="topic-title" dir="auto">
+              {question}
+            </h1>
+          )}
+          {answer && (
+            <p className="topic-answer" data-large={looking && !empty ? "" : undefined} dir="auto">
+              {answer}
+            </p>
+          )}
+          {his && !answer && (
+            <>
+              <p className="topic-answer" dir="auto">
+                <b>Why we ask:</b> {asked.why}
+              </p>
+              {props.onReply && (
+                <button type="button" className="topic-reply" onClick={props.onReply}>
+                  Write your answer
+                </button>
+              )}
+            </>
+          )}
+          {empty && !answer && (
+            <p className="topic-quiet">
+              {away
+                ? NOBODY_WORKS
+                : "Nothing for you to do here yet. What the team finds arrives by itself."}
+            </p>
+          )}
+          {looking && !empty && !away && <AtWork helpers={helpers} />}
+          {!looking && !his && n === 0 && (
+            <p className="topic-quiet">The team found no picture for this one.</p>
+          )}
+        </header>
+        {empty && !away && (
+          <div className="spot-crew">
+            <CrewStage detail={on(props.detail, helpers)} />
+          </div>
         )}
-        {empty && !answer && (
-          <p className="topic-quiet">
-            {away
-              ? NOBODY_WORKS
-              : "Nothing for you to do here yet. What the team finds arrives by itself."}
-          </p>
+        {n > 0 && (
+          <ul className="tiles" aria-label={`Found: ${question}`}>
+            {finds.map((thing) => (
+              <Tile
+                key={thing.id}
+                {...{ thing, source }}
+                sample={props.sample}
+                alone={n === 1}
+                selected={thing.id === props.selected}
+                isNew={fresh.has(thing.id)}
+                parent={things.find(({ id }) => id === thing.from)?.title}
+                comments={comments.get(thing.id) ?? 0}
+                onOpen={() => props.onOpen(thing.id)}
+                onSay={onMark && ((says) => onMark(thing.id, says ?? "none"))}
+                onComment={onComment && (() => onComment(thing.id))}
+                onAnswer={onMark && ((mark) => onMark(thing.id, mark))}
+              />
+            ))}
+          </ul>
         )}
-        {looking && !empty && !away && <AtWork helpers={helpers} />}
-        {!looking && !his && n === 0 && (
-          <p className="topic-quiet">The team found no picture for this one.</p>
-        )}
-      </header>
-      {empty && !away && (
-        <div className="spot-crew">
-          <CrewStage detail={on(props.detail, helpers)} />
-        </div>
-      )}
-      {n > 0 && (
-        <ul className="tiles" data-few={n < 3 ? "" : undefined} aria-label={`Found: ${question}`}>
-          {finds.map((thing) => (
-            <Tile
-              key={thing.id}
-              {...{ thing, source }}
-              sample={props.sample}
-              selected={thing.id === props.selected}
-              isNew={fresh.has(thing.id)}
-              parent={things.find(({ id }) => id === thing.from)?.title}
-              comments={comments.get(thing.id) ?? 0}
-              onOpen={() => props.onOpen(thing.id)}
-              onSay={onMark && ((says) => onMark(thing.id, says ?? "none"))}
-              onComment={onComment && (() => onComment(thing.id))}
-              onAnswer={onMark && ((mark) => onMark(thing.id, mark))}
-            />
-          ))}
-        </ul>
-      )}
+      </div>
     </main>
   );
 }

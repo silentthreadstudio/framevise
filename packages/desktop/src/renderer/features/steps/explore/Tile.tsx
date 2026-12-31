@@ -2,6 +2,7 @@
  * One find of a question, large: what there is to see or to hear, its name under it, and what he can
  * say of it. A press opens it; a clip plays right where it stands.
  */
+import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Icon } from "../../../shared/ui/index.ts";
 import { sourceOf } from "../model.ts";
@@ -20,6 +21,8 @@ export interface TileProps {
   source: Source;
   /** What a font writes: the film's own name. */
   sample: string;
+  /** The only find: what is to say of it stands beside it. */
+  alone?: boolean;
   /** What he writes in the field is on this one. */
   selected: boolean;
   isNew: boolean;
@@ -37,6 +40,14 @@ export function looksSmall(thing: Thing) {
   const all = looksOf(thing);
   const stills = all.filter((file) => file.kind === "image");
   return stills.length > 0 ? stills.slice(0, 4) : all.slice(0, 1);
+}
+
+/** Width by height of its picture; what has none, or shows several, takes a wide card. */
+export function ratioOf(thing: Thing): number {
+  const [one, another] = looksSmall(thing);
+  if (thing.failed || another || !one?.w || !one.h) return 16 / 10;
+  // A strip or a ribbon would leave its row no height, or no width.
+  return Math.min(2.6, Math.max(0.5, one.w / one.h));
 }
 
 /** The picture itself, or what stands in its place. */
@@ -66,11 +77,7 @@ export function Face(props: Pick<TileProps, "thing" | "source" | "sample">) {
   }
   if (one) {
     return (
-      <span
-        className="tile-looks"
-        data-n={looks.length}
-        data-tall={one.w && one.h && one.h > one.w * 1.1 ? "" : undefined}
-      >
+      <span className="tile-looks" data-n={looks.length}>
         {looks.map((file) => (
           <Look key={file.path} {...{ file, source, version }} w={WIDE} />
         ))}
@@ -112,7 +119,7 @@ export function Face(props: Pick<TileProps, "thing" | "source" | "sample">) {
 }
 
 export function Tile(props: TileProps) {
-  const { thing, source, selected, isNew, parent, comments } = props;
+  const { thing, source, alone, selected, isNew, parent, comments } = props;
   const { onOpen, onSay, onComment, onAnswer } = props;
   const { id, kind, title, line, mark, failed, found, elsewhere } = thing;
   const looks = looksSmall(thing);
@@ -131,6 +138,7 @@ export function Tile(props: TileProps) {
       data-said={mark === "like" || mark === "no" ? mark : undefined}
       data-selected={selected ? "" : undefined}
       data-words={looks.length === 0 ? "" : undefined}
+      style={{ "--ratio": ratioOf(thing) } as CSSProperties}
     >
       <div className="tile-face">
         <button
@@ -151,6 +159,11 @@ export function Tile(props: TileProps) {
       <p className="tile-name" dir="auto" aria-hidden={large ? undefined : true}>
         {name}
       </p>
+      {alone && looks.length > 0 && line && (
+        <p className="tile-line" dir="auto">
+          {line}
+        </p>
+      )}
       {parent && (
         <p className="tile-from" dir="auto">
           Because of: {parent}
