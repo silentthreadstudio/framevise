@@ -33,16 +33,25 @@ export interface StepViewProps {
   stale?: string;
 }
 
-/** The heading takes the keyboard: first, and again where another round starts to be read. */
+/**
+ * The heading takes the keyboard: first, and again where another round starts to be read. Words that
+ * he is writing keep it.
+ */
 export function useHeading(round: number | undefined) {
   const heading = useRef<HTMLHeadingElement>(null);
   const seen = useRef(round);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const take = () => {
+    if (document.querySelector<HTMLTextAreaElement>(".side textarea")?.value) return;
+    heading.current?.focus({ preventScroll: true });
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it opens
+  useEffect(take, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: for another round alone
   useEffect(() => {
     if (seen.current === round) return;
     seen.current = round;
     scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
+    take();
   }, [round]);
   return heading;
 }

@@ -231,7 +231,18 @@ export function Panel(
             {props.trouble}
           </p>
         )}
-        <Arrives of={props.arrived} />
+        <Arrives
+          of={
+            props.arrived && {
+              ...props.arrived,
+              // Its key goes away with it: Enter is about his words again.
+              see: () => {
+                props.arrived?.see();
+                field.current?.focus({ preventScroll: true });
+              },
+            }
+          }
+        />
         {bar && !back && (
           <>
             {suggestions && (
