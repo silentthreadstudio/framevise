@@ -162,8 +162,8 @@ describe("main", () => {
       height: 880,
       minWidth: 420,
       titleBarStyle: "hidden",
-      titleBarOverlay: { height: 64 },
-      trafficLightPosition: { x: 14, y: 25 },
+      titleBarOverlay: { height: 38 },
+      trafficLightPosition: { x: 14, y: 12 },
       backgroundColor: "#0c0b0b",
     });
 
@@ -181,7 +181,7 @@ describe("main", () => {
     expect(zoomed).toBe(1.1);
     item("View", "Actual Size")?.click?.();
     expect(zoomed).toBe(1);
-    expect(calls).toContainEqual(["buttons", { x: 14, y: 28 }]);
+    expect(calls).toContainEqual(["buttons", { x: 14, y: 14 }]);
   });
 
   test("shows only what the window's own page tells, and a press goes to its gate", async () => {
