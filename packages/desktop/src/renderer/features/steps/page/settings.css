@@ -250,3 +250,31 @@
     width: 70px;
   }
 }
+
+/* As high as most windows are, six rows stand under the words without a scroll. */
+@media (max-height: 940px) {
+  .page .page-words:has(.settings) .see-title:not([data-long]) {
+    margin-bottom: 8px;
+  }
+
+  .settings {
+    margin-top: 4px;
+  }
+
+  .page .settings > p {
+    margin-bottom: 6px;
+  }
+
+  .settings ul {
+    gap: 5px;
+  }
+
+  .setting-head {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+
+  .setting-value {
+    line-height: 1.2;
+  }
+}

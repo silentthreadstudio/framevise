@@ -124,7 +124,14 @@ function Row(props: {
     if (!open) return;
     const all = [...(box.current?.querySelectorAll<HTMLElement>(".option-key") ?? [])];
     (all.find((one) => one.ariaChecked === "true") ?? all[0])?.focus({ preventScroll: true });
-    box.current?.scrollIntoView({ block: "nearest" });
+    // All of it stays in view, also when the box below grows by what he took.
+    const row = box.current;
+    const words = row?.closest(".page-words");
+    const show = () => row?.scrollIntoView({ block: "nearest" });
+    show();
+    const watch = new ResizeObserver(show);
+    if (words) watch.observe(words);
+    return () => watch.disconnect();
   }, [open]);
   const steer = (event: KeyboardEvent) => {
     if (!open) return;
