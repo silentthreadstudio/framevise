@@ -123,6 +123,8 @@ export function Folder({ setup, heading, done }: StepProps) {
               onClick={() => {
                 keepHost(one);
                 setHost(one);
+                // Nothing is left to press where it is set up for both: this is the choice.
+                if (place.for.includes(one)) void setup.ask({ act: "prepare", way, host: one });
               }}
             >
               {HOSTS[one]}

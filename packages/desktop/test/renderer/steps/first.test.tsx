@@ -117,6 +117,8 @@ describe("where framevise goes", () => {
     expect(film({ way: "user", user: { ...user, for: ["claude", "opencode"] } })).toContain(
       "It opens Claude Code or OpenCode, and asks once which.",
     );
+    const both: SetupState["folder"] = { at: "~/Framevise", for: ["claude", "opencode"] };
+    expect(film({ folder: both, with: "opencode" })).toContain("It opens OpenCode.");
   });
 });
 

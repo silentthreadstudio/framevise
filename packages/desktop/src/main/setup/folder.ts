@@ -158,14 +158,17 @@ export async function prepare(options: {
   way: SetupWay;
   folder: string | undefined;
   host: SetupHost;
+  /** `framevise` alone opens this one from now on. */
+  opens: boolean;
   home: string;
   env: NodeJS.ProcessEnv;
 }): Promise<string | undefined> {
-  const { program, way, folder, host, home, env } = options;
+  const { program, way, folder, host, opens, home, env } = options;
   const wrong = folder && madeAt(folder, home, way);
   if (wrong) return wrong;
   const words = ["install", "--host", host, "--scope", way, "--json"];
   if (folder) words.push("--film", folder);
+  if (opens) words.push("--opens");
   const { out, code, late } = await run([...program, ...words], env, folder ?? home, PREPARE_MS);
   // A folder is believed itself; for all his projects the command's own word is needed.
   const answer = answerIn(out);

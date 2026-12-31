@@ -81,12 +81,13 @@ export type SetupWay = "folder" | "project" | "user";
 /**
  * `look` only reads. `link` makes the command, `choose` has him pick the folder of its own or a
  * project, `prepare` sets framevise up in one of the three ways for a host, `show` opens the folder
- * in the Finder. The page never names a path or a program.
+ * in the Finder. With `too` the host is added, and the one he chose before still opens. The page
+ * never names a path or a program.
  */
 export type SetupAsk =
   | { act: "look" | "link" }
   | { act: "choose" | "show"; way: "folder" | "project" }
-  | { act: "prepare"; way: SetupWay; host: SetupHost };
+  | { act: "prepare"; way: SetupWay; host: SetupHost; too?: true };
 
 /** What of the first steps is done on this Mac. Every path is written as he would say it. */
 export interface SetupState {
@@ -115,6 +116,8 @@ export interface SetupState {
    * where the command does not tell, and then only a folder of its own is offered.
    */
   user?: { at: Record<SetupHost, string>; for: SetupHost[]; says: Record<SetupHost, string> };
+  /** Which of the two that opens, once he chose; without it his terminal asks him. */
+  with?: SetupHost;
   /** What opens the Director the way it is set up, to paste into a terminal. */
   opens: string;
   /** The last ask, when it did not work, and why: one or two sentences for him. */

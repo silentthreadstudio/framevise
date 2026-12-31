@@ -101,7 +101,7 @@ export function Own() {
               <button
                 type="button"
                 className="bare home-key"
-                onClick={() => ask({ act: "prepare", way, host: next })}
+                onClick={() => ask({ act: "prepare", way, host: next, too: true })}
               >
                 Set it up for {HOSTS[next]} too
               </button>

@@ -13,6 +13,8 @@ export interface Ways {
   folder?: string;
   /** Other folders that are set up. */
   projects: string[];
+  /** The chat that `framevise` alone opens, once he chose. */
+  opens?: SetupHost;
   user: { for: SetupHost[]; dirs: Record<SetupHost, string>; says: Record<SetupHost, string> };
 }
 
@@ -27,7 +29,11 @@ export async function askWays(
 ): Promise<Ways | undefined> {
   const { out } = await run([...program, "install", "--ways", "--json"], env, home, ASK_MS);
   try {
-    const { ways } = JSON.parse(out) as { ways: Record<string, unknown>[] };
+    const { ways, opens } = JSON.parse(out) as {
+      ways: Record<string, unknown>[];
+      opens?: unknown;
+    };
+    const [host] = hostsOf([opens]);
     const way = (scope: string) => ways.find((one) => one.scope === scope);
     const [folder, project, user] = [way("folder"), way("project"), way("user")];
     const [dirs, says] = [user?.dirs, user?.says] as Partial<Record<SetupHost, string>>[];
@@ -35,6 +41,7 @@ export async function askWays(
     if (!HOSTS.every((host) => dirs?.[host] && says?.[host])) return undefined;
     return {
       ...(hostsOf(folder?.hosts).length > 0 ? { folder: String(folder?.dir) } : {}),
+      ...(host ? { opens: host } : {}),
       projects: others.map(({ dir }) => String(dir)),
       user: { for: hostsOf(user?.hosts), dirs, says } as Ways["user"],
     };

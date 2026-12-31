@@ -16,7 +16,9 @@ const OPEN: Record<SetupWay, string> = {
 
 export function Film({ setup, heading }: StepProps) {
   const { opens, way } = setup.state;
-  const hosts = placeOf(setup.state, way).for.map((one) => HOSTS[one]);
+  const ready = placeOf(setup.state, way).for;
+  const his = ready.filter((one) => one === setup.state.with);
+  const hosts = (his.length > 0 ? his : ready).map((one) => HOSTS[one]);
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>

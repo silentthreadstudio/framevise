@@ -30,15 +30,17 @@ const script = (path: string, body: string) => {
 const INSTALL = `mkdir -p "$8/.fv" && echo '{"hosts":{"'"$3"'":{}}}' > "$8/.fv/install.json"`;
 /** Knows the three ways too, and keeps the one for all projects in a file of its own. */
 const THREE = `
+case "$*" in *--opens) printf %s "$3" > "$HOME/opens";; esac
 if [ "$2" = --ways ]; then
+  [ -f "$HOME/opens" ] && opens=',"opens":"'$(cat "$HOME/opens")'"'
   [ -f "$HOME/everywhere" ] && user='"claude"'
   [ -f "$HOME/Framevise/.fv/install.json" ] && own='"claude"'
   echo '{"ways":[{"scope":"folder","dir":"'"$HOME"'/Framevise","hosts":['"$own"']},
     {"scope":"project","dir":"/","hosts":[],"set_up":[]},
     {"scope":"user","hosts":['"$user"'],"says":{"claude":"Every chat lists it","opencode":"Same"},
-     "dirs":{"claude":"'"$HOME"'/.claude","opencode":"'"$HOME"'/.config/opencode"}}]}'
+     "dirs":{"claude":"'"$HOME"'/.claude","opencode":"'"$HOME"'/.config/opencode"}}]'"$opens"'}'
 elif [ "$5" = user ]; then
-  [ -z "$8" ] && touch "$HOME/everywhere" && echo '{"ok":true}'
+  [ "$7" != --film ] && touch "$HOME/everywhere" && echo '{"ok":true}'
 else
   ${INSTALL}
 fi`;
@@ -176,6 +178,16 @@ describe("the three ways", () => {
     expect([before.way, before.folder.for, before.user?.for]).toEqual(["folder", [], []]);
     const after = await setup({ act: "prepare", way: "folder", host: "claude" });
     expect([after.way, after.folder.for, after.opens]).toEqual(["folder", ["claude"], "framevise"]);
+  });
+
+  test("the chat he chose is the one that opens; one that is added leaves it", async () => {
+    const { setup } = three();
+    const one = await setup({ act: "prepare", way: "folder", host: "claude" });
+    expect(one.with).toBe("claude");
+    const both = await setup({ act: "prepare", way: "folder", host: "opencode", too: true });
+    expect(both.with).toBe("claude");
+    const other = await setup({ act: "prepare", way: "folder", host: "opencode" });
+    expect(other.with).toBe("opencode");
   });
 
   test("a project has to be picked, and is known when he comes back", async () => {

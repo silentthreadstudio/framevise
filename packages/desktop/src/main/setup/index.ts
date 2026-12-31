@@ -90,6 +90,7 @@ export function createSetup(options: SetupOptions): Setup {
             },
           }
         : {}),
+      ...(ways?.opens ? { with: ways.opens } : {}),
       opens: dir ? `cd ${typed(dir, home)} && framevise` : "framevise",
       ...(failed ? { failed } : {}),
     };
@@ -122,7 +123,7 @@ export function createSetup(options: SetupOptions): Setup {
       }
     }
     if (ask.act === "prepare") {
-      const { host, way } = ask;
+      const { host, way, too } = ask;
       const folder = way === "user" ? undefined : now[way];
       fail(
         "prepare",
@@ -131,7 +132,7 @@ export function createSetup(options: SetupOptions): Setup {
           : way === "project" && !folder
             ? "Choose a project first."
             : await prepare({
-                ...{ program: runs, way, folder, host, home },
+                ...{ program: runs, way, folder, host, opens: !too, home },
                 env: { ...env, PATH: known.wide },
               }),
       );
@@ -143,12 +144,12 @@ export function createSetup(options: SetupOptions): Setup {
 
 /** What the page said, taken apart: nothing else of it is used. */
 export function readAsk(said: unknown): SetupAsk {
-  const { act, host, way } = (said ?? {}) as Record<string, unknown>;
+  const { act, host, way, too } = (said ?? {}) as Record<string, unknown>;
   const hosted = host === "claude" || host === "opencode";
   if ((act === "choose" || act === "show") && (way === "folder" || way === "project"))
     return { act, way };
   if (act === "prepare" && hosted && (way === "folder" || way === "project" || way === "user")) {
-    return { act, way, host };
+    return { act, way, host, ...(too === true ? { too } : {}) };
   }
   return { act: act === "link" ? act : "look" };
 }
