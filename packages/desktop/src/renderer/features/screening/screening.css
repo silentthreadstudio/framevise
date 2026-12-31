@@ -13,7 +13,7 @@
     "time time time";
   gap: 1px;
   height: calc(100vh - var(--bar-height));
-  min-height: 600px;
+  min-height: calc(664px - var(--bar-height));
   background: var(--deck);
 }
 
@@ -30,7 +30,7 @@
 }
 
 .top-lines {
-  max-height: clamp(76px, 100vh - 660px, 168px);
+  max-height: clamp(76px, 100vh - var(--bar-height) - 596px, 168px);
   overflow: hidden;
 }
 
@@ -178,6 +178,11 @@
 @media (min-width: 900px) {
   .bench .side {
     overflow-y: auto;
+  }
+
+  /* The shared styles show it at 900 wide, where the decision is beside the picture already. */
+  .viewer .to-decision {
+    display: none;
   }
 
   .screening .side .decide {
@@ -505,7 +510,7 @@ button.note[aria-current] {
   }
 
   .screen-frame {
-    width: min(100cqw, max(320px, 100vh - 300px) * var(--ratio));
+    width: min(100cqw, max(320px, 100vh - var(--bar-height) - 236px) * var(--ratio));
   }
 
   .to-decision {

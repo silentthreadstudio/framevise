@@ -61,7 +61,11 @@
   /* No taller than most of the window, and never past its own pixels (the well's rim is added). */
   max-width: min(
     calc(var(--w) + var(--space-5)),
-    calc(max(200px, 100vh - 460px - var(--above, 0px)) * var(--ratio) + var(--space-5))
+    calc(
+      max(200px, 100vh - var(--bar-height) - 396px - var(--above, 0px)) *
+      var(--ratio) +
+      var(--space-5)
+    )
   );
 }
 
@@ -634,7 +638,7 @@
 
 /* A figure is never narrower than its words, so the picture in it is held to the height too. */
 .work:has(> .notice.yours) .stills[data-scale="fit"] .still {
-  max-width: calc(max(200px, 100vh - 460px - var(--above)) * var(--ratio));
+  max-width: calc(max(200px, 100vh - var(--bar-height) - 396px - var(--above)) * var(--ratio));
   margin-inline: auto;
 }
 
