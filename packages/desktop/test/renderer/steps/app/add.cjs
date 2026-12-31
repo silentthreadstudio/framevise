@@ -57,6 +57,11 @@ module.exports = async ({ app, win }) => {
     await type("Too loud here");
     await key("Enter");
     await until(`${waiting}.length === 3`, "three wait");
+    if (step === "looks") {
+      const on = "[...document.querySelectorAll('.side .mine-where b')].map((b) => b.textContent)";
+      const look = " on “Oven light”";
+      same(await js(on), [`1,${look}`, `2,${look}`, `3,${look}`], "all on the look he sees");
+    }
     same((await keys())[0], "Send 3 comments to the Director", "one key for all");
     same(await arrived(film), [], "nothing is sent yet");
     await both(`${step}-waits`);

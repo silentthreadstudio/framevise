@@ -243,7 +243,6 @@ export function StepView(props: StepViewProps) {
     size.observe(at);
     return () => size.disconnect();
   }, []);
-  pen.chosen.current = undefined;
   const goOn = back && { to: back, go: () => onOpen(`${detail.film}.${back}`) };
   const paged = { ...props, detail, pen, bar: held.bar };
   const full = here && { ...paged, row: here, draft, update, back: goOn };
@@ -307,11 +306,22 @@ export function StepView(props: StepViewProps) {
   );
   return (
     <RoomContext value={{ step, client, version }}>
+      <Unsaid pen={pen} />
       <LookedBackSlot value={back && <LookedBack step={step} detail={detail} />}>
         {page}
       </LookedBackSlot>
     </RoomContext>
   );
+}
+
+/**
+ * Before the page says what his words are about, the page before it is forgotten. It is a part of its
+ * own because React may run the whole step and leave its parts as they are: then the page would not
+ * say it again, and his words would be about all of it.
+ */
+function Unsaid({ pen }: { pen: Pen }) {
+  pen.chosen.current = undefined;
+  return null;
 }
 
 function Step(
