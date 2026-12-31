@@ -53,6 +53,13 @@ export interface Main {
   className?: string;
 }
 
+/** The one key for all that waits: "Send 3 comments to the Director", and shorter on the closed box. */
+export function sendWords(comments: number, changes: number, closed = false): string {
+  const many = (n: number, one: string) => (n > 0 ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
+  const all = [...many(comments, "comment"), ...many(changes, "change")];
+  return `Send ${all.join(" and ")}${closed || all.length === 2 ? "" : " to the Director"}`;
+}
+
 export interface Suggestion {
   icon: "earlier" | "later" | "plus" | "bin" | "length" | "mix" | "pencil";
   label: string;
@@ -319,10 +326,45 @@ function Both(
   } else {
     // While something of his is open or not sent, or ideas wait, the yes is there and calls for nothing.
     const calm = owed > 0 || waits > 0 || picksWait(said);
+    /** With words in the field its two keys are about them; the answer comes back after them. */
+    const typing = writing && open;
+    const changes = owed - comments;
+    if (bar && typing) {
+      keys.push({
+        label: "Add comment",
+        onPress: () => {
+          bar.add();
+          field.current?.focus({ preventScroll: true });
+        },
+        tone: "write",
+        title: "It waits here with your other comments. Nothing is sent yet.",
+        className: "key-add",
+      });
+      // What he sees in a moment that he added himself is a part of the plan, and goes with it.
+      if (draft?.writing?.fresh === undefined) {
+        keys.push({
+          label: "Send now",
+          onPress: bar.tellNow,
+          tone: "plain",
+          disabled: off,
+          title: "Sends this one alone. Your other comments go on waiting.",
+          className: "key-now",
+        });
+      }
+    } else if (bar && owed > 0) {
+      keys.push({
+        label: bar.sending ? "Sending" : sendWords(comments, changes, !open),
+        onPress: bar.tell,
+        tone: "go",
+        disabled: off,
+        title: "Your team reads it now. It approves nothing.",
+        className: "key-send",
+      });
+    }
     if (props.others) keys.push({ ...props.others, disabled: off });
-    else if (props.onward) keys.push({ ...props.onward, tone: calm ? "plain" : props.onward.tone });
-    else if (bar && turn === "answer" && shown && taken) {
-      const changes = owed - comments;
+    else if (props.onward && !typing) {
+      keys.push({ ...props.onward, tone: calm ? "plain" : props.onward.tone });
+    } else if (bar && !typing && turn === "answer" && shown && taken) {
       const along =
         step === "cut" || owed === 0
           ? ""
@@ -343,16 +385,6 @@ function Both(
               ? undefined
               : onYes(step, shown.sheet),
         className: "key-yes",
-      });
-    }
-    if (bar) {
-      keys.push({
-        label: bar.sending ? "Sending" : "Send",
-        onPress: bar.tell,
-        tone: owed > 0 ? "go" : "plain",
-        disabled: off || owed === 0,
-        title: "Your team reads it now. It approves nothing.",
-        className: "key-send",
       });
     }
   }
@@ -403,7 +435,7 @@ function Both(
                   at: pick,
                   items: [
                     { icon: understood.icon, label: understood.says, onPress: run },
-                    { icon: "pencil", label: "Send it as a comment", onPress: bar.add },
+                    { icon: "pencil", label: "Add it as a comment", onPress: bar.add },
                   ],
                 }
               : undefined
@@ -412,7 +444,7 @@ function Both(
       ) : (
         <Box
           {...{ bar, detail, step, opener, news, sent, look }}
-          keys={keys.filter(({ className, disabled }) => className !== "key-send" || !disabled)}
+          keys={keys}
           arrived={fresh}
           trouble={bar?.error}
           back={Boolean(back)}

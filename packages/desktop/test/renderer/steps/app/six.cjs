@@ -290,11 +290,18 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.strip-part').ariaLabel.includes('The street')", "moved");
   await pause(400);
   await shot("six-plan-moved", ...size);
-  // One comment is kept and one only stands in the field: both answers are there, and yes sends both.
+  // While he writes the keys are about his words; once they are added, yes takes both comments along.
   await type("Rain on it.");
-  await until("document.querySelectorAll('.key-yes, .key-send').length === 2", "the answers");
-  same(await keys(), ["Yes, go on, with my notes", "Send"], "the two answers");
+  await until("document.querySelector('.key-add')", "its keys");
+  same(await keys(), ["Add comment", "Send now"], "the two keys of what he writes");
   await shot("six-plan-typed", ...size);
+  await press(".key-add");
+  await until("document.querySelector('.key-send')", "the answers");
+  same(
+    await keys(),
+    ["Send 2 comments and 1 change", "Yes, go on, with my notes"],
+    "the two answers",
+  );
   await press(".key-yes");
   same(
     await heard(),
@@ -358,11 +365,11 @@ module.exports = async ({ app, win }) => {
   await type("oo dark.");
   await key("Enter");
   // While a comment is not sent the film cannot be ended by accident.
-  same(await keys(), ["The film is done", "Send"], "the yes and the one Send");
+  same(await keys(), ["Send 1 comment to the Director", "The film is done"], "yes and Send");
   await expect("document.querySelector('.key-yes').disabled", "no yes over a comment");
-  // Send takes what only stands in the field too.
   await type("And quieter.");
   await shot("six-film-note", ...size);
+  await press(".key-add");
   await press(".key-send");
   await until(
     "document.querySelector('.side li[data-state=sent], .side li[data-state=onit]')",

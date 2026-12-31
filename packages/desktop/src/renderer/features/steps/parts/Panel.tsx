@@ -12,7 +12,7 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
-import { type Mark, orderChanges, writeMark } from "../../../shared/review/draft.ts";
+import { bringBack, type Mark, orderChanges, writeMark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { type Comment, markWhere } from "../comments.ts";
 import { areWays, isWatched, pickOf, struck } from "../model.ts";
@@ -129,6 +129,14 @@ export function Panel(
     else bar?.update((d) => ({ ...d, earlier: d.earlier.filter(({ key }) => key !== one.key) }));
     field.current?.focus({ preventScroll: true });
   };
+  const onChange = (one: Comment) => {
+    if (one.mark) return bar?.edit(one.mark);
+    // Words about a round before are on the whole of what is there now.
+    const mark = draft && bringBack(draft, one.key).marks?.find(({ key }) => key === one.key);
+    if (!mark) return;
+    bar?.update((d) => bringBack(d, one.key));
+    bar?.edit(mark);
+  };
   const reads = said.some((one) => one.kind === "mine" && one.comment.state === "onit");
 
   const panel = (
@@ -165,7 +173,7 @@ export function Panel(
             </p>
           )}
           <Talk
-            {...{ said, detail, url, asks, onDrop }}
+            {...{ said, detail, url, asks, onChange, onDrop }}
             bar={back ? undefined : bar}
             see={props.see}
             around={props.around}
@@ -303,10 +311,9 @@ export function Panel(
           </>
         )}
         <Keys keys={keys} />
-        {/* One line that is always there, so that nothing moves as he begins to write. */}
         {bar && !back && (
-          <p className="side-hint" data-open={!props.writing && open > 0 ? "" : undefined}>
-            <span id="side-hint">Enter keeps it for later, Send sends all</span>
+          <p className="side-hint" data-writes={props.writing ? "" : undefined}>
+            <span id="side-hint">Enter adds it. Nothing is sent yet.</span>
             {!props.writing && open > 0 && (
               <span className="side-open">
                 {open === 1 ? "1 message is still open" : `${open} messages are still open`}

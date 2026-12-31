@@ -91,6 +91,8 @@ export interface BarState {
   answer(verdict: Verdict, shown?: string): void;
   /** Sends all that he wrote to the team, also what is still in the field. It answers nothing. */
   tell(): void;
+  /** Sends what is in the field alone; the comments that wait go on waiting. */
+  tellNow(): void;
   /** One comment in many places: whether he adds some now. */
   adding: boolean;
   addPlaces(on: boolean): void;
@@ -452,6 +454,19 @@ export function usePen(props: {
       update(({ order: _, ...d }) => d);
     });
   };
+  const tellNow = () => {
+    const key = draft.writing?.key;
+    // What did not arrive waits with the others.
+    const full = addNote(draft);
+    const mark = full.marks?.find((one) => one.key === key);
+    if (!at || !mark) return;
+    if (at.turn === "change") return answer("changes", undefined, mark);
+    void once(async () => {
+      update(() => full);
+      fly({ ...full, marks: [mark] }, at.step);
+      await post([mark]);
+    });
+  };
   const take = (idea: Idea, more: boolean) => {
     if (!at) return;
     const about: About = {
@@ -495,14 +510,19 @@ export function usePen(props: {
     redraw();
   };
 
-  const answer = (verdict: Verdict, named?: string) =>
+  /** `only`: of all his comments this one goes with it. */
+  const answer = (verdict: Verdict, named?: string, only?: Mark) =>
     void once(async () => {
       if (!at) return;
       const shown = detail.gates.find(({ gate }) => gate.gate_id === at.gateId)?.submission?.shown;
       // A note alone picks nothing: what the button named goes only with the button's own answer.
       const pick = (shown && pickOf(at.step, shown.sheet, draft)) ?? named;
-      const full = { ...withEarlier(addNote(draft), at.step), ...(pick ? { pick } : {}) };
-      update(() => ({ ...full, ...(draft.pick ? {} : { pick: undefined }) }) as Draft);
+      const all = withEarlier(addNote(draft), at.step);
+      const own = only ? { ...all, marks: [only] } : all;
+      const full = { ...own, ...(pick ? { pick } : {}) };
+      update(
+        () => ({ ...full, marks: all.marks, ...(draft.pick ? {} : { pick: undefined }) }) as Draft,
+      );
       fly(full, at.step);
       const keys = new Set(full.marks?.map(({ key }) => key));
       const round = shown?.round;
@@ -568,7 +588,7 @@ export function usePen(props: {
       ? {
           bar: {
             ...{ at, draft, update, open, sending, error, flying, held, news, numbers },
-            ...{ start, look, see, type, close, add, edit, answer, tell, take, ask, mark },
+            ...{ start, look, see, type, close, add, edit, answer, tell, tellNow, take, ask, mark },
             ...{ adding, addPlaces, dropPlace, goTo: (time: number) => goTo.current?.(time) },
           },
         }

@@ -4,7 +4,6 @@
  */
 import type { CameAt, Idea, RoomFilmResponse, SheetAnswer } from "@framevise/spec";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
-import type { Mark } from "../../../shared/review/draft.ts";
 import { Icon } from "../../../shared/ui/index.ts";
 import { reload } from "../../../shared/ui/loads.ts";
 import { Picture } from "../../../shared/ui/Picture.tsx";
@@ -36,9 +35,10 @@ export function Talk(props: {
   around: Around;
   /** Opens ideas large on the stage; without one they are seen and heard here. */
   door: Door | undefined;
+  onChange(comment: Comment): void;
   onDrop(comment: Comment): void;
 }) {
-  const { said, detail, url, bar, asks, see, around, door, onDrop } = props;
+  const { said, detail, url, bar, asks, see, around, door, onChange, onDrop } = props;
   /** What was there as the talk opened stands; what comes after it comes in. */
   const [there] = useState(() => new Set(said.map(({ key }) => key)));
   return (
@@ -111,7 +111,7 @@ export function Talk(props: {
           <Mine
             key={one.key}
             {...{ comment: one.comment, idea: one.idea, tells: one.tells }}
-            {...{ detail, url, bar, see, around, door, onDrop }}
+            {...{ detail, url, bar, see, around, door, onChange, onDrop }}
           />
         ) : (
           <li
@@ -156,9 +156,22 @@ function Mine(props: {
   see: ((at: CameAt) => void) | undefined;
   around: Around;
   door: Door | undefined;
+  onChange(comment: Comment): void;
   onDrop(comment: Comment): void;
 }) {
-  const { comment: one, idea, tells, detail, url, bar, see, around, door, onDrop } = props;
+  const {
+    comment: one,
+    idea,
+    tells,
+    detail,
+    url,
+    bar,
+    see,
+    around,
+    door,
+    onChange,
+    onDrop,
+  } = props;
   const { state } = one;
   return (
     <li
@@ -205,16 +218,14 @@ function Mine(props: {
           {one.before && ", from an earlier round"}
           {state === "unsent" && bar && (
             <span className="mine-keys">
-              {one.mark && (
-                <button
-                  type="button"
-                  className="bare"
-                  aria-label={`Change comment ${one.number}`}
-                  onClick={() => bar.edit(one.mark as Mark)}
-                >
-                  Change
-                </button>
-              )}
+              <button
+                type="button"
+                className="bare"
+                aria-label={`Change comment ${one.number}`}
+                onClick={() => onChange(one)}
+              >
+                Change
+              </button>
               <button
                 type="button"
                 className="bare"

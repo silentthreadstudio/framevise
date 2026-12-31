@@ -136,10 +136,6 @@ button.box-write > b {
   padding-inline: 20px;
 }
 
-.box-row > .keys[data-two] > .key-send {
-  flex-grow: 0;
-}
-
 .box-line {
   display: flex;
   align-items: center;
@@ -197,9 +193,23 @@ button.box-see {
   gap: 8px;
 }
 
-/* The yes stands beside Send, and Send at the hand that writes. */
-.keys[data-two] {
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+/* In the panel each has a row of its own; only the two of the words he writes share one. */
+.side-foot > .keys {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.side-foot .key {
+  flex: 1 1 100%;
+}
+
+.side-foot .key-add {
+  flex: 1 1 0;
+}
+
+.side-foot .key-now {
+  flex: none;
+  padding-inline: 18px;
 }
 
 button.key {
@@ -366,12 +376,18 @@ button.side-close:hover {
   box-shadow: 0 0 0 3px var(--state-note);
 }
 
+/* Only here so far: an outline, which is filled once it is sent. */
 li[data-state="unsent"] .mine {
-  box-shadow: inset 0 0 0 2px var(--state-note);
+  border: 1.5px dashed color-mix(in srgb, var(--state-note) 65%, transparent);
+  background: none;
 }
 
 li[data-state="unsent"] .mine-state {
-  color: var(--state-note);
+  color: var(--text-2);
+}
+
+li[data-state="unsent"] .mine-state > .state-dot {
+  display: none;
 }
 
 li[data-state="went"] .mine-state {
@@ -931,14 +947,13 @@ button.copy-key[data-done] {
   color: var(--text-2);
 }
 
-/* One line of a fixed height: how it works, and how much of his is still open. */
+/* While he writes, what Enter does; else how much of his is still open. */
 .side-hint {
-  min-height: 21px;
   color: var(--text-2);
   font-size: var(--type-label);
 }
 
-.side-hint[data-open] > #side-hint {
+.side-hint:not([data-writes]) > #side-hint {
   position: absolute;
   width: 1px;
   height: 1px;

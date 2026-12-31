@@ -23,6 +23,7 @@ import {
   yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
 import { Box } from "../../../src/renderer/features/steps/parts/Box.tsx";
+import { sendWords } from "../../../src/renderer/features/steps/parts/StepBar.tsx";
 import { nameWidth } from "../../../src/renderer/features/steps/Rows.tsx";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import {
@@ -695,6 +696,14 @@ describe("the note he writes", () => {
     // To the team nothing waits: the words come along.
     expect(begin(placed, all, false).writing?.text).toBe("Shorter.");
     expect(begin(placed, all, false).marks).toBeUndefined();
+  });
+
+  test("the one key counts what waits", () => {
+    expect(sendWords(3, 0)).toBe("Send 3 comments to the Director");
+    expect(sendWords(1, 0)).toBe("Send 1 comment to the Director");
+    expect(sendWords(0, 2)).toBe("Send 2 changes to the Director");
+    expect(sendWords(1, 2)).toBe("Send 1 comment and 2 changes");
+    expect(sendWords(3, 0, true)).toBe("Send 3 comments");
   });
 
   test("a note that is changed keeps its place, and without words it is gone", () => {

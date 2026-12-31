@@ -146,6 +146,7 @@ module.exports = async ({ app, win }) => {
   await key("Enter");
   await until(`${unsent} === 1`, "the comment waits");
   await key("Escape");
+  await until("document.activeElement.matches('.box-write')", "a digit is a pick again");
   await key("2", "2");
   await key("T", "T");
   await type("he dough, and the baker has the last word.");

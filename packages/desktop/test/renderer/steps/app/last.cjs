@@ -294,12 +294,12 @@ module.exports = async ({ app, win }) => {
     await until("document.activeElement.matches('.bar-text')", "a note on the film");
     await type("Too dark.");
     await key("Enter");
-    same(await keys(), ["The film is done", "Send"], "one note, two answers");
+    same(await keys(), ["Send 1 comment to the Director", "The film is done"], "one note");
     await key("ArrowRight", undefined, true);
     await key("T", "T");
     await type("oo still.");
     await key("Enter");
-    same(await keys(), ["The film is done", "Send"], "two notes, two answers");
+    same(await keys(), ["Send 2 comments to the Director", "The film is done"], "two notes");
     await both("film-noted");
     await send("send");
     wrote(await heard("post"), ["Too dark.", "Too still."]);
@@ -383,7 +383,7 @@ module.exports = async ({ app, win }) => {
     await key("T", "T");
     await type("oo dark here.");
     await key("Enter");
-    same(await keys(), ["Send"], "one more change, and no second yes");
+    same(await keys(), ["Send 1 comment to the Director"], "one more change, no second yes");
 
     await make("wait");
     await go(
