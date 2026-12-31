@@ -7,7 +7,9 @@ import {
   type Places,
 } from "../../../src/renderer/features/steps/explore/places.ts";
 import {
+  ALL,
   comesTo,
+  placeFor,
   placesOf,
   waits,
 } from "../../../src/renderer/features/steps/explore/questions.ts";
@@ -245,6 +247,17 @@ describe("one question to a page", () => {
 
   test("with no question written there is only everything", () => {
     expect(placesOf([thing("a")], undefined)).toEqual([]);
+  });
+
+  test("he comes to all of the canvas, unless he was in a question or one waits for him", () => {
+    const places = placesOf([thing("a")], questions);
+    expect(placeFor(places, undefined)).toBe(ALL);
+    expect(placeFor(places, "q1")).toBe("q1");
+    expect(placeFor(places, "q9")).toBe(ALL);
+    const his = { question: "Who is it for?", finds: [], forHim: true as const, why: "Not said." };
+    const some = placesOf([], [...questions, his]);
+    expect(placeFor(some, undefined)).toBe("q2");
+    expect(placeFor(some, ALL)).toBe(ALL);
   });
 
   test("he comes to the ways once they are ready, and else to where he was", () => {

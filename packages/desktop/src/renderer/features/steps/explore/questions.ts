@@ -54,6 +54,15 @@ export function placesOf(
 export const waits = ({ why, answer }: Asked) => why !== undefined && !answer;
 
 /**
+ * What of the canvas he comes to: where he was, or a question that waits for him, or all of it. A
+ * question of the team is never opened for him.
+ */
+export const placeFor = (places: readonly Asked[], kept: string | undefined): string =>
+  kept !== undefined && places.some(({ key }) => key === kept)
+    ? kept
+    : ((kept === ALL ? undefined : places.find(waits)?.key) ?? ALL);
+
+/**
  * Which of the two places he comes to: the ways where he was not here since they are ready, else
  * where he was. Asked once when he comes: a page never changes its place by itself.
  */

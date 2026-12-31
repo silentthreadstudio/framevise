@@ -29,7 +29,7 @@ import { keep, readKept } from "./kept.ts";
 import { Opened } from "./Opened.tsx";
 import { faceOf, Mosaic, Thumb } from "./Parts.tsx";
 import { Question } from "./Question.tsx";
-import { ALL, comesTo, placesOf, waits } from "./questions.ts";
+import { ALL, comesTo, placeFor, placesOf, waits } from "./questions.ts";
 import { type Spot, Two } from "./Two.tsx";
 import { isThere, type Thing } from "./things.ts";
 import { Ways } from "./Ways.tsx";
@@ -99,9 +99,7 @@ export function Explore(props: ExploreProps) {
   );
   const [kept, setKept] = useState(first?.place);
   const known = kept === ALL || places.some(({ key }) => key === kept);
-  const place = known
-    ? (kept as string)
-    : ((places.find(waits) ?? places.find((one) => one.found) ?? places[0])?.key ?? ALL);
+  const place = placeFor(places, kept);
   // The page he came to stays his, whatever arrives.
   useEffect(() => {
     if (!known && places.length > 0) setKept(place);
