@@ -80,6 +80,24 @@ describe("the table of Explore", () => {
     expect(overlaps(boxesOf(open))).toEqual([]);
   });
 
+  test("a song in a list is as high as its two lines and its two lines, with air to the next", () => {
+    const file = { path: "a.mp3", kind: "audio", bytes: 1 } as const;
+    const song = (id: string, title: string, line: string): Thing => ({
+      ...{ id, title, line, kind: "song", files: [file], first: { kind: "song", files: 1 } },
+      ...{ version: "1", mark: undefined, found: true, failed: undefined },
+    });
+    const songs = [
+      song("s-1", "1. A river that forgets", "No beat, half a second of near silence, then all."),
+      song("s-2", "2. Dust", "No beat."),
+    ];
+    const { at } = layOut(regionsOf(songs));
+    const [long, short] = [at.get("s-1") as Box, at.get("s-2") as Box];
+    // Two lines of 20 and two of 20, and what is between and around them.
+    expect(long.h).toBeGreaterThanOrEqual(2 * 20 + 2 + 2 * 20 + 16);
+    expect(short.h).toBeLessThan(long.h);
+    expect(short.y - long.y - long.h).toBeGreaterThanOrEqual(12);
+  });
+
   test("a refused find keeps its card, and one that is left has none", () => {
     const [, second, third] = own;
     const marked = own.map((one): Thing => {

@@ -9,7 +9,7 @@ import type {
   ShownMedia,
 } from "@framevise/spec";
 import type { Icon } from "../../../shared/ui/index.ts";
-import { areWays } from "../model.ts";
+import { areWays, sourceOf } from "../model.ts";
 
 export type Sign = Parameters<typeof Icon>[0]["name"];
 
@@ -94,6 +94,14 @@ export const soundOf = ({ files }: Pick<Thing, "files">) =>
   files.find(({ kind }) => kind === "audio");
 export const fontOf = ({ files }: Pick<Thing, "files">) =>
   files.find(({ path }) => /\.(ttf|otf|woff2?)$/i.test(path));
+/** The few words under its name. */
+export const smallOf = ({ kind, line, by, source }: Thing) =>
+  line ?? by ?? sourceOf(source)?.site ?? (kind === "test" ? "Our test" : "");
+/** The same in a list, where one that did not open says so. */
+export const underOf = (thing: Thing) => {
+  if (!thing.failed) return smallOf(thing) || undefined;
+  return thing.mark === "again" ? "The team tries it again." : "Did not open";
+};
 
 function ofFind({ id, find, media, preview, at, first, mark, gone }: RoomFind): Thing {
   const { file, more, ...rest } = find;

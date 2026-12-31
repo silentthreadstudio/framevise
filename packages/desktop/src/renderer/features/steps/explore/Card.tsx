@@ -5,13 +5,12 @@
 import type { CSSProperties } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Card as Part, Tag } from "../../../shared/ui/index.ts";
-import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { ClipStill, PlayHere } from "./ClipFace.tsx";
 import { Letters, Look, Wave } from "./Look.tsx";
 import { type Box, SHORT } from "./places.ts";
 import { Says, type SaysProps } from "./Says.tsx";
-import { fontOf, groupName, looksOf, soundOf, type Thing } from "./things.ts";
+import { fontOf, groupName, looksOf, smallOf, soundOf, type Thing, underOf } from "./things.ts";
 
 export const cardId = (id: string) => `thing-${id}`;
 
@@ -65,21 +64,21 @@ export interface CardProps {
 export function Card(props: CardProps) {
   const { thing, box, row, source, sample, isNew, comments } = props;
   const { onOpen, onSay, onComment, onAnswer } = props;
-  const { kind, title, line, by, mark, failed, found } = thing;
+  const { kind, title, line, mark, failed, found } = thing;
   const sound = soundOf(thing);
   const font = fontOf(thing);
   const looks = looksOf(thing).length > 0;
   const number = kind === "fact" && title.length <= NUMBER;
-  const small = line ?? by ?? sourceOf(thing.source)?.site ?? (kind === "test" ? "Our test" : "");
+  const small = smallOf(thing);
   const says = mark === "like" || mark === "no" ? mark : undefined;
   // What he reads under the name, and what stands where the picture would.
   let under: string | undefined;
   let picture: React.ReactNode;
   if (failed) {
-    under = mark === "again" ? "The team tries it again." : "Did not open";
+    under = underOf(thing);
     if (!row) picture = <span className="find-words">{failed}</span>;
   } else if (row) {
-    under = small || undefined;
+    under = underOf(thing);
   } else if (looks) {
     picture = <Looks {...{ thing, source }} w={box.w} />;
   } else if (font) {

@@ -3,7 +3,8 @@
  * it: it grows down as long as nothing lies there, and what has no room then stands behind "more".
  */
 import { LATER, type Ranks, type Region } from "./regions.ts";
-import { fontOf, looksOf, type Thing } from "./things.ts";
+import { fontOf, looksOf, soundOf, type Thing, underOf } from "./things.ts";
+import { linesIn } from "./wraps.ts";
 
 export interface Box {
   x: number;
@@ -41,10 +42,10 @@ export interface Layout {
 /** One card with its picture, its name and the two keys. */
 export const TILE = { w: 196, h: 262 };
 const GAP = 14;
-/** One card in a list: a few words, or as many as there may be. */
+/** The least height of one in a list. */
 const LOW = 64;
-const HIGH = 82;
-const UNDER = 6;
+/** Between two of a list: the ring round one he likes takes 6 of it. */
+const UNDER = 14;
 /** A region is as wide as two cards or as three; one of each fill the table. */
 const PAD = 16;
 export const SMALL = 2 * TILE.w + GAP + 2 * PAD;
@@ -98,12 +99,23 @@ const headMost = (region: Region, w: number) => {
 const isList = ({ things }: Region) =>
   things.length > 0 && things.every((one) => looksOf(one).length === 0 && !fontOf(one));
 
-/** A name of a few letters stands large, with two lines under it. */
+/** A name of a few letters stands large. */
 export const SHORT = 18;
-const rowOf = ({ title, line, by, files, failed }: Thing) =>
-  !failed && (files.length > 0 || (title.length <= SHORT && (line ?? by ?? "").length <= 32))
-    ? LOW
-    : HIGH;
+/** What stands beside the words of one in a list, as thing.css has it. */
+const BESIDE = { words: 22, play: 54, says: 131, answers: 190 };
+const AIR = 10;
+
+/** One in a list is as high as its words, with air over and under them. */
+function rowOf(thing: Thing, w: number): number {
+  const { title, failed } = thing;
+  const [size, high] = title.length <= SHORT ? [20, 25] : [16, 20];
+  const keys = failed ? BESIDE.answers : BESIDE.says;
+  const room = w - BESIDE.words - keys - (soundOf(thing) && !failed ? BESIDE.play : 0);
+  const under = underOf(thing);
+  const words =
+    linesIn(title, room, size, 600) * high + (under ? 2 + linesIn(under, room, 14, 400) * 20 : 0);
+  return Math.max(LOW, words + 2 * AIR);
+}
 
 const across = (w: number) => Math.floor((w - 2 * PAD + GAP) / (TILE.w + GAP));
 const rowsOf = (n: number) => n * TILE.h + (n - 1) * GAP;
@@ -113,11 +125,15 @@ function wants(region: Region, w: number, few: boolean): number {
   const n = region.things.length + (region.helpers.length > 0 ? 1 : 0);
   const most = rowsOf(few ? 2 : 1);
   const inside = isList(region)
-    ? Math.min(most, listed(region) - UNDER + (region.helpers.length > 0 ? LOW + UNDER : 0))
+    ? Math.min(
+        most,
+        listed(region, w - 2 * PAD) - UNDER + (region.helpers.length > 0 ? LOW + UNDER : 0),
+      )
     : rowsOf(Math.min(few ? 2 : 1, Math.ceil(n / across(w))));
   return headMost(region, w) + Math.max(TILE.h, inside) + PAD;
 }
-const listed = ({ things }: Region) => things.reduce((sum, one) => sum + rowOf(one) + UNDER, 0);
+const listed = ({ things }: Region, w: number) =>
+  things.reduce((sum, one) => sum + rowOf(one, w) + UNDER, 0);
 
 /** The cards of a region in the room it has. */
 function fill(
@@ -147,15 +163,16 @@ function fill(
     const shown = new Set<Thing>();
     let used = 0;
     for (const one of strongest) {
-      const h = rowOf(one);
+      const h = rowOf(one, inner);
       if (shown.size > 0 && used + h > room) break;
       shown.add(one);
       used += h + UNDER;
     }
     for (const one of things) {
       if (!shown.has(one)) continue;
-      at.push([one.id, { x: left, y: end, w: inner, h: rowOf(one) }]);
-      end += rowOf(one) + UNDER;
+      const h = rowOf(one, inner);
+      at.push([one.id, { x: left, y: end, w: inner, h }]);
+      end += h + UNDER;
     }
     if (busy && shown.size === things.length && used + LOW <= room) {
       next = { x: left, y: end, w: inner, h: LOW };
