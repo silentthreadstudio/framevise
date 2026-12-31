@@ -69,7 +69,7 @@ export function Bar(props: {
 }) {
   const { selected, field, said, suggestions, waiting, actions, main, strip, writing } = props;
   return (
-    <section id="note-bar" className="one-bar" aria-label="Your notes and your answer">
+    <section id="note-bar" className="one-bar" aria-label="Your comments and your answer">
       {strip}
       <div className="bar-line" data-writing={writing ? "" : undefined}>
         <Named of={selected}>

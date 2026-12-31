@@ -352,7 +352,7 @@ export function Plan(
           ...(moment?.hard ? [TRIED.toLowerCase()] : []),
           ...(moment?.new ? [`new in the picture: ${moment.new}`] : []),
           ...words,
-          ...(said > 0 ? [count(said, "note")] : []),
+          ...(said > 0 ? [count(said, "comment")] : []),
           ...(src ? [] : ["no drawing yet"]),
         ].join(", "),
       };

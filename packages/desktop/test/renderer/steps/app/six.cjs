@@ -303,7 +303,7 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.key-send')", "the answers");
   same(
     await keys(),
-    ["Send 2 comments and 1 change", "Yes, go on, with my notes"],
+    ["Send 2 comments and 1 change", "Yes, go on, with my comments"],
     "the two answers",
   );
   await press(".key-yes");

@@ -37,7 +37,7 @@ export function Notes(props: {
         .filter(({ where }) => same(at, where.at))
         .map((note) => (
           <div key={note.id} className="pencil-said" data-part="note">
-            <span className="sr-only">Your note: </span>
+            <span className="sr-only">Your comment: </span>
             <p dir="auto">{note.text}</p>
             {note.reply && (
               <p className="reply-line" dir="auto">

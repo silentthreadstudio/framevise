@@ -165,7 +165,7 @@ module.exports = async ({ app, win }) => {
     "kept over a reload",
   );
   await user.tabTo(".key-yes");
-  await expect(`${yes}.textContent === 'Yes, this one, with my notes'`, "both go with his yes");
+  await expect(`${yes}.textContent === 'Yes, this one, with my comments'`, "both go with his yes");
   await shot("keyboard-wide", WIDE, HIGH);
   await key("Enter");
   await until("!document.querySelector('.key-yes')", "sent");
@@ -277,7 +277,7 @@ module.exports = async ({ app, win }) => {
     "in, with his words",
   );
   await key("Enter");
-  await until(`${yes}?.textContent === 'Yes, go on, with my note'`, "kept");
+  await until(`${yes}?.textContent === 'Yes, go on, with my comment'`, "kept");
   await opened("making", "intent");
   await until("document.querySelector('.key-back')", "a look back");
   await press(".key-back");

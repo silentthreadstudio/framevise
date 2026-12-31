@@ -118,7 +118,7 @@ export function Area(props: {
       <button
         type="button"
         className="badge"
-        aria-label={`Note ${number}, ${regionWords(region, size)}: ${text}`}
+        aria-label={`Comment ${number}, ${regionWords(region, size)}: ${text}`}
         onClick={onMark}
       >
         {number}

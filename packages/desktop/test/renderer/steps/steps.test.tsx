@@ -350,10 +350,10 @@ describe("the rules", () => {
     const changed = { ...whole("Tall"), was: "Wide" };
     expect(yes({ marks: [changed] })).toBe("Yes, with 1 change");
     // With words of his the notes are sent first, and the yes stands beside.
-    expect(yes({ marks: [changed, ...marks] })).toBe("Yes, with my notes");
+    expect(yes({ marks: [changed, ...marks] })).toBe("Yes, with my comments");
     expect(yes({}, "explore")).toBe("Yes, plan the film");
-    expect(yes({ marks })).toBe("Yes, with my notes");
-    expect(yes({ writing: whole("Only this.") })).toBe("Yes, with my notes");
+    expect(yes({ marks })).toBe("Yes, with my comments");
+    expect(yes({ writing: whole("Only this.") })).toBe("Yes, with my comments");
   });
 
   test("a step the film has left behind leads back to where the film is", () => {

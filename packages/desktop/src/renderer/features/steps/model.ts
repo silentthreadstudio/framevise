@@ -192,7 +192,7 @@ function along(draft: Draft): { notes: number; words: string } {
   const { changes } = counted(draft);
   const notes = waiting(draft) - changes;
   const parts = [
-    ...(notes ? [count(notes, "note")] : []),
+    ...(notes ? [count(notes, "comment")] : []),
     ...(changes ? [count(changes, "change")] : []),
   ];
   return { notes, words: parts.join(" and ") };
@@ -208,7 +208,7 @@ export function yesWords(step: StepId, sheet: Sheet, draft: Draft): string {
   // What he mixed is said, also where notes go along.
   const mixed = step === "looks" && mixWords(sheet.answers ?? [], draft.pick, draft.mix);
   if (mixed) return `Yes, ${mixed}`;
-  if (notes > 0) return "Yes, with my notes";
+  if (notes > 0) return "Yes, with my comments";
   if (words) return `Yes, with ${words}`;
   if (step === "explore") {
     // The film he chose is named: by the name it brings, else by its own where that is short.

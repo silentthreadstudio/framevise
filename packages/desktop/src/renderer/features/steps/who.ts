@@ -53,8 +53,8 @@ export const whoIn = ({ stage, work, who, jobs }: RoomFilmResponse) =>
 function asks(stage: string | null, detail: Pick<RoomFilmResponse, "gates"> | undefined): string {
   const row = detail?.gates.find(({ gate }) => gate.stage === stage);
   const many = (row?.submission?.shown?.sheet.answers?.length ?? 0) > 1;
-  if (stage === "cut") return "Write notes, or say it is done";
-  if (!many) return "Write notes, or say yes";
+  if (stage === "cut") return "Write comments, or say it is done";
+  if (!many) return "Write comments, or say yes";
   return stage === "explore" ? "Choose one film" : "Choose one, then say yes";
 }
 

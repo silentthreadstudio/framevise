@@ -90,13 +90,13 @@ export function Part(props: {
         </p>
       )}
       {notes.length > 0 && (
-        <ul className="part-notes" aria-label="Your notes on this part">
+        <ul className="part-notes" aria-label="Your comments on this part">
           {notes.map((mark) => (
             <li key={mark.key}>
               <button
                 type="button"
                 className="bare"
-                title="Change this note"
+                title="Change this comment"
                 onClick={() => onNote(mark)}
               >
                 <b>{numbers.get(mark.key)}</b>

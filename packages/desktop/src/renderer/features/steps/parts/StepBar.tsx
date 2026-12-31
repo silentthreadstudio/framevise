@@ -305,7 +305,7 @@ function Both(
       draft.earlier.length +
       (writing ? 1 : 0)
     : 0;
-  const note = comments === 1 ? "my note" : "my notes";
+  const note = comments === 1 ? "my comment" : "my comments";
   /** His messages that nobody has answered, or whose change has not come. */
   const waits = openOf(said);
 
