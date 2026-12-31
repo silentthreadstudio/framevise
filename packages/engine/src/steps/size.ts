@@ -27,5 +27,6 @@ export function sizeLine(step: StepId, size: FilmSize | undefined, asks = ASKS[s
 }
 
 const ASKS: Partial<Record<StepId, string>> = {
+  explore: "One direction at least could not be made with one place and one view.",
   plan: 'Each moment says in "new" and "newIn" what is new in the picture, and two or three have "hard": true, the hardest to make.',
 };
