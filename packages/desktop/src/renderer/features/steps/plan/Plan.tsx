@@ -48,7 +48,7 @@ import { inPlan, momentAt, orderOf, reorder, type Tile, tilesOf } from "./order.
 import { Part } from "./Part.tsx";
 import { Songs } from "./Songs.tsx";
 import { typed } from "./typed.ts";
-import { long, newWords, wordsOf } from "./words.ts";
+import { long, wordsOf } from "./words.ts";
 
 /** A song of another length than the film, by more seconds than this, does not say where the film is. */
 const NEAR = 1;
@@ -343,7 +343,6 @@ export function Plan(
         key: one.key,
         src,
         marked: said > 0 || words.length > 0,
-        short: newWords(moment?.newIn),
         hard: moment?.hard,
         label: [
           `${i + 1}, ${title}`,

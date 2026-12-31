@@ -19,13 +19,7 @@ import {
 } from "../../../src/renderer/features/steps/plan/order.ts";
 import { Part } from "../../../src/renderer/features/steps/plan/Part.tsx";
 import { typed } from "../../../src/renderer/features/steps/plan/typed.ts";
-import {
-  heard,
-  lead,
-  long,
-  newWords,
-  wordsOf,
-} from "../../../src/renderer/features/steps/plan/words.ts";
+import { heard, lead, long, wordsOf } from "../../../src/renderer/features/steps/plan/words.ts";
 import {
   addNote,
   begin,
@@ -74,14 +68,6 @@ describe("the words of a part", () => {
 });
 
 describe("what is new in a part", () => {
-  test("stands on its card in two lines at most", () => {
-    expect(newWords(["camera"])).toEqual(["Camera"]);
-    expect(newWords(["place", "light"])).toEqual(["Place", "light"]);
-    expect(newWords(["light", "place", "size"])).toEqual(["Light", "place +1"]);
-    expect(newWords([])).toBeUndefined();
-    expect(newWords()).toBeUndefined();
-  });
-
   test("is said whole in the open part, with that it is tried first", () => {
     const moment = { ...moments[1], new: "It is evening.", newIn: ["light"], hard: true };
     const [tile] = tilesOf([moment as SheetMoment], orderOf(draft, [moment as SheetMoment]));
