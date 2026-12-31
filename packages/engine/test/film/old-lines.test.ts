@@ -35,16 +35,15 @@
  * data file is something a tool rendered. Audio is split by the whole words of its id and tool:
  * sfx, tick, knock, slide, swish or whoosh make an effect (so `ticket` does not); else tts, voice,
  * speech or narration make a voice; else it is music. From elevenlabs, an effect word still wins
- * first, then music, track, score, theme or song make music (so `tracker` does not), and any
- * other sound is a voice. A synth row is always an effect and a capture row always a capture.
- * The engine's writers and the lab importer use the same rules.
+ * first, then music, track, score, theme or song make music (so `tracker` does not), and any other
+ * sound is a voice. A synth row is always an effect and a capture row always a capture.
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { appendAssets, labAsset, readManifest } from "../../src/manifest/index.ts";
+import { appendAssets, readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
 
 type Row = [backend: string, id: string, tool: string, kind: string, cap: string, prov: string];
@@ -138,25 +137,5 @@ describe("old manifest lines", () => {
 
   test("a writer may not append an old-shape row", () => {
     assert.throws(() => appendAssets(dir, [oldLine("a", "local", "tts", "audio")]), RefusalError);
-  });
-});
-
-describe("a ComfyUI Cloud row from the lab", () => {
-  test("names comfy-cloud as its provider and as the account its credits bill", () => {
-    const raw = {
-      backend: "comfy-cloud",
-      credits: 35,
-      files: ["/lab/art/coats.png"],
-      time: "2026-12-18T21:10:21Z",
-    };
-    const a = labAsset({
-      raw,
-      line: 1,
-      id: "art-coats",
-      files: [{ path: "art/coats.png", sha256: "a".repeat(64) }],
-    });
-    assert.equal(a.provider, "comfy-cloud");
-    assert.equal(a.cost.provider, "comfy-cloud");
-    assert.equal(a.cost.credits, 35);
   });
 });

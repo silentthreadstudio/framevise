@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -15,8 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { filmPath } from "../../src/film/confine.ts";
-import { discardImport } from "../../src/film/index.ts";
+import { discardFolder, filmPath } from "../../src/film/confine.ts";
 import { RefusalError } from "../../src/process/index.ts";
 
 let root: string;
@@ -96,13 +96,38 @@ describe("filmPath", () => {
   });
 });
 
-describe("discardImport", () => {
+describe("discardFolder", () => {
   test("removes nothing from a folder that became a link", () => {
     symlinkSync(away, join(root, "made"));
     assert.throws(
-      () => discardImport({ dir: join(root, "made"), made: undefined }),
+      () => discardFolder({ dir: join(root, "made"), made: undefined }),
       refused(/made is a link/),
     );
+    assert.ok(existsSync(join(away, "mine.txt")));
+  });
+
+  test("removes the folder and the ones above it that were made for it", () => {
+    const dir = join(root, "new", "deep", "demo");
+    const made = mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "film.json"), "{}");
+    discardFolder({ dir, made });
+    assert.equal(existsSync(join(root, "new")), false);
+    assert.ok(existsSync(film));
+  });
+
+  test("keeps a folder above it once something else is in it", () => {
+    const dir = join(root, "new", "deep", "demo");
+    const made = mkdirSync(dir, { recursive: true });
+    writeFileSync(join(root, "new", "other.txt"), "other");
+    discardFolder({ dir, made });
+    assert.equal(existsSync(join(root, "new", "deep")), false);
+    assert.ok(existsSync(join(root, "new", "other.txt")));
+  });
+
+  test("empties a folder that was there before, following no link in it", () => {
+    symlinkSync(away, join(film, "link"));
+    discardFolder({ dir: film, made: undefined });
+    assert.deepEqual(readdirSync(film), []);
     assert.ok(existsSync(join(away, "mine.txt")));
   });
 });

@@ -36,7 +36,7 @@ import {
   SPAWNS,
 } from "./helpers.ts";
 
-const FILM = "hashmap";
+const FILM = "demo";
 const req = (kind: string, input: FakeInput): JobRequest => ({ film: FILM, kind, input });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Resolves `"timeout"` when `p` has not settled within `ms`, so a stuck queue fails, not hangs. */

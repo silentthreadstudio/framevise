@@ -191,9 +191,9 @@ test("lowestFloor never goes under 40 px on a 1080 px short side, scaled to the 
   assert.equal(lowestFloor({ ...smallFormat(1920, 1080), floors: tiny }), 40);
   assert.equal(lowestFloor({ ...smallFormat(2160, 3840), floors: tiny }), 80);
   assert.equal(lowestFloor({ ...smallFormat(W, H), floors: { textPx: 4, labelCapPx: 54 } }), 10);
-  // The hash map's floors stand as declared.
-  const hashmap = { textPx: 40, labelCapPx: 54, codePx: 50 };
-  assert.equal(lowestFloor({ ...smallFormat(1080, 1920), floors: hashmap }), 40);
+  // Floors over 40 px stand as declared.
+  const declared = { textPx: 40, labelCapPx: 54, codePx: 50 };
+  assert.equal(lowestFloor({ ...smallFormat(1080, 1920), floors: declared }), 40);
 });
 
 describe("checkFloors", () => {

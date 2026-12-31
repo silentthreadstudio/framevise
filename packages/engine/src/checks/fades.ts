@@ -1,8 +1,8 @@
 /**
- * Opaque boxes during fades (lab round 7 § 5): panels turned into black rectangles mid-fade, and
- * the blank check missed them because the frame was not all black. This check samples every frame
- * inside each transition and fails one where a large region is a flat dark (or light) box that
- * is no mix of what the two ends of the transition show there.
+ * Opaque boxes during fades: a panel can turn into a black rectangle mid-fade, and the blank check
+ * misses it because the frame is not all black. This check samples every frame inside each
+ * transition and fails one where a large region is a flat dark (or light) box that is no mix of
+ * what the two ends of the transition show there.
  */
 import type { Film } from "@framevise/spec";
 import { toFrame } from "../cues/index.ts";
@@ -36,17 +36,17 @@ export const BOX_CELL = 8;
 export const BOX_SPREAD = 8;
 /**
  * A near-uniform cell is dark when its lightest px is at most this, light when its darkest is at
- * least 255 minus it: a black box, the hash map's paper (233) and white alike.
+ * least 255 minus it: a black box, warm paper (233) and white alike.
  */
 export const BOX_TONE = 48;
 /**
- * The share of the frame a box must cover, as one run of side-by-side cells, to fail. Calibrated
- * on the hash map's 1080p masters, judging every 0.5 s and 1 s of the film, starting every 0.1 s
- * and cuts included, as a transition: the largest box covers 1.5 % (1:1; 0.7 % in 16:9, 0.2 % in
- * 9:16), the paper showing where a drawing moved away and another arrived. A box is counted in
- * whole cells, so a panel off the cell grid loses about a cell along each edge: the floor is a
- * panel of about 5 % of the frame. At 1080p a 430 x 240 panel (5.0 %) turning black measures
- * 4.2-4.9 % and is caught; a smaller one can be missed.
+ * The share of the frame a box must cover, as one run of side-by-side cells, to fail. Calibrated on
+ * an approved film of 88 s at 1080p, judging every 0.5 s and 1 s of it, starting every 0.1 s and
+ * cuts included, as a transition: the largest box covers 1.5 % (1:1; 0.7 % in 16:9, 0.2 % in 9:16),
+ * the paper showing where a drawing moved away and another arrived. A box is counted in whole
+ * cells, so a panel off the cell grid loses about a cell along each edge: the floor is a panel of
+ * about 5 % of the frame. At 1080p a 430 x 240 panel (5.0 %) turning black measures 4.2-4.9 % and
+ * is caught; a smaller one can be missed.
  */
 export const BOX_SHARE = 0.04;
 

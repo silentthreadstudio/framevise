@@ -5,18 +5,21 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe } from "node:test";
+import { HyperframesRunners } from "@framevise/spec";
 import {
   checkDeterminism,
   DETERMINISM_TOLERANCE,
   hyperframesFrames,
   type RenderFrames,
 } from "../../src/checks/determinism.ts";
+import { readFilm } from "../../src/film/index.ts";
 import {
   createScheduler,
   DEFAULT_HYPERFRAMES_VERSION,
@@ -25,7 +28,9 @@ import {
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { execSignal, withoutSignal } from "../../src/media/exec.ts";
+import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
+import { IDLE } from "../jobs/helpers.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 
@@ -316,5 +321,53 @@ describe("through the scheduler with the real HyperFrames CLI", {
     assert.match(message, /beyond the tolerance/);
     const delta = Number(/max delta (\d+)\/255/.exec(message)?.[1]);
     assert.ok(delta > DETERMINISM_TOLERANCE.maxDelta, message);
+  });
+});
+
+describe("a film's HyperFrames pin", () => {
+  test("in film.json is the version the runner hands its CLI", async () => {
+    const dir = mkdtempSync(join(tmp.dir, "pinned-"));
+    const put = (path: string, json: unknown) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), JSON.stringify(json));
+    };
+    const pinned = film([beatRef("b1", 2)], {
+      formats: ["16x9"],
+      runners: { hyperframes: "0.10.99" },
+    });
+    put("film.json", pinned);
+    put("beats/b1/beat.json", beat("b1", {}));
+    put("timeline/words.json", []);
+    const { path, cleanup } = tempJournal();
+    const journal = openJournal(path);
+    const versions: string[] = [];
+    const scheduler = createScheduler({
+      journal,
+      runners: [
+        hyperframesRunner({
+          cli: (version) => {
+            versions.push(version);
+            return ["false"];
+          },
+        }),
+      ],
+      machine: { memBudgetGb: 11 },
+      headroom: IDLE,
+    });
+    try {
+      const read = readFilm(dir).film;
+      const render = hyperframesFrames(scheduler, {
+        film: read.id,
+        project: dir,
+        runners: HyperframesRunners.parse(read.runners),
+        fps: read.fps,
+      });
+      await assert.rejects(render(0, 6, join(dir, "frames")), /hyperframes failed/);
+      assert.deepEqual(versions, ["0.10.99"]);
+    } finally {
+      await scheduler.close();
+      journal.close();
+      cleanup();
+    }
   });
 });

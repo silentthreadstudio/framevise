@@ -1,7 +1,6 @@
 /**
- * Port allocation (ADR 008): the engine hands each job its ports, so two jobs never share one (two
- * lab lanes once clashed on 8741). A port is free when handed out and stays reserved until the job
- * that holds it ends.
+ * Port allocation (ADR 008): the engine hands each job its ports, so two jobs never share one. A
+ * port is free when handed out and stays reserved until the job that holds it ends.
  */
 import { createServer } from "node:net";
 

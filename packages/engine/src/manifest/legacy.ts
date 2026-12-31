@@ -1,7 +1,7 @@
 /**
  * Manifest lines written before `capability` and `provider`, when a row named one of six fixed
  * `backend`s. They are mapped as they are read and never rewritten on disk, so the ledger stays
- * append-only. The lab importer and the engine's own writers use the same rules for a local tool.
+ * append-only.
  */
 import type { Asset, AssetCapability, ProviderId } from "@framevise/spec";
 
@@ -9,7 +9,7 @@ const BACKENDS = ["local", "comfy-cloud", "elevenlabs", "synth", "capture", "imp
 type Backend = (typeof BACKENDS)[number];
 
 /** The provider of a job run by a tool on this machine: ComfyUI, else the tool's name as a slug. */
-export function providerOfTool(tool: string): ProviderId {
+function providerOfTool(tool: string): ProviderId {
   if (/comfy/i.test(tool)) return "comfyui-local";
   const slug = tool
     .toLowerCase()
@@ -49,14 +49,14 @@ export function capabilityOf(kind: Asset["kind"], words: string): AssetCapabilit
 }
 
 /** The row an old `backend` is mapped from: its id, tool and kind. */
-export interface OldRow {
+interface OldRow {
   id: string;
   tool: string;
   kind: Asset["kind"];
 }
 
 /** The capability and provider an old `backend` maps to. */
-export function fromBackend(
+function fromBackend(
   backend: Backend,
   { id, tool, kind }: OldRow,
 ): Pick<Asset, "capability" | "provider"> {

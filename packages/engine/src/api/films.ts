@@ -78,7 +78,7 @@ export type FilmProcess = Omit<Process, "submit" | "decide"> & {
   ): ReturnType<Process["decide"]> | Promise<ReturnType<Process["decide"]>>;
 };
 
-/** A new film's stills are the engine's own renders; an imported film's are the lab's. */
+/** A new film's stills are the engine's own renders; an imported film brought its own. */
 const judgesStills = (stage: Stage) => stage.expects.includes("styleframes/");
 /** The steps whose submit waits for files to be hashed. */
 const hashed = (stage: Stage) => judgesStills(stage) || judgesMade(stage) || needsEvidence(stage);

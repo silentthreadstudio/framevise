@@ -12,7 +12,7 @@ import pytest
 from fv_audio.audio_io import SR, write_wav
 
 # The test files that load a real model.
-REAL_MODELS = ("test_footage_lab.py", "test_real_models.py", "test_real_transcript.py")
+REAL_MODELS = ("test_real_models.py", "test_real_transcript.py")
 
 
 def memory_pressure() -> str:

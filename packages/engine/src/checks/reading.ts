@@ -31,19 +31,17 @@ import type { CheckReport, Finding } from "./report.ts";
 import { judged } from "./voice.ts";
 
 /**
- * 0.3 s a word and 0.5 s to find the text: the lab's rule for its round 9 SaaS promo, which the
- * owner approved. It has one speed for every language, so each language is judged by its own words.
+ * 0.3 s a word and 0.5 s to find the text: a rule taken from a film whose reading was approved. It
+ * has one speed for every language, so each language is judged by its own words.
  */
 export const READING_WORDS_PER_SECOND = 10 / 3;
 export const READING_MARGIN_SECONDS = 0.5;
 /**
- * The share of the needed time under which a text fails. Films the owner approved hold texts a
- * little under the rule, and none goes below 0.84 of it but for one text of the hash map.
+ * The share of the needed time under which a text fails. Approved films hold texts a little under
+ * the rule, and all but one of their texts keep at least 0.84 of it.
  */
 export const READING_TIGHT_SHARE = 0.8;
-const SOURCE =
-  "the rule of lab round 9's SaaS promo; signs do not count as words, and its 2 s for a closing " +
-  "line is not applied";
+const SOURCE = "signs do not count as words, and a closing line needs no longer";
 
 /** Each pattern here tests one character: none repeats, so none can backtrack. */
 const SPACE = /\s/u;

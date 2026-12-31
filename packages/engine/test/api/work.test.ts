@@ -40,9 +40,9 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
-import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { cpuTimer, watchLoop } from "../helpers/busy.ts";
 import { test } from "../helpers/deadline.ts";
+import { holdGpu } from "../helpers/gpu-lock.ts";
 import { settled, waitMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
 import { earlierGraph } from "../process/earlier.ts";
@@ -2108,8 +2108,8 @@ const composition = ([w, h]: readonly [number, number], size: number) => `<!doct
 `;
 
 /**
- * Holds one slot of the owner's lab GPU lock around a test's real renders (D69). Where the slots
- * stay busy the test is skipped, and says so.
+ * Holds one slot of this machine's GPU lock around a test's real renders. Where the slots stay busy
+ * the test is skipped, and says so.
  */
 async function onGpu(t: TestContext, renders: () => Promise<void>): Promise<void> {
   let release: () => void;

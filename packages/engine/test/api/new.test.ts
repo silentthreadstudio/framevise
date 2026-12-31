@@ -86,7 +86,7 @@ async function refused(over: Record<string, unknown>, message: RegExp) {
 
 describe("POST /v0/films/new", () => {
   test("makes a valid 9:16 film with the user's words and next returns research", async () => {
-    const idea = "\uFEFFMi idea:\r\n\tun film sobre hash maps  \n\n";
+    const idea = "\uFEFFMi idea:\r\n\tun film sobre faros  \n\n";
     const r = await make({ idea });
     const dir = join(root, "demo");
     assert.equal(r.status, 200, JSON.stringify(r.body));

@@ -1,7 +1,6 @@
 /**
- * Headroom for the owner's own work (ADR 008): heavy GPU jobs pause, not fail, while the machine
- * is loaded. The thresholds are the guard every lab lane used: load above 20 or free memory under
- * 30 %.
+ * Headroom for the owner's own work (ADR 008): heavy GPU jobs pause, not fail, while the machine is
+ * loaded. The thresholds: load above 20 or free memory under 30 %.
  */
 import { execFile } from "node:child_process";
 import { freemem, loadavg, platform, totalmem } from "node:os";

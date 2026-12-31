@@ -141,21 +141,22 @@ const CUE_REACH = 0.05;
 
 /**
  * The loudest sample an effect's played span must pass, dBFS: under it there is no sound to time.
- * The quietest span the hash map plays peaks at -36 dBFS, and a silent or cut file at -80 or less.
+ * The quietest span an approved film plays peaks at -36 dBFS, and a silent or cut file at -80 or
+ * less.
  */
 export const EFFECT_FLOOR_DBFS = -60;
 /**
- * How far under its own file's peak an effect's played span may peak, dB: further, and what it plays
- * is the hiss before or after the sound. Of the hash map's 223 effects, the furthest under is 29.1
- * (a key click played for 83 ms); hiss at -56 dBFS after a -18 dBFS hit is 38 under.
+ * How far under its own file's peak an effect's played span may peak, dB: further, and what it
+ * plays is the hiss before or after the sound. Of the 223 effects of an approved film, the furthest
+ * under is 29.1 (a key click played for 83 ms); hiss at -56 dBFS after a -18 dBFS hit is 38 under.
  */
 export const EFFECT_UNDER_PEAK_DB = 34;
 /**
- * The same span once its `gainDb` is applied: under it nobody hears the effect. The hash map's
+ * The same span once its `gainDb` is applied: under it nobody hears the effect. An approved film's
  * quietest effect as mixed peaks at -55 dBFS.
  */
 export const HEARD_FLOOR_DBFS = -80;
-/** The most of `cues.json` that is read. The hash map's holds 151 kB. */
+/** The most of `cues.json` that is read. That of a film of 88 s holds 151 kB. */
 export const CUES_MAX_BYTES = 4 * 2 ** 20;
 /** The most of the manifest that is read, some 30 000 rows. */
 export const MANIFEST_MAX_BYTES = 16 * 2 ** 20;
@@ -168,7 +169,7 @@ export const EFFECT_MAX_SECONDS = 600;
  * The hash of `capitals.ts` and `floors.ts`, whose limits are their own: a change to them changes
  * `CHECKS_VERSION` through it. `run.test.ts` holds it to the two files.
  */
-export const FLOORS_SOURCE = "c57f330f027e66ea";
+export const FLOORS_SOURCE = "aeb513643e0e1412";
 
 /** Raise it when a check comes to judge another way under the same limits. */
 const RULES = 16;

@@ -1,10 +1,9 @@
 /**
  * Synth assets: effects made from a recipe instead of a recording, rendered by the engine before
- * the mix. A manifest row with capability `sfx` and provider `framevise` (the engine's own
- * recipes; an old row's `backend: "synth"` reads as the same) names its recipe in `params` and its
- * seed in `seed`; its first file is where the sound is written. The recipes are the hash map's
- * ticks, knocks and swishes (builder C, `film/build.py`), so the same row always renders the same
- * bytes.
+ * the mix. A manifest row with capability `sfx` and provider `framevise` (the engine's own recipes;
+ * an old row's `backend: "synth"` reads as the same) names its recipe in `params` and its seed in
+ * `seed`; its first file is where the sound is written. The recipes are ticks, knocks and swishes,
+ * and the same row always renders the same bytes.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";

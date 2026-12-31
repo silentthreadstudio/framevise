@@ -19,13 +19,13 @@ import { describe, test } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { pictureOf } from "../../src/film/made.ts";
 import { readFilm } from "../../src/film/read.ts";
-import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { approvalInputs, PICTURE_METHOD, SOUND_METHOD } from "../../src/process/hashes.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
 import { APPROVAL_INPUTS, changedInputs, recordedInputs } from "../../src/process/inputs.ts";
-import { EARLIER_ORDERS, earlierGraph } from "./earlier.ts";
+import { EARLIER_ORDERS, earlierGraph, importedDefinition } from "./earlier.ts";
 
 const STAGES = stageGraph().stages;
 /** The steps of a film whose look was approved before its stills. */

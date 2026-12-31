@@ -1,18 +1,18 @@
 /**
- * The owner's lab GPU lock, as `projects/overnight/gpu-lock.sh` takes it: slot `i` is the folder
- * `<base>.<i>` holding a `pid` file, made with an exclusive mkdir; a slot whose pid is dead is
- * stale and removed. A proof 3 render takes one slot, like any lab job, so at most as many GPU
- * jobs run machine-wide as there are slots. A live holder is never touched.
+ * A machine-wide GPU lock, which other programs may take too: slot `i` is the folder `<base>.<i>`
+ * holding a `pid` file, made with an exclusive mkdir; a slot whose pid is dead is stale and
+ * removed. A test's real render takes one slot, so at most as many GPU jobs run as there are slots.
+ * A live holder is never touched.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const LAB_LOCK = "/private/tmp/framevise-gpu.lock";
+export const GPU_LOCK = "/private/tmp/framevise-gpu.lock";
 
 export interface GpuLockOptions {
-  /** The slots' common prefix; the lab's by default. */
+  /** The slots' common prefix. */
   base?: string;
-  /** How many slots the machine has (the lab's GPU_SLOTS, 2 by default). */
+  /** How many slots the machine has (`GPU_SLOTS`, else 2). */
   slots?: number;
   /** How long to wait for a free slot before giving up. */
   waitMs: number;
@@ -61,7 +61,7 @@ function letGo(slot: string): void {
 
 /** Holds one GPU slot; resolves with its release. Throws, holding none, when `waitMs` runs out. */
 export async function holdGpu(options: GpuLockOptions): Promise<() => void> {
-  const base = options.base ?? LAB_LOCK;
+  const base = options.base ?? GPU_LOCK;
   const count = options.slots ?? Number(process.env.GPU_SLOTS ?? 2);
   const all = Array.from({ length: count }, (_, i) => `${base}.${i + 1}`);
   const deadline = Date.now() + options.waitMs;

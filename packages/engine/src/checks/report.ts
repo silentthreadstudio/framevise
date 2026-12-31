@@ -18,11 +18,11 @@ export type CheckKind =
   | "blank"
   /** A nearly still stretch on the rendered pixels, beside freeze (D58). */
   | "motion"
-  /** A beat boundary whose voice is not silent around the cut (lab round 7 § 3). */
+  /** A beat boundary whose voice is not silent around the cut. */
   | "voice-cuts"
   /** A voice slice point inside a word of the aligner's, or a voice stem silent under one. */
   | "word-cuts"
-  /** A region that turns into a flat dark or light box during a transition (lab round 7 § 5). */
+  /** A region that turns into a flat dark or light box during a transition. */
   | "fade-boxes"
   /** A beat change where nothing carries and no hard cut is declared, or a carry is broken (D64). */
   | "continuity"

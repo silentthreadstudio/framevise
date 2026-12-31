@@ -24,12 +24,12 @@ import { afterEach, beforeEach, describe } from "node:test";
 import { DEFAULT_STAGES, type ProcessDefinition } from "@framevise/spec";
 import { openFilms } from "../../src/api/films.ts";
 import { enginePaths, writeRegistry } from "../../src/client/index.ts";
-import { currentDefinition, importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { currentDefinition, stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { openProcess, type Process, RefusalError } from "../../src/process/index.ts";
 import { gone } from "../helpers/child-exit.ts";
 import { test, waitMs } from "../helpers/spawning.ts";
-import { earlierGraph } from "../process/earlier.ts";
+import { earlierGraph, importedDefinition } from "../process/earlier.ts";
 import { reach } from "./helpers.ts";
 import { makePipe, neverWaits } from "./room/pipe.ts";
 
@@ -66,7 +66,7 @@ describe("openFilms on a registry that is a symlink to nothing", () => {
   test("refuses a gate id by the registry's fault", () => {
     const registry = join(tmp, "films.json");
     symlinkSync(join(tmp, "moved", "films.json"), registry);
-    assert.throws(() => films(registry).byGate("hashmap.picture"), dangling);
+    assert.throws(() => films(registry).byGate("demo.picture"), dangling);
   });
 
   test("still reads a registry that is missing as one with no films", () => {

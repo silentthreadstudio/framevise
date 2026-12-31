@@ -1,6 +1,6 @@
 /**
- * Dim text on black is not black (lab rounds 8 and 9): a film that builds from darkness keeps its
- * first faint words, and `checkBlank` counts no frame of them as blank.
+ * Dim text on black is not black: a film that builds from darkness keeps its first faint words, and
+ * `checkBlank` counts no frame of them as blank.
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";

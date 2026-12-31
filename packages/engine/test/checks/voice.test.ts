@@ -89,8 +89,8 @@ describe("checkVoiceCuts", () => {
     ]);
   });
 
-  // Lab round 7 § 3 as the engine's mix makes it: a slice placed from its beat's start that runs
-  // past the beat's end carries its word across the cut.
+  // As the engine's mix makes it: a slice placed from its beat's start that runs past the beat's
+  // end carries its word across the cut.
   test("fails a cut that a slice runs past, its word sounding across it, as the mix places it", {
     timeout: 60_000,
   }, async () => {

@@ -775,7 +775,7 @@ export async function regionFrames(
   }
 }
 
-/** A channel counts as changed when it moves by more than this (of 255), as in the hash map's edit list. */
+/** A channel counts as changed when it moves by more than this (of 255). */
 export const CHANGE_THRESHOLD = 10;
 
 /** The percentage of pixels in which any channel differs by more than `threshold`. */

@@ -57,8 +57,8 @@ describe("checkLength", () => {
     assert.equal(r.ok, false);
   });
 
-  // Lab round 6 § 4.3: an encode that stopped short of the film (ffmpeg reading a numbered
-  // sequence ends at its first gap) must fail on its frame count, not pass as a shorter film.
+  // An encode that stopped short of the film (ffmpeg reading a numbered sequence ends at its first
+  // gap) must fail on its frame count, not pass as a shorter film.
   test("fails an encode that stopped at a gap in its frame sequence, short of the film", async () => {
     const film = beatFilm({ a: 1, b: 1 });
     const folder = at("gapped.noindex");

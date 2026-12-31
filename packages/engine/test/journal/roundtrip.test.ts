@@ -1,6 +1,6 @@
 /**
- * The 10k-row append and read round-trip, measured on every adapter this runtime loads. The lab's
- * spike measured 10k rows in 9.0 ms on node:sqlite (ADR 001); the numbers are printed, not asserted.
+ * The 10k-row append and read round-trip, measured on every adapter this runtime loads. The numbers
+ * are printed, not asserted.
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -25,10 +25,10 @@ for (const { name, openDb } of ADAPTERS) {
 
         const t0 = performance.now();
         j.transaction(() => {
-          for (const job of jobs) j.appendJob("hashmap", job);
+          for (const job of jobs) j.appendJob("demo", job);
         });
         const t1 = performance.now();
-        const read = j.jobs("hashmap");
+        const read = j.jobs("demo");
         const t2 = performance.now();
         j.close();
 

@@ -21,9 +21,10 @@ import { DEFAULT_STAGES, type FilmLock } from "@framevise/spec";
 import { createPage } from "../../src/api/page.ts";
 import { readSubmission } from "../../src/api/room/submission.ts";
 import { differences, lockOf, moved, pageLines } from "../../src/film/lock.ts";
-import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { stageGraph } from "../../src/film/stages.ts";
 import { RefusalError } from "../../src/process/index.ts";
 import { test } from "../helpers/deadline.ts";
+import { importedDefinition } from "../process/earlier.ts";
 
 import {
   type BeatJson,
@@ -366,7 +367,7 @@ describe("what is not judged", () => {
     assert.equal(await r.submit("beat"), "");
   });
 
-  test("an imported film, the hash map's way", async () => {
+  test("an imported film", async () => {
     const r = await rig(importedDefinition() as unknown as Json);
     moving(r);
     for (const stage of r.film.definition.stages.slice(0, 2)) {

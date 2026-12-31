@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { describe } from "node:test";
 import { type RoomFilmSummary, RoomFilmsResponse } from "@framevise/spec";
 import { writeRegistry } from "../../../src/client/index.ts";
-import { importedDefinition } from "../../../src/film/index.ts";
 import { test } from "../../helpers/spawning.ts";
+import { importedDefinition } from "../../process/earlier.ts";
 import { LISTENS, type Room, withRoom } from "./helpers.ts";
 
 const summary = async (room: Room): Promise<RoomFilmSummary> => {

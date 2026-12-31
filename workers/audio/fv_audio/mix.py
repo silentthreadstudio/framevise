@@ -1,6 +1,6 @@
 """The mix task: `uv run --project workers/audio mix --in job.json --out result.json` (S5).
 
-A port of the hash map film's proven chain, whose settings are the defaults. A voice bus (clips of the
+The default settings were proven on a finished film. A voice bus (clips of the
 takes, matched by loudness where there is more than one (before the compressor and once more after the
 limiter), a 3:1 RMS compressor with makeup to the same loudness, then a peak limit 11 dB over it); an effects
 bus (each effect trimmed down, never up, so that inside the voice its momentary peak sits 6 dB under the
@@ -56,7 +56,7 @@ from .follow import (
 )
 from .loudness import SILENT, kweight
 
-# The proven chain's settings (projects/hashmap/film/build.py).
+# The proven chain's settings.
 VOICE_REF_DB = -3.0  # the voice take is peak-normalised, then set 3 dB under full scale
 VOICE_PLR, EFFECTS_PLR = 11.0, 12.0  # bus peak ceilings, dB over the voice's loudness (pre-master)
 EFFECTS_UNDER = 6.0  # inside the voice, an effect's momentary peak sits at least this far under the voice's
@@ -107,7 +107,7 @@ INPUT_FIELDS = (  # the fields of the spec's MixInput; any other is refused
 
 @dataclass(frozen=True)
 class VoiceBus:
-    """The voice compressor (Sound.mix.voiceBus); the defaults are the hash map's."""
+    """The voice compressor (Sound.mix.voiceBus)."""
 
     ratio: float = 3.0
     attack_ms: float = 5.0

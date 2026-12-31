@@ -11,7 +11,7 @@ second read adds is marked unsure. Words the model piles on one moment, which it
 audio, are not taken as heard.
 
 The pauses are measured on the sound, not on the word times, which the model gives in 80 ms steps. The
-rule is the footage lab's: 10 ms frames, the room's floor at the 8th percentile of their levels, a pause
+rule: 10 ms frames, the room's floor at the 8th percentile of their levels, a pause
 where 20 ms or more stay under the floor + 8 dB, and room tone the longest 0.35 s or more under the
 floor + 3 dB. Digital silence is a pause and is never room tone."""
 
@@ -32,7 +32,7 @@ from .mix import JobError, _obj, _path, progress
 
 RATE = 16000  # the model hears 16 kHz
 # The most the model reads at once. A longer clip is cut in its pauses and each piece read alone, none
-# under half this. Reads of 60 s lost a quarter of the fillers on the footage lab's interview, and
+# under half this. Reads of 60 s lost a quarter of the fillers on an 8.5 minute interview, and
 # mlx-audio's own overlapping pieces lost words when they were joined.
 PIECE = 20.0
 LONGEST = 3600.0  # the longest clip one job reads: its audio is held in memory

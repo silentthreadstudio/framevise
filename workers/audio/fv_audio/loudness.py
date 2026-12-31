@@ -1,6 +1,6 @@
 """Loudness and peak measurement (ITU-R BS.1770) and the look-ahead true-peak limiter, at 48 kHz.
 
-Ported from the hash map film's mix chain, where these numbers were proven against ffmpeg's ebur128.
+The numbers were proven against ffmpeg's ebur128.
 """
 
 import math

@@ -22,8 +22,6 @@ import {
   HostEvent,
   HostListenRequest,
   type HostListenResponse,
-  ImportRequest,
-  type ImportResponse,
   JobCancelRequest,
   MakeWaitRequest,
   MixRequest,
@@ -70,7 +68,6 @@ import { createChecks } from "./checks.ts";
 import { createMakers } from "./clip.ts";
 import { buildCueFile } from "./cues.ts";
 import type { Film, Films } from "./films.ts";
-import { importFilm } from "./import.ts";
 import { clearCueLeftovers } from "./make.ts";
 import { newFilm } from "./new.ts";
 import { readyNote } from "./notes.ts";
@@ -92,7 +89,7 @@ export interface ApiOptions {
   voice?: LocalVoiceOptions | undefined;
   /** Counts the seconds of the whole film while it is made. */
   making?: Making | undefined;
-  /** The engine home: a new or imported film joins its registry. */
+  /** The engine home: a new film joins its registry. */
   home: string;
   /** The gate page's origin (`http://127.0.0.1:<port>`) and session token. */
   page: { origin: string; token: string };
@@ -222,8 +219,6 @@ export function createApi(options: ApiOptions): Handler {
       const { gate_id, verdict, note, pick } = parseRecord(GateDecideRequest, body, "request");
       return films.byGate(gate_id).process.decide(gate_id, verdict, note, pick);
     },
-    import: (body): Promise<ImportResponse> =>
-      importFilm(parseRecord(ImportRequest, body, "request"), { journal, home, log }),
     "films/new": (body): NewFilmResponse =>
       newFilm(parseRecord(NewFilmRequest, body, "request"), {
         journal,

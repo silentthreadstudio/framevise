@@ -32,8 +32,8 @@ export type SfxEvent = z.infer<typeof SfxEvent>;
 const FormatTimes = ownKeys(z.partialRecord(FormatId, CueTime));
 
 /**
- * A beat cue's time, which a format may move: the hash map's b6 sum types at 0.92 s in 16:9 and
- * at 1.12 s in 9:16 and 1:1. A format `formats` leaves out keeps the single time.
+ * A beat cue's time, which a format may move: a line that types at 0.92 s in 16:9 and at 1.12 s in
+ * 9:16 and 1:1. A format `formats` leaves out keeps the single time.
  */
 export const FormatCueTime = z.union([
   CueTime.options[0].extend({ formats: FormatTimes.optional() }),

@@ -106,10 +106,6 @@ export const COMMANDS: Record<string, Listed> = {
     "what the hooks of Claude Code and OpenCode run",
     () => import("./commands/hook/index.ts"),
   ),
-  import: command(
-    "copy an existing film folder into a new one",
-    () => import("./commands/import/index.ts"),
-  ),
   install: command(
     "set up a folder for Claude Code or OpenCode",
     () => import("./commands/install/index.ts"),
@@ -249,7 +245,6 @@ const OPTIONS: Record<string, string> = {
   "install --film": "the project folder to set up; without it, this folder",
   "uninstall --film": "the project folder to remove the files from; without it, this folder",
   "update --film": "the project folder to update; without it, this folder",
-  "import --film": "the new film folder; without it, ./<the imported folder's name>",
   "--role": "the name of the agent that asks",
   "--option": "a choice to offer at the step's gate: a short id, =, one line; repeat for each",
   "--max": "the most seconds to wait for a decision; 45 by default and at most",

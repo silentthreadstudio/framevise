@@ -164,7 +164,7 @@ describe("deadline", () => {
     assert.equal(signal.aborted, true);
   });
 
-  test("fails a lab decode that runs out of time with the reason, on bun as on node", async () => {
+  test("fails a decode that runs out of time with the reason, on bun as on node", async () => {
     // ffmpeg blocks opening a pipe nothing writes to, so the decode can only end by its deadline.
     const pipe = join(tmp.dir, "silent.fifo");
     execFileSync("mkfifo", [pipe]);

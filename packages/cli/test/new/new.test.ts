@@ -8,7 +8,7 @@ import { test } from "../spawning.ts";
 
 test("new then next gives the first stage, and a second new is refused", () =>
   withRig(async ({ root, home }) => {
-    const words = "A film about hash maps.\nDry, nocturnal.\n";
+    const words = "A film about lighthouses.\nDry, nocturnal.\n";
     writeFileSync(join(root, "words.txt"), words);
     const args = ["new", "demo", "--idea", "words.txt", "--dir", join(root, "out"), "--json"];
     const made = await framevise(args, root, home);

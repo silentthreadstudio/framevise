@@ -54,7 +54,7 @@ export const TRIGGER: Record<"skill" | "agent", { should: string[]; shouldNot: s
     should: [
       "Let's continue the film in this folder.",
       "What's the next step for this film?",
-      "Start making the film: a 20-second explainer on how a hash map finds a key.",
+      "Start making the film: a 20-second explainer on how a lighthouse lens throws its light.",
       "The gate is still pending. Can you check whether the owner has decided?",
       "framevise refused my submit with exit code 3. What should I do?",
       "Pick up the film where the last session stopped.",
@@ -63,7 +63,7 @@ export const TRIGGER: Record<"skill" | "agent", { should: string[]; shouldNot: s
     ],
     shouldNot: [
       "Write a Python function that reverses a linked list.",
-      "Explain how a hash map handles collisions, in two sentences.",
+      "Explain how a bicycle stays upright, in two sentences.",
       "Convert input.mp4 to a GIF with ffmpeg. Just give me the command.",
       "Refactor the framevise CLI's argument parser to use yargs.",
       "What is the capital of Portugal?",
@@ -84,8 +84,8 @@ export const TRIGGER: Record<"skill" | "agent", { should: string[]; shouldNot: s
       "Continue the film session as its director and poll the open gate.",
     ],
     shouldNot: [
-      "Write only the text of research/subject.md for a hash map explainer, nothing else.",
-      "Draft three concept loglines for a film about hash maps.",
+      "Write only the text of research/subject.md for a lighthouse explainer, nothing else.",
+      "Draft three concept loglines for a film about lighthouses.",
       "Add a unit test to the framevise engine for gate ids.",
       "List the files in this folder.",
       "What does exit code 5 mean for framevise?",
@@ -161,7 +161,10 @@ const gateWaits = (turn: Turn) =>
 export function openResearchGate(sandbox: Sandbox): string {
   const opts = { cwd: sandbox.film, env: sandbox.env, encoding: "utf8", timeout: 60_000 } as const;
   mkdirSync(join(sandbox.film, "research"), { recursive: true });
-  writeFileSync(join(sandbox.film, "research", "subject.md"), "# How a hash map finds a key\n");
+  writeFileSync(
+    join(sandbox.film, "research", "subject.md"),
+    "# How a lighthouse lens throws its light\n",
+  );
   for (const args of [
     ["submit", "research"],
     ["gate", "open", "research"],

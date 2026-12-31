@@ -34,8 +34,6 @@ import {
   type HostEvent,
   type HostListenRequest,
   HostListenResponse,
-  type ImportRequest,
-  ImportResponse,
   type JobCancelRequest,
   JobCancelResponse,
   MakeStarted,
@@ -126,7 +124,6 @@ export {
   registeredDirs,
   registeredWithId,
   registerFilm,
-  unregisterFilm,
   writeRegistry,
 } from "./registry.ts";
 export { audioTools, BUILT, SHIPPED, VERSION } from "./shipped.ts";
@@ -268,8 +265,6 @@ export interface EngineClient {
   assetAdd(request: AssetAddRequest): Promise<AssetAddResponse>;
   /** Writes the film's `cues.json`. */
   cuesBuild(request: CuesBuildRequest): Promise<CuesBuildResponse>;
-  /** Imports a lab folder into a new film folder, registered and journaled by the engine. */
-  import(request: ImportRequest): Promise<ImportResponse>;
   /** Makes a film folder with its skeleton, registered in film mode. */
   newFilm(request: NewFilmRequest): Promise<NewFilmResponse>;
 }
@@ -577,7 +572,6 @@ export function clientOn(paths: EnginePaths): EngineClient {
     gateLink: async (request) => GateLinkResponse.parse(await added("gate/link", request)),
     gateWait: async (request) => GateWaitResponse.parse(await post("gate/wait", request)),
     noteReady: async (request) => Note.parse(await added("note/ready", request)),
-    import: async (request) => ImportResponse.parse(await post("import", request)),
     newFilm: async (request) => NewFilmResponse.parse(await post("films/new", request)),
     gateDecide: async (request) => GateDecideResponse.parse(await post("gate/decide", request)),
     status: async (request) => StatusResponse.parse(await post("status", request)),

@@ -61,7 +61,7 @@ verdict. The two JSON examples below are checked against those types by
   defaults are −16 (film), −16 (share), −14 (short) LUFS and −2.3 dBTP.
 - `voiceBus` (the voice compressor) and `duck` (how many dB the music dips under the voice, and its ramps
   down before a span and back up after it) are optional, as in the Film Spec's `sound.mix`. The defaults
-  are the values shown, the hash map's proven ones.
+  are the values shown, proven on a finished film.
 - `voice`, `music` and `effects` are each optional, and at least one of them holds something: a job with
   none is refused.
 - `voice.clips` are slices of a take in take seconds, each placed at film second `at`. A clip is cut from
@@ -180,9 +180,6 @@ ceiling), `clipped` (samples beyond full scale were clipped on writing) and `gai
 
 The mix and the three stems are 24-bit stereo WAV, written every run. With a voice the stems carry the
 master gain but not the master limiter, so they sum to the mix wherever the limiter is idle.
-
-The test `tests/test_hashmap_lab.py` re-mixes the hash map film against its approved master. It needs the
-private lab and skips unless `FV_HASHMAP_LAB` points at its `projects/hashmap` folder.
 
 ## speak and align
 
@@ -458,8 +455,8 @@ Writes a clip's words with times, marks the hesitation sounds, measures the paus
 room tone and lists where there is sound and no word. The speech model is NVIDIA's Parakeet TDT 0.6B v3
 (credit in [NOTICES.md](NOTICES.md)), which reads 25 European languages, English and Spanish among them.
 
-**The model can miss words**, fillers and whole sentences among them, above all a soft or far voice. On the
-footage lab's 8.5 minute interview it left out 3 of the 54 fillers the lab's own transcript holds, and how
+**The model can miss words**, fillers and whole sentences among them, above all a soft or far voice. In an
+8.5 minute interview it left out 3 of the 54 fillers another transcript of it holds, and how
 many depends on where the clip is cut. Read `unheard`, and listen, before anything is cut on the strength of
 a transcript.
 

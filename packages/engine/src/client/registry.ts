@@ -281,10 +281,3 @@ export function registerFilm(
   if (other) throw new Error(`film id ${String(id)} is registered already, at ${other.dir}`);
   writeRegistry([...films, { dir, definition: entry.definition }], home);
 }
-
-/** Removes `dir` from the registry; a folder not in it leaves the registry as it is. */
-export function unregisterFilm(dir: string, home: string = engineHome()): void {
-  const films = readEntries(enginePaths(home).registry);
-  const kept = films.filter((f) => resolve(f.dir) !== resolve(dir));
-  if (kept.length !== films.length) writeRegistry(kept, home);
-}

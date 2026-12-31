@@ -21,8 +21,7 @@ export interface Word {
 export const wordMark = (w: Word): string => `${w.source ?? "voice"}:${w.id}`;
 
 /**
- * Slices are written rounded, so a word belongs to the slice that holds its start within 1 ms:
- * the rule the hash map's own build used (`film/build.py`, `words()`).
+ * Slices are written rounded, so a word belongs to the slice that holds its start within 1 ms.
  */
 const SLICE_TOLERANCE = 1e-3;
 

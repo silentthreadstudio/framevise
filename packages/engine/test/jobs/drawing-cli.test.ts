@@ -12,8 +12,8 @@ import { after, describe, type TestContext } from "node:test";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { createScheduler, HYPERFRAMES_KIND, hyperframesRunner } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
-import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
 import { test } from "../helpers/deadline.ts";
+import { holdGpu } from "../helpers/gpu-lock.ts";
 import { scratch } from "../media/fixtures.ts";
 import { IDLE } from "./helpers.ts";
 

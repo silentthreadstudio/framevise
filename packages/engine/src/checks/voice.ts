@@ -1,7 +1,7 @@
 /**
- * Voice cuts land in silence (lab round 7 § 3): a beat boundary inside "one point one / No"
- * clipped a word. The check reads the film's voice part around every beat boundary; `quietest`
- * (media/measure) gives the point an assembler snaps a cut to.
+ * Voice cuts land in silence: a beat boundary inside "one point one / No" clips a word. The check
+ * reads the film's voice part around every beat boundary; `quietest` (media/measure) gives the
+ * point an assembler snaps a cut to.
  */
 import type { BeatFilm } from "@framevise/spec";
 import { type Exec, localExec } from "../media/exec.ts";
@@ -10,12 +10,12 @@ import { beatStarts } from "../media/mix.ts";
 import { type CheckKind, type CheckReport, type Finding, report } from "./report.ts";
 
 /**
- * The loudest a cut's window may be, dBFS of a `LEVEL_BLOCK` RMS on the loudest channel: between
- * a voice's room tone (about -50 to -75 in the hash map's take, between its words) and its
- * quietest word. A cut at the middle of any of the hash map's 179 placed words of 0.1 s or more
- * reads -31.4 or louder; its approved boundaries fall between voice slices, in digital silence.
- * A known limit: a soft word tail (a final "s" or "k") under -40 dBFS passes, so a cut a frame
- * before the end of such a word is not seen.
+ * The loudest a cut's window may be, dBFS of a `LEVEL_BLOCK` RMS on the loudest channel: between a
+ * voice's room tone (about -50 to -75 in a recorded take, between its words) and its quietest word.
+ * A cut at the middle of any of 179 placed words of 0.1 s or more reads -31.4 or louder; approved
+ * boundaries fall between voice slices, in digital silence. A known limit: a soft word tail (a
+ * final "s" or "k") under -40 dBFS passes, so a cut a frame before the end of such a word is not
+ * seen.
  */
 export const SILENCE_DBFS = -40;
 

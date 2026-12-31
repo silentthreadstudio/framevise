@@ -756,12 +756,11 @@ function renderArgs(input: HyperframesInput, chunk: Chunk, out: string): string[
     String(chunk.start / input.fps),
     "--end",
     String(chunk.end / input.fps),
-    // One headless browser per render, as every lab lane ran; the declared peak assumes it.
+    // One headless browser per render: the declared peak assumes it.
     "--workers",
     "1",
-    // Software raster (SwiftShader), the owner's call (Q4): on a Mac's GPU, Chrome draws an SVG
-    // filter such as the hash map's boil one of two ways from launch to launch (DEBT-10), so a
-    // frame would not render the same twice.
+    // Software raster (SwiftShader): on a Mac's GPU, Chrome draws some SVG filters one of two ways
+    // from launch to launch, so a frame would not render the same twice.
     "--no-browser-gpu",
     "--video-frame-format",
     CLIP_FRAME_FORMAT,

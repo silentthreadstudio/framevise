@@ -33,7 +33,7 @@ import {
   type Spawn,
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
-import { holdGpu } from "../e2e/hashmap/gpu-lock.ts";
+import { holdGpu } from "../helpers/gpu-lock.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { IDLE, SPAWNS } from "./helpers.ts";
 

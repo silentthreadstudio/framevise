@@ -26,7 +26,7 @@ export const PEAKS = {
     gpu: "heavy",
     source:
       "0.775 GB, the sum of each CLI process's kernel phys_footprint_peak (an upper bound that " +
-      "no sampling gap can miss) for one 120-frame chunk of the hash map's b8-resize 9:16 " +
+      "no sampling gap can miss) for one 120-frame chunk of a drawn scene in 9:16 " +
       "(1080x1920, SVG filters) in software raster (--no-browser-gpu), HyperFrames 0.10.52 " +
       "with --workers 1 (2026-12-19); declared at 1 GB for heavier compositions",
   },
@@ -92,7 +92,7 @@ export const PEAKS = {
     memGb: 0.3,
     gpu: "none",
     source:
-      "the audio worker's peak footprint on the imported hash map film, 223 effects with voice and " +
+      "the audio worker's peak footprint on a film with 223 effects, voice and " +
       "music: 2.05 GB at 88 s and 7.3 GB at 352 s (2026-12-23); declared as 0.3 GB and 1.4 GB a " +
       "minute (MIX_GB_PER_MINUTE)",
   },
@@ -108,26 +108,42 @@ export const PEAKS = {
     gpu: "none",
     source: "a request from the engine's own process; it starts none, so nothing to measure",
   },
-  "qwen3-tts": { memGb: 9.6, gpu: "heavy", source: "lab local-audio measurements" },
-  "forced-aligner": { memGb: 3.3, gpu: "heavy", source: "lab local-audio measurements" },
-  voxcpm2: { memGb: 6.9, gpu: "heavy", source: "lab local-audio measurements" },
-  chatterbox: { memGb: 4.7, gpu: "heavy", source: "lab local-audio measurements" },
-  "mflux-z-image": { memGb: 11.8, gpu: "heavy", source: "lab synthesis § 5" },
-  seedvr2: { memGb: 20, gpu: "heavy", source: "lab synthesis § 5: about 20 GB, swaps on 16 GB" },
-  "hunyuan3d-2mini": { memGb: 10.9, gpu: "heavy", source: "lab synthesis § 5, local" },
+  "qwen3-tts": {
+    memGb: 9.6,
+    gpu: "heavy",
+    source: "measured on a 16 GB M1 Pro",
+  },
+  "forced-aligner": {
+    memGb: 3.3,
+    gpu: "heavy",
+    source: "measured on a 16 GB M1 Pro",
+  },
+  voxcpm2: { memGb: 6.9, gpu: "heavy", source: "measured on a 16 GB M1 Pro" },
+  chatterbox: { memGb: 4.7, gpu: "heavy", source: "measured on a 16 GB M1 Pro" },
+  "mflux-z-image": {
+    memGb: 11.8,
+    gpu: "heavy",
+    source: "measured on a 16 GB M1 Pro",
+  },
+  seedvr2: { memGb: 20, gpu: "heavy", source: "about 20 GB, swaps on 16 GB" },
+  "hunyuan3d-2mini": {
+    memGb: 10.9,
+    gpu: "heavy",
+    source: "measured on a 16 GB M1 Pro",
+  },
   "ace-step-1.5": {
     memGb: 22.4,
     gpu: "heavy",
     exclusive: true,
-    source: "overnight run: 22.3-22.4 GB footprint, swaps on 16 GB, run alone",
+    source: "22.3-22.4 GB footprint, swaps on 16 GB, run alone",
   },
   birefnet: {
     memGb: 6.4,
     gpu: "heavy",
-    source: "overnight run: 0.8 GB RSS, the rest is the MPS cache",
+    source: "0.8 GB RSS, the rest is the MPS cache",
   },
-  "siglip-2": { memGb: 2.6, gpu: "heavy", source: "overnight run: driver allocation" },
-  "depth-anything-v2-small": { memGb: 2.3, gpu: "heavy", source: "overnight run" },
+  "siglip-2": { memGb: 2.6, gpu: "heavy", source: "driver allocation" },
+  "depth-anything-v2-small": { memGb: 2.3, gpu: "heavy", source: "measured on a 16 GB M1 Pro" },
 } as const satisfies Record<string, Peak>;
 
 /** A peak's declaration without its source, as `Runner.resources` returns it. */

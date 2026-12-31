@@ -348,39 +348,12 @@ export const GateDecideResponse = z.strictObject({
 });
 export type GateDecideResponse = z.infer<typeof GateDecideResponse>;
 
-/** An absolute POSIX path with no control character (a NUL included): what an import names. */
+/** An absolute POSIX path with no control character (a NUL included). */
 const AbsolutePath = z
   .string()
   .regex(/^\//, "must be an absolute path")
   // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
   .regex(/^[^\x00-\x1f\x7f]*$/, "may not hold a control character");
-
-/**
- * `framevise import <path>`: the engine reads the folder at `from` (read-only) and writes a new
- * film folder at `to`, which must not exist yet or be empty. Both absolute, so neither is ever
- * resolved against the engine's own working folder.
- */
-export const ImportRequest = z.strictObject({ from: AbsolutePath, to: AbsolutePath });
-export type ImportRequest = z.infer<typeof ImportRequest>;
-
-/** Something the import carried over that needs a person's eye, at a file and line of the new film. */
-export const ImportWarning = z.strictObject({
-  code: z.string().min(1),
-  message: z.string().min(1),
-  file: z.string().min(1).optional(),
-  line: z.int().positive().optional(),
-});
-export type ImportWarning = z.infer<typeof ImportWarning>;
-
-/** The registered film: its slug and folder, its gates as journaled, its manifest rows, the warnings. */
-export const ImportResponse = z.strictObject({
-  film: Slug,
-  dir: z.string().min(1),
-  gates: z.array(Gate),
-  assets: z.int().nonnegative(),
-  warnings: z.array(ImportWarning),
-});
-export type ImportResponse = z.infer<typeof ImportResponse>;
 
 /**
  * The longest `idea.md` a new film takes, in characters: a request body stays under the engine's

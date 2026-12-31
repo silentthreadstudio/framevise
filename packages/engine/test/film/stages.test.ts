@@ -1,10 +1,10 @@
-/** The stage graphs: a new film's one graph, in film mode, and the unchanged lab import graph. */
+/** The stage graphs: a new film's one graph, in film mode, and the unchanged graph of an imported film. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
 import { briefFor } from "../../src/film/briefs/index.ts";
-import { currentDefinition, importedDefinition, NONE, stageGraph } from "../../src/film/stages.ts";
-import { EARLIER_ORDERS, earlierGraph } from "../process/earlier.ts";
+import { currentDefinition, NONE, stageGraph } from "../../src/film/stages.ts";
+import { EARLIER_ORDERS, earlierGraph, importedDefinition } from "../process/earlier.ts";
 
 const gates = (definition: ProcessDefinition) =>
   definition.stages.flatMap((s) => (s.gate ? [s.gate] : []));
@@ -106,7 +106,7 @@ describe("stageGraph", () => {
     assert.deepEqual(allowed.film, ["hyperframes", "mix", "assemble", "voice-kokoro"]);
   });
 
-  test("leaves the lab import graph as it was", () => {
+  test("leaves an imported film's graph as it was", () => {
     const lab = importedDefinition();
     assert.equal(lab.mode, "lab");
     assert.deepEqual(expects(lab).research, ["research/checks/"]);

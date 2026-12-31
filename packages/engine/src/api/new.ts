@@ -23,8 +23,8 @@ import {
   type Runners,
 } from "@framevise/spec";
 import { registeredDirs, registeredWithId, registerFilm } from "../client/registry.ts";
-import { codeOf, filmPath, realTarget } from "../film/confine.ts";
-import { discardImport, inside, readFilm, readFilmJson } from "../film/index.ts";
+import { codeOf, discardFolder, filmPath, realTarget } from "../film/confine.ts";
+import { inside, readFilm, readFilmJson } from "../film/index.ts";
 import { NEW_FORMATS, skeleton } from "../film/skeleton.ts";
 import { stageGraph } from "../film/stages.ts";
 import { gateId } from "../gates/index.ts";
@@ -88,7 +88,7 @@ export function newFilm(
   } catch (e) {
     // Best effort: a cleanup that fails is logged, and the film's own error is the answer.
     try {
-      discardImport({ dir, made });
+      discardFolder({ dir, made });
     } catch (cleanup) {
       log(`making the film ${slug} failed and ${dir} could not be removed: ${cleanup}`);
     }

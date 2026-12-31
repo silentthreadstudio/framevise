@@ -91,7 +91,7 @@ for (const { name, openDb } of ADAPTERS) {
           await holder.exited;
           const j = openJournal(path, openDb);
           assert.deepEqual(
-            j.jobs("hashmap").map((job) => job.id),
+            j.jobs("demo").map((job) => job.id),
             ["committed"],
           );
           j.close();

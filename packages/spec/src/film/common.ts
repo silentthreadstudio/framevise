@@ -26,7 +26,7 @@ export function ownKeys<T extends z.ZodType>(record: T) {
   }, record);
 }
 
-/** A lowercase id made of words joined by hyphens: `hashmap`, `b1-hook`. */
+/** A lowercase id made of words joined by hyphens: `lighthouse`, `b1-hook`. */
 export const Slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 export type Slug = z.infer<typeof Slug>;
 

@@ -62,7 +62,7 @@ describe("checkReadingTime", () => {
     assert.match(f?.message ?? "", /beat b1.*"First quarter".*0\.17 s.*needs 1\.10 s/);
     assert.match(
       f?.message ?? "",
-      /2 words.*0\.3 s.*0\.5 s.*SaaS promo.*signs do not count.*2 s.*not applied/,
+      /2 words.*0\.3 s.*0\.5 s.*signs do not count.*a closing line needs no longer/,
     );
     assert.doesNotMatch(f?.message ?? "", /\.py/);
   });
@@ -240,7 +240,7 @@ describe("checkReadingTime", () => {
   test("does not judge code or an address too long to be a word", () => {
     const text = {
       code: { en: 'coats.get("Ada").toString().padStart(40,"-")' },
-      url: { en: "https://framevise.dev/docs/checks/reading-time?film=hashmap#why" },
+      url: { en: "https://framevise.dev/docs/checks/reading-time?film=lighthouse#why" },
     };
     const found = check(folder(text, [{ text: [span("code", 0, 0.8), span("url", 0, 0.8)] }]));
     assert.deepEqual(

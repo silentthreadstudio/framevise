@@ -124,17 +124,17 @@ describe("assemble", () => {
     );
   });
 
-  // Lab round 6 § 4.2: ffmpeg reads a numbered sequence only up to its first gap, so a frame
-  // folder with one missing would encode short. Assembly refuses it before any encode starts.
+  // ffmpeg reads a numbered sequence only up to its first gap, so a frame folder with one missing
+  // would encode short. Assembly refuses it before any encode starts.
   test("refuses a numbered frame sequence with a gap before encoding anything", async () => {
-    const folder = at("lab-gap.noindex");
+    const folder = at("gap.noindex");
     mkdirSync(folder, { recursive: true });
     await ffmpeg([
       ...["-f", "lavfi", "-i", "testsrc2=s=64x36:r=30", "-frames:v", "30"],
       ...["-start_number", "100", join(folder, "frame_%06d.png")],
     ]);
     rmSync(join(folder, "frame_000120.png"));
-    const out = at("lab-gap-out");
+    const out = at("gap-out");
     const calls: string[] = [];
     await assert.rejects(
       assemble(

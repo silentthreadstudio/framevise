@@ -1,6 +1,6 @@
 /**
- * `registerFilm` and `unregisterFilm`: one film per folder and per `film.json` id, kept at write
- * time; `writeRegistry` never writes through its temp file's name.
+ * `registerFilm`: one film per folder and per `film.json` id, kept at write time; `writeRegistry`
+ * never writes through its temp file's name.
  */
 import assert from "node:assert/strict";
 import {
@@ -23,7 +23,6 @@ import {
   enginePaths,
   registeredWithId,
   registerFilm,
-  unregisterFilm,
   writeRegistry,
 } from "../../src/client/index.ts";
 import { isSymlink, readFilmId } from "../../src/client/registry.ts";
@@ -71,40 +70,22 @@ describe("registerFilm", () => {
   });
 
   test("refuses a film whose id another registered folder holds", () => {
-    const a = film("a", "hashmap");
-    const b = film("b", "hashmap");
+    const a = film("a", "demo");
+    const b = film("b", "demo");
     registerFilm({ dir: a, definition }, home);
     assert.throws(
       () => registerFilm({ dir: b, definition }, home),
-      /film id hashmap is registered already, at .*\/a$/,
+      /film id demo is registered already, at .*\/a$/,
     );
     assert.deepEqual(dirs(), [a]);
   });
 
   test("names the folder holding an id, and none for a new one", () => {
-    const a = film("a", "hashmap");
-    assert.equal(registeredWithId("hashmap", home), undefined);
+    const a = film("a", "demo");
+    assert.equal(registeredWithId("demo", home), undefined);
     registerFilm({ dir: a, definition }, home);
-    assert.equal(registeredWithId("hashmap", home), a);
+    assert.equal(registeredWithId("demo", home), a);
     assert.equal(registeredWithId("other", home), undefined);
-  });
-});
-
-describe("unregisterFilm", () => {
-  test("removes only the named folder", () => {
-    const a = film("a", "alpha");
-    const b = film("b", "beta");
-    registerFilm({ dir: a, definition }, home);
-    registerFilm({ dir: b, definition }, home);
-    unregisterFilm(a, home);
-    assert.deepEqual(dirs(), [b]);
-  });
-
-  test("leaves the registry alone for a folder not in it", () => {
-    const a = film("a", "alpha");
-    registerFilm({ dir: a, definition }, home);
-    unregisterFilm(join(tmp, "nowhere"), home);
-    assert.deepEqual(dirs(), [a]);
   });
 });
 
@@ -155,7 +136,7 @@ describe("a registry that cannot be read", () => {
   test("says which file and why", () => {
     mkdirSync(enginePaths(home).registry, { recursive: true });
     assert.throws(
-      () => registeredWithId("hashmap", home),
+      () => registeredWithId("demo", home),
       /film registry .*films\.json cannot be read/,
     );
   });
@@ -163,7 +144,7 @@ describe("a registry that cannot be read", () => {
   test("says so when it is not JSON", () => {
     mkdirSync(home, { recursive: true });
     writeFileSync(enginePaths(home).registry, "{ half");
-    assert.throws(() => registeredWithId("hashmap", home), /cannot be read/);
+    assert.throws(() => registeredWithId("demo", home), /cannot be read/);
   });
 
   const bad: [string, string][] = [
@@ -177,7 +158,7 @@ describe("a registry that cannot be read", () => {
       mkdirSync(home, { recursive: true });
       writeFileSync(enginePaths(home).registry, text);
       assert.throws(
-        () => registeredWithId("hashmap", home),
+        () => registeredWithId("demo", home),
         /film registry .*films\.json has a bad entry, films\[0\]/,
       );
     });

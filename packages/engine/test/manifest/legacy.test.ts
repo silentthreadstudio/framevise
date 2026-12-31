@@ -19,7 +19,7 @@ test("a row from before capability, author and read date still parses", () => {
     backend: "synth",
     cost: { credits: 0 },
     licence: { id: "unknown", commercial: "unknown" },
-    source: { note: "from the lab" },
+    source: { note: "from an earlier film" },
     made: { at: "2026-12-18T21:10:21Z" },
   };
   const row = Asset.parse(fromOldLine(old));

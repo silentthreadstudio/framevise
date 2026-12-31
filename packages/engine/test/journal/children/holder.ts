@@ -25,10 +25,10 @@ if (mode === "hold") {
   });
   process.stdin.resume();
 } else {
-  journal.appendJob("hashmap", { id: "committed", kind: "render", status: "done" });
+  journal.appendJob("demo", { id: "committed", kind: "render", status: "done" });
   journal.transaction(() => {
     for (let i = 0; i < 1000; i++) {
-      journal.appendJob("hashmap", { id: `uncommitted-${i}`, kind: "render", status: "queued" });
+      journal.appendJob("demo", { id: `uncommitted-${i}`, kind: "render", status: "queued" });
     }
     process.stdout.write("mid\n");
     const end = Date.now() + LIMIT_MS;

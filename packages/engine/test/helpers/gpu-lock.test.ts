@@ -1,4 +1,4 @@
-/** The lab GPU lock as proof 3 takes it: one slot, stale ones cleared, live ones waited for. */
+/** The GPU lock as a test takes it: one slot, stale ones cleared, live ones waited for. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,7 +17,7 @@ function lock() {
   return { base, slots: [`${base}.1`, `${base}.2`] as const };
 }
 
-/** Marks a slot held by `pid`, as the lab's script leaves it. */
+/** Marks a slot held by `pid`, as another program leaves it. */
 function holdAs(slot: string, pid: number) {
   mkdirSync(slot);
   writeFileSync(join(slot, "pid"), `${pid}\n`);
@@ -32,7 +32,7 @@ test("takes one free slot with this process's pid, and the release frees it", as
   const { base, slots } = lock();
   const release = await holdGpu({ base, slots: 2, waitMs: 1000, pollMs: 10 });
   assert.equal(pidIn(slots[0]), `${process.pid}`);
-  assert.equal(existsSync(slots[1]), false, "the other slot stays free for a lab job");
+  assert.equal(existsSync(slots[1]), false, "the other slot stays free for another job");
   release();
   assert.equal(existsSync(slots[0]), false);
 });

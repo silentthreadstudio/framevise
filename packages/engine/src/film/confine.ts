@@ -1,12 +1,11 @@
 /**
  * Confinement on real paths. A lexical check (`resolve`, `relative`) is fooled by a symlinked
- * folder or parent, so the importer compares real paths: the lab's, and the target's (or, for a
- * target not made yet, its nearest existing ancestor's). They come from `realpathSync.native`,
- * which also gives each name its letter case on disk; Node's JS `realpathSync` keeps the case it
- * was given, so `HASHMAP` and `hashmap` would compare as two folders on a case-insensitive
- * volume. Every file read or copied out of the lab must be a regular file, not a symlink, whose
- * real path is still inside the lab (or the lab repo, for the shared sounds), and is read from
- * the descriptor that was checked (`openSource`).
+ * folder or parent, so real paths are compared: the folder's, and the target's (or, for a target
+ * not made yet, its nearest existing ancestor's). They come from `realpathSync.native`, which also
+ * gives each name its letter case on disk; Node's JS `realpathSync` keeps the case it was given, so
+ * `DEMO` and `demo` would compare as two folders on a case-insensitive volume. Every file read from
+ * a film must be a regular file, not a symlink, whose real path is still inside the folder, and is
+ * read from the descriptor that was checked (`openSource`).
  *
  * Every write, rename and delete in a film folder goes to the path `filmPath` gives, so that no
  * link that came with the film, or arrived in it since, leads one anywhere else.
@@ -18,7 +17,10 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  readdirSync,
   realpathSync,
+  rmdirSync,
+  rmSync,
   type Stats,
   statSync,
 } from "node:fs";
@@ -72,7 +74,7 @@ export function realTarget(path: string): string {
   return join(real, basename(path));
 }
 
-/** A file opened to be read out of the lab: its descriptor, what it fstats as, and its real path. */
+/** A file opened to be read: its descriptor, what it fstats as, and its real path. */
 export interface Source {
   fd: number;
   stat: Stats;
@@ -84,12 +86,12 @@ export interface Source {
  * Opens `abs` to be read out of `root` (a real path), or says why it may not be read. Its folder's
  * real path must lie inside `root`; the file itself is opened with O_NOFOLLOW, so a symlink at its
  * name fails to open instead of being followed; and the descriptor must fstat as a regular file
- * with no other hard link, since a hard link cannot be told from the file outside the lab it may
+ * with no other hard link, since a hard link cannot be told from the file outside `root` it may
  * share (O_NONBLOCK keeps a FIFO from hanging the open). O_NOFOLLOW guards only the last name, so a
- * folder swapped for a symlink between the real-path check and the open would be followed:
- * after the open, the path is resolved again and must still reach, inside `root`, the very file
- * the descriptor holds (same device and inode). The caller reads from this descriptor and closes
- * it, so the file checked is the file read, however the lab changes meanwhile.
+ * folder swapped for a symlink between the real-path check and the open would be followed: after
+ * the open, the path is resolved again and must still reach, inside `root`, the very file the
+ * descriptor holds (same device and inode). The caller reads from this descriptor and closes it, so
+ * the file checked is the file read, however the folder changes meanwhile.
  */
 export function openSource(root: string, abs: string): Source | { why: string } {
   const real = confined(root, abs);
@@ -98,7 +100,7 @@ export function openSource(root: string, abs: string): Source | { why: string } 
   try {
     fd = openSync(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (e) {
-    if (codeOf(e) === "ELOOP") return { why: "is a symlink, and the import copies no symlink" };
+    if (codeOf(e) === "ELOOP") return { why: "is a symlink, and framevise reads no symlink" };
     if (absent(e)) return { why: "does not exist" };
     return { why: `cannot be read (${String(codeOf(e))})` };
   }
@@ -106,7 +108,7 @@ export function openSource(root: string, abs: string): Source | { why: string } 
   const why = !stat.isFile()
     ? "is not a file"
     : stat.nlink > 1
-      ? "has other hard links, and the import copies no hard-linked file"
+      ? "has other hard links, and framevise reads no hard-linked file"
       : changed(root, abs, stat);
   if (why) {
     closeSync(fd);
@@ -199,4 +201,29 @@ function throughLink(root: string, at: string, insideLinks: boolean): string {
     ? "is a link that leads outside the film, so framevise writes and deletes nothing there"
     : "is a link; framevise writes and deletes nothing through it";
   throw refuse(`${at} ${why}: remove the link`);
+}
+
+/**
+ * Removes a film folder that could not be finished: the folder and those above it that its mkdir
+ * made (`made`, the topmost), or only the folder's contents if it was there before. A made folder
+ * above is removed only while it is empty, since something else may have been written into it
+ * meanwhile. A folder that has become a link is refused; a link inside it is removed, never
+ * followed.
+ */
+export function discardFolder({ dir, made }: { dir: string; made: string | undefined }): void {
+  const own = () => filmPath(dirname(dir), basename(dir));
+  if (made === undefined) {
+    for (const name of readdirSync(own())) {
+      rmSync(join(own(), name), { recursive: true, force: true });
+    }
+    return;
+  }
+  rmSync(own(), { recursive: true, force: true });
+  for (let up = dirname(dir); up === made || inside(made, up); up = dirname(up)) {
+    try {
+      rmdirSync(up);
+    } catch {
+      return;
+    }
+  }
 }

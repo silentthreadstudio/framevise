@@ -121,7 +121,7 @@ describe("the cue table", () => {
 });
 
 describe("cue times per format", () => {
-  /** The hash map's b6 sum: 0.92 s in 16:9, 1.12 s in 9:16 and 1:1. Here in b2, from 5 s. */
+  /** A line that types: 0.92 s in 16:9, 1.12 s in 9:16 and 1:1. Here in b2, from 5 s. */
   const typeSum = { t: 0.92, formats: { "9x16": { t: 1.12 }, "1x1": { t: 1.12 } } };
 
   test("each format lands on the frame of its own time", () => {

@@ -51,7 +51,7 @@
  * Pixels cannot tell a label from code or body text, so every line is held to the lowest floor
  * the format declares, with a pixel of rasterisation tolerance, and the headroom is reported.
  *
- * Known limits (measured on real faces, none on the hash map's masters):
+ * Known limits (measured on real faces):
  * - narrow monospaced lowercase with no taller glyph ("sums", "a = n % m") stands as tall against
  *   its width as capitals do, so it is measured as capitals and can fail at a passing size;
  * - a lowercase-only line is held only to the upper ratio, so it can pass up to about 20 % under
@@ -125,9 +125,8 @@ const INK_CONTRAST = 64;
 const MIN_GLYPH_PX = 6;
 /**
  * The declared cap-to-x-height ratios of a line with no capital or digit on screen. Text and code
- * faces sit inside them: the hash map's JetBrains Mono measures 1.26 on its rendered pixels and
- * its EB Garamond italic 1.55. Such a line fails only when even the upper ratio leaves it under
- * the floor.
+ * faces sit inside them: JetBrains Mono measures 1.26 on its rendered pixels and EB Garamond italic
+ * 1.55. Such a line fails only when even the upper ratio leaves it under the floor.
  */
 export const CAP_PER_X = { min: 1.25, max: 1.6 } as const;
 /** Rasterisation tolerance: a cap this many px under the floor still passes. */
@@ -157,11 +156,11 @@ const LABEL_CLEARANCE = 0.15;
 const SAME_PLACE = 0.5;
 /**
  * And hold the same words when this much of the ink of any stretch, at most, has no ink of the
- * other next to it. On the hash map at 1080p a ticket a second later measured at most 0.073, other
- * words drawn in one box at least 0.64. Any change that leaves the ink nearly equal measures less,
- * not only one character swapped for one like it: "ON SALE NOW" to "NO SALE NOW" does. The new
- * words are then counted with the line before them and named only once that one is fixed: a second
- * round, never a pass.
+ * other next to it. At 1080p a small label a second later measured at most 0.073, other words drawn
+ * in one box at least 0.64. Any change that leaves the ink nearly equal measures less, not only one
+ * character swapped for one like it: "ON SALE NOW" to "NO SALE NOW" does. The new words are then
+ * counted with the line before them and named only once that one is fixed: a second round, never a
+ * pass.
  */
 const SAME_INK = 0.1;
 /** The rows a line's ink is compared at, its width in proportion. */

@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe } from "node:test";
 import type { BeatFilm } from "@framevise/spec";
 import { checkWordCuts, WORD_TOLERANCE } from "../../src/checks/words.ts";
-import { placeVoice, type Word } from "../../src/cues/index.ts";
-import { type Exec, localExec, withoutSignal } from "../../src/media/exec.ts";
+import type { Word } from "../../src/cues/index.ts";
+import { type Exec, localExec } from "../../src/media/exec.ts";
 import { test } from "../helpers/deadline.ts";
 import { beatFilm, ffmpeg, placedStem, scratch, speech } from "../media/fixtures.ts";
-import { type Hashmap, hashmap, present, skip, voiceStem } from "./lab.ts";
 
 const tmp = scratch("fv-word-cuts-");
 after(tmp.cleanup);
@@ -294,83 +293,6 @@ describe("checkWordCuts", () => {
       );
       assert.equal(r.ok, false);
     }
-  });
-});
-
-describe("word cuts on the hash map (calibration, local-only)", () => {
-  const h = present ? hashmap() : undefined;
-  let built: Promise<string> | undefined;
-  const voice = (x: Hashmap) => {
-    built ??= withoutSignal(() => voiceStem(x, at("hashmap-voice.wav")));
-    return built;
-  };
-
-  test("every approved slice passes, and the stem sounds under every word", {
-    skip,
-    timeout: 300_000,
-  }, async () => {
-    if (!h) return;
-    const r = await checkWordCuts({ film: h.film, words: h.words, stem: await voice(h) });
-    console.log(
-      r.findings.map((f) => `  ${f.ok ? "ok  " : "FAIL"} ${f.subject}: ${f.message}`).join("\n"),
-    );
-    assert.deepEqual(failed(r), []);
-    assert.equal(r.ok, true);
-  });
-
-  test('b3\'s slice ending inside "Six." (take 15.44 s) fails, naming it', {
-    skip,
-    timeout: 300_000,
-  }, async () => {
-    if (!h) return;
-    const beats = h.film.beats.map((b) =>
-      b.id === "b3-store" && b.voice
-        ? { ...b, voice: { ...b.voice, slice: [b.voice.slice[0], 15.44] as [number, number] } }
-        : b,
-    );
-    const moved = { ...h.film, beats };
-    const stem = await withoutSignal(() => voiceStem({ ...h, film: moved }, at("clipped.wav")));
-    const r = await checkWordCuts({ film: moved, words: h.words, stem });
-    assert.deepEqual(failed(r), [
-      [
-        "beat b3-store: voice slice end at take 15.440 s",
-        false,
-        'clips "Six." (15.200-15.680 s), more than 20 ms inside it',
-      ],
-    ]);
-  });
-
-  test("each word silenced in turn fails, naming it: none missed, none false", {
-    skip,
-    timeout: 600_000,
-  }, async () => {
-    if (!h) return;
-    const bytes = readFileSync(await voice(h));
-    const data = bytes.indexOf("data") + 8;
-    const sample = (t: number) => data + 2 * Math.round(t * 48_000);
-    const { marks } = placeVoice(h.film, h.words);
-    const played = h.words.flatMap((w) => {
-      const start = marks.get(`voice:${w.id}.start`);
-      const end = marks.get(`voice:${w.id}.end`);
-      return start !== undefined && end !== undefined && end > start
-        ? [{ text: w.text, start, end }]
-        : [];
-    });
-    assert.ok(played.length >= 190, `${played.length} words`);
-    const wrong: string[] = [];
-    const stem = at("silenced.wav");
-    for (const w of played) {
-      const silenced = Buffer.from(bytes);
-      silenced.fill(0, sample(w.start), sample(w.end));
-      writeFileSync(stem, silenced);
-      const r = await checkWordCuts({ film: h.film, words: h.words, stem });
-      const found = r.findings.at(-1);
-      const named = `silent where "${w.text}" at ${w.start.toFixed(3)}-${w.end.toFixed(3)} s`;
-      if (found?.ok !== false || !found.message.startsWith(named)) {
-        wrong.push(`${named}: ${found?.message}`);
-      }
-    }
-    assert.deepEqual(wrong, []);
   });
 });
 

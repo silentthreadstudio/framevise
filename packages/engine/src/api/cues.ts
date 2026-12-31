@@ -66,7 +66,7 @@ const SHARED_HEADER = TIMES_HEADER.replace(
   "// Seconds from the start of this scene, for each format.",
   "// Seconds from the start of the film, for each format and scene.",
 );
-/** The most the beat files, the words and the takes may hold together. The hash map's hold under 200 kB. */
+/** The most the beat files, the words and the takes may hold together. A film of 88 s holds under 200 kB. */
 const CUE_INPUT_MAX_BYTES = 4 * 2 ** 20;
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });

@@ -1,10 +1,9 @@
 /**
- * The stage graphs films are registered with: a new film's order and the earlier ones, and the
- * default order (D11, plan § 2.4) with the agents, skills and gates of the plan's table.
+ * The stage graphs of films made before the six steps: the last order they were made in and the two
+ * before it, with the agent, skill, outputs, jobs and gate of each stage.
  *
- * An imported film's graph is in lab mode, so the lab's earlier work is recorded as run ahead of
- * its gates (D13), never as passed; promoting the film to film mode opens the skipped gates in
- * order. A new film's graph is in film mode, with the film folder's own paths.
+ * A film stored in lab mode keeps its stored graph: its work was recorded as run ahead of its
+ * gates, never as passed, and promoting it to film mode opens the skipped gates in order.
  */
 import { DEFAULT_STAGES, ProcessDefinition, type Stage } from "@framevise/spec";
 import { ASSEMBLE_KIND, HYPERFRAMES_KIND, MIX_KIND, VOICE_KIND } from "../jobs/index.ts";
@@ -15,8 +14,7 @@ type StageId = (typeof DEFAULT_STAGES)[number];
 
 /**
  * The order a new film runs in: the whole film is approved as an animatic before its look (D125),
- * and the look is picked from style frames before it is written down. An imported film runs
- * `DEFAULT_STAGES`.
+ * and the look is picked from style frames before it is written down.
  */
 const FILM_ORDER: readonly StageId[] = [
   "research",
@@ -49,155 +47,95 @@ const LOOK_IN_WORDS: readonly StageId[] = [
   "publish",
 ];
 
-/** Each default stage's owner, outputs (film paths), job kinds and gate, as plan § 2.4 has them. */
+/**
+ * In place of a name, where no agent or no skill does a step: the main session does it, by its
+ * skill or, with none, by its brief alone. Every step up to the film's approval names a skill.
+ */
+export const NONE = "none";
+
+/** Each stage's owner, outputs (film paths), job kinds and gate. */
 const STAGES: Record<StageId, Omit<Stage, "id" | "refs">> = {
   research: {
-    agent: "researcher",
-    skill: "research",
-    expects: ["research/checks/"],
+    agent: "fv-researcher",
+    skill: "fv-research",
+    expects: [
+      "research/inspiration.md",
+      "research/subject.md",
+      "research/audience.md",
+      "research/measurements/",
+      // Optional, as the sketches are.
+      REFERENCES,
+    ],
     allowedJobs: [],
     gate: "research",
   },
   concept: {
-    agent: "director",
-    skill: "concept",
-    expects: ["research/concepts.md"],
-    allowedJobs: [],
+    agent: "fv-storyteller",
+    skill: "fv-concept",
+    // The sketches are optional: listed when there, never missing when not (`outputs.ts`).
+    expects: ["concepts.md", "concept.json", SKETCHES],
+    // Its one job draws an idea's sketch (`render sketches/<idea>`).
+    allowedJobs: [HYPERFRAMES_KIND],
     gate: "concept",
   },
   look: {
-    agent: "art-director",
-    skill: "look",
-    expects: ["research/stylesheet.md", "film.json"],
+    agent: "fv-art-director",
+    skill: "fv-styleframes",
+    expects: ["stylesheet.md", "film.json"],
     allowedJobs: [],
     gate: "look",
   },
   styleframes: {
-    agent: "art-director",
-    skill: "styleframes",
-    expects: ["research/styleframes/"],
-    allowedJobs: [],
+    agent: "fv-art-director",
+    skill: "fv-styleframes",
+    // What the user picks from: `styleframes/` holds the stills, `looks/<look>/` what draws each
+    // look.
+    expects: ["styleframes/", "looks/"],
+    allowedJobs: [HYPERFRAMES_KIND],
     gate: "styleframes",
   },
+  // The script step ends with the animatic: every beat in plain shapes, watched before its look.
   script: {
-    agent: "director",
-    skill: "script",
-    expects: ["research/script.md", "timeline/words.json"],
-    allowedJobs: [],
-    gate: "voice",
+    agent: "fv-storyteller",
+    skill: "fv-beat-plan",
+    expects: ["script.md", "film.json", "beats/", `${ANIMATIC}/`],
+    allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND, VOICE_KIND],
+    gate: "animatic",
   },
   beat: {
-    agent: "beat-builder",
-    skill: "beat",
+    agent: "fv-beat-builder",
+    skill: "fv-beat",
     expects: ["beats/"],
     allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND, VOICE_KIND],
     gate: "beat",
   },
   build: {
-    agent: "beat-builder",
-    skill: "build",
+    agent: "fv-beat-builder",
+    skill: "fv-beat",
     expects: ["beats/"],
     allowedJobs: [HYPERFRAMES_KIND],
     parallel: true,
   },
+  // The finished film is the main session's: it talks to the owner, which a subagent cannot.
   assemble: {
-    agent: "editor",
-    skill: "assemble",
+    agent: NONE,
+    skill: "fv-finish",
     expects: ["film/"],
     // A beat changed or never rendered is rendered here: no step before this one opens again.
     allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND, VOICE_KIND],
   },
-  critique: { agent: "critic", skill: "critique", expects: ["critique/"], allowedJobs: [] },
+  critique: { agent: NONE, skill: "fv-finish", expects: ["critique/"], allowedJobs: [] },
   // Fix rounds render and assemble again.
   film: {
-    agent: "editor",
-    skill: "film",
-    expects: [],
+    agent: NONE,
+    skill: "fv-finish",
+    expects: [`${DELIVERABLE_RENDERS}/`],
     allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND, VOICE_KIND],
     gate: "film",
   },
-  package: {
-    agent: "editor",
-    skill: "package",
-    expects: ["package/"],
-    allowedJobs: [],
-    gate: "package",
-  },
-  publish: {
-    agent: "editor",
-    skill: "publish",
-    expects: ["publish/"],
-    allowedJobs: [],
-    gate: "publish",
-  },
-};
-
-/** The default stage graph in lab mode. */
-export function importedDefinition(): ProcessDefinition {
-  return {
-    mode: "lab",
-    stages: DEFAULT_STAGES.map((id) => ({ id, refs: [], ...STAGES[id] })),
-  };
-}
-
-/**
- * In place of a name, where no agent or no skill does a step: the main session does it, by its skill
- * or, with none, by its brief alone. Every step up to the film's approval names a skill.
- */
-export const NONE = "none";
-
-/** Where a new film keeps each stage's outputs, when it differs from an imported film's. */
-const FILM_EXPECTS: Partial<Record<StageId, readonly string[]>> = {
-  research: [
-    "research/inspiration.md",
-    "research/subject.md",
-    "research/audience.md",
-    "research/measurements/",
-    // Optional, as the sketches are.
-    REFERENCES,
-  ],
-  // The sketches are optional: listed when there, never missing when not (`outputs.ts`).
-  concept: ["concepts.md", "concept.json", SKETCHES],
-  look: ["stylesheet.md", "film.json"],
-  // What the user picks from: `styleframes/` holds the stills, `looks/<look>/` what draws each look.
-  styleframes: ["styleframes/", "looks/"],
-  script: ["script.md", "film.json", "beats/", `${ANIMATIC}/`],
-  film: [`${DELIVERABLE_RENDERS}/`],
   // The film ends at its approval, so these leave nothing.
-  package: [],
-  publish: [],
-};
-
-/**
- * A new film's stage fields that differ from an imported film's: the agents and skills framevise
- * ships, by their shipped names (`NONE` where none does the step), and the render jobs of the
- * concept and styleframes steps.
- */
-const FILM_STAGES: Partial<Record<StageId, Partial<Omit<Stage, "id">>>> = {
-  research: { agent: "fv-researcher", skill: "fv-research" },
-  // Its one job draws an idea's sketch (`render sketches/<idea>`).
-  concept: { agent: "fv-storyteller", skill: "fv-concept", allowedJobs: [HYPERFRAMES_KIND] },
-  look: { agent: "fv-art-director", skill: "fv-styleframes" },
-  styleframes: {
-    agent: "fv-art-director",
-    skill: "fv-styleframes",
-    allowedJobs: [HYPERFRAMES_KIND],
-  },
-  beat: { agent: "fv-beat-builder", skill: "fv-beat" },
-  build: { agent: "fv-beat-builder", skill: "fv-beat" },
-  // The finished film is the main session's: it talks to the owner, which a subagent cannot.
-  assemble: { agent: NONE, skill: "fv-finish" },
-  critique: { agent: NONE, skill: "fv-finish" },
-  film: { agent: NONE, skill: "fv-finish" },
-  package: { agent: NONE, skill: NONE },
-  publish: { agent: NONE, skill: NONE },
-  // The script step ends with the animatic: every beat in plain shapes, watched before its look.
-  script: {
-    agent: "fv-storyteller",
-    skill: "fv-beat-plan",
-    gate: "animatic",
-    allowedJobs: [HYPERFRAMES_KIND, MIX_KIND, ASSEMBLE_KIND, VOICE_KIND],
-  },
+  package: { agent: NONE, skill: NONE, expects: [], allowedJobs: [], gate: "package" },
+  publish: { agent: NONE, skill: NONE, expects: [], allowedJobs: [], gate: "publish" },
 };
 
 /** The steps a new film stops at for the user, by gate, and no others. */
@@ -239,26 +177,22 @@ const stagesOf = (order: FilmOrder) => order.ids.map((id) => filmStage(id, order
 
 /** A stage of a film made with `order`, with today's fields. */
 function filmStage(id: StageId, order: FilmOrder): Stage {
-  const { gate: lab, expects, ...stage } = STAGES[id];
-  const own = FILM_STAGES[id];
-  const gate = own?.gate ?? lab;
+  const { gate, expects, ...stage } = STAGES[id];
   return {
     id,
     refs: [],
     ...stage,
-    ...own,
-    expects: [...(order.expects?.[id] ?? FILM_EXPECTS[id] ?? expects)],
+    expects: [...(order.expects?.[id] ?? expects)],
     ...(gate !== undefined && order.gates.has(gate) ? { gate } : {}),
   };
 }
 
 /**
- * The graph a registered film runs on (D91): a film `framevise new` made keeps the order it was
- * stored with, and the gates of that order, and takes today's fields. It is known by film mode, one
- * of the orders a new film has had and `stylesheet.md` at the folder root; any other graph, an
- * imported film's among them (`research/stylesheet.md`), is the stored one. So is the graph of a
- * film that has opened a gate its order lacks (`openedGates`, such as `voice`): the owner must still
- * be able to answer it.
+ * The graph a registered film runs on: a film `framevise new` made keeps the order it was stored
+ * with, and the gates of that order, and takes today's fields. It is known by film mode, one of the
+ * orders a new film has had and `stylesheet.md` at the folder root; any other graph, one in lab
+ * mode among them, is the stored one. So is the graph of a film that has opened a gate its order
+ * lacks (`openedGates`, such as `voice`): the owner must still be able to answer it.
  *
  * A step `submitted` with no gate where its order has one is past: it is not opened again, and keeps
  * the paths it was submitted with.

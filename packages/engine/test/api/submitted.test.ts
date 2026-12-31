@@ -49,7 +49,7 @@ import {
   pictureInputs,
 } from "../../src/film/picture.ts";
 import { readFilm } from "../../src/film/read.ts";
-import { importedDefinition, stageGraph } from "../../src/film/stages.ts";
+import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { appendAssets } from "../../src/manifest/index.ts";
 import { SOUND_FILES, soundFolder, soundOf } from "../../src/media/sound.ts";
@@ -59,7 +59,7 @@ import { recordedInputs } from "../../src/process/inputs.ts";
 import { test } from "../helpers/deadline.ts";
 import { keepFrames } from "../helpers/frames.ts";
 import { polish } from "../helpers/rounds.ts";
-import { earlierGraph } from "../process/earlier.ts";
+import { earlierGraph, importedDefinition } from "../process/earlier.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-submitted-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));

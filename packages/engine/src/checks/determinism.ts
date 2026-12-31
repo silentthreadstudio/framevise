@@ -6,11 +6,10 @@
  * source such as `performance.timeOrigin` does not); a cold start that differs catches state
  * carried from frame to frame, such as damping.
  *
- * The runner renders in software raster, where the hash map's renders and cold starts come out
- * byte-identical (DEBT-10). On the GPU raster the masters were made with, a warm and a cold render
- * drew text edges a hair apart (at most 6 of 255), and a second launch could draw an SVG filter
- * another way. The check still passes frames that differ within a tolerance and says they are not
- * byte-identical, with the size of each difference.
+ * The runner renders in software raster, where renders and cold starts come out byte-identical. On
+ * GPU raster a warm and a cold render drew text edges a hair apart (at most 6 of 255), and a second
+ * launch could draw an SVG filter another way. The check still passes frames that differ within a
+ * tolerance and says they are not byte-identical, with the size of each difference.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";

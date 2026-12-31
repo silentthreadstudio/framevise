@@ -198,7 +198,7 @@ def test_a_longer_clip_is_cut_in_the_longest_pause_of_each_second_half():
 @pytest.mark.parametrize("seconds", [20.001, 21.0, 30.0, 41.0, 50.0, 62.1, 400.0])
 def test_no_piece_of_a_cut_clip_is_under_10_s_or_over_20(seconds):
     total = int(seconds * RATE)
-    # A pause right by the end invites a short last piece: the lab clip cut at 47.9 of 50 s read as nothing.
+    # A pause right by the end invites a short last piece: a real clip cut at 47.9 of 50 s read as nothing.
     for pauses in ([], [{"from": seconds - 2.2, "to": seconds - 2.0}]):
         got = transcript.pieces(total, pauses)
         assert got[0][0] == 0 and got[-1][1] == total
@@ -283,7 +283,7 @@ def test_stretches_are_held_inside_the_clip_and_empty_ones_dropped():
 
 
 def test_a_word_timed_in_the_silence_put_before_the_clip_gives_no_stretch_before_the_clip(model, present):
-    # The framed read says "Uh" in the added silence: on a 6 s cut of the lab clip this listed {0, -0.04}.
+    # The framed read says "Uh" in the added silence: on a 6 s cut of a real clip this listed {0, -0.04}.
     def hear(audio):
         if len(audio) > 2.5 * RATE:
             return [t for t in bursts(audio) if t.text != " far"]

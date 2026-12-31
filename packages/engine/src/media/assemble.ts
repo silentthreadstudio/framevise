@@ -6,8 +6,8 @@
  * beat's own and every beat enters on a straight cut. A full picture comes at least every half
  * second, so a player finds any time at once.
  *
- * `assemble` writes the cue table beside the videos, as the lab's importer and comparisons read it;
- * the engine's job encodes with `assembleFormat`, which writes the video and nothing else.
+ * `assemble` writes the cue table beside the videos, as tests and comparisons read it; the engine's
+ * job encodes with `assembleFormat`, which writes the video and nothing else.
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,7 +60,7 @@ export function beatSpans(
   });
 }
 
-/** The output encode, as the hash map's masters were made (`film/build.py`). */
+/** The output encode. */
 const ENCODE = [
   ["-c:v", "libx264", "-preset", "medium", "-crf", "15", "-pix_fmt", "yuv420p"],
   ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"],

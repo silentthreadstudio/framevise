@@ -16,10 +16,9 @@ const VOICE_ENDS = "voice ends";
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9'-]/g, "");
 
 /**
- * Each trigger against its word. A trigger names its word the way the hash map's own check did
- * (`film/build.py`, `triggers()`): the run of words spelling the name inside the beat, the one
- * nearest the trigger in each format (its time there, else its single time), its end when the
- * name ends in " ends"; `voice ends` is where the beat's voice slice stops.
+ * Each trigger against its word. A trigger names its word: the run of words spelling the name
+ * inside the beat, the one nearest the trigger in each format (its time there, else its single
+ * time), its end when the name ends in " ends"; `voice ends` is where the beat's voice slice stops.
  *
  * Judged beat by beat: a trigger no word spells fails in a beat that plays words (a misspelt one),
  * and is not judged in a beat that plays none. A trigger timed from a mark that is not a word is

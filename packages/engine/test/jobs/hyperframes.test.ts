@@ -39,7 +39,7 @@ import { openJournal } from "../../src/journal/index.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { IDLE, recording, SPAWNS } from "./helpers.ts";
 
-const FILM = "hashmap";
+const FILM = "demo";
 const FAKE_CLI = join(import.meta.dirname, "fixtures", "painted-hyperframes.ts");
 const BROKEN_CLI = join(import.meta.dirname, "fixtures", "broken-hyperframes.ts");
 const SHIFTED_CLI = join(import.meta.dirname, "fixtures", "shifted-hyperframes.ts");

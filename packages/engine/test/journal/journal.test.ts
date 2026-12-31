@@ -117,14 +117,14 @@ for (const { name, openDb } of ADAPTERS) {
     test("keeps stages in the order they were appended", () => {
       withJournal((path) => {
         const j = openJournal(path, openDb);
-        j.appendStage("hashmap", stage("research", "research"));
-        j.appendStage("hashmap", stage("concept", "concept"));
-        j.appendStage("hashmap", stage("look"));
+        j.appendStage("demo", stage("research", "research"));
+        j.appendStage("demo", stage("concept", "concept"));
+        j.appendStage("demo", stage("look"));
         assert.deepEqual(
-          j.stages("hashmap").map((s) => s.id),
+          j.stages("demo").map((s) => s.id),
           ["research", "concept", "look"],
         );
-        assert.deepEqual(j.stages("hashmap")[0], stage("research", "research"));
+        assert.deepEqual(j.stages("demo")[0], stage("research", "research"));
         j.close();
       });
     });
@@ -133,9 +133,9 @@ for (const { name, openDb } of ADAPTERS) {
       withJournal((path) => {
         const j = openJournal(path, openDb);
         const decided = decision("approve", "2026-12-19T10:00:00Z");
-        j.appendGate("hashmap", { gate_id: "g1", stage: "research", status: "pending" });
-        j.appendGate("hashmap", { gate_id: "g2", stage: "concept", status: "pending" });
-        j.appendGate("hashmap", {
+        j.appendGate("demo", { gate_id: "g1", stage: "research", status: "pending" });
+        j.appendGate("demo", { gate_id: "g2", stage: "concept", status: "pending" });
+        j.appendGate("demo", {
           gate_id: "g1",
           stage: "research",
           status: "decided",
@@ -145,7 +145,7 @@ for (const { name, openDb } of ADAPTERS) {
           { gate_id: "g1", stage: "research", status: "decided", decision: decided },
           { gate_id: "g2", stage: "concept", status: "pending" },
         ];
-        assert.deepEqual(j.gates("hashmap"), want);
+        assert.deepEqual(j.gates("demo"), want);
         j.close();
       });
     });
@@ -155,9 +155,9 @@ for (const { name, openDb } of ADAPTERS) {
         const j = openJournal(path, openDb);
         const changes = decision("changes", "2026-12-19T10:00:00Z");
         const approve = decision("approve", "2026-12-19T11:00:00Z");
-        const first = j.appendDecision("hashmap", "g1", changes);
-        const second = j.appendDecision("hashmap", "g1", approve);
-        assert.deepEqual(j.decisions("hashmap"), [
+        const first = j.appendDecision("demo", "g1", changes);
+        const second = j.appendDecision("demo", "g1", approve);
+        assert.deepEqual(j.decisions("demo"), [
           { gate_id: "g1", decision: changes, seq: first },
           { gate_id: "g1", decision: approve, seq: second },
         ]);
@@ -168,21 +168,21 @@ for (const { name, openDb } of ADAPTERS) {
     test("keeps every stage row as history with its seq, ordered against decisions", () => {
       withJournal((path) => {
         const j = openJournal(path, openDb);
-        const submitted = j.appendStage("hashmap", stage("research", "research"));
+        const submitted = j.appendStage("demo", stage("research", "research"));
         const sentBack = j.appendDecision(
-          "hashmap",
+          "demo",
           "g1",
           decision("changes", "2026-12-19T10:00:00Z"),
         );
-        const resubmitted = j.appendStage("hashmap", stage("research", "research"));
+        const resubmitted = j.appendStage("demo", stage("research", "research"));
         j.appendStage("other", stage("research"));
-        assert.deepEqual(j.submissions("hashmap"), [
+        assert.deepEqual(j.submissions("demo"), [
           { seq: submitted, stage: stage("research", "research") },
           { seq: resubmitted, stage: stage("research", "research") },
         ]);
         assert.ok(submitted < sentBack && sentBack < resubmitted);
-        assert.equal(j.decisions("hashmap")[0]?.seq, sentBack);
-        assert.equal(j.stages("hashmap").length, 1);
+        assert.equal(j.decisions("demo")[0]?.seq, sentBack);
+        assert.equal(j.stages("demo").length, 1);
         j.close();
       });
     });
@@ -190,14 +190,14 @@ for (const { name, openDb } of ADAPTERS) {
     test("returns each note's and job's latest state", () => {
       withJournal((path) => {
         const j = openJournal(path, openDb);
-        j.appendNote("hashmap", note("n1", "open"));
-        j.appendNote("hashmap", note("n2", "open"));
-        j.appendNote("hashmap", note("n1", "ready"));
-        j.appendJob("hashmap", job("j1", "queued"));
-        j.appendJob("hashmap", job("j1", "running"));
-        j.appendJob("hashmap", job("j1", "done"));
-        assert.deepEqual(j.notes("hashmap"), [note("n1", "ready"), note("n2", "open")]);
-        assert.deepEqual(j.jobs("hashmap"), [job("j1", "done")]);
+        j.appendNote("demo", note("n1", "open"));
+        j.appendNote("demo", note("n2", "open"));
+        j.appendNote("demo", note("n1", "ready"));
+        j.appendJob("demo", job("j1", "queued"));
+        j.appendJob("demo", job("j1", "running"));
+        j.appendJob("demo", job("j1", "done"));
+        assert.deepEqual(j.notes("demo"), [note("n1", "ready"), note("n2", "open")]);
+        assert.deepEqual(j.jobs("demo"), [job("j1", "done")]);
         j.close();
       });
     });
@@ -206,9 +206,9 @@ for (const { name, openDb } of ADAPTERS) {
       withJournal((path) => {
         const j = openJournal(path, openDb);
         const seqs = [
-          j.appendStage("hashmap", stage("research")),
-          j.appendGate("hashmap", { gate_id: "g1", stage: "research", status: "pending" }),
-          j.appendJob("hashmap", job("j1", "queued")),
+          j.appendStage("demo", stage("research")),
+          j.appendGate("demo", { gate_id: "g1", stage: "research", status: "pending" }),
+          j.appendJob("demo", job("j1", "queued")),
         ];
         assert.deepEqual(seqs, [1, 2, 3]);
         j.close();
@@ -218,9 +218,9 @@ for (const { name, openDb } of ADAPTERS) {
     test("keeps films apart in the one user journal", () => {
       withJournal((path) => {
         const j = openJournal(path, openDb);
-        j.appendJob("hashmap", job("j1", "done"));
+        j.appendJob("demo", job("j1", "done"));
         j.appendJob("no", job("j1", "failed"));
-        assert.deepEqual(j.jobs("hashmap"), [job("j1", "done")]);
+        assert.deepEqual(j.jobs("demo"), [job("j1", "done")]);
         assert.deepEqual(j.jobs("no"), [job("j1", "failed")]);
         assert.deepEqual(j.jobs("unknown"), []);
         j.close();
@@ -230,10 +230,10 @@ for (const { name, openDb } of ADAPTERS) {
     test("keeps what it wrote across a reopen", () => {
       withJournal((path) => {
         const first = openJournal(path, openDb);
-        first.appendGate("hashmap", { gate_id: "g1", stage: "research", status: "pending" });
+        first.appendGate("demo", { gate_id: "g1", stage: "research", status: "pending" });
         first.close();
         const again = openJournal(path, openDb);
-        assert.deepEqual(again.gates("hashmap"), [
+        assert.deepEqual(again.gates("demo"), [
           { gate_id: "g1", stage: "research", status: "pending" },
         ]);
         again.close();
@@ -255,10 +255,10 @@ for (const { name, openDb } of ADAPTERS) {
       withJournal((path) => {
         const j = openJournal(path, openDb);
         j.close();
-        assert.throws(() => j.appendJob("hashmap", job("j1", "queued")), JournalClosedError);
-        assert.throws(() => j.jobs("hashmap"), JournalClosedError);
-        assert.throws(() => j.decisions("hashmap"), JournalClosedError);
-        assert.throws(() => j.submissions("hashmap"), JournalClosedError);
+        assert.throws(() => j.appendJob("demo", job("j1", "queued")), JournalClosedError);
+        assert.throws(() => j.jobs("demo"), JournalClosedError);
+        assert.throws(() => j.decisions("demo"), JournalClosedError);
+        assert.throws(() => j.submissions("demo"), JournalClosedError);
         assert.throws(() => j.transaction(() => 0), JournalClosedError);
       });
     });
@@ -269,14 +269,14 @@ for (const { name, openDb } of ADAPTERS) {
         assert.throws(
           () =>
             j.transaction(() => {
-              j.appendJob("hashmap", job("j1", "queued"));
+              j.appendJob("demo", job("j1", "queued"));
               throw new Error("refused");
             }),
           /refused/,
         );
-        assert.deepEqual(j.jobs("hashmap"), []);
-        j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
-        assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
+        assert.deepEqual(j.jobs("demo"), []);
+        j.transaction(() => j.appendJob("demo", job("j2", "queued")));
+        assert.deepEqual(j.jobs("demo"), [job("j2", "queued")]);
         j.close();
       });
     });
@@ -382,16 +382,16 @@ for (const { name, openDb } of ADAPTERS) {
         let caught: unknown;
         try {
           j.transaction(() => {
-            j.appendJob("hashmap", job("j1", "queued"));
+            j.appendJob("demo", job("j1", "queued"));
             throw original;
           });
         } catch (e) {
           caught = e;
         }
         assert.ok(Object.is(caught, original));
-        assert.throws(() => j.jobs("hashmap"), JournalStuckError);
+        assert.throws(() => j.jobs("demo"), JournalStuckError);
         fail.ROLLBACK = false;
-        assert.deepEqual(j.jobs("hashmap"), []);
+        assert.deepEqual(j.jobs("demo"), []);
         j.close();
       });
     });
@@ -421,15 +421,15 @@ for (const { name, openDb } of ADAPTERS) {
         assert.throws(
           () =>
             j.transaction(() => {
-              j.appendJob("hashmap", job("j1", "queued"));
+              j.appendJob("demo", job("j1", "queued"));
               throw new Error("refused");
             }),
           /refused/,
         );
         assert.throws(() => j.transaction(() => 0), JournalStuckError);
-        assert.throws(() => j.appendJob("hashmap", job("j2", "queued")), JournalStuckError);
+        assert.throws(() => j.appendJob("demo", job("j2", "queued")), JournalStuckError);
         assert.throws(
-          () => j.jobs("hashmap"),
+          () => j.jobs("demo"),
           (e) => {
             assert.ok(e instanceof JournalStuckError);
             assert.match(String((e.cause as Error).message), /ROLLBACK failed/);
@@ -438,7 +438,7 @@ for (const { name, openDb } of ADAPTERS) {
         );
         j.close();
         const again = openJournal(path, openDb);
-        assert.deepEqual(again.jobs("hashmap"), []);
+        assert.deepEqual(again.jobs("demo"), []);
         again.close();
       });
     });
@@ -453,18 +453,18 @@ for (const { name, openDb } of ADAPTERS) {
         assert.throws(
           () =>
             j.transaction(() => {
-              j.appendJob("hashmap", job("j1", "queued"));
+              j.appendJob("demo", job("j1", "queued"));
               throw original;
             }),
           (e) => e === original,
         );
         state.unreadable = false;
-        assert.throws(() => j.jobs("hashmap"), JournalStuckError);
+        assert.throws(() => j.jobs("demo"), JournalStuckError);
         fail.ROLLBACK = false;
-        assert.deepEqual(j.jobs("hashmap"), []);
+        assert.deepEqual(j.jobs("demo"), []);
         j.close();
         const again = openJournal(path, openDb);
-        assert.deepEqual(again.jobs("hashmap"), []);
+        assert.deepEqual(again.jobs("demo"), []);
         again.close();
       });
     });
@@ -476,13 +476,13 @@ for (const { name, openDb } of ADAPTERS) {
         fail.ROLLBACK = true;
         assert.throws(() =>
           j.transaction(() => {
-            j.appendJob("hashmap", job("j1", "queued"));
+            j.appendJob("demo", job("j1", "queued"));
             throw new Error("refused");
           }),
         );
         state.unreadable = true;
         assert.throws(
-          () => j.jobs("hashmap"),
+          () => j.jobs("demo"),
           (e) => {
             assert.ok(e instanceof JournalStuckError);
             assert.match(String((e.cause as Error).message), /ROLLBACK failed/);
@@ -490,11 +490,11 @@ for (const { name, openDb } of ADAPTERS) {
           },
         );
         state.unreadable = false;
-        assert.throws(() => j.appendJob("hashmap", job("j2", "queued")), JournalStuckError);
+        assert.throws(() => j.appendJob("demo", job("j2", "queued")), JournalStuckError);
         fail.ROLLBACK = false;
-        assert.deepEqual(j.jobs("hashmap"), []);
-        j.transaction(() => j.appendJob("hashmap", job("j3", "queued")));
-        assert.deepEqual(j.jobs("hashmap"), [job("j3", "queued")]);
+        assert.deepEqual(j.jobs("demo"), []);
+        j.transaction(() => j.appendJob("demo", job("j3", "queued")));
+        assert.deepEqual(j.jobs("demo"), [job("j3", "queued")]);
         j.close();
       });
     });
@@ -506,16 +506,16 @@ for (const { name, openDb } of ADAPTERS) {
         fail.ROLLBACK = true;
         assert.throws(() =>
           j.transaction(() => {
-            j.appendJob("hashmap", job("j1", "queued"));
+            j.appendJob("demo", job("j1", "queued"));
             throw new Error("refused");
           }),
         );
         fail.ROLLBACK = false;
-        j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
-        assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
+        j.transaction(() => j.appendJob("demo", job("j2", "queued")));
+        assert.deepEqual(j.jobs("demo"), [job("j2", "queued")]);
         j.close();
         const again = openJournal(path, openDb);
-        assert.deepEqual(again.jobs("hashmap"), [job("j2", "queued")]);
+        assert.deepEqual(again.jobs("demo"), [job("j2", "queued")]);
         again.close();
       });
     });
@@ -527,12 +527,12 @@ for (const { name, openDb } of ADAPTERS) {
         fail.ROLLBACK = "after";
         assert.throws(() =>
           j.transaction(() => {
-            j.appendJob("hashmap", job("j1", "queued"));
+            j.appendJob("demo", job("j1", "queued"));
             throw new Error("refused");
           }),
         );
-        j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
-        assert.deepEqual(j.jobs("hashmap"), [job("j2", "queued")]);
+        j.transaction(() => j.appendJob("demo", job("j2", "queued")));
+        assert.deepEqual(j.jobs("demo"), [job("j2", "queued")]);
         j.close();
       });
     });
@@ -561,7 +561,7 @@ for (const { name, openDb } of ADAPTERS) {
             throw new Error("refused");
           }),
         );
-        assert.throws(() => j.jobs("hashmap"), JournalClosedError);
+        assert.throws(() => j.jobs("demo"), JournalClosedError);
         assert.throws(() => j.transaction(() => 0), JournalClosedError);
         assert.doesNotThrow(() => j.close());
       });
@@ -592,11 +592,11 @@ for (const { name, openDb } of ADAPTERS) {
         const { open, fail } = faulty(openDb);
         const j = openJournal(path, open);
         fail.COMMIT = true;
-        assert.throws(() => j.transaction(() => j.appendJob("hashmap", job("j1", "queued"))), {
+        assert.throws(() => j.transaction(() => j.appendJob("demo", job("j1", "queued"))), {
           message: "COMMIT failed",
         });
         fail.COMMIT = false;
-        assert.deepEqual(j.jobs("hashmap"), []);
+        assert.deepEqual(j.jobs("demo"), []);
         j.close();
       });
     });
@@ -606,13 +606,13 @@ for (const { name, openDb } of ADAPTERS) {
         const j = openJournal(path, openDb);
         assert.throws(() =>
           j.transaction(() => {
-            j.appendJob("hashmap", job("j1", "queued"));
-            j.transaction(() => j.appendJob("hashmap", job("j2", "queued")));
+            j.appendJob("demo", job("j1", "queued"));
+            j.transaction(() => j.appendJob("demo", job("j2", "queued")));
           }),
         );
-        assert.deepEqual(j.jobs("hashmap"), []);
-        j.appendJob("hashmap", job("j3", "queued"));
-        assert.deepEqual(j.jobs("hashmap"), [job("j3", "queued")]);
+        assert.deepEqual(j.jobs("demo"), []);
+        j.appendJob("demo", job("j3", "queued"));
+        assert.deepEqual(j.jobs("demo"), [job("j3", "queued")]);
         j.close();
       });
     });

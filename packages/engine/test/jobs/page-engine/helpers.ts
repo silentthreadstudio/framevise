@@ -8,7 +8,7 @@ import { chromeFor } from "../../../src/jobs/page-engine/chrome.ts";
 import { type DrawnPage, drawPage, type PageDrawing } from "../../../src/jobs/page-engine/draw.ts";
 import { type Exec, localExec } from "../../../src/media/exec.ts";
 import { frames } from "../../../src/media/measure.ts";
-import { holdGpu } from "../../e2e/hashmap/gpu-lock.ts";
+import { holdGpu } from "../../helpers/gpu-lock.ts";
 
 export const VERSION = DEFAULT_PAGE_VERSION;
 const chrome = chromeFor(VERSION);

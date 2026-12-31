@@ -378,30 +378,30 @@ export async function checkFreeze(
 }
 
 /**
- * Motion on the rendered pixels, beside freeze (D58 and D77, lab round 6 § 1). Each
- * change is measured per 1/30 s (`MOTION_RATE`: at 60 fps a frame's change is doubled, at 24 fps
- * cut by a fifth) on frames averaged down to a `MOTION_SIDE` px short side, at 16 bits so it is
- * compared before it is rounded to a whole level, by two measures:
- * - the largest change of any area, under `MOTION_FLOOR`: a slow pan or push. A still panned
- *   1 px a frame at 1080p (1.6 % of its width a second) changes by at most 16, a test pattern, a
- *   fractal or a frame of the hash map alike; panned 2 px a frame it changes by 31. A still under
- *   grain or heavy compression changes by 1-11;
+ * Motion on the rendered pixels, beside freeze. Each change is measured per 1/30 s (`MOTION_RATE`:
+ * at 60 fps a frame's change is doubled, at 24 fps cut by a fifth) on frames averaged down to a
+ * `MOTION_SIDE` px short side, at 16 bits so it is compared before it is rounded to a whole level,
+ * by two measures:
+ * - the largest change of any area, under `MOTION_FLOOR`: a slow pan or push. A still panned 1 px a
+ *   frame at 1080p (1.6 % of its width a second) changes by at most 16, a test pattern, a fractal
+ *   or a frame of a drawn film alike; panned 2 px a frame it changes by 31. A still under grain or
+ *   heavy compression changes by 1-11;
  * - the share of the frame changing by over `MOTION_CHANGE`, under `MOTION_SHARE`: only a small
  *   part moves on a still field. Typing alone on a still screen is nearly still, like a lone
- *   cursor (D77): code typed in Menlo 28 px at 1080p changes at
- *   most 0.09 % of the frame (40 px, 0.13 %), a cursor blinking or a small dot crossing a slide
- *   under 0.1 %. A screencast keeps its picture moving or declares the stretch. The share is the
- *   highest at which the approved masters pass and the lab's debounce screencast fails only its
- *   opening hold: at 0.30 % it also fails 8.87-9.93 s, where one frame (9.5 s) changes 27 of its
- *   9216 px (0.293 %). The masters pass at any share up to 2 %. A change of over 2, not 4, counts a
- *   caption's word highlight, whose soft edges change by 3-4 (0.39-0.41 % of the frame).
+ *   cursor: code typed in Menlo 28 px at 1080p changes at most 0.09 % of the frame (40 px, 0.13 %),
+ *   a cursor blinking or a small dot crossing a slide under 0.1 %. A screencast keeps its picture
+ *   moving or declares the stretch. The share is the highest at which approved films pass and a
+ *   screencast of code being typed fails only its opening hold: at 0.30 % it also fails 8.87-9.93
+ *   s, where one frame (9.5 s) changes 27 of its 9216 px (0.293 %). The approved films pass at any
+ *   share up to 2 %. A change of over 2, not 4, counts a caption's word highlight, whose soft edges
+ *   change by 3-4 (0.39-0.41 % of the frame).
  * A frame is quiet when either holds; a quiet stretch is a rest, judged as freeze judges a still,
- * unless the film's `intendedStill` covers all of it. Calibrated on the hash map's
- * approved masters: their longest quiet stretch is 0.27 s (16:9; 0.27 s in 1:1, 0.17 s in 9:16;
- * 0.25 s and 0.33 s for 10 s of 16:9 resampled to 60 and 24 fps). Of the three OpenMontage films'
- * near-static time by the lab's measure (freezedetect n = 0.003 over 1 s), it covers 9.4 of
- * 24.2 s, 29.4 of 38.8 s and 5.3 of 5.3 s. In the debounce screencast it fails only the 1.9 s
- * opening hold (declare such holds); its longest other quiet stretch is 0.97 s.
+ * unless the film's `intendedStill` covers all of it. Calibrated on an approved film of 88 s in
+ * three formats: its longest quiet stretch is 0.27 s (16:9; 0.27 s in 1:1, 0.17 s in 9:16; 0.25 s
+ * and 0.33 s for 10 s of 16:9 resampled to 60 and 24 fps). Of the near-static time (freezedetect n
+ * = 0.003 over 1 s) of three other films, it covers 9.4 of 24.2 s, 29.4 of 38.8 s and 5.3 of 5.3 s.
+ * In the screencast it fails only the 1.9 s opening hold (declare such holds); its longest other
+ * quiet stretch is 0.97 s.
  */
 export const MOTION_FLOOR = 20;
 export const MOTION_CHANGE = 2;
