@@ -233,6 +233,11 @@ button.mark-drop:hover {
   display: none;
 }
 
+/* The card with the words is wider than their column, which would cut it off. */
+.page[data-wide] .page-words:has(.about-open) {
+  overflow: visible;
+}
+
 .page[data-wide] .page-words > * {
   pointer-events: auto;
 }
