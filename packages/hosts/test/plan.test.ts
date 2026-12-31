@@ -132,7 +132,10 @@ describe("the new set, for the six steps of a film", () => {
   });
 
   test("names no command but those of the six steps, and nobody's folder", () => {
-    const known = "new next show yes change wait answer picture clip say python export tools suggest".split(" ");
+    const known =
+      "new next show yes change wait answer picture clip say python export tools suggest".split(
+        " ",
+      );
     for (const host of HOSTS) {
       for (const { path, content } of files(host)) {
         for (const [, name = ""] of content.matchAll(/`framevise ([a-z]+)/g)) {
