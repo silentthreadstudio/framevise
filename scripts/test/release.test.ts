@@ -58,7 +58,7 @@ test("takes a version's own part of the changelog as the notes of its release", 
 });
 
 test("the changelog has the version that is made next", async () => {
-  const { VERSION } = await import("../../packages/engine/src/client/index.ts");
+  const { version } = await Bun.file(join(import.meta.dirname, "../../package.json")).json();
   const log = await Bun.file(join(import.meta.dirname, "../../CHANGELOG.md")).text();
-  expect(notes(log, VERSION).length).toBeGreaterThan(100);
+  expect(notes(log, version).length).toBeGreaterThan(100);
 });
