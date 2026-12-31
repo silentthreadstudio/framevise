@@ -172,6 +172,32 @@ button.box-write > b {
   color: var(--state-note);
 }
 
+/* The question that the yes answers: two lines at most, the panel has it whole. */
+button.box-ask {
+  padding: 5px 10px 4px;
+  border-radius: var(--radius-key);
+  color: var(--text);
+  text-align: left;
+}
+
+button.box-ask:hover {
+  background: var(--raise);
+}
+
+button.box-ask > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+/* The panel says it too. */
+html[data-side] .panel-says {
+  display: none;
+}
+
 button.box-see {
   flex: none;
   min-height: 32px;
@@ -1693,6 +1719,15 @@ html:not([data-side]) .step[data-film] .page[data-wide]:has(> .page-words > .abo
       bottom: calc(100% - 78px);
       z-index: 2;
       grid-area: auto;
+    }
+
+    /* The question makes it higher for as long as it is asked: the foot gives room, not the picture. */
+    &:has(> .box > .box-ask) {
+      padding-top: 42px;
+    }
+
+    & > .box:has(> .box-ask) {
+      bottom: calc(100% - 106px);
     }
 
     & .transport {

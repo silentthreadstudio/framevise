@@ -86,6 +86,7 @@ describe("what is new in a part", () => {
     const html = renderToStaticMarkup(
       createElement(Part, {
         ...{ tile: tile as Tile, all: 4, words: [], weak: undefined, notes: [] },
+        onDoubt: undefined,
         ...{ numbers: new Map(), onNote: () => {}, heading: { current: null } },
       }),
     );

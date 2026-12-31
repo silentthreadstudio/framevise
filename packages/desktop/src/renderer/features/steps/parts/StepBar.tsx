@@ -18,7 +18,7 @@ import { type Draft, says } from "../../../shared/review/draft.ts";
 import { move, moved, onTheSpot, still } from "../../../shared/ui/move.ts";
 import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
 import type { Door } from "../compare/use-stage.tsx";
-import { goesOn, lacksPick, onYes, waiting, yesWords } from "../model.ts";
+import { askedBy, goesOn, lacksPick, onYes, waiting, yesWords } from "../model.ts";
 import { openOf, picksWait, type Said, talkOf } from "../talk.ts";
 import type { BarState } from "../use-pen.ts";
 import { Box } from "./Box.tsx";
@@ -312,6 +312,8 @@ function Both(
   const waits = openOf(said);
 
   const keys: Main[] = [];
+  /** What his yes answers. */
+  let question: string | undefined;
   if (back) {
     keys.push({
       label: `Back to ${STEP_NAMES[back.to]}`,
@@ -376,6 +378,7 @@ function Both(
           : `, with ${comments > 0 ? note : `${changes} ${changes === 1 ? "change" : "changes"}`}`;
       const yes = props.yes ?? yesWords(step, shown.sheet, bare(taken));
       const unsent = step === "cut" && owed > 0;
+      question = askedBy(step, shown.sheet);
       keys.push({
         label: lacks ?? `${yes}${along}`,
         onPress: () => bar.answer("approve", props.pick),
@@ -453,7 +456,7 @@ function Both(
         />
       ) : (
         <Box
-          {...{ bar, detail, step, opener, news, sent, look, suggest }}
+          {...{ bar, detail, step, opener, news, sent, look, suggest, question }}
           keys={keys}
           arrived={fresh}
           trouble={bar?.error}

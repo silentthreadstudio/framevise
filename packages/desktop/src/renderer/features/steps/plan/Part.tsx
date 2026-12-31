@@ -12,13 +12,15 @@ export function Part(props: {
   /** "new in this round", "moved". */
   words: readonly string[];
   weak: string | undefined;
+  /** The Director has a doubt that is of another part, or of the whole film: shows it. */
+  onDoubt: (() => void) | undefined;
   /** His notes that wait on it. */
   notes: readonly Mark[];
   numbers: ReadonlyMap<string, number>;
   onNote(mark: Mark): void;
   heading: React.RefObject<HTMLHeadingElement | null>;
 }) {
-  const { tile, all, words, weak, notes, numbers, onNote, heading } = props;
+  const { tile, all, words, weak, onDoubt, notes, numbers, onNote, heading } = props;
   const { now, at = 0 } = tile;
   const { title, seconds, see, moment } = now;
   const [more, setMore] = useState(false);
@@ -34,6 +36,11 @@ export function Part(props: {
           ...(moment?.hard ? ["tried first"] : []),
           ...words,
         ].join(", ")}
+        {onDoubt && (
+          <button type="button" className="bare part-more panel-says" onClick={onDoubt}>
+            One doubt
+          </button>
+        )}
       </p>
       <h1
         ref={heading}
@@ -85,7 +92,7 @@ export function Part(props: {
         )}
       </p>
       {weak && (
-        <p className="part-quiet" dir="auto">
+        <p className="part-quiet panel-says" dir="auto">
           <strong>Not sure yet:</strong> {weak}
         </p>
       )}

@@ -293,7 +293,7 @@ export function Watch(props: PageProps & { from?: number | undefined }) {
 
   const words = (
     <>
-      {sheet.title && (sheet.ask || triesMoments(sheet)) && (
+      {sheet.title && !sheet.ask && triesMoments(sheet) && (
         <p className="see-p">{question(step, sheet)}</p>
       )}
       {sheet.say && <Say key={round} text={sheet.say} />}

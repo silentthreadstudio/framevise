@@ -552,6 +552,7 @@ export function Plan(
             all={order.length}
             words={wordsFor(tile)}
             weak={doubt}
+            onDoubt={weak && !doubt && bar ? bar.look : undefined}
             notes={notesOn(tile)}
             numbers={pen.numbers}
             onNote={pen.edit}
@@ -617,7 +618,7 @@ export function Plan(
               <Say key={`say-${round}`} text={sheet.say} />
             )}
             {weak && (
-              <p className="part-quiet" dir="auto">
+              <p className="part-quiet panel-says" dir="auto">
                 <strong>Not sure yet:</strong> {weak}
               </p>
             )}

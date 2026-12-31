@@ -10,6 +10,7 @@ import {
 import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts";
 import {
   answered,
+  askedBy,
   backTo,
   goesOn,
   lacksPick,
@@ -88,6 +89,14 @@ describe("which screen", () => {
 });
 
 describe("the question of a step", () => {
+  test("is asked at the yes, but where the page asks it over its answers", () => {
+    const answers = [{ id: "a", title: "Yes" }];
+    expect(askedBy("explore", { say: "", ask: "Which way?", answers })).toBe("Which way?");
+    expect(askedBy("plan", { say: "", ask: "Is it?" })).toBe("Is it?");
+    expect(askedBy("plan", { say: "", ask: "Is it?", answers })).toBeUndefined();
+    expect(askedBy("cut", { say: "" })).toBeUndefined();
+  });
+
   test("offers no choice where one clip tries several moments", () => {
     const scene = { title: "The dot", from: 0, to: 2 };
     const tries: Sheet = { say: "", scenes: [{ ...scene, moment: 3 }] };
@@ -207,7 +216,7 @@ describe("a step on screen", () => {
         <Box
           {...{ bar: undefined, detail: detailOf("plan"), step: "intent", held, unsent: 0 }}
           {...{ news: undefined, sent: undefined, arrived: undefined, trouble: undefined }}
-          suggest={undefined}
+          {...{ suggest: undefined, question: undefined }}
           {...{ asks: "Ask", written: "", back: true, opener: { current: null }, look() {} }}
           keys={[{ label: "Back to Film Plan", onPress() {}, tone: "light" }]}
         />,
@@ -627,6 +636,25 @@ describe("what is watched", () => {
     const html = read(page("plan.looks", watched("looks", { say: "Two.", answers: doubted })));
     expect(html).toContain("Not sure yet: It may look cheap.");
     expect(html).not.toContain("The end blurs.");
+  });
+
+  test("the Director's question stands over the yes, and without one there is no place for it", () => {
+    const ask = "In which of the two worlds does the film live?";
+    const asked = (sheet: Sheet, decided = false) => {
+      const detail = watched("looks", sheet);
+      if (decided) {
+        const row = detail.gates.at(-1) as (typeof detail.gates)[number];
+        const decision = { verdict: "approve" as const, pick: "a", at: "2026-12-31T10:00:00.000Z" };
+        row.gate = { ...row.gate, status: "decided", decision } as typeof row.gate;
+      }
+      return page("plan.looks", detail);
+    };
+    const html = asked({ say: "Two.", ask, answers });
+    expect(read(html)).toContain(`${ask} Ask, or comment This look, A`);
+    expect(html.split(`<span dir="auto">${ask}`)).toHaveLength(2);
+    expect(asked({ say: "Two.", answers })).not.toContain("box-ask");
+    // It is answered: nothing is asked any more.
+    expect(asked({ say: "Two.", ask, answers }, true)).not.toContain("box-ask");
   });
 
   test("before there is a look he sees the big moment of his plan", () => {

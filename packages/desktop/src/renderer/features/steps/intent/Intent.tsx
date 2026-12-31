@@ -203,7 +203,7 @@ export function Intent(props: PageProps) {
               heard={(path) => (there(path) ? url(path) : undefined)}
             />
             {sheet.weak && (
-              <p className="see-quiet" dir="auto">
+              <p className="see-quiet panel-says" dir="auto">
                 <strong>Not sure yet:</strong> {sheet.weak}
               </p>
             )}

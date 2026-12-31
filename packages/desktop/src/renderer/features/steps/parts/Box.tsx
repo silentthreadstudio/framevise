@@ -1,6 +1,6 @@
 /**
  * The box, closed, at the bottom right: one row, the field where he writes and the step's yes. Over
- * it a line each for who works, and for what came of his comments.
+ * it a line each for who works, for what came of his comments, and for the question he answers.
  */
 import type { RoomFilmResponse, StepId } from "@framevise/spec";
 import type { RefObject } from "react";
@@ -46,6 +46,8 @@ export function Box(props: {
   /** A tool that the Director would like to have. */
   suggest: Suggested | undefined;
   trouble: string | undefined;
+  /** What the Director asks; the panel has all of it. */
+  question: string | undefined;
   /** He looks back: nothing to write. */
   back: boolean;
   /** How many comments are only here. */
@@ -60,6 +62,7 @@ export function Box(props: {
 }) {
   const { bar, detail, step, keys, opener, news, sent, trouble, back, unsent, written, held } =
     props;
+  const { question } = props;
   const reads = back && held > 0;
   return (
     <section
@@ -109,6 +112,17 @@ export function Box(props: {
             See {unsent === 1 ? "it" : "them"}
           </button>
         </p>
+      )}
+      {question && (
+        <button
+          type="button"
+          className="bare box-ask"
+          title={question}
+          aria-expanded="false"
+          onClick={props.look}
+        >
+          <span dir="auto">{question}</span>
+        </button>
       )}
       <div className="box-row">
         {bar && (

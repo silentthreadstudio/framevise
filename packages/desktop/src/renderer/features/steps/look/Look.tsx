@@ -269,7 +269,7 @@ export function Look(props: PageProps) {
                 </p>
               )}
               {sheet.weak && (
-                <p className="see-quiet" dir="auto">
+                <p className="see-quiet panel-says" dir="auto">
                   Not sure yet: {sheet.weak}
                 </p>
               )}
@@ -290,7 +290,7 @@ export function Look(props: PageProps) {
                   ))}
                 </span>
               )}
-              {(sheet.say || sheet.ask) && (
+              {sheet.say && (
                 <button
                   type="button"
                   className="bare look-more"
@@ -300,12 +300,7 @@ export function Look(props: PageProps) {
                   {told ? "Show less" : "What the Director says"}
                 </button>
               )}
-              {told && (
-                <>
-                  {sheet.ask && <p className="see-p">{sheet.ask}</p>}
-                  <Say key={round} text={sheet.say} />
-                </>
-              )}
+              {told && <Say key={round} text={sheet.say} />}
             </>
           )}
           {open && (

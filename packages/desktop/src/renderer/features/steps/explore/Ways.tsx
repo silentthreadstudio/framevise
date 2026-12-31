@@ -177,7 +177,7 @@ export function Ways(props: {
             </p>
           )}
           {props.weak && (
-            <p className="topic-quiet" dir="auto">
+            <p className="topic-quiet panel-says" dir="auto">
               <strong>The Director is not sure:</strong> {props.weak}
             </p>
           )}

@@ -50,6 +50,10 @@ export function question(step: StepId, sheet: Sheet): string {
   return ASKS[step];
 }
 
+/** The Director's own question, for the place of the yes: not where the page asks it over answers. */
+export const askedBy = (step: StepId, { ask, answers }: Sheet): string | undefined =>
+  answers?.length && (step === "intent" || step === "plan") ? undefined : ask;
+
 /** Whether Intent stands in two panes: a sheet in words alone is read on paper. */
 export const isPaned = ({ answers, rows, pictures }: Sheet) =>
   Boolean(answers?.length || rows || pictures);
