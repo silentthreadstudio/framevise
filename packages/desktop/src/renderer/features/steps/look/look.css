@@ -3,14 +3,25 @@
   flex-basis: clamp(4px, 14vh - 64px, 62px);
 }
 
-.step[data-step="looks"] .see-card {
-  top: 20px;
-  --room: calc(100cqh - 44px);
+.step[data-step="looks"] .see-n {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  white-space: nowrap;
 }
 
 .page .see-n b {
-  margin-left: 12px;
-  color: var(--text);
+  font-size: var(--type-label);
+}
+
+.page .see-n b[data-tone="new"],
+.strip-name small b {
+  color: var(--state-team);
+}
+
+.page .see-n b[data-tone="suggested"] {
+  color: var(--state-note);
 }
 
 .look-colours {
@@ -259,6 +270,11 @@
 }
 
 @media (max-width: 1100px) {
+  /* What is said of it stays on one line beside the panel. */
+  html[data-side] .step[data-step="looks"] .see-n {
+    font-size: var(--type-label);
+  }
+
   .strip-name {
     white-space: normal;
   }

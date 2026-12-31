@@ -22,7 +22,7 @@ export interface Part {
   src?: string | undefined;
   /** Its name, and a few words under it, beside its picture: parts of this kind are not numbered. */
   name?: string | undefined;
-  sub?: string | undefined;
+  sub?: ReactNode;
   /** Width by height of this one's picture, where they differ. */
   ratio?: number | undefined;
   /** The team is at it, in the agent's blue, or it waits for him, in his coral. */

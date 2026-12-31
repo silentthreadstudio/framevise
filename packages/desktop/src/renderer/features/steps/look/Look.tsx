@@ -251,9 +251,9 @@ export function Look(props: PageProps) {
             <>
               {several && (
                 <p className="see-n">
-                  {`Look ${letter} of ${COUNTS[answers.length - 1] ?? answers.length}`}
-                  {fresh(answer) && <b>New</b>}
-                  {answer.suggested && <b>Suggested</b>}
+                  <span>{`Look ${letter} of ${COUNTS[answers.length - 1] ?? answers.length}`}</span>
+                  {fresh(answer) && <b data-tone="new">New</b>}
+                  {answer.suggested && <b data-tone="suggested">Suggested</b>}
                 </p>
               )}
               <h1 ref={heading} tabIndex={-1} className="see-title" dir="auto">
@@ -371,12 +371,19 @@ export function Look(props: PageProps) {
             const seconds = item.media?.seconds;
             const long = seconds === undefined ? "A picture" : `${Math.round(seconds)} seconds`;
             const taken = goesInto(answers, pick, mix, i);
-            const sub = taken ?? [fresh(one) ? "New" : "", long].filter(Boolean).join(", ");
+            const isNew = !taken && fresh(one);
+            const sub = taken ?? long;
             return {
               key: item.key,
-              label: `${title}. ${sub}${pick === item.key ? ". Your pick" : ""}`,
+              label: `${title}. ${isNew ? "New, " : ""}${sub}${pick === item.key ? ". Your pick" : ""}`,
               name: title,
-              sub,
+              sub: isNew ? (
+                <>
+                  <b>New</b>, {sub}
+                </>
+              ) : (
+                sub
+              ),
               node: isClip(item) ? (
                 <StripClip
                   src={of.url(item.path)}
