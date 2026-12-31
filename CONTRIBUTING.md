@@ -47,6 +47,12 @@ audio worker's packages by URL and the step fails.
 
 The desktop app's tests and the speaking group are for macOS. Elsewhere the gate lists them as not run.
 
+## On GitHub
+
+Every pull request runs the [`ci` workflow](.github/workflows/ci.yml): the quick checks on Linux, then the tests on a Mac
+with an Apple chip. It leaves out the audio worker's speaking group, which only the gate on your own Mac runs. It also runs
+`bun scripts/check-private.ts`, which refuses keys, private notes, films, sounds and paths into a home folder.
+
 ## Rules
 
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`,

@@ -1,0 +1,108 @@
+# Checks every pull request, and main after every push. It publishes nothing and needs no secret.
+#
+# The quick checks run on Linux. The tests run on GitHub's Mac with an Apple chip, the only machine
+# framevise is made for, in parts side by side, and only in a public repository: there they are free,
+# in a private one a Mac's minute counts ten times.
+#
+# Every action is pinned to a commit; the version stands beside it.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Nothing private in the files
+        run: bun scripts/check-private.ts
+      - run: bun install --frozen-lockfile
+      - name: Types, style and dependency rules
+        run: bun scripts/gate.ts typecheck lint deps
+
+  test:
+    name: test (${{ matrix.part }} of 4)
+    if: ${{ !github.event.repository.private }}
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: brew install --quiet ffmpeg
+      - run: bun install --frozen-lockfile
+      - name: Fetch Electron
+        run: bun scripts/gate.ts electron
+      - run: bun run test --shard=${{ matrix.part }}/4
+
+  test-others:
+    name: test (node, audio, capture)
+    if: ${{ !github.event.repository.private }}
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: brew install --quiet ffmpeg
+      - run: bun install --frozen-lockfile
+      - name: Fetch the browser of the capture tests
+        run: bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture browser
+      - run: bun scripts/gate.ts test:node test:audio test:capture
+
+  # One name to ask for before a merge, whatever the parts above are called.
+  passed:
+    if: always()
+    needs: [check, test, test-others]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every part that ran has passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHECK: ${{ needs.check.result }}
+        run: |
+          echo "$RESULTS"
+          [[ "$CHECK" == success && "$RESULTS" != *failure* && "$RESULTS" != *cancelled* ]]
