@@ -30,3 +30,10 @@ updates:
     commit-message: { prefix: "build" }
     groups:
       audio: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /site
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "build" }
+    groups:
+      site: { patterns: ["*"], update-types: [minor, patch] }
