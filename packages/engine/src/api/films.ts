@@ -47,6 +47,7 @@ import { approvalsOf, type Inputs, picksItsLook, recordedInputs } from "../proce
 import { checkOutputs } from "../process/outputs.ts";
 import { openStepsFilm, type Said, type StepsFilm } from "../steps/film.ts";
 import type { PictureOf } from "../steps/preview.ts";
+import type { Suggests } from "../steps/suggest.ts";
 import { cueMisses } from "./cues.ts";
 import { needsEvidence, withEvidence } from "./process.ts";
 import { keepRecord } from "./room/submission.ts";
@@ -105,10 +106,13 @@ export interface FilmsOptions {
   pictureOf?: PictureOf | undefined;
   /** What the user wrote in the conversations that lead a new film; nothing without a host. */
   heard?: (film: string) => Said[];
+  /** What is missing on this computer, and what the Director suggested. */
+  suggests?: Suggests | undefined;
 }
 
 export function openFilms(options: FilmsOptions): Films {
-  const { journal, registry, onProjectionError, log, onStillRead, heard, pictureOf } = options;
+  const { journal, registry, onProjectionError, log, onStillRead, heard, pictureOf, suggests } =
+    options;
   const byDir = new Map<string, Film>();
   const bySlug = new Map<string, Film>();
   /** What `film.json` gave each folder that has not loaded, while it is the same file. */
@@ -174,6 +178,7 @@ export function openFilms(options: FilmsOptions): Films {
         onProjectionError,
         heard: () => heard?.(slug) ?? [],
         pictureOf,
+        suggests,
       });
       const film: Film = { slug, dir, definition: parsed, ...opened };
       byDir.set(dir, film);

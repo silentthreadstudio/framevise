@@ -19,6 +19,8 @@ import type {
   StepId,
   Submission,
   TeamAnswer,
+  ToolId,
+  ToolSuggest,
 } from "@framevise/spec";
 import { openRuntimeDb } from "./db/index.ts";
 import type { Db, OpenDb, Statement } from "./db/port.ts";
@@ -94,7 +96,20 @@ export type HostRow =
   | { session: ""; what: "unheard" | "heard"; at: string }
   /** The clock of the open step stands still, because nobody works or the computer slept, or goes on. */
   | { session: ""; what: "still" | "goes"; at: string }
-  /** The Director has read that two thirds of a step's time are over, or all of it (`markOf`). */
+  /** The Director suggested a tool; and what became of it, `why` where an install failed. */
+  | ({ session: ""; what: "suggested" } & Omit<ToolSuggest, "state">)
+  | {
+      session: "";
+      what: "settled";
+      tool: ToolId;
+      state: "ready" | "failed" | "declined";
+      why?: string;
+      at: string;
+    }
+  /**
+   * The Director has read that two thirds of a step's time are over, or all of it (`markOf`), or what
+   * became of a tool.
+   */
   | { session: ""; what: "timed"; mark: string }
   /** `at` is missing of a film that an earlier framevise made. */
   | { session: ""; what: "began"; at?: string };

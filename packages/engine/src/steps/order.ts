@@ -2,7 +2,7 @@
  * The six steps of a new film: who works in each, by which skill, and which jobs it may run. Their
  * ids are none of the earlier orders' (`film/stages.ts`), whose rules name theirs.
  */
-import { type ProcessDefinition, STEP_IDS, type StepId } from "@framevise/spec";
+import { type ProcessDefinition, STEP_IDS, type StepId, type ToolId } from "@framevise/spec";
 
 export interface StepOf {
   skill: string;
@@ -13,6 +13,8 @@ export interface StepOf {
   jobs: readonly string[];
   /** The time the team has until the user sees it, where film.json says no other. */
   minutes: number;
+  /** What may be missing on this computer and matters then: the Director reads which. */
+  tools: readonly ToolId[];
   /** A sheet to start from, which `next` and a refusal print. */
   example: string;
 }
@@ -22,6 +24,9 @@ const PICTURE = ["picture"];
 const TRIES = ["picture", "clip"];
 /** The voice comes before the pictures: its lines, once spoken, set the seconds of a plan. */
 const HEARD = ["picture", "say"];
+/** Without these nothing is drawn, joined or mixed; the voice is promised from the first talk on. */
+const BASE: readonly ToolId[] = ["ffmpeg", "browser", "uv", "voices"];
+const DRAWN: readonly ToolId[] = [...BASE, "film-tools"];
 const ALL_JOBS = ["picture", "clip", "say"];
 const MAKERS = ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-viewer"];
 const answer = (id: string, file: string) =>
@@ -49,6 +54,7 @@ export const STEPS: Record<StepId, StepOf> = {
     who: ["fv-art-director"],
     jobs: PICTURE,
     minutes: 10,
+    tools: BASE,
     example: sheet(
       '"title": "The film\'s name", "format": "9x16", ' +
         '"pictures": [{ "title": "Beginning", "file": "tried/beginning.png" }], ' +
@@ -61,6 +67,7 @@ export const STEPS: Record<StepId, StepOf> = {
     who: ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-sound-maker"],
     jobs: TRIES,
     minutes: 15,
+    tools: DRAWN,
     example: sheet(`"answers": [${answer("a", "")}, ${answer("b", "")}], "ask": "Which one?"`),
   },
   plan: {
@@ -69,6 +76,7 @@ export const STEPS: Record<StepId, StepOf> = {
     who: ["fv-art-director", "fv-sound-maker"],
     jobs: HEARD,
     minutes: 10,
+    tools: BASE,
     example:
       '{ "say": "The film in one sentence.", "rows": [{ "name": "Length", "value": "42 seconds" }], ' +
       `"moments": [${MOMENT}, …], "sound": "tried/song-cut.wav" }`,
@@ -79,6 +87,7 @@ export const STEPS: Record<StepId, StepOf> = {
     who: MAKERS,
     jobs: ALL_JOBS,
     minutes: 20,
+    tools: DRAWN,
     example: sheet(`"answers": [${look("a")}, ${look("b")}]`),
   },
   moment: {
@@ -87,6 +96,7 @@ export const STEPS: Record<StepId, StepOf> = {
     who: [...MAKERS, "fv-sound-maker"],
     jobs: ALL_JOBS,
     minutes: 20,
+    tools: DRAWN,
     example:
       '{ "say": "What one should feel there, in one line.", "title": "The name of the moment", ' +
       `"answers": [${answer("a", "tests/a.mp4")}, ${answer("b", "tests/b.mp4")}], ` +
@@ -98,6 +108,7 @@ export const STEPS: Record<StepId, StepOf> = {
     who: [...MAKERS, "fv-sound-maker"],
     jobs: ALL_JOBS,
     minutes: 45,
+    tools: DRAWN,
     example: sheet('"file": "film/film.mp4", "weak": "Second 4 is slow.", "ask": "Is it done?"'),
   },
 };

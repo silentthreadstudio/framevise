@@ -4,7 +4,7 @@
  * hook; at rest, a listener that its host started ends with the note and wakes it. A note counts as
  * read once the host's side tells that it arrived (`handed`), and until then it is nobody's. Where
  * no host tells anything, as in OpenCode, the Director's own commands bring the notes. That the time
- * of a step comes to its end goes the same way.
+ * of a step comes to its end goes the same way, and what became of a suggested tool.
  */
 import type { HostListenResponse, RoomWork } from "@framevise/spec";
 import { MAX_WAIT_MS } from "../gates/index.ts";
@@ -19,6 +19,8 @@ const ASKS_AGAIN_MS = 5_000;
 export interface Letters {
   say: string;
   notes: string[];
+  /** It only says what became of a suggested tool. */
+  tool?: true;
 }
 
 type Led = { slug: string; steps: StepsFilm };
@@ -58,7 +60,7 @@ export interface Team {
    * there are some. They are read from then on where no host brings them; where one does, it brings
    * them too, and no other wait tells them again. The answer ends it.
    */
-  awaits(film: Led, told: (say: string) => void): () => void;
+  awaits(film: Led, told: (letters: Letters) => void): () => void;
   /** A note to the team was written; `time`: the time of the step comes to its end while others work. */
   wrote(film: Led, time?: boolean): void;
   director(slug: string): RoomWork["director"];
@@ -132,7 +134,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     const end = leader?.listener?.end;
     const letters = end && hand(film, time);
     if (!letters) return;
-    end({ status: "notes", ...letters });
+    end({ status: "notes", say: letters.say, notes: letters.notes });
     // It wakes with them.
     Object.assign(leader, { turn: "on", since: Date.now() });
   };
@@ -149,7 +151,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
       for (const id of letters.notes) waitTold.add(id);
       // Where a host brings them they stay unread: it tells when they arrived.
       if (!brings) film.steps.read(letters.notes);
-      told(letters.say);
+      told(letters);
     };
     const one = { slug: film.slug, end: look };
     const stop = () => void waiting.delete(one);

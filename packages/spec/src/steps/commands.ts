@@ -95,7 +95,12 @@ export type StepWaitRequest = z.infer<typeof StepWaitRequest>;
 export const StepWaitResponse = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("pending") }),
   z.strictObject({ status: z.literal("answered"), answer: StepAnswer }),
-  z.strictObject({ status: z.literal("notes"), say: z.string().min(1) }),
+  z.strictObject({
+    status: z.literal("notes"),
+    say: z.string().min(1),
+    /** It only says what became of a suggested tool: the user wrote nothing that needs an answer. */
+    tool: z.literal(true).optional(),
+  }),
 ]);
 export type StepWaitResponse = z.infer<typeof StepWaitResponse>;
 

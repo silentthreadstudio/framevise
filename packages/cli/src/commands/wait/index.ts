@@ -1,6 +1,7 @@
 /**
  * `framevise wait`: ends when the user has answered the step last shown, and prints the answer, the
- * pick and every note in the user's words; or when they wrote a message about it, which it prints. It has no limit of its own: a host runs it in the
+ * pick and every note in the user's words; or when they wrote a message about it, which it prints; or when a tool the
+ * Director suggested is ready, failed or was refused. It has no limit of its own: a host runs it in the
  * background and hears of its end. With `--notes` it ends with what the user wrote to the team while
  * it works, for a host that does not bring that by itself.
  */
@@ -28,8 +29,10 @@ const wait: Command = {
         const body = await engine.stepWait({ film, ...(values.notes ? { notes: true } : {}) });
         away = false;
         if (body.status === "pending") continue;
-        if (body.status === "notes")
-          return { body, text: [body.say, values.notes ? AGAIN : GO_ON] };
+        if (body.status === "notes") {
+          const then = values.notes ? AGAIN : GO_ON;
+          return { body, text: body.tool && !values.notes ? [body.say] : [body.say, then] };
+        }
         const { answer } = body;
         return { body: answer, text: [...answer.lines, "Now run framevise next."] };
       } catch (e) {
