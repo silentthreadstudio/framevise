@@ -13,11 +13,15 @@ Most of the film exists already: the approved movements, frames and sounds. This
 
 ## The moves
 
-1. **Join.** Put the approved pieces at their seconds in one scene, and make the easy moves between them. An approved piece goes in as it is; if a join needs a change, change its first or last moment only, never what the user liked, and tell them. See [joining](references/joining.md).
-2. **First cut.** The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end, repair what is broken, not what could be prettier. One stranger (`fv-viewer`) watches this draft, once, and there is one round of repairs. You MUST NOT hold it back for a second round: what is still weak stands in `weak`. Then render it once in full size, a draft cannot be shown, as one clip from second 0 into `film/film.mp4`, so that the user sees how many of its seconds are ready, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
-3. **Repair.** What the user's comments ask, as a round of changes (`fv-directing`). Nothing else is touched.
-4. **Finish.** Light, small details, final mix. Only when they said that the whole holds. Say on the sheet of the first cut what is still missing: a yes there ends the film, "good, now finish it" is a change.
-5. **Deliver.** Check the file before you show it, not the project: a yes ends the film. After it framevise itself puts the film, a much smaller file to publish and a small one to send into `finished/`. The user exports them in the app; if they ask you, run `framevise export --to <folder>`, with `--as original` or `--as send` for the other two. A small watermark of framevise and its outro after the film are switches on that page and the user's own choice: never switch them on or off, nor speak for or against them. See [the last check](references/last-check.md).
+1. **Share the work out.** Before the first call you MUST write `film/parts.md`: two or three parts, and for each its maker, its file, its exact seconds, and what its first and last picture hold. Two parts that meet name the same picture. Every brief says to read it first.
+   - **From then on the seconds are fixed.** A maker changes things inside their own part only. If a second has to move, you decide it, once and for all parts, and write it there before you tell anybody.
+   - **At most three makers, the Sound maker among them, all at the same time.** One may have two parts. Nobody waits for the part of somebody else: a neighbour that is missing is a grey picture at the join.
+   - **The sound is laid once on the fixed seconds,** while the parts are made, and once more on the joined film. Never for each part.
+2. **Join at two thirds of the time,** after 30 of 45 minutes, **whatever is ready.** One animator puts the parts at their seconds in one scene. A part that is missing is its approved picture or its sketch, held for its seconds. An approved piece goes in as it is; if a join needs a change, change its first or last moment only, never what the user liked, and tell them. See [joining](references/joining.md).
+3. **First cut.** The rest of the time is one stranger and one round. The whole film with its sound, as a draft (`--draft`), small and quick to render. Watch it as strips from start to end; one stranger (`fv-viewer`) watches it once; then one round of repairs of what is broken, not of what could be prettier. You MUST NOT hold it back for a second round: what is still weak or missing stands in `weak`. Then render it once in full size, a draft cannot be shown, as one clip from second 0 into `film/film.mp4`, so that the user sees how many of its seconds are ready, and show it **before any polish.** Good pieces can still make a weak film, and only the whole tells.
+4. **Repair.** What the user's comments ask, as a round of changes (`fv-directing`). Nothing else is touched.
+5. **Finish.** Light, small details, final mix. Only when they said that the whole holds. Say on the sheet of the first cut what is still missing: a yes there ends the film, "good, now finish it" is a change.
+6. **Deliver.** Check the file before you show it, not the project: a yes ends the film. After it framevise itself puts the film, a much smaller file to publish and a small one to send into `finished/`. The user exports them in the app; if they ask you, run `framevise export --to <folder>`, with `--as original` or `--as send` for the other two. A small watermark of framevise and its outro after the film are switches on that page and the user's own choice: never switch them on or off, nor speak for or against them. See [the last check](references/last-check.md).
 
 ## One film, not pieces
 
@@ -26,7 +30,7 @@ Read the first cut for these seven before anything else:
 - **Is it the same thing all through?** The hand, the light, the size and the colours at each join, one picture before and one after, side by side.
 - **Does the energy go where the plan drew it?** The big moment is the biggest. Is there a rest before it?
 - **Where is the weakest stretch?** There always is one, mostly between two approved pieces, because nobody tested it. Name it to the user with its seconds.
-- **Is it only good?** If it is clear and solid and you would not send it to anybody, push it before you polish: What looks like a stand-in for the real thing? Which action has no consequence we can see? What is only an effect or a number, without a meaning? Can two of these become one idea? Tell the user, and test the new idea alone.
+- **Is it only good?** If it is clear and solid and you would not send it to anybody, ask: What looks like a stand-in for the real thing? Which action has no consequence we can see? What is only an effect or a number, without a meaning? Can two of these become one idea? Tell the user when you show it. The new idea is for the next round, if they want it.
 - **Does it only slide and appear?** Go through the changes of scene and the camera with `fv-transitions` and `fv-camera` open. If things mostly shift, fade or pop up, the film is not joined yet.
 - **Is every wish of the intent in it?** Go down the list in the plan.
 - **Does the picture keep what the sentence promises?** A voice that says "all my rats" over a picture of one is a broken promise. Go line by line: numbers, names, "every", "now".
@@ -61,6 +65,7 @@ So that the user can hear, mute and point at one sound or one scene, the sheet o
 |---|---|
 | The whole is shown late, already polished | a no costs days |
 | "While I was there, I also improved" | something they liked is gone |
+| The makers start before the seconds are fixed | each move of a second makes everybody begin again, the sound first |
 | Each piece starts from standing still | the film stops at every join |
 | Checked in the project, not in the file | a missing font, a black second, no sound on a phone |
 | The ending gets the last tired hour | the film is weakest where people decide |
