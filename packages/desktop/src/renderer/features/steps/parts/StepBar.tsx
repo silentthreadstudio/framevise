@@ -18,7 +18,7 @@ import { type Draft, says } from "../../../shared/review/draft.ts";
 import { move, moved, onTheSpot, still } from "../../../shared/ui/move.ts";
 import { cameLine, numbersIn, roundNow, sentLine, threadOf, WRITES } from "../comments.ts";
 import type { Door } from "../compare/use-stage.tsx";
-import { lacksPick, onYes, waiting, yesWords } from "../model.ts";
+import { goesOn, lacksPick, onYes, waiting, yesWords } from "../model.ts";
 import { openOf, picksWait, type Said, talkOf } from "../talk.ts";
 import type { BarState } from "../use-pen.ts";
 import { Box } from "./Box.tsx";
@@ -51,6 +51,8 @@ export interface Main {
   tone: "go" | "plain" | "write" | "light";
   disabled?: boolean | undefined;
   title?: string | undefined;
+  /** What it does, in a few words under it: in the panel, where two large ones stand together. */
+  under?: string | undefined;
   className?: string;
 }
 
@@ -360,6 +362,7 @@ function Both(
         tone: "go",
         disabled: off,
         title: "Your team reads it now. It approves nothing.",
+        under: "They change this step and show it again",
         className: "key-send",
       });
     }
@@ -386,6 +389,7 @@ function Both(
             : lacks
               ? undefined
               : onYes(step, shown.sheet),
+        under: unsent ? "Send or delete your comments first" : goesOn(step, shown.sheet, owed),
         className: "key-yes",
       });
     }

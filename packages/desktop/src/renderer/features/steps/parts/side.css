@@ -224,6 +224,20 @@ button.box-see {
   padding-inline: 18px;
 }
 
+/* What each of the two does. The closed box has no room for it, and says it as he rests on them. */
+.key-under {
+  flex: 1 1 100%;
+  margin: -2px 0 6px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.35;
+  text-align: center;
+}
+
+.box .key-under {
+  display: none;
+}
+
 button.key {
   min-width: 0;
   min-height: 52px;

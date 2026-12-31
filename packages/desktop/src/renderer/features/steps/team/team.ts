@@ -103,5 +103,7 @@ const ON: Record<StepId, string> = {
   moment: "the Big moment",
   cut: "the Film",
 };
+/** A step in the middle of a sentence. */
+export const stepIn = (step: StepId) => ON[step];
 /** On which step, as the end of that sentence. */
-export const onStep = (stage: string | null) => `on ${ON[StepId.catch("cut").parse(stage)]}`;
+export const onStep = (stage: string | null) => `on ${stepIn(StepId.catch("cut").parse(stage))}`;

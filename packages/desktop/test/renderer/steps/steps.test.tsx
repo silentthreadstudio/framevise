@@ -11,6 +11,7 @@ import { StepView, stepOf } from "../../../src/renderer/features/steps/index.ts"
 import {
   answered,
   backTo,
+  goesOn,
   lacksPick,
   onYes,
   pickOf,
@@ -24,6 +25,7 @@ import {
   yesWords,
 } from "../../../src/renderer/features/steps/model.ts";
 import { Box } from "../../../src/renderer/features/steps/parts/Box.tsx";
+import { Keys } from "../../../src/renderer/features/steps/parts/Keys.tsx";
 import { sendWords } from "../../../src/renderer/features/steps/parts/StepBar.tsx";
 import { timeWords } from "../../../src/renderer/features/steps/team/time.ts";
 import { createRoomClient, type RoomClient } from "../../../src/renderer/shared/engine/index.ts";
@@ -354,6 +356,21 @@ describe("the rules", () => {
     expect(yes({}, "explore")).toBe("Yes, plan the film");
     expect(yes({ marks })).toBe("Yes, with my comments");
     expect(yes({ writing: whole("Only this.") })).toBe("Yes, with my comments");
+  });
+
+  test("under the yes stands where the film goes with his comments", () => {
+    expect(goesOn("explore", three, 1)).toBe("On to the Film Plan, they keep it in mind");
+    expect(goesOn("intent", three, 3)).toBe("On to Explore, they keep them in mind");
+    // Two buttons stand together only where something waits: one alone needs no words under it.
+    const send = {
+      label: "Send 1 comment",
+      onPress() {},
+      tone: "go" as const,
+      under: "It changes",
+    };
+    const yes = { label: "Yes", onPress() {}, tone: "plain" as const, className: "key-yes" };
+    expect(renderToStaticMarkup(<Keys keys={[send, yes]} />)).toContain(">It changes<");
+    expect(renderToStaticMarkup(<Keys keys={[send]} />)).not.toContain("It changes");
   });
 
   test("a step the film has left behind leads back to where the film is", () => {

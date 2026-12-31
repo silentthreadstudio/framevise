@@ -22,6 +22,7 @@ import { safeAddress } from "../../shared/review/Markdown.tsx";
 import { count } from "../../shared/review/model.ts";
 import { moment, second } from "../../shared/words.ts";
 import { mixWords } from "./mix.ts";
+import { stepIn } from "./team/team.ts";
 
 /** The step of a new film that a gate id names; none for a film of the older steps. */
 export function stepOf(gateId: string): StepId | undefined {
@@ -84,6 +85,13 @@ export function onYes(step: StepId, sheet?: Sheet): string {
   const next = nextStep(step, sheet);
   if (sheet?.alsoMoment) return "Yes settles the look and the big moment. The film comes next.";
   return next ? `Yes goes on to ${STEP_NAMES[next]}.` : "Yes finishes the film.";
+}
+
+/** The same under the yes, where it takes along what he wrote. */
+export function goesOn(step: StepId, sheet: Sheet, owed: number): string {
+  const next = nextStep(step, sheet);
+  if (!next) return "The film is finished as it is";
+  return `On to ${stepIn(next)}, they keep ${owed === 1 ? "it" : "them"} in mind`;
 }
 
 /** Whose move it is, as far as his notes go, and whose they are: always those of the open step. */
