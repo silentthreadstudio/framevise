@@ -81,14 +81,14 @@ export function skeleton(
   slug: string,
   id: FormatId,
   runners: Runners,
-  after?: string,
+  { title = slug, after }: { title?: string | undefined; after?: string | undefined } = {},
 ): WindowedFilm {
   const { root, format } = NEW_FORMATS[id];
   return {
     $schema: "film.v0.json",
     specVersion: 0,
     id: slug,
-    title: slug,
+    title,
     ...(after === undefined ? {} : { after }),
     fps: 30,
     runners,

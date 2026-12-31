@@ -38,6 +38,15 @@ test("new --format starts the film with that format alone", () =>
     assert.deepEqual(Object.keys(film.formats), ["4x5"]);
   }));
 
+test("new --title gives the film the name people read", () =>
+  withRig(async ({ root, home }) => {
+    const args = ["new", "on-friday", "--title", "We launch on Friday", "--json"];
+    const made = await framevise(args, root, home);
+    assert.equal(made.code, 0, made.stdout);
+    const film = JSON.parse(readFileSync(join(root, "on-friday", "film.json"), "utf8"));
+    assert.deepEqual([film.id, film.title], ["on-friday", "We launch on Friday"]);
+  }));
+
 test("new --pages hyperframes starts a film whose pages HyperFrames draws", () =>
   withRig(async ({ root, home }) => {
     const pins = [];
@@ -117,6 +126,8 @@ test("new refuses bad arguments with exit 2 before any engine starts", () =>
       [["new", "demo", "--format", "4x3"]],
       [["new", "demo", "--format", ""]],
       [["new", "demo", "--pages", "mine"]],
+      [["new", "demo", "--title", ""]],
+      [["new", "demo", "--title", "x".repeat(81)]],
       [["new", "demo", "--film", root]],
       [["new", "demo", "--after", "Old Film"]],
       [["new", "demo", "--after", "old", "--dir", "out"]],

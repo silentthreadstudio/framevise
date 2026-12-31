@@ -57,7 +57,7 @@ const KINDS: Record<PagesBy, { runners: Runners; steps: () => ProcessDefinition 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
 
 export function newFilm(
-  { slug, root, idea, format, after, pages = PAGES }: NewFilmRequest,
+  { slug, title, root, idea, format, after, pages = PAGES }: NewFilmRequest,
   { journal, films, home, log, earlier }: NewFilmOptions,
 ): NewFilmResponse {
   const { runners, steps } = KINDS[pages];
@@ -76,7 +76,7 @@ export function newFilm(
     throw refuse(`${dir} cannot be made (${String(codeOf(e))})`);
   }
   try {
-    const film = skeleton(slug, format ?? shapeOf(old), runners, after);
+    const film = skeleton(slug, format ?? shapeOf(old), runners, { title, after });
     write(dir, "film.json", `${JSON.stringify(film, null, 2)}\n`);
     if (earlier || idea) write(dir, "idea.md", idea ?? "");
     readFilm(dir);

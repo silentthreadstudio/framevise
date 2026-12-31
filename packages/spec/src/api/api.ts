@@ -392,6 +392,10 @@ export const IDEA_MAX = 128 * 1024;
 export const PagesBy = z.enum(["own", "hyperframes"]);
 export type PagesBy = z.infer<typeof PagesBy>;
 
+/** The longest name a film is given when it is made, in characters. */
+export const FILM_TITLE_MAX = 80;
+export const FilmTitle = TextLine.max(FILM_TITLE_MAX);
+
 /**
  * `framevise new <slug>`: the engine makes the film folder `<root>/<slug>`, which must not exist
  * yet or be empty, and registers it in film mode. `idea` is the user's own words, written to
@@ -402,6 +406,8 @@ export type PagesBy = z.infer<typeof PagesBy>;
  */
 export const NewFilmRequest = z.strictObject({
   slug: Slug,
+  /** The film's name as people read it; its slug when absent. */
+  title: FilmTitle.optional(),
   root: AbsolutePath,
   idea: z.string().max(IDEA_MAX).optional(),
   format: FormatId.optional(),

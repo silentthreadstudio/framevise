@@ -1,7 +1,7 @@
 /**
- * `framevise new <slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>]
- * [--pages <own|hyperframes>]`: the engine makes the film folder `<dir>/<slug>` and
- * registers it, at its first step. `--dir` defaults to the folder framevise is installed in, at or
+ * `framevise new <slug> [--title <words>] [--after <film>] [--format <id>] [--idea <file>]
+ * [--dir <path>] [--pages <own|hyperframes>]`: the engine makes the film folder `<dir>/<slug>` and
+ * registers it, at its first step. `--title` is its name as people read it. `--dir` defaults to the folder framevise is installed in, at or
  * above the current one, or else framevise's own, `~/Framevise`; only where nothing is set up is it
  * the current one. It is never a hidden folder. `--after` makes a new version of a film,
  * in a folder beside it. The idea file is read here and its words are kept as they are, in
@@ -10,7 +10,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { FormatId, IDEA_MAX, PagesBy, Slug } from "@framevise/spec";
+import { FilmTitle, FormatId, IDEA_MAX, PagesBy, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
 import { isHidden, newFilmRoot } from "../../engine-link/root.ts";
@@ -18,11 +18,12 @@ import type { Command } from "../../main.ts";
 import { told, UsageError } from "../../output/index.ts";
 
 const USAGE =
-  "<slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>] [--pages <own|hyperframes>] [--json]";
+  "<slug> [--title <words>] [--after <film>] [--format <id>] [--idea <file>] [--dir <path>] [--pages <own|hyperframes>] [--json]";
 
 const newCommand: Command = {
   usage: USAGE,
   options: {
+    title: { type: "string" },
     after: { type: "string" },
     format: { type: "string" },
     idea: { type: "string" },
@@ -37,6 +38,10 @@ const newCommand: Command = {
       throw new UsageError(
         `${quoted(slug)} is not a name for a film: use small letters, digits and -`,
       );
+    }
+    const title = FilmTitle.optional().safeParse(values.title);
+    if (!title.success) {
+      throw new UsageError("--title is one line of words, as people read the film's name");
     }
     const after = values.after as string | undefined;
     if (after !== undefined && !Slug.safeParse(after).success) {
@@ -74,6 +79,7 @@ const newCommand: Command = {
     try {
       const film = await engine.newFilm({
         slug,
+        ...(title.data === undefined ? {} : { title: title.data }),
         root,
         ...(after === undefined ? {} : { after }),
         ...(idea === undefined ? {} : { idea }),

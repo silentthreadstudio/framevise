@@ -30,7 +30,7 @@ How one video goes from a sentence to a film, with several people making it and 
 
 You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have these commands:
 
-- `framevise new <name> --format 9x16` starts a video, in the shape the user will show it: `16x9`, `9x16`, `1x1` or `4x5`. Every picture is made in it. With `--after <old name>` it is a new version, beside the old one.
+- `framevise new <name> --title "The name" --format 9x16` starts a video. The title is what the user reads in the app, written as a person writes it. The format is the shape the user will show it: `16x9`, `9x16`, `1x1` or `4x5`. Every picture is made in it. With `--after <old name>` it is a new version, beside the old one.
 - `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
 - `framevise show <id>` puts the step in front of the user, in the app. It reads the sheet you wrote, and prints a link to give them.
 - `framevise wait` ends when they answer or write in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`,** and again after each message it brought. A yes given there is written down already.
