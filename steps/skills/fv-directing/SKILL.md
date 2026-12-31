@@ -54,7 +54,7 @@ What is on screen stays. When everything you promised is in, show the step again
 
 ## The time of a step
 
-**framevise keeps the clock, not you.** The user sees each step after at most: Intent 10 minutes, Explore 15, Film Plan 10, the look 20, the big moment 20, the film 45. A showpiece has more: 10, 20, 15, 30, 40, 60. The clock runs while your team works and stands still while the user has the step. `framevise next` says "12 of 20 minutes": run it before you send anybody, and each time something comes back.
+**framevise keeps the clock, not you.** The user sees each step after at most: Intent 10 minutes, Explore 15, Film Plan 10, the look 20, the big moment 20, the film 45. A showpiece has more: 10, 20, 15, 30, 40, 60. The clock runs while your team works and stands still while the user has the step. Work on what they wrote about a step is a round of its own: it lasts until you show the step again. `framevise next` says "12 of 20 minutes": run it before you send anybody, and each time something comes back.
 
 - **From two thirds on, begin nothing new.** Put together what is ready.
 - **At the limit you MUST show what is there now,** and name what is missing in `weak`. Nobody's work is thrown away: what comes later goes into the next round.

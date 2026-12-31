@@ -22,9 +22,22 @@ export function leftIn(seconds: number): string {
   return `About ${Math.round(minutes / 60)} hours left`;
 }
 
+/** How long it took until now. */
+function tookIn(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "Less than a minute";
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+/** What is left of the first round; from the second on, what all of them took the team. */
 export function timeWords(clock: StepClock | undefined, now: number): string | undefined {
-  if (!clock?.running || clock.limit === undefined) return undefined;
-  const since = Math.max(0, now - Date.parse(clock.at)) / 1000;
-  const left = clock.limit - clock.used - since;
-  return left > 0 ? leftIn(left) : "Taking longer than planned";
+  if (!clock) return undefined;
+  const { used, limit, running, comments, all } = clock;
+  const since = running ? Math.max(0, now - Date.parse(clock.at)) / 1000 : 0;
+  if (running && limit !== undefined) {
+    const left = limit - used - since;
+    return left > 0 ? leftIn(left) : "Taking longer than planned";
+  }
+  if (all) return `${tookIn(all.used + since)} of work on this step, in ${all.rounds} rounds`;
+  return running && comments ? `${tookIn(used + since)} on your comments so far` : undefined;
 }

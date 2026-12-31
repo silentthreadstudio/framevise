@@ -96,6 +96,11 @@ export type HostRow =
   | { session: ""; what: "unheard" | "heard"; at: string }
   /** The clock of the open step stands still, because nobody works or the computer slept, or goes on. */
   | { session: ""; what: "still" | "goes"; at: string }
+  /**
+   * The step waits for the user and is worked on since, because of what he wrote; or nobody does any
+   * more. Showing it again and his answer end that too.
+   */
+  | { session: ""; what: "works" | "rests"; at: string }
   /** The Director suggested a tool; and what became of it, `why` where an install failed. */
   | ({ session: ""; what: "suggested" } & Omit<ToolSuggest, "state">)
   | {
@@ -111,8 +116,11 @@ export type HostRow =
    * became of a tool.
    */
   | { session: ""; what: "timed"; mark: string }
-  /** `at` is missing of a film that an earlier framevise made. */
-  | { session: ""; what: "began"; at?: string };
+  /**
+   * `at` is missing of a film that an earlier framevise made, and `rounds` of one whose rounds after
+   * comments were not counted from its beginning.
+   */
+  | { session: ""; what: "began"; at?: string; rounds?: true };
 
 export interface Journal {
   readonly path: string;

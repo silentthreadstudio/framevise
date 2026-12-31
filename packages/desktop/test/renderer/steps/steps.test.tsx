@@ -775,6 +775,15 @@ describe("the note he writes", () => {
     expect(timeWords({ ...clock, running: false }, later(2))).toBeUndefined();
     expect(timeWords({ ...clock, limit: undefined }, later(2))).toBeUndefined();
     expect(timeWords(undefined, later(2))).toBeUndefined();
+    const round = { used: 240, running: true, at, comments: true } as const;
+    expect(timeWords(round, later(1))).toBe("5 minutes on your comments so far");
+    const all = { used: 1020, rounds: 2 };
+    expect(timeWords({ ...round, all }, later(1))).toBe(
+      "18 minutes of work on this step, in 2 rounds",
+    );
+    expect(timeWords({ ...clock, running: false, all }, later(9))).toBe(
+      "17 minutes of work on this step, in 2 rounds",
+    );
   });
 
   test("a note that is changed keeps its place, and without words it is gone", () => {

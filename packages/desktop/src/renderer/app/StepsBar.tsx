@@ -42,6 +42,8 @@ export function StepsBar(props: {
   const crew = who?.workers.slice(0, SHOWN) ?? [];
   /** The team has the step, and it is sure that nobody works on it. */
   const rests = who?.state === "unheard";
+  /** It is at work also on what he wrote about a step that still waits for his yes. */
+  const his = film.gate && who?.state !== "working";
   /** What the number on "All films" counts, in words. */
   const others =
     waiting > 0
@@ -58,7 +60,7 @@ export function StepsBar(props: {
       <ol className="steps-strip" aria-label={`Steps, ${done} of ${of} done`}>
         {steps.map(({ id, approved }, i) => {
           const current = id === now;
-          const state = current ? (film.gate ? "now" : "theirs") : approved ? "given" : "later";
+          const state = current ? (his ? "now" : "theirs") : approved ? "given" : "later";
           const name = approvalName(id);
           const turn =
             state === "now"

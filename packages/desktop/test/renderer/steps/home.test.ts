@@ -41,6 +41,18 @@ describe("all films", () => {
     [{ name: "lost", why: "Its folder is gone." }],
   );
 
+  test("one whose comment is being worked on is with the team until it is shown again", () => {
+    const one = (state: "working" | "yours") =>
+      listed([
+        film("lio", {
+          gate: gate("lio", "looks"),
+          who: { state, since: "2026-12-30T10:00:00.000Z" },
+        }),
+      ]).map((it) => [says(it), it.gateId]);
+    expect(one("working")).toEqual([["At work, Look", "lio.looks"]]);
+    expect(one("yours")).toEqual([["Your turn, Look", "lio.looks"]]);
+  });
+
   test("stand as waiting for him, then being made, then done, then what cannot be opened", () => {
     expect(all.map((one) => `${one.title}: ${says(one)}`)).toEqual([
       "Lío: Your turn, Film",

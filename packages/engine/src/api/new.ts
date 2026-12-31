@@ -102,7 +102,8 @@ export function newFilm(
   }
   // The film worked on last is the one meant where a folder holds several.
   if (inSteps(definition.stages.map((s) => s.id))) {
-    journal.appendHost(slug, { session: "", what: "began", at: new Date().toISOString() });
+    const at = new Date().toISOString();
+    journal.appendHost(slug, { session: "", what: "began", at, rounds: true });
   }
   return { film: slug, dir };
 }
