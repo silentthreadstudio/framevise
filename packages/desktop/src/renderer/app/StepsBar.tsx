@@ -185,7 +185,7 @@ function Picture(props: {
   const [now, setNow] = useState<Face>();
   const [next, setNext] = useState(want);
   /** It fades in: nothing else comes before it is there. */
-  const [fades, setFades] = useState(false);
+  const [fades, setFades] = useState<Element>();
   const since = useRef(Number.NEGATIVE_INFINITY);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `name` says which one `want` is
@@ -197,12 +197,19 @@ function Picture(props: {
   }, [name, now, fades, made]);
   useEffect(() => {
     if (!fades || !next) return;
-    const timer = setTimeout(() => {
+    let gone = false;
+    const timer = setTimeout(async () => {
+      // In a window that nobody sees no frame is drawn: the clock goes on and the fade stands still.
+      await Promise.allSettled(fades.getAnimations().map(({ finished }) => finished));
+      if (gone) return;
       since.current = performance.now();
       setNow(next);
-      setFades(false);
+      setFades(undefined);
     }, COMES_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
   }, [fades, next]);
 
   const both = [now, next].filter((one) => one !== undefined);
@@ -218,8 +225,8 @@ function Picture(props: {
           setNone((all) => new Set(all).add(nameOf(one)));
           setNext(now);
         }}
-        onThere={() => {
-          if (one === next && one !== now) setFades(true);
+        onThere={(seen) => {
+          if (one === next && one !== now) setFades(seen);
         }}
       />
     ));

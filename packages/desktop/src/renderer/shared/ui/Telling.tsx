@@ -20,8 +20,8 @@ export function Telling(props: {
   whole?: boolean;
   /** It does not load, or it shows nothing: said once. */
   onNothing(): void;
-  /** It can be seen now. */
-  onThere?(): void;
+  /** It can be seen now, and comes in. */
+  onThere?(seen: Element): void;
 }) {
   const { src, clip, whole, onNothing, onThere } = props;
   const [at, setAt] = useState<string>();
@@ -35,7 +35,7 @@ export function Telling(props: {
     const focus = focusOf(seen, ratio);
     if (focus) {
       setAt(whole ? "50% 50%" : `${focus.x}% ${focus.y}%`);
-      onThere?.();
+      onThere?.(seen);
     }
     return focus !== undefined;
   };
