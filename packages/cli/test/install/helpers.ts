@@ -29,7 +29,7 @@ export interface Rig {
   home: string;
   /** Holds the fake hosts and `framevise`; the `fv` link lands here. */
   bin: string;
-  /** A copy of `agents/`, `skills/` and `steps/`. */
+  /** A folder with a copy of `steps/`. */
   source: string;
   ctx: Context;
 }
@@ -56,8 +56,7 @@ export async function withRig(fn: (rig: Rig) => Promise<void> | void): Promise<v
     ctx: undefined as unknown as Context,
   };
   for (const dir of [rig.project, rig.home, rig.bin]) mkdirSync(dir);
-  for (const dir of ["agents", "skills", "steps"])
-    cpSync(join(REPO, dir), join(rig.source, dir), { recursive: true });
+  cpSync(join(REPO, "steps"), join(rig.source, "steps"), { recursive: true });
   hostAt(rig, "claude", "2.1.353 (Claude Code)");
   hostAt(rig, "opencode", "v2.6.4");
   script(join(rig.bin, "framevise"), "exit 0");

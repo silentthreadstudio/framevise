@@ -21,7 +21,7 @@ const frontOf = (content: string) => parse(/^---\n([\s\S]*?)\n---\n/.exec(conten
 
 /**
  * Golden files hold the whole plan per host and profile, except that a skill's file is kept as its
- * path, version and hash: its text is the file under `skills/`, reviewed there. Run with
+ * path, version and hash: its text is the file under `steps/skills/`, reviewed there. Run with
  * UPDATE_GOLDEN=1 to rewrite them after a deliberate change, then review the diff.
  */
 function assertGolden(name: string, actual: FileWrite[]): void {
@@ -36,24 +36,29 @@ function assertGolden(name: string, actual: FileWrite[]): void {
   assert.deepEqual(kept, JSON.parse(readFileSync(file, "utf8")));
 }
 
-describe("golden plans from the repo source", () => {
+describe("golden plans of what ships", () => {
   for (const host of HOSTS) {
     for (const [name, profile] of Object.entries(profiles)) {
       test(`${host} with the ${name} profile matches its golden file`, () => {
-        assertGolden(`${host}-${name}`, generate(host, profile));
+        assertGolden(`${host}-${name}`, generate(host, profile, STEPS));
       });
     }
   }
 
   test("generating twice yields identical files", () => {
     for (const host of HOSTS) {
-      assert.deepEqual(generate(host, profiles.linkedHook), generate(host, profiles.linkedHook));
+      assert.deepEqual(
+        generate(host, profiles.linkedHook, STEPS),
+        generate(host, profiles.linkedHook, STEPS),
+      );
     }
   });
 
   test("each host gets one agent, one skill and the loop rules", () => {
-    const claude = generate("claude", profiles.plain).map((w) => (w.kind === "file" ? w.path : ""));
-    const opencode = generate("opencode", profiles.plain).map((w) =>
+    const claude = generate("claude", profiles.plain, STEPS).map((w) =>
+      w.kind === "file" ? w.path : "",
+    );
+    const opencode = generate("opencode", profiles.plain, STEPS).map((w) =>
       w.kind === "file" ? w.path : "",
     );
     for (const path of [
@@ -74,7 +79,7 @@ describe("golden plans from the repo source", () => {
 
   test("no output holds a profile tag or a ${CLAUDE_ variable", () => {
     for (const host of HOSTS) {
-      for (const w of generate(host, profiles.linkedHook)) {
+      for (const w of generate(host, profiles.linkedHook, STEPS)) {
         const text = w.kind === "file" ? w.content : JSON.stringify(w.value);
         assert.ok(!text.includes("{{"), `${host}: a template tag is left`);
         assert.ok(!text.includes("${CLAUDE_"), `${host}: a Claude variable is left`);
@@ -83,7 +88,7 @@ describe("golden plans from the repo source", () => {
   });
 });
 
-describe("the new set, for the six steps of a film", () => {
+describe("the agents and skills of the six steps", () => {
   const steps = (host: (typeof HOSTS)[number]) => generate(host, profiles.plain, STEPS);
   const files = (host: (typeof HOSTS)[number]) => steps(host).filter((w) => w.kind === "file");
 
@@ -131,6 +136,29 @@ describe("the new set, for the six steps of a film", () => {
     }
   });
 
+  test("every agent and skill that a page names is installed", () => {
+    for (const host of HOSTS) {
+      const ships = new Set(["fv-loop"]);
+      for (const { path } of files(host)) {
+        const name = /\/(?:agents|skills)\/(fv-[a-z0-9-]+)/.exec(path)?.[1];
+        if (name) ships.add(name);
+      }
+      for (const { path, content } of files(host)) {
+        for (const [name] of content.matchAll(/\bfv-[a-z0-9]+(?:-[a-z0-9]+)*\b/g)) {
+          assert.ok(ships.has(name), `${path}: ${name} does not ship`);
+        }
+      }
+    }
+  });
+
+  test("a skill's first page stays short", () => {
+    for (const { path, content } of files("claude")) {
+      if (!path.endsWith("/SKILL.md")) continue;
+      const lines = content.trimEnd().split("\n").length;
+      assert.ok(lines <= 150, `${path}: ${lines} lines`);
+    }
+  });
+
   test("names no command but those of the six steps, and nobody's folder", () => {
     const known =
       "new next show yes change wait answer picture clip say python export tools suggest".split(
@@ -171,10 +199,10 @@ describe("the new set, for the six steps of a film", () => {
     });
   });
 
-  test("the set of today sets no agent and no guard", () => {
+  test("a set where no agent answers the user sets no agent and no guard", () => {
     for (const host of HOSTS) {
-      const text = JSON.stringify(merges(generate(host, profiles.plain)));
-      assert.doesNotMatch(text, /fv-director|guard/, host);
+      const text = JSON.stringify(merges(plan(host, profiles.plain, agentSource([]))));
+      assert.doesNotMatch(text, /default_agent|"\/agent"|guard/, host);
     }
   });
 });
@@ -182,7 +210,7 @@ describe("the new set, for the six steps of a film", () => {
 describe("permissions for the linked binary", () => {
   test("Claude allows Bash(framevise:*), and Bash(fv:*) only when fv is linked", () => {
     const allowed = (profile: Profile) =>
-      merges(generate("claude", profile))
+      merges(generate("claude", profile, STEPS))
         .filter((m) => m.file === ".claude/settings.json" && m.pointer === "/permissions/allow")
         .map((m) => m.value);
     assert.deepEqual(allowed(profiles.plain), ["Bash(framevise:*)"]);
@@ -191,7 +219,7 @@ describe("permissions for the linked binary", () => {
 
   test("OpenCode allows the shell for framevise, and for fv only when linked", () => {
     const rules = (profile: Profile) =>
-      merges(generate("opencode", profile))
+      merges(generate("opencode", profile, STEPS))
         .filter((m) => m.file === "opencode.jsonc" && m.pointer === "/permissions")
         .map((m) => m.value);
     assert.deepEqual(rules(profiles.plain), [
@@ -205,16 +233,16 @@ describe("permissions for the linked binary", () => {
 
   test("declined permissions leave every allow rule out, on both hosts", () => {
     for (const host of HOSTS) {
-      const pointers = merges(generate(host, { ...profiles.linkedHook, permissions: false })).map(
-        (m) => m.pointer,
-      );
+      const pointers = merges(
+        generate(host, { ...profiles.linkedHook, permissions: false }, STEPS),
+      ).map((m) => m.pointer);
       assert.ok(pointers.length > 0, host);
       assert.ok(!pointers.some((p) => p.startsWith("/permissions")), `${host}: ${pointers}`);
     }
   });
 
   test("OpenCode lists the framevise-owned loop file in instructions", () => {
-    const instructions = merges(generate("opencode", profiles.plain)).filter(
+    const instructions = merges(generate("opencode", profiles.plain, STEPS)).filter(
       (m) => m.pointer === "/instructions",
     );
     assert.deepEqual(instructions, [
@@ -228,9 +256,12 @@ describe("permissions for the linked binary", () => {
   });
 });
 
-describe("the Stop hook (D6)", () => {
+describe("the Stop hook", () => {
+  /** What holds a session back from stopping; the guard and the listener are there always. */
   const stopHooks = (host: (typeof HOSTS)[number], profile: Profile) =>
-    merges(generate(host, profile)).filter((m) => m.pointer === "/hooks/Stop");
+    merges(generate(host, profile, STEPS)).filter((m) =>
+      JSON.stringify(m.value).includes("hook stop"),
+    );
 
   test("Claude gets it only when the profile opts in", () => {
     assert.deepEqual(stopHooks("claude", profiles.plain), []);
@@ -245,22 +276,13 @@ describe("the Stop hook (D6)", () => {
   });
 
   test("OpenCode never gets one, even when opted in", () => {
-    const plan = generate("opencode", profiles.linkedHook);
+    const plan = generate("opencode", profiles.linkedHook, STEPS);
     assert.deepEqual(stopHooks("opencode", profiles.linkedHook), []);
     assert.ok(!JSON.stringify(plan).includes("hook stop"));
   });
 });
 
 describe("the Claude agents", () => {
-  test("fv-director loads fv-directing first, since it runs as the main session", () => {
-    const text = fileAt(
-      generate("claude", profiles.plain),
-      ".claude/agents/fv-director.md",
-    ).content;
-    assert.match(text, /\n---\n\nBefore you start, load `fv-directing` with the Skill tool\.\n\n/);
-    assert.equal(frontOf(text).skills?.[0], "fv-directing", "the frontmatter is unchanged");
-  });
-
   describe("the load line lands below the fence, as its own paragraph", () => {
     const FRONT = "---\nname: fv-a\ndescription: A test agent.\nskills: [fv-test]\n---";
     const LINE = "Before you start, load `fv-test` with the Skill tool.\n";
@@ -305,15 +327,21 @@ describe("the Claude agents", () => {
 
 describe("the loop rules", () => {
   test("Claude's say its allow rules wait on a trusted folder; OpenCode's do not", () => {
-    const claude = fileAt(generate("claude", profiles.plain), ".claude/rules/fv-loop.md").content;
+    const claude = fileAt(
+      generate("claude", profiles.plain, STEPS),
+      ".claude/rules/fv-loop.md",
+    ).content;
     assert.match(claude, /ignores this project's allow rules until the owner trusts the folder/);
     assert.match(claude, /`framevise` call asks for permission until then/);
-    const opencode = fileAt(generate("opencode", profiles.plain), ".opencode/fv-loop.md").content;
+    const opencode = fileAt(
+      generate("opencode", profiles.plain, STEPS),
+      ".opencode/fv-loop.md",
+    ).content;
     assert.doesNotMatch(opencode, /trust/i);
   });
 
   const claudeRules = (profile: Profile) =>
-    fileAt(generate("claude", profile), ".claude/rules/fv-loop.md").content;
+    fileAt(generate("claude", profile, STEPS), ".claude/rules/fv-loop.md").content;
 
   test("Claude's carry the trust caveat exactly when allowRulesWaitOnTrust says so", () => {
     for (const permissions of [false, true]) {
@@ -468,10 +496,12 @@ describe("capabilities map as a deny list", () => {
 
 describe("the OpenCode agent converter", () => {
   const director = () =>
-    fileAt(generate("opencode", profiles.plain), ".opencode/agents/fv-director.md").content;
+    fileAt(generate("opencode", profiles.plain, STEPS), ".opencode/agents/fv-director.md").content;
 
   test("writes only V2 keys: no name, tools or permission", () => {
-    const front = frontOf(director());
+    const src = agentSource(["disallowedTools: [Edit]", "color: red"]);
+    const out = plan("opencode", profiles.plain, src);
+    const front = frontOf(fileAt(out, ".opencode/agents/fv-a.md").content);
     assert.deepEqual(Object.keys(front).sort(), ["color", "description", "mode", "permissions"]);
   });
 
@@ -482,10 +512,11 @@ describe("the OpenCode agent converter", () => {
   });
 
   test("a preloaded skill becomes a body line and a skill allow rule", () => {
-    const text = director();
-    assert.match(text, /\n---\n\nBefore you start, load `fv-directing` with the `skill` tool\./);
+    const out = plan("opencode", profiles.plain, agentSource(["skills: [fv-test]"]));
+    const text = fileAt(out, ".opencode/agents/fv-a.md").content;
+    assert.match(text, /\n---\n\nBefore you start, load `fv-test` with the `skill` tool\./);
     assert.deepEqual(frontOf(text).permissions, [
-      { action: "skill", resource: "fv-directing", effect: "allow" },
+      { action: "skill", resource: "fv-test", effect: "allow" },
     ]);
   });
 
@@ -603,7 +634,7 @@ Body.
   });
 
   test("files carry their asset id and version", () => {
-    const out = generate("claude", profiles.plain);
+    const out = generate("claude", profiles.plain, STEPS);
     const versions = out.flatMap((w) => (w.kind === "file" ? [[w.path, w.asset, w.version]] : []));
     for (const [path, asset, version] of versions) {
       assert.match(version as string, /^\d+\.\d+\.\d+$/, path);

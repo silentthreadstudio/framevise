@@ -12,7 +12,7 @@ export const ConceptMaterial = z
 export type ConceptMaterial = z.infer<typeof ConceptMaterial>;
 
 /**
- * The questions of `skills/fv-concept/references/critic.md` and its `same` line, by its names.
+ * What a critic asks of an idea, by name, with `same` for one that is another of the options.
  * `feeling` is a flag for the owner and fails no option.
  */
 export const CRITIC_QUESTIONS = [

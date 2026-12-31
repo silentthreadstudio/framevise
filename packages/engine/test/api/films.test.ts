@@ -10,7 +10,6 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -266,21 +265,6 @@ describe("the graph a registered film is loaded with", () => {
       assert.equal(currentDefinition(stored, []), stored);
     }
     assert.deepEqual(registered(importedDefinition()).load().definition, importedDefinition());
-  });
-
-  test("names each shipped agent and skill by its file's name", () => {
-    const repo = join(import.meta.dirname, "..", "..", "..", "..");
-    const agents = readdirSync(join(repo, "agents")).map((f) => f.split(".")[0]);
-    const skills = readdirSync(join(repo, "skills"));
-    for (const stage of stageGraph().stages) {
-      for (const [name, shipped] of [
-        [stage.agent, agents],
-        [stage.skill, skills],
-      ] as const) {
-        const plain = name.replace(/^fv-/, "");
-        assert.equal(name, shipped.includes(`fv-${plain}`) ? `fv-${plain}` : plain, stage.id);
-      }
-    }
   });
 });
 

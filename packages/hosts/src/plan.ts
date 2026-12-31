@@ -53,7 +53,7 @@ export function plan(host: Host, profile: Profile, source: Source): FileWrite[] 
   return writes.sort(order);
 }
 
-/** Plans one host from a source root: this repo (`agents/`, `skills/`, the loop template) or its `steps/`. */
-export function generate(host: Host, profile: Profile, root?: string): Files {
-  return plan(host, profile, root === undefined ? readSource() : readSource(root));
+/** Plans one host from a source root, such as `steps/`. */
+export function generate(host: Host, profile: Profile, root: string): Files {
+  return plan(host, profile, readSource(root));
 }

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, test } from "node:test";
-import { Concept, CRITIC_QUESTIONS } from "../../src/index.ts";
+import { Concept } from "../../src/index.ts";
 
 const option = {
   id: "cold-open",
@@ -103,12 +101,5 @@ describe("an option's critic", () => {
       judged({ by: "critic", failed: [{ question: "real", why: "w".repeat(length) }] });
     assert.ok(why(300));
     assert.equal(why(301), false);
-  });
-
-  test("names the questions as the critic does", () => {
-    const path = "../../../../skills/fv-concept/references/critic.md";
-    const critic = readFileSync(join(import.meta.dirname, path), "utf8");
-    const names = [...critic.matchAll(/^(?:\d )?([a-z][a-z ]+): /gm)].map((m) => m[1]);
-    assert.deepEqual(names, [...CRITIC_QUESTIONS]);
   });
 });

@@ -31,10 +31,7 @@ function outside(rig: Rig): string {
 /** The owner edits the installed skill and the next release changes it: update must go pending. */
 function editedAndReleased(rig: Rig, installed: string): void {
   appendFileSync(installed, "\nowner edit\n");
-  // A folder gets the skills of `steps/`, a user's own settings had the earlier ones.
-  for (const skills of ["steps/skills", "skills"]) {
-    appendFileSync(join(rig.source, skills, "fv-directing/SKILL.md"), "\nrelease 2\n");
-  }
+  appendFileSync(join(rig.source, "steps/skills/fv-directing/SKILL.md"), "\nrelease 2\n");
 }
 
 /** Expects a refusal naming a symbolic link, with the project, HOME and `away` all unchanged. */

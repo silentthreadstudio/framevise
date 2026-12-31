@@ -16,7 +16,7 @@ import {
   reconcile,
   sha256,
 } from "../src/index.ts";
-import { agentMd, agentSource, HOSTS, profiles, source } from "./helpers.ts";
+import { agentMd, agentSource, HOSTS, profiles, STEPS, source } from "./helpers.ts";
 
 const both = (fn: (host: (typeof HOSTS)[number]) => void) => {
   for (const host of HOSTS) fn(host);
@@ -48,13 +48,17 @@ test("a ${CLAUDE_ variable in a skill description or a non-markdown skill file f
 });
 
 test("a ${CLAUDE_ variable in the loop template fails", () => {
-  const src = readSource();
+  const src = readSource(STEPS);
   const bad = { ...src, loopTemplate: `${src.loopTemplate}\nSee \${CLAUDE_PROJECT_DIR}.\n` };
   both((h) => assert.throws(() => plan(h, profiles.plain, bad), /CLAUDE_/));
 });
 
 test("a profile model cannot inject frontmatter keys into the Claude agent", () => {
-  const out = plan("claude", { ...profiles.plain, model: "sonnet\ntools: [Bash]" }, readSource());
+  const out = plan(
+    "claude",
+    { ...profiles.plain, model: "sonnet\ntools: [Bash]" },
+    readSource(STEPS),
+  );
   const agent = out.filter(isFile).find((w) => w.path === ".claude/agents/fv-director.md");
   assert.ok(agent);
   assert.ok(!/^tools:/m.test(agent.content), agent.content.slice(0, 600));
@@ -62,7 +66,7 @@ test("a profile model cannot inject frontmatter keys into the Claude agent", () 
 
 test("a ${CLAUDE_ variable in the profile model fails", () => {
   both((h) =>
-    assert.throws(() => plan(h, { ...profiles.plain, model: "a/${CLAUDE_X}" }, readSource())),
+    assert.throws(() => plan(h, { ...profiles.plain, model: "a/${CLAUDE_X}" }, readSource(STEPS))),
   );
 });
 
@@ -79,7 +83,7 @@ test("an unknown profile key, a missing answer or another CLI name is refused", 
     { ...profiles.plain, scope: "global" },
   ];
   for (const profile of bad) {
-    both((h) => assert.throws(() => plan(h, profile as never, readSource())));
+    both((h) => assert.throws(() => plan(h, profile as never, readSource(STEPS))));
   }
 });
 
@@ -100,7 +104,7 @@ test("template tags reaching the prototype or a non-string fail", () => {
 });
 
 test("shuffled source order gives the identical plan", () => {
-  const src = readSource();
+  const src = readSource(STEPS);
   const reversed = { ...src, files: [...src.files].reverse() };
   both((h) =>
     assert.deepEqual(plan(h, profiles.linkedHook, reversed), plan(h, profiles.linkedHook, src)),
@@ -108,7 +112,7 @@ test("shuffled source order gives the identical plan", () => {
 });
 
 test("plan does not mutate its source argument", () => {
-  const src = readSource();
+  const src = readSource(STEPS);
   const before = JSON.stringify(src);
   both((h) => plan(h, profiles.linkedHook, src));
   assert.equal(JSON.stringify(src), before);
@@ -135,13 +139,13 @@ test("the Stop hook follows stopHook and the fv alias follows fvLinked, independ
         cli: { name: "framevise" as const, fvLinked },
         stopHook,
       };
-      const claude = JSON.stringify(plan("claude", profile, readSource()));
-      const opencode = JSON.stringify(plan("opencode", profile, readSource()));
-      const hasStop = (text: string) => text.includes("hook stop") || text.includes("/hooks");
+      const claude = JSON.stringify(plan("claude", profile, readSource(STEPS)));
+      const opencode = JSON.stringify(plan("opencode", profile, readSource(STEPS)));
+      const hasStop = (text: string) => text.includes("hook stop");
       const hasFv = (text: string) => /\bfv[ :]\*/.test(text);
       const label = `fvLinked=${fvLinked} stopHook=${stopHook}`;
       assert.equal(hasStop(claude), stopHook, `claude ${label}`);
-      assert.equal(hasStop(opencode), false, `opencode ${label}`);
+      assert.equal(/hook stop|\/hooks/.test(opencode), false, `opencode ${label}`);
       assert.equal(hasFv(claude), fvLinked, `claude ${label}`);
       assert.equal(hasFv(opencode), fvLinked, `opencode ${label}`);
     }
@@ -149,7 +153,7 @@ test("the Stop hook follows stopHook and the fv alias follows fvLinked, independ
 });
 
 test("uninstall removes every recorded file and entry, and keeps an edited file as orphan-edited", () => {
-  const planned = plan("claude", profiles.linkedHook, readSource());
+  const planned = plan("claude", profiles.linkedHook, readSource(STEPS));
   const files = planned.filter(isFile);
   const record: InstalledHost = {
     version: "2.1.353",
@@ -170,7 +174,7 @@ test("uninstall removes every recorded file and entry, and keeps an edited file 
   const actions = reconcile(record, [], disk);
   const count = (type: string) => actions.filter((a) => a.type === type).length;
   const skills = new Set(
-    readSource().files.flatMap((f) => /^skills\/([^/]+)\//.exec(f.path)?.[1] ?? []),
+    readSource(STEPS).files.flatMap((f) => /^skills\/([^/]+)\//.exec(f.path)?.[1] ?? []),
   ).size;
   assert.ok(skills > 0);
   assert.equal(count("delete"), files.length - skills);

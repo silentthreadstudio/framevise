@@ -4,7 +4,7 @@
  */
 export { allowRulesWaitOnTrust } from "./adapters/claude/index.ts";
 export { COLORS, DENIABLE_TOOLS } from "./canon/capabilities.ts";
-export { REPO_ROOT, readSource, type Source, type SourceFile } from "./canon/source.ts";
+export { readSource, type Source, type SourceFile } from "./canon/source.ts";
 export {
   canonicalJson,
   type FileEntry,

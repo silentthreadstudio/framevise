@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseDocument } from "yaml";
 import { type FileEntry, generate, plan } from "../src/index.ts";
-import { agentSource, everyProfile, profiles } from "./helpers.ts";
+import { agentSource, everyProfile, profiles, STEPS } from "./helpers.ts";
 
 /** Claude Code's agent frontmatter keys (research § 1, `sub-agents.md`). */
 const CLAUDE_AGENT_KEYS = new Set([
@@ -76,7 +76,7 @@ function frontmatter(file: FileEntry): Record<string, unknown> {
 }
 
 const claudeFiles = (profile: (typeof everyProfile)[string]) =>
-  generate("claude", profile).filter((w): w is FileEntry => w.kind === "file");
+  generate("claude", profile, STEPS).filter((w): w is FileEntry => w.kind === "file");
 
 describe("generated Claude frontmatter", () => {
   for (const [name, profile] of Object.entries(everyProfile)) {

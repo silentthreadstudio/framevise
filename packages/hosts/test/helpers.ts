@@ -1,17 +1,19 @@
-/** Shared test inputs: profiles, and small in-memory sources next to the real repo source. */
+/** Shared test inputs: profiles, what framevise ships, and small in-memory sources. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  type FileEntry,
-  type FileWrite,
-  type MergeEntry,
-  type Profile,
-  REPO_ROOT,
-  type Source,
-  type SourceFile,
+import type {
+  FileEntry,
+  FileWrite,
+  MergeEntry,
+  Profile,
+  Source,
+  SourceFile,
 } from "../src/index.ts";
 
-const LOOP_TEMPLATE = readFileSync(new URL("../templates/fv-loop.md.hbs", import.meta.url), "utf8");
+/** The agents and skills that framevise ships. */
+export const STEPS = join(import.meta.dirname, "../../../steps");
+
+const LOOP_TEMPLATE = readFileSync(join(STEPS, "fv-loop.md.hbs"), "utf8");
 
 /** What every profile below shares: a project install with the CLI allowed. */
 const granted = { permissions: true, scope: "project" } as const;
@@ -33,9 +35,6 @@ export const everyProfile: Record<string, Profile> = Object.fromEntries([
   ),
   ["model=sonnet", { ...profiles.plain, model: "sonnet" }],
 ]);
-
-/** The source of the agents and skills for the six steps of a new film. */
-export const STEPS = join(REPO_ROOT, "steps");
 
 export const HOSTS = ["claude", "opencode"] as const;
 

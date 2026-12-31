@@ -1,7 +1,6 @@
 /** The `cues/build` route: what it writes into the film folder, and what it refuses. */
 import assert from "node:assert/strict";
 import {
-  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -17,15 +16,10 @@ import { join } from "node:path";
 import { describe } from "node:test";
 import { type Beat, type BeatFilm, FilmSource } from "@framevise/spec";
 import { buildCueFile, cueMisses } from "../../src/api/cues.ts";
-import { checkContinuity } from "../../src/checks/continuity.ts";
-import { checkReadingTime } from "../../src/checks/reading.ts";
 import { type EngineClient, EngineError } from "../../src/client/index.ts";
-import { buildCues, parseWords } from "../../src/cues/index.ts";
+import { buildCues } from "../../src/cues/index.ts";
 import { readFilm } from "../../src/film/index.ts";
-import { stageGraph } from "../../src/film/stages.ts";
-import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
-import { checkOutputs } from "../../src/process/outputs.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
 import { test } from "../helpers/deadline.ts";
 import { type Home, reach, withHome } from "./helpers.ts";
@@ -217,9 +211,7 @@ describe("the cues build route", () => {
       assert.deepEqual(cueMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] }), []);
     }));
 
-  const WORDS_SHAPE = '[{"id", "text", "start", "end"}] in take seconds, or []';
-
-  test("types the voice's entry as the spec takes it, in the skill and the refusal", () =>
+  test("types the voice's entry in the refusal as the spec takes it", () =>
     withHome(async (h) => {
       const spec = film([beatRef("b1", 1, { slice: [0, 1], at: 0 }), beatRef("b2", 1)], {
         formats: ["16x9"],
@@ -227,25 +219,13 @@ describe("the cues build route", () => {
       });
       authored(h.film, {}, spec);
       const [refusal] = cueMisses(h.film, { id: "script", allowedJobs: ["hyperframes"] });
-      const root = join(import.meta.dirname, "../../../..");
-      const page = (path: string) => readFileSync(join(root, path), "utf8");
-      for (const [where, text] of [
-        ["the skill", page("skills/fv-beat-plan/references/sound-files.md")],
-        ["the refusal", refusal?.message ?? ""],
-      ] as const) {
-        const flat = text.replace(/\s+/g, " ");
-        const typed = /"sources": (\[\{.*?\}\}\])/.exec(flat)?.[1];
-        assert.ok(typed, `${where} types no entry`);
-        const [entry] = JSON.parse(typed.replace("<asset id>", "take"));
-        assert.equal(FilmSource.safeParse(entry).success, true, where);
-        const example = /\[\{"id": "w0".*?\}\]/.exec(flat)?.[0];
-        if (where !== "the refusal") assert.equal(parseWords(JSON.parse(example ?? "")).length, 1);
-        else assert.ok(flat.includes(WORDS_SHAPE), "the refusal types no words file");
-      }
-      // The commands send a session there, to the part that types it.
-      const link = "](../../fv-beat-plan/references/sound-files.md#the-voice)";
-      assert.ok(page("skills/fv-directing/references/commands.md").includes(link));
-      assert.match(page("skills/fv-beat-plan/references/sound-files.md"), /^## The voice$/m);
+      const said = (refusal?.message ?? "").replace(/\s+/g, " ");
+      const typed = /"sources": (\[\{.*?\}\}\])/.exec(said)?.[1];
+      assert.ok(typed, "types no entry");
+      const [entry] = JSON.parse(typed.replace("<asset id>", "take"));
+      assert.equal(FilmSource.safeParse(entry).success, true);
+      const words = '[{"id", "text", "start", "end"}] in take seconds, or []';
+      assert.ok(said.includes(words), "types no words file");
     }));
 
   test("names the file and field of a cue that does not resolve, and keeps the old table", () =>
@@ -658,106 +638,5 @@ describe("a submit's times.js", () => {
       authored(h.film, { cues: { late: { mark: "beat:b1.cue:gone" } } });
       const [miss] = cueMisses(h.film, stage);
       assert.match(miss?.message ?? "", /cues\/late \(unknown-mark\).*run framevise cues build/);
-    }));
-});
-
-const SKILL = join(import.meta.dirname, "../../../../skills/fv-beat-plan");
-
-describe("the script skill's canvas scene", () => {
-  test("moves with its cue, and draws no grain before it leaves", () => {
-    const text = readFileSync(join(SKILL, "references/many-parts.md"), "utf8");
-    const [, move = ""] = /^```js\n([\s\S]*?)^```$/m.exec(text) ?? [];
-    const motion = readFileSync(join(SKILL, "examples/mitten/beats/winter/motion.js"), "utf8");
-    type Grain = { x: number; y: number } | null;
-    const grains = `return (t) => Array.from({ length: GRAINS }, (_, i) => place(i, t));`;
-    /** The block as it is written, after the film's motion.js, in a 9x16 page. */
-    const scene = (fall: number): ((t: number) => Grain[]) =>
-      new Function("window", "document", `${motion}\n${move}\n${grains}`)(
-        { TIMES: { "9x16": { cues: { fall } } } },
-        { getElementById: () => ({ dataset: { format: "9x16" } }) },
-      );
-    assert.ok(scene(1)(0.9).every((g) => g === null));
-    assert.deepEqual(scene(1)(2.5), scene(0)(1.5));
-    // Below the words, and on the table.
-    const landed = scene(0)(3).filter((g) => g !== null);
-    assert.equal(landed.length, 5000);
-    for (const g of [...landed, ...scene(0)(1).filter((g) => g !== null)]) {
-      assert.ok(g.y >= 620 && g.y <= 1324, `${g.y}`);
-    }
-  });
-});
-
-describe("the script skill's example", () => {
-  const MITTEN = join(SKILL, "examples/mitten");
-  const read = (path: string) => readFileSync(join(MITTEN, path), "utf8");
-  const FIELDS = JSON.parse(read("film-fields.json")) as Pick<BeatFilm, "world" | "beats">;
-
-  test("shows the words of world.text and no other, each by its key", () => {
-    const shown = FIELDS.beats.flatMap(({ id, dir }) => {
-      const page = read(`${dir}/9x16.html`);
-      const [, body = ""] = /<body>([\s\S]*)<\/body>/.exec(page) ?? [];
-      const text = body.replace(/<[^>]*>/g, "\n").split("\n");
-      const words = [...body.matchAll(/<div id="(\w+)" class="words"[^>]*>([^<]*)<\/div>/g)];
-      assert.deepEqual(
-        text.map((line) => line.trim()).filter(Boolean),
-        words.map(([, , line]) => line),
-        `${id}: words outside a named line`,
-      );
-      // beat.json says when each is seen; nothing else may write or paint one.
-      const beat = JSON.parse(read(`${dir}/beat.json`)) as Beat;
-      assert.deepEqual(
-        beat.text?.map((t) => t.id),
-        words.map(([, key]) => key),
-        id,
-      );
-      assert.doesNotMatch(read(`${dir}/look/look.css`), /\bcontent\s*:/, id);
-      for (const file of ["move.js", "page.js", "world.js", "look/look.js"]) {
-        const writes = /textContent|innerText|innerHTML|fillText|\bmake\("t(?:ext|span)"/;
-        assert.doesNotMatch(read(`${dir}/${file}`), writes, `${id}: ${file}`);
-      }
-      return words.map(([, key, line]) => [key, line]);
-    });
-    const text = Object.entries(FIELDS.world.text).map(([key, { en }]) => [key, en]);
-    assert.deepEqual(shown, text);
-  });
-
-  // The motion and freeze checks are not asked here: its pages draw paths, which only the real
-  // renderer can. Rendered once with HyperFrames in a new film, by the skill's own commands, its
-  // animatic passed both; render it again as SKILL.md says after a change of its movement.
-  test("makes a new film that the spec, the step's submit and the checks take whole", () =>
-    withHome(async (h) => {
-      const engine = await reach({ home: h.home });
-      const root = join(h.root, "new");
-      const { dir } = await engine.newFilm({ slug: "mitten", root, idea: "a lost mitten" });
-      // As SKILL.md, "Copy first", has a session do it.
-      cpSync(join(MITTEN, "beats"), join(dir, "beats"), { recursive: true });
-      cpSync(join(MITTEN, "script.md"), join(dir, "script.md"));
-      const made = JSON.parse(readFileSync(join(dir, "film.json"), "utf8"));
-      const { composition, ...kept } = made;
-      assert.ok(composition, "a new film has a composition to take out");
-      writeFileSync(join(dir, "film.json"), JSON.stringify({ ...kept, ...FIELDS }));
-      for (const synth of ["knock", "tick"] as const) await engine.assetAdd({ film: dir, synth });
-      const script = stageGraph().stages.find((s) => s.id === "script");
-      assert.ok(script);
-      assert.deepEqual(
-        cueMisses(dir, script).map((m) => m.path),
-        ["beats/winter/times.js", "beats/tenant/times.js"],
-      );
-      await engine.cuesBuild({ film: dir });
-      assert.deepEqual(cueMisses(dir, script), []);
-      assert.deepEqual(checkOutputs(dir, script), []);
-      const folder = readFilm(dir);
-      const added = readManifest(dir).map((row) => row.id);
-      for (const { sfx } of Object.values(folder.beats)) {
-        for (const { asset } of sfx) assert.ok(added.includes(asset), asset);
-      }
-      for (const report of [checkContinuity(folder), checkReadingTime(folder)]) {
-        assert.ok(report.findings.length > 0, report.kind);
-        assert.deepEqual(
-          report.findings.filter((f) => f.ok !== true),
-          [],
-          report.kind,
-        );
-      }
     }));
 });

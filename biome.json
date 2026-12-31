@@ -26,16 +26,6 @@
       "trailingCommas": "all"
     }
   },
-  "overrides": [
-    {
-      "includes": ["agents/**/*.md", "skills/**/*.md"],
-      "markdown": {
-        "formatter": {
-          "enabled": false
-        }
-      }
-    }
-  ],
   "assist": {
     "actions": {
       "source": {

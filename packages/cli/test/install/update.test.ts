@@ -246,18 +246,21 @@ test("a refused update keeps our fv link, even with another fv on the PATH", () 
     assert.ok(lstatSync(join(rig.bin, "fv")).isSymbolicLink());
   }));
 
-test("a folder with the earlier set gets the six steps, and keeps what the owner edited", () =>
+test("a folder with an earlier set gets the six steps, and keeps what the owner edited", () =>
   withRig(async (rig) => {
-    // An earlier framevise planned a folder from the source's own `agents/` and `skills/`.
+    // The set of an earlier framevise: skills that no longer ship.
     const old = join(rig.root, "old");
-    cpSync(join(rig.source, "agents"), join(old, "steps/agents"), { recursive: true });
-    cpSync(join(rig.source, "skills"), join(old, "steps/skills"), { recursive: true });
+    cpSync(join(rig.source, "steps"), join(old, "steps"), { recursive: true });
+    rmSync(join(old, "steps/skills/fv-intent"), { recursive: true });
+    for (const name of ["fv-beat", "fv-concept"]) {
+      mkdirSync(join(old, "steps/skills", name));
+      const skill = extraSkill.replace("fv-extra", name);
+      writeFileSync(join(old, "steps/skills", name, "SKILL.md"), skill);
+    }
     const before = { ...rig.ctx, source: old };
     await install(before, { host: "claude", scope: "project", answers: claude });
     const mine = join(rig.project, ".claude/skills/fv-beat/SKILL.md");
     appendFileSync(mine, "Mine.\n");
-    // The compiled program brings `steps/` alone.
-    for (const dir of ["agents", "skills"]) rmSync(join(rig.source, dir), { recursive: true });
     assert.equal(check(rig.ctx, { scope: "project", answers: {} }).ok, false);
 
     const result = await update(rig.ctx, "project");

@@ -39,8 +39,8 @@ function agentConfig(content: string): unknown {
 const agentsOf = (plan: FileWrite[]) =>
   plan.filter((w) => w.kind === "file" && w.path.startsWith(".opencode/agents/"));
 
-/** The agents the repo ships, as the files OpenCode gets. */
-const SHIPPED = readSource()
+/** The agents framevise ships, as the files OpenCode gets. */
+const SHIPPED = readSource(STEPS)
   .files.map((f) => /^agents\/([^/]+\.md)$/.exec(f.path)?.[1])
   .filter((name) => name !== undefined)
   .map((name) => `.opencode/agents/${name}`)
@@ -53,7 +53,7 @@ describe("generated OpenCode agents against Config.AgentEncoded (OpenCode 2.6.4)
 
   for (const [name, profile] of Object.entries(profiles)) {
     test(`every shipped agent validates with the ${name} profile`, () => {
-      const agents = agentsOf(generate("opencode", profile));
+      const agents = agentsOf(generate("opencode", profile, STEPS));
       assert.ok(SHIPPED.length > 0);
       assert.deepEqual(agents.map((a) => (a.kind === "file" ? a.path : "")).sort(), SHIPPED);
       for (const a of agents) {
@@ -63,14 +63,10 @@ describe("generated OpenCode agents against Config.AgentEncoded (OpenCode 2.6.4)
     });
   }
 
-  test("the new set's agents validate, and default_agent is a key of the schema", () => {
-    const out = generate("opencode", profiles.plain, STEPS);
-    const agents = agentsOf(out);
-    assert.equal(agents.length, 7);
-    for (const a of agents) {
-      assert.ok(a.kind === "file" && validateAgent(agentConfig(a.content)), JSON.stringify(a));
-    }
-    const lead = merges(out).find((m) => m.value === "fv-director");
+  test("the Director is default_agent, a key of the schema", () => {
+    const lead = merges(generate("opencode", profiles.plain, STEPS)).find(
+      (m) => m.value === "fv-director",
+    );
     assert.equal(lead?.pointer, "/default_agent");
     const { default_agent } = schema.properties as Record<string, { type?: string }>;
     assert.equal(default_agent?.type, "string");

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { generate, type Profile } from "../src/index.ts";
-import { everyProfile } from "./helpers.ts";
+import { everyProfile, STEPS } from "./helpers.ts";
 
 const hasClaude = spawnSync("claude", ["--version"], { encoding: "utf8" }).status === 0;
 
@@ -13,7 +13,7 @@ const hasClaude = spawnSync("claude", ["--version"], { encoding: "utf8" }).statu
 function validate(profile: Profile): void {
   const root = mkdtempSync(join(tmpdir(), "fv-hosts-"));
   try {
-    for (const w of generate("claude", profile)) {
+    for (const w of generate("claude", profile, STEPS)) {
       if (w.kind !== "file") continue;
       mkdirSync(dirname(join(root, w.path)), { recursive: true });
       writeFileSync(join(root, w.path), w.content);

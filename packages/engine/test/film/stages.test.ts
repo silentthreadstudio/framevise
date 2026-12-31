@@ -1,15 +1,9 @@
 /** The stage graphs: a new film's one graph, in film mode, and the unchanged lab import graph. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, test } from "node:test";
 import { DEFAULT_STAGES, ProcessDefinition } from "@framevise/spec";
 import { briefFor } from "../../src/film/briefs/index.ts";
 import { currentDefinition, importedDefinition, NONE, stageGraph } from "../../src/film/stages.ts";
-import { ASSEMBLE_KIND } from "../../src/jobs/assemble.ts";
-import { HYPERFRAMES_KIND } from "../../src/jobs/hyperframes.ts";
-import { VOICE_KIND } from "../../src/jobs/local-voice.ts";
-import { MIX_KIND } from "../../src/jobs/mix.ts";
 import { EARLIER_ORDERS, earlierGraph } from "../process/earlier.ts";
 
 const gates = (definition: ProcessDefinition) =>
@@ -17,38 +11,12 @@ const gates = (definition: ProcessDefinition) =>
 const expects = (definition: ProcessDefinition) =>
   Object.fromEntries(definition.stages.map((s) => [s.id, s.expects]));
 
-const REPO = join(import.meta.dirname, "../../../..");
-const skillShips = (name: string) => existsSync(join(REPO, "skills", name, "SKILL.md"));
-
 describe("stageGraph", () => {
-  test("is what the command page says of the steps that render, speak, mix and assemble", () => {
-    const page = readFileSync(join(REPO, "skills/fv-directing/references/commands.md"), "utf8");
-    const said = [...page.replace(/\s+/g, " ").matchAll(/It is allowed on the ([^.]*) steps/g)];
-    const steps = [HYPERFRAMES_KIND, VOICE_KIND, MIX_KIND, ASSEMBLE_KIND].map((kind) =>
-      stageGraph()
-        .stages.filter((s) => s.allowedJobs.includes(kind))
-        .map((s) => s.id),
-    );
-    assert.deepEqual(
-      said.map(([, list = ""]) => list.split(/, | and /)),
-      steps,
-    );
-  });
-
   /** The steps of a new film up to and with the one whose approval finishes it. */
   const made = () => {
     const { stages } = stageGraph();
     return stages.slice(0, stages.findIndex((s) => s.gate === "film") + 1);
   };
-
-  test("names a skill that ships, and such an agent or none, up to the film's approval", () => {
-    assert.equal(made().at(-1)?.id, "film");
-    for (const { id, agent, skill } of made()) {
-      assert.ok(skillShips(skill), `${id}: no skills/${skill}`);
-      if (agent === NONE) continue;
-      assert.ok(existsSync(join(REPO, "agents", `${agent}.md`)), `${id}: no agents/${agent}.md`);
-    }
-  });
 
   test("asks nothing after the film's approval, and says the film is finished", () => {
     const after = stageGraph().stages.slice(made().length);
@@ -74,28 +42,12 @@ describe("stageGraph", () => {
     );
   });
 
-  test("the beat builder preloads the one skill of all its steps", () => {
-    const agent = readFileSync(join(REPO, "agents", "fv-beat-builder.md"), "utf8");
-    const steps = stageGraph().stages.filter((s) => s.agent === "fv-beat-builder");
-    assert.equal(steps.length, 2);
-    for (const { id, skill } of steps)
-      assert.equal(/^skills: (.*)$/m.exec(agent)?.[1], `[${skill}]`, id);
-  });
-
   test("one author has the story and the whole grey film", () => {
     const by = stageGraph().stages.filter((s) => s.agent === "fv-storyteller");
     assert.deepEqual(
       by.map((s) => s.id),
       ["concept", "script"],
     );
-  });
-
-  test("the art director preloads the one skill of all its steps", () => {
-    const agent = readFileSync(join(REPO, "agents", "fv-art-director.md"), "utf8");
-    const steps = stageGraph().stages.filter((s) => s.agent === "fv-art-director");
-    assert.equal(steps.length, 2);
-    for (const { id, skill } of steps)
-      assert.equal(/^skills: (.*)$/m.exec(agent)?.[1], `[${skill}]`, id);
   });
 
   test("has the look picked from stills, then written down, over the approved animatic", () => {
@@ -168,16 +120,13 @@ describe("the graph of a film made in an earlier order", () => {
   const SEVEN = ["animatic", "beat", "concept", "film", "look", "research", "styleframes"];
 
   for (const [name, order] of Object.entries(EARLIER_ORDERS)) {
-    test(`${name}: keeps its order and its seven gates, with skills that ship`, () => {
+    test(`${name}: keeps its order and its seven gates`, () => {
       const graph = earlierGraph(order);
       assert.deepEqual(
         graph.stages.map((s) => s.id),
         order,
       );
       assert.deepEqual(gates(graph).sort(), SEVEN);
-      for (const { id, skill } of graph.stages) {
-        assert.ok(skill === NONE || skillShips(skill), `${id}: no skills/${skill}`);
-      }
       const skills = Object.fromEntries(graph.stages.map((s) => [s.id, s.skill]));
       assert.equal(skills.look, "fv-styleframes");
       assert.equal(skills.build, "fv-beat");

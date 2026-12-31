@@ -45,7 +45,7 @@ export interface Context {
   home: string;
   /** PATH (for the host, `framevise` and `fv`), XDG_CONFIG_HOME and CLAUDE_CONFIG_DIR. */
   env: NodeJS.ProcessEnv;
-  /** Holds `agents/`, `skills/`, `steps/` and, once the release script ships one, `release.json`. */
+  /** Holds `steps/` and, once the release script ships one, `release.json`. */
   source: string;
   /** Whether `source` is the compiled program's folder, with the program in its `bin/`. */
   built?: boolean;

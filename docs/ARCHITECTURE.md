@@ -16,9 +16,6 @@ framevise is a Bun-workspaces monorepo: TypeScript packages under `packages/`, P
 - **`workers/capture`**: Node: records a page and its code as a take. It is not shipped, and no command runs it yet.
 - **`workers/blender`**: The place of the Blender worker, which is not built yet. GPL-3.0-or-later.
 
-`agents/` and `skills/` at the root are the set from before the six steps. No install writes them any more; tests still
-read them.
-
 ## How a film moves
 
 A film goes through six steps: Intent, Explore, Film Plan, Look, Big moment and Film (`STEP_IDS` in the spec,

@@ -1,10 +1,10 @@
 /**
- * The Claude-format source (D25, plan § 5.1), as text in memory so `plan` stays pure: `agents/fv-<name>.md`
- * with optional `fv-<name>.fv.yaml` sidecars, `skills/fv-<name>/` folders, and the loop rules template.
+ * The source of the agents and skills, in Claude's format and as text in memory, so that `plan` reads
+ * no file: `agents/fv-<name>.md` with optional `fv-<name>.fv.yaml` sidecars, `skills/fv-<name>/`
+ * folders, and the loop rules template. What framevise ships is in `steps/`.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 /** A source file, by its POSIX path from the source root: `agents/fv-director.md`. */
 export interface SourceFile {
@@ -14,17 +14,9 @@ export interface SourceFile {
 
 export interface Source {
   files: SourceFile[];
-  /** `packages/hosts/templates/fv-loop.md.hbs`. */
+  /** `fv-loop.md.hbs`. */
   loopTemplate: string;
 }
-
-/** The repo root, which holds `agents/` and `skills/` (ADR 006). */
-export const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-
-/** The loop rules template shipped with this package. */
-export const LOOP_TEMPLATE = fileURLToPath(
-  new URL("../../templates/fv-loop.md.hbs", import.meta.url),
-);
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 
@@ -61,16 +53,10 @@ function walk(root: string, rel: string, out: SourceFile[]): void {
   }
 }
 
-/** A root's own `fv-loop.md.hbs` when it has one (`steps/`), else the one shipped here. */
-function loopOf(root: string): string {
-  const own = join(root, "fv-loop.md.hbs");
-  return existsSync(own) ? own : LOOP_TEMPLATE;
-}
-
-/** Reads `agents/` and `skills/` under `root`, and the loop template. Dot files are skipped. */
-export function readSource(root: string = REPO_ROOT, loopTemplate: string = loopOf(root)): Source {
+/** Reads `agents/`, `skills/` and `fv-loop.md.hbs` under `root`. Dot files are skipped. */
+export function readSource(root: string): Source {
   const files: SourceFile[] = [];
   walk(root, "agents", files);
   walk(root, "skills", files);
-  return { files, loopTemplate: readFileSync(loopTemplate, "utf8") };
+  return { files, loopTemplate: readFileSync(join(root, "fv-loop.md.hbs"), "utf8") };
 }

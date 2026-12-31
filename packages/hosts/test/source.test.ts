@@ -5,11 +5,11 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { readSource } from "../src/index.ts";
 
-/** A temp source root holding the given files, removed after `fn`. */
+/** A temp source root holding the given files and a loop template, removed after `fn`. */
 function withRoot(files: Record<string, string | Uint8Array>, fn: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "fv-source-"));
   try {
-    for (const [path, content] of Object.entries(files)) {
+    for (const [path, content] of Object.entries({ "fv-loop.md.hbs": "loop\n", ...files })) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
@@ -30,10 +30,13 @@ describe("readSource", () => {
         "skills/fv-x/.DS_Store": "x",
       },
       (root) => {
-        assert.deepEqual(readSource(root).files, [
-          { path: "agents/fv-a.md", content: "a" },
-          { path: SKILL, content: "Café, 映画\n" },
-        ]);
+        assert.deepEqual(readSource(root), {
+          files: [
+            { path: "agents/fv-a.md", content: "a" },
+            { path: SKILL, content: "Café, 映画\n" },
+          ],
+          loopTemplate: "loop\n",
+        });
       },
     );
   });
