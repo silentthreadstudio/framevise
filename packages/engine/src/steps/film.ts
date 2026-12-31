@@ -60,7 +60,7 @@ import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
-import { clockOf, isMark, limitOf, markOf, timeLine } from "./clock.ts";
+import { clockOf, isMark, limitOf, markOf, timeLine, worksSince } from "./clock.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
@@ -156,6 +156,8 @@ export interface StepsFilm {
   beganAt(): number;
   /** When the open step was shown last, in milliseconds; undefined where nothing tells it. */
   shownAt(): number | undefined;
+  /** Since when the open step is worked on while it waits for the user's answer. */
+  worksSince(): number | undefined;
 }
 
 export interface StepsFilmOptions {
@@ -297,15 +299,18 @@ export function openStepsFilm(options: StepsFilmOptions): {
       ...(suggests?.lacks(slug, step) ?? []),
     ];
     if (state === "waiting" && shown) {
+      const sent = talk.open().length;
       const until =
-        asked() === undefined
+        sent === 0
           ? step === "intent"
             ? "Only a file it names may be made again until then."
             : "Nobody works until then."
-          : `The user wrote about it, so for that ${who.length > 0 ? `these may work: ${who.join(", ")}` : "you may work on it"}. What is on screen stays as it is until you show it again.`;
-      lines.push(
-        `${name} was shown to the user and waits for the answer. ${stillToMake(missingOf(shown.shown)) ?? until}`,
-      );
+          : `The user wrote about it, so for that ${who.length > 0 ? `these may work: ${who.join(", ")}` : "you may work on it"}. What is on screen stays as it is until you show it again. The user can say yes all the same, and that ends this round.`;
+      const has =
+        sent === 0
+          ? `${name} was shown to the user and waits for the answer.`
+          : `${sent === 1 ? "A comment of the user waits" : `${sent} comments of the user wait`} for you: answer, change what is asked for, and show ${name} again with framevise show ${step}.`;
+      lines.push(`${has} ${stillToMake(missingOf(shown.shown)) ?? until}`);
       lines.push(...toSay());
       lines.push(
         ...toAnswer(step, lines),
@@ -369,7 +374,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   /** The clock of the open step, and what the Director reads of it. */
   const timeOf = (step: StepId, state: "open" | "waiting" | "changes") => {
     const { minutes, wrong } = limitOf(dir, step);
-    const clock = clockOf(journal, slug, step, minutes);
+    const clock = clockOf(journal, slug, step, minutes, undefined, asked() !== undefined);
     const line = clock && timeLine(step, state, clock);
     return { clock, lines: [...(line ? [line] : []), ...(wrong ? [wrong] : [])] };
   };
@@ -1740,6 +1745,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
         wrongFinds,
         beganAt,
         shownAt,
+        worksSince: () => {
+          const step = current()?.step;
+          return step && worksSince(journal, slug, step);
+        },
       },
     },
     process,

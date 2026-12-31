@@ -62,6 +62,53 @@ test("a round of changes counts for itself, without a limit", () =>
     assert.deepEqual(read(journal, "intent", 60), [8, undefined, false]);
   }));
 
+test("work on his comments is a round of its own, and all rounds are added up", () =>
+  withJournal((journal) => {
+    const row = (what: "works" | "rests", when: number) =>
+      journal.appendHost("lio", { session: "", what, at: at(when) });
+    const clock = (now: number, asked = false) => {
+      const { used, limit, comments, all, running } =
+        clockOf(journal, "lio", "intent", 20, START + now * 60_000, asked) ?? {};
+      return [
+        (used ?? 0) / 60,
+        limit,
+        comments ?? false,
+        running,
+        all && [all.used / 60, all.rounds],
+      ];
+    };
+    journal.appendHost("lio", { session: "", what: "began", at: at(0), rounds: true });
+    shown(journal, "intent", 1, 4);
+    assert.deepEqual(clock(9, true), [4, 1200, false, false, undefined], "nobody works on it yet");
+    row("works", 10);
+    assert.deepEqual(clock(13, true), [3, undefined, true, true, [7, 2]]);
+    row("rests", 14);
+    assert.deepEqual(clock(20, true), [4, undefined, true, false, [8, 2]], "it is still to come");
+    assert.deepEqual(clock(20), [4, 1200, false, false, [8, 2]], "answered in words");
+    row("works", 30);
+    // Filled in, it is the same round; shown again, it is his.
+    shown(journal, "intent", 1, 31);
+    assert.deepEqual(clock(32, true), [6, undefined, true, true, [10, 2]]);
+    shown(journal, "intent", 2, 33);
+    assert.deepEqual(clock(90), [4, 1200, false, false, [11, 2]]);
+    answered(journal, "intent", "changes", 100);
+    assert.deepEqual(clock(105), [5, undefined, false, true, [16, 3]]);
+    shown(journal, "intent", 3, 105);
+    row("works", 110);
+    answered(journal, "intent", "approve", 112);
+    assert.deepEqual(read(journal, "explore", 120), [8, 20, true], "his yes ends the round");
+  }));
+
+test("a film from before reads as it did, also with rounds of changes", () =>
+  withJournal((journal) => {
+    began(journal);
+    shown(journal, "intent", 1, 4);
+    shown(journal, "intent", 2, 9);
+    answered(journal, "intent", "changes", 30);
+    const { at: _, ...clock } = clockOf(journal, "lio", "intent", 20, START + 36 * 60_000) ?? {};
+    assert.deepEqual(clock, { used: 360, running: true });
+  }));
+
 test("the time in which nobody works or the computer sleeps is counted out, once", () =>
   withJournal((journal) => {
     began(journal);
@@ -100,6 +147,17 @@ test("the Director reads the time, its end, and what is to be done then", () => 
     /the time you tell the user counts\. It took 1 minute so far\.$/,
   );
   assert.match(of(30, "open", 0) ?? "", /30 minutes so far\. The user wants no limit/);
+  const clock = { used: 300, running: true, at: at(0), all: { used: 1080, rounds: 2 } };
+  assert.equal(
+    timeLine("looks", "waiting", { ...clock, comments: true }),
+    "This round of changes has no limit of its own: the time you tell the user counts. " +
+      "It took 5 minutes so far. All 2 rounds of the step together: 18 minutes.",
+  );
+  assert.equal(
+    timeLine("looks", "waiting", { ...clock, used: 780, limit: 1800, running: false }),
+    "Time for Look: 13 of 30 minutes. All 2 rounds of the step together: 18 minutes. " +
+      "The clock stands still while the user has it.",
+  );
 });
 
 test("film.json changes a limit or switches it off, and is told where it cannot be read", () => {

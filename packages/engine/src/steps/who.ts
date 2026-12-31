@@ -166,16 +166,18 @@ export function openWho(options: WhoOptions): Who {
     };
 
     if (state === "waiting") {
-      // He wrote about it, and somebody is on that.
-      const asked = steps.asked();
+      // He wrote about it, and somebody is on that: also with words said, until nobody goes on.
+      const open = steps.asked();
+      const asked = open ?? steps.worksSince();
       if (asked !== undefined && host?.turn !== "gone") {
         if (helper) return working(Date.parse(busy.since), LOOK_MS, helper);
-        if (host?.turn === "on") {
+        const back = open === undefined && (waited?.now ?? 0) > 0;
+        if (host?.turn === "on" && !back) {
           return working(Math.max(host.since, asked), LOOK_MS, { agent: DIRECTOR });
         }
-        const { at, file } = signOf(film, now);
-        if (jobs || (!host && at > asked && now - at < signMs)) {
-          return working(asked, LOOK_MS, file ? { file } : {});
+        const { at, began, file } = signOf(film, now);
+        if (jobs || (!host && !back && at > asked && now - at < signMs)) {
+          return working(Math.max(asked, began), LOOK_MS, file ? { file } : {});
         }
       }
       const shown = steps.shownAt() ?? answered;
@@ -234,6 +236,35 @@ export function openWho(options: WhoOptions): Who {
     journal.appendHost(slug, { session: "", ...row });
   };
 
+  /**
+   * Writes down that the step he wrote about is worked on while it waits for him, or no more. What
+   * began before this engine ended with the last sign of it: the computer may have been off since.
+   */
+  const keepRound = ({ slug, dir, steps }: Film, who: RoomWho) => {
+    const now = Date.now();
+    const from = steps?.worksSince();
+    const works = who.state === "working";
+    const before = from !== undefined && from < opened;
+    const row = (what: "works" | "rests", at: number) =>
+      journal.appendHost(slug, { session: "", what, at: new Date(at).toISOString() });
+    if (from !== undefined && (!works || before)) {
+      const end = before
+        ? Math.min(newest(dir, []).at, opened)
+        : who.state === "yours"
+          ? now
+          : Date.parse(who.since);
+      row("rests", Math.max(from, end));
+    }
+    if (!works || (from !== undefined && !before)) return;
+    const rested = journal.host(slug).findLast(({ row: { what } }) => what === "rests")?.row;
+    const at = Math.max(
+      ...[Date.parse(who.since), steps?.asked() ?? 0, steps?.shownAt() ?? 0],
+      rested?.what === "rests" ? Date.parse(rested.at) : 0,
+      before ? opened : 0,
+    );
+    row("works", Math.min(at, now));
+  };
+
   const later = (slug: string, ms: number) => {
     const before = timers.get(slug);
     clearTimeout(before?.timer);
@@ -269,6 +300,7 @@ export function openWho(options: WhoOptions): Who {
     const before = who.state === "unknown" && Date.parse(who.since) < opened;
     if (!waits && (who.state === "unheard" || before)) keepTime(slug, who.since);
     else if (waits || who.state === "working") keepTime(slug);
+    if (waits) keepRound(film, who);
     // One who rests alone may have asked the user something: that is no time to wake him.
     if (who.state === "working" && who.agent !== DIRECTOR && film.steps?.timeEnds()) {
       timeEnds?.(slug);
@@ -323,6 +355,15 @@ export function openWho(options: WhoOptions): Who {
     },
     close: () => {
       for (const { timer } of timers.values()) clearTimeout(timer);
+      // The time until now is known, and the next engine goes on from here.
+      for (const slug of told.keys()) {
+        try {
+          if (films.byGate(`${slug}.intent`).steps?.worksSince() === undefined) continue;
+          journal.appendHost(slug, { session: "", what: "rests", at: new Date().toISOString() });
+        } catch {
+          // Its folder is gone, and the list of films says so.
+        }
+      }
     },
   };
 }

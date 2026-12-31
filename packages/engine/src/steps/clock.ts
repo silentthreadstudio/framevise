@@ -1,6 +1,7 @@
 /**
  * The clock of the open step. It runs from the answer that opened the step until the step is shown,
- * and stands still while nobody works on it or the computer sleeps. All of it is read from the
+ * and again while the team works on what the user wrote about it. It stands still while nobody works
+ * on it or the computer sleeps. All of it is read from the
  * journal's times, so that a restart of the engine changes nothing. It refuses nothing: `timeLine`
  * tells the Director what the time means for the work.
  */
@@ -37,32 +38,112 @@ function stood(rows: ReturnType<Journal["host"]>, from: number, to: number): num
 export const standsStill = (rows: ReturnType<Journal["host"]>): boolean =>
   rows.findLast(({ row: { what } }) => what === "still" || what === "goes")?.row.what === "still";
 
-/** The clock of the open `step`; undefined where an earlier framevise did not write its times down. */
+/** One round of work on a step, and when it was worked on: until now where `to` is missing. */
+interface Round {
+  /** Why: the step was opened, he answered with changes, or he wrote while it waited for him. */
+  of: "opened" | "changes" | "comments";
+  spans: { from: number; to?: number }[];
+}
+
+/** The rounds of the open `step`, oldest first. The last is of comments while it waits for him. */
+function roundsOf(journal: Journal, film: string, step: StepId): Round[] {
+  const rows = journal.host(film);
+  const mine = `${film}.${step}`;
+  const decisions = journal.decisions(film);
+  const opener = decisions.findLast(
+    ({ gate_id, decision }) => gate_id !== mine && decision.verdict === "approve",
+  );
+  const after = opener?.seq ?? -1;
+  const began = rows.find(({ row }) => row.what === "began")?.row;
+  const opened = opener?.decision.at ?? (began?.what === "began" ? began.at : undefined);
+
+  type Event = {
+    seq: number;
+    what: "shown" | "changes" | "approve" | "works" | "rests";
+    at: number;
+  };
+  const events: Event[] = [];
+  for (const { seq, gate_id, decision } of decisions) {
+    if (gate_id !== mine) continue;
+    events.push({ seq, what: decision.verdict, at: Date.parse(decision.at) });
+  }
+  let round: number | undefined;
+  for (const { seq, stage } of journal.submissions(film)) {
+    // One that was filled in is there again, and was shown when it was there first.
+    if (stage.id !== step || !stage.shown || stage.shown.round === round) continue;
+    round = stage.shown.round;
+    events.push({ seq, what: "shown", at: Date.parse(stage.shown.at ?? "") });
+  }
+  for (const { seq, row } of rows) {
+    if (row.what !== "works" && row.what !== "rests") continue;
+    events.push({ seq, what: row.what, at: Date.parse(row.at) });
+  }
+
+  const all: Round[] = [
+    { of: "opened", spans: opened === undefined ? [] : [{ from: Date.parse(opened) }] },
+  ];
+  for (const { what, at } of events.sort((a, b) => a.seq - b.seq).filter((e) => e.seq > after)) {
+    const last = all.at(-1);
+    const span = last?.spans.at(-1);
+    const works = span !== undefined && span.to === undefined;
+    if (what === "works") {
+      if (!works && last?.of === "comments") last.spans.push({ from: at });
+      continue;
+    }
+    if (what === "rests" && last?.of !== "comments") continue;
+    if (works) span.to = at;
+    if (what === "changes") all.push({ of: "changes", spans: [{ from: at }] });
+    if (what === "shown" || what === "approve") all.push({ of: "comments", spans: [] });
+  }
+  return all;
+}
+
+/** Since when the open `step` is worked on while it waits for the user; undefined while it is not. */
+export function worksSince(journal: Journal, film: string, step: StepId): number | undefined {
+  const last = roundsOf(journal, film, step).at(-1);
+  const span = last?.of === "comments" ? last.spans.at(-1) : undefined;
+  return span?.to === undefined ? span?.from : undefined;
+}
+
+/**
+ * The clock of the open `step`; undefined where an earlier framevise did not write its times down.
+ * `asked`: what the user wrote about it waits for what comes of it.
+ */
 export function clockOf(
   journal: Journal,
   film: string,
   step: StepId,
   minutes: number | false,
   now = Date.now(),
+  asked = false,
 ): StepClock | undefined {
   const rows = journal.host(film);
-  const answer = journal.decisions(film).at(-1);
-  const began = rows.find(({ row }) => row.what === "began")?.row;
-  const opened = answer?.decision.at ?? (began?.what === "began" ? began.at : undefined);
-  if (opened === undefined) return undefined;
-  // Shown again before the answer, it is still the user who has it.
-  const shown = journal
-    .submissions(film)
-    .find(({ seq, stage }) => stage.id === step && stage.shown && seq > (answer?.seq ?? -1));
-  const end = shown ? shown.stage.shown?.at : new Date(now).toISOString();
-  if (end === undefined) return undefined;
-  const [from, to] = [Date.parse(opened), Date.parse(end)];
-  const used = Math.max(0, to - from - stood(rows, from, to));
-  const limited = minutes !== false && answer?.decision.verdict !== "changes";
+  const rounds = roundsOf(journal, film, step);
+  const last = rounds.at(-1);
+  const waits = last?.of === "comments";
+  const works = last?.spans.at(-1)?.to === undefined && last?.spans.length !== 0;
+  // Answered in words, with nothing shown again, it is as it was before he wrote.
+  const comments = waits && last.spans.length > 0 && (works || asked);
+  const of = comments ? last : rounds.findLast((one) => one.of !== "comments");
+  if (!of || of.spans.length === 0) return undefined;
+  const usedIn = ({ spans }: Round) =>
+    spans.reduce(
+      (sum, { from, to = now }) => sum + Math.max(0, to - from - stood(rows, from, to)),
+      0,
+    );
+  const used = usedIn(of);
+  if (Number.isNaN(used)) return undefined;
+  const counted = rounds.filter(({ spans }) => spans.length > 0);
+  const sum = counted.reduce((ms, one) => ms + usedIn(one), 0);
+  const kept = rows.some(({ row }) => row.what === "began" && row.rounds);
   return {
     used: Math.floor(used / 1_000),
-    ...(limited ? { limit: minutes * 60 } : {}),
-    running: !shown && !standsStill(rows),
+    ...(minutes !== false && of.of === "opened" ? { limit: minutes * 60 } : {}),
+    ...(comments ? { comments } : {}),
+    ...(kept && counted.length > 1 && !Number.isNaN(sum)
+      ? { all: { used: Math.floor(sum / 1_000), rounds: counted.length } }
+      : {}),
+    running: (!waits || works) && !standsStill(rows),
     at: new Date(now).toISOString(),
   };
 }
@@ -104,20 +185,23 @@ export function markOf(step: StepId, { used, limit }: StepClock): string | undef
 export function timeLine(
   step: StepId,
   state: "open" | "waiting" | "changes",
-  { used, limit }: StepClock,
+  { used, limit, comments, all }: StepClock,
 ): string | undefined {
   const spent = Math.floor(used / 60);
-  if (state === "changes") {
+  const sum =
+    all && all.used >= 60
+      ? ` All ${all.rounds} rounds of the step together: ${inMinutes(Math.floor(all.used / 60))}.`
+      : "";
+  if (state === "changes" || comments) {
     const far = spent > 0 ? ` It took ${inMinutes(spent)} so far.` : "";
-    return `This round of changes has no limit of its own: the time you tell the user counts.${far}`;
+    return `This round of changes has no limit of its own: the time you tell the user counts.${far}${sum}`;
   }
   const name = `Time for ${STEP_NAMES[step]}`;
   if (limit === undefined) {
-    return state === "waiting"
-      ? undefined
-      : `${name}: ${inMinutes(spent)} so far. The user wants no limit here.`;
+    if (state === "waiting") return sum ? `${name}:${sum}` : undefined;
+    return `${name}: ${inMinutes(spent)} so far. The user wants no limit here.`;
   }
-  const time = `${name}: ${spent} of ${inMinutes(limit / 60)}.`;
+  const time = `${name}: ${spent} of ${inMinutes(limit / 60)}.${sum}`;
   if (state === "waiting") return `${time} The clock stands still while the user has it.`;
   if (used >= limit) {
     return (
