@@ -19,6 +19,8 @@ interface Read extends Picture {
 /** A picture's shape is read once. */
 const known = new Map<string, number>();
 const WIDE = 16 / 9;
+/** From here on a picture is clearly wider than it is high. */
+const FLAT = 1.2;
 
 function read(picture: Picture): Promise<Read> {
   const had = known.get(picture.src);
@@ -84,6 +86,8 @@ function onScroll({ currentTarget: at }: UIEvent<HTMLElement>) {
 
 export function Page(props: {
   picture?: Picture | undefined;
+  /** The film's shape, until a picture says its own. */
+  ratio?: number;
   /** What stands in the picture's place while there is none. */
   instead?: ReactNode;
   /** What is seen in the picture's place. */
@@ -96,11 +100,13 @@ export function Page(props: {
 }) {
   const { picture, instead, see, wide, done, children } = props;
   const { now, before, waits } = useRead(see === undefined ? picture : undefined);
+  const ratio = now?.ratio ?? props.ratio;
   return (
     <main
       className="page"
       data-wide={wide ? "" : undefined}
       data-done={done ? "" : undefined}
+      data-flat={ratio && ratio > FLAT ? "" : undefined}
       // Its picture is on its way.
       data-reads={picture && see === undefined && !now && !waits ? "" : undefined}
     >

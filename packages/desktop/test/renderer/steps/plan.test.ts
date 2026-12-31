@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { momentChanges, momentsNow, putMoment, type SheetMoment } from "@framevise/spec";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Page } from "../../../src/renderer/features/steps/parts/Page.tsx";
 import { Strip } from "../../../src/renderer/features/steps/parts/Strip.tsx";
 import {
   doubts,
@@ -51,6 +52,17 @@ describe("the strip", () => {
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
     expect(html).toContain(`<b>${n}</b>`);
+  });
+});
+
+describe("the page of a part", () => {
+  test.each([
+    ["wide", 16 / 9, true],
+    ["square", 1, false],
+    ["upright", 4 / 5, false],
+  ])("knows a %s film before its drawing is there", (_, ratio, flat) => {
+    const html = renderToStaticMarkup(createElement(Page, { ratio } as Parameters<typeof Page>[0]));
+    expect(html.includes("data-flat")).toBe(flat);
   });
 });
 

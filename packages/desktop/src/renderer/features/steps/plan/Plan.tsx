@@ -505,6 +505,7 @@ export function Plan(
     <>
       <Page
         picture={picture}
+        ratio={ratio}
         instead={
           making && (moments.length === 0 || seen?.of !== undefined) ? (
             <TeamStage detail={detail} />

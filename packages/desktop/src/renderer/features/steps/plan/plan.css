@@ -337,3 +337,90 @@
 .page .page-words:has(> .part-whole:not([hidden]))::before {
   flex-basis: 4px;
 }
+
+/* A part and its drawing are one: both stand on the middle line of the page. */
+@media (min-width: 621px) {
+  .step[data-step="plan"] .page {
+    & > .page-see {
+      top: 0;
+    }
+
+    & > .page-see > .page-picture {
+      top: 50%;
+      width: min(100cqw - var(--side) * 2, (100cqh - 24px) * var(--ratio));
+      translate: 0 -50%;
+    }
+
+    & > .page-words:not(:has(> .ask, > .part-whole:not([hidden]))) {
+      justify-content: safe center;
+      padding-block: 28px;
+    }
+
+    & > .page-words:not(:has(> .ask, > .part-whole:not([hidden])))::before {
+      display: none;
+    }
+  }
+}
+
+/* With the panel open the words of a part give room, so that the drawing stays the larger one. */
+html[data-side] .step[data-step="plan"] .page:has(> .page-words > .part-n) {
+  --words: clamp(250px, 26vw, 420px);
+}
+
+/*
+ * With the panel open a wide drawing takes the width, as a wide look does: its words stand over it
+ * in a few lines.
+ */
+html[data-side]
+  .step[data-step="plan"]
+  .page[data-flat]:has(> .page-words > .part-n):not(:has(> .page-words > :is(.ask, .said-block))) {
+  display: flex;
+  flex-direction: column;
+
+  & > .page-words {
+    position: static;
+    flex: none;
+    flex-flow: row wrap;
+    align-items: baseline;
+    align-content: start;
+    justify-content: start;
+    gap: 6px 20px;
+    width: auto;
+    /* The drawing keeps its size from part to part, whether its words take three lines or four. */
+    min-height: min(168px, 40%);
+    max-height: 56%;
+    padding-block: 16px 0;
+    mask-image: none;
+  }
+
+  /* All that is written of it: what runs on below goes out softly. */
+  & > .page-words:has(> .part-all) {
+    padding-bottom: 28px;
+    mask-image: linear-gradient(to bottom, var(--dock) calc(100% - 28px), transparent);
+  }
+
+  & > .page-words > * {
+    margin: 0;
+  }
+
+  & > .page-words > .part-title {
+    font-size: var(--type-page);
+    line-height: 1.1;
+  }
+
+  & > .page-words > :is(.part-looked, .part-see, .part-all, .part-notes, .answered) {
+    flex: 1 1 100%;
+  }
+
+  & > .page-words > .part-all {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px 28px;
+  }
+
+  & > .page-see {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+  }
+}
