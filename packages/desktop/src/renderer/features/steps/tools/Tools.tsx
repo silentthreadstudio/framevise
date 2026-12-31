@@ -382,6 +382,8 @@ function Output(props: { lines: readonly string[]; name: string; short?: boolean
   const box = useRef<HTMLPreElement>(null);
   /** He scrolled up to read: it is not moved under him. */
   const held = useRef(false);
+  /** Where it stood: only a move up from there is his, for another width moves the end away too. */
+  const stood = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new line
   useEffect(() => {
     const at = box.current;
@@ -389,6 +391,7 @@ function Output(props: { lines: readonly string[]; name: string; short?: boolean
     // Another width breaks the lines anew: the newest, which tells what went wrong, stays in view.
     const follow = new ResizeObserver(() => {
       if (!held.current) at.scrollTop = at.scrollHeight;
+      stood.current = at.scrollTop;
     });
     follow.observe(at);
     return () => follow.disconnect();
@@ -405,7 +408,9 @@ function Output(props: { lines: readonly string[]; name: string; short?: boolean
       tabIndex={0}
       aria-label={`What installing ${name} writes`}
       onScroll={({ currentTarget: at }) => {
-        held.current = at.scrollHeight - at.scrollTop - at.clientHeight > 8;
+        if (at.scrollHeight - at.scrollTop - at.clientHeight <= 8) held.current = false;
+        else if (at.scrollTop < stood.current) held.current = true;
+        stood.current = at.scrollTop;
       }}
     >
       {lines.length ? lines.join("\n") : "Starting."}
