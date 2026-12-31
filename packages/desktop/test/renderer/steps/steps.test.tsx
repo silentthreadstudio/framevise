@@ -116,7 +116,7 @@ describe("a step on screen", () => {
     expect(read(html)).toContain("Only crumbs are left Suggested");
     expect(read(html)).toContain("Yes, go on");
     // Closed, the box has no field: one press opens the panel with it.
-    expect(read(html)).toContain("Ask, or say what to change");
+    expect(read(html)).toContain("Ask, or comment");
     expect(html.match(/<textarea|<input/g)).toBeNull();
   });
 
@@ -309,7 +309,7 @@ describe("a step on screen", () => {
     const html = read(page("ways.plan"));
     expect(html).toContain("Film Plan is not here yet");
     // Another step waits, so the bar leads there and takes no yes here.
-    expect(html).toContain("Ask, or say what to change Go to Explore");
+    expect(html).toContain("Ask, or comment Go to Explore");
   });
 
   test("no word of the trade is on any of them", () => {
@@ -590,7 +590,7 @@ describe("what is watched", () => {
     expect(read(html)).toContain("Look A of two Suggested At once Dark, and then light.");
     expect(read(html)).toContain("This look, A");
     // Mixing is one of the panel's actions; the closed box has the comment and the yes.
-    expect(read(html)).toContain("Ask, or say what to change This look, A");
+    expect(read(html)).toContain("Ask, or comment This look, A");
     expect(html).toContain('<section class="player" aria-label="Look A"');
     expect(html).toContain('aria-label="B, Like a sunrise.');
     expect(html).not.toContain("mix-colours");

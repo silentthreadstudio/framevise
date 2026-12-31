@@ -456,7 +456,10 @@ function Both(
           back={Boolean(back)}
           unsent={comments}
           written={text.trim()}
-          asks={props.closed ?? "Ask, or say what to change"}
+          // Beside a button there is room for a few words.
+          asks={
+            props.closed ?? (keys.length > 0 ? "Ask, or comment" : "Ask, or say what to change")
+          }
           held={rounds.reduce((sum, one) => sum + one.comments.length, 0)}
         />
       )}
