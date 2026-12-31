@@ -4,7 +4,7 @@
 
 **Carry the movement over.** If something moves into the join with speed, it leaves with that speed. The next move may already start while the last one settles. A rest belongs where the plan has one, not where two files meet.
 
-**Best is no join:** one scene, one clock, all pieces as functions of the time. Each piece is a file of its own, and the page loads a piece's pictures only when it draws one of its seconds, or every look at one piece waits for all of them. If two pieces must stay separate renders, let them overlap by a second, compare the overlap picture by picture, and change over in the picture where they are the same.
+**Best is no join:** one scene, one clock, all pieces as functions of the time. Each piece is a file of its own, and the page loads a piece's pictures only when it draws one of its seconds, or every look at one piece waits for all of them. So `window.draw` waits for them, not `window.ready`: `window.draw = async (t) => { const part = partAt(t); await part.load(); part.draw(t); }`, where `load` keeps its promise. A picture that is still on its way when a second is painted stops the film. If two pieces must stay separate renders, let them overlap by a second, compare the overlap picture by picture, and change over in the picture where they are the same.
 
 **A stretch nobody has built yet** is not a join. Build it, look at it alone, and say in the label that the user sees it for the first time.
 
