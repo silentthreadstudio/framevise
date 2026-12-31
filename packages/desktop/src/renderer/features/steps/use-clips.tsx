@@ -201,12 +201,10 @@ export function useClips(props: {
   const there = !checking && ready.size > 0;
   const { begins } = props;
   useEffect(() => {
-    if (!there || began.current === round) return;
+    if (began.current === round) return;
     // He wrote before they were there: they do not begin under his hands later either.
-    if (!begins) {
-      began.current = round;
-      return;
-    }
+    if (!begins) began.current = round;
+    if (!begins || !there) return;
     const start = () => {
       // Where nobody sees the window they wait until somebody does.
       if (document.hidden || began.current === round) return;
