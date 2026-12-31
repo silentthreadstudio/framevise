@@ -52,16 +52,18 @@ test("commands that find an engine of other code start the right one, once, on t
     });
   }));
 
-test("an engine that is making something stays, and the command says what to wait for", () =>
+const CLIP = { id: "j1", kind: "clip", status: "running" };
+/** Runs a command where an engine of other code has these jobs and tools; what it said. */
+const besideOld = (jobs: object[], tools: object[], says: RegExp) =>
   withRig(async ({ root, film }) => {
     const home = join(root, "h");
     mkdirSync(home);
     writeRegistry([{ dir: film, definition: toy() }], home);
     const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
-    const jobs = [{ id: "j1", kind: "clip", status: "running" }];
     const answers: Record<string, unknown> = {
       "/v0/info": { protocol: PROTOCOL, version: "0.0.0", pid: old.pid },
       "/v0/status": { film: SLUG, mode: "film", stage: null, gates: [], jobs, notes: [] },
+      "/v0/tools": { tools },
     };
     const engine = createServer((request, reply) => {
       reply.end(JSON.stringify(answers[request.url ?? ""] ?? {}));
@@ -73,10 +75,19 @@ test("an engine that is making something stays, and the command says what to wai
     try {
       const { code, stderr } = await framevise(["status"], film, home);
       assert.equal(code, 0, stderr);
-      assert.match(stderr, /still runs as it was before.*toy \(clip\)/);
+      assert.match(stderr, says);
       assert.equal(old.signalCode, null);
     } finally {
       old.kill("SIGKILL");
       engine.close();
     }
-  }));
+  });
+
+test("an engine that is making something stays, and the command says what to wait for", () =>
+  besideOld([CLIP], [], /still runs as it was before.*toy \(clip\)/));
+
+test("an engine that installs a tool stays until it is there", () => {
+  const uv = { id: "uv", name: "uv", state: "installing" };
+  const ready = { id: "ffmpeg", name: "FFmpeg", state: "ready" };
+  return besideOld([], [ready, uv], /still runs as it was before.*: uv \(install\)\./);
+});
