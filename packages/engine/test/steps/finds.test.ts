@@ -135,24 +135,24 @@ test("a direction names the finds it came from, and only those there are", () =>
 test("the film is called as the direction he took, where that one brings a name", () =>
   exploring(async (r) => {
     const way = (id: string, more = {}) => ({ id, title: `Way ${id}`, line: "One.", ...more });
-    await r.show("explore", { answers: [way("a", { name: "Picozul" }), way("b")] });
+    await r.show("explore", { answers: [way("a", { name: "Juniper" }), way("b")] });
     const title = async () =>
       ((await r.app("films")).body as unknown as RoomFilmsResponse).films[0];
     assert.equal((await title())?.title, "Lío");
     await r.decide("explore", { verdict: "changes", pick: "a", note: "Warmer." });
     assert.equal((await title())?.title, "Lío", "only with his yes");
-    const answers = [way("a", { name: "Picozul" }), way("b")];
+    const answers = [way("a", { name: "Juniper" }), way("b")];
     await r.show("explore", { answers, came: await r.came() });
     await r.decide("explore", { verdict: "approve", pick: "a" });
-    assert.equal((await title())?.title, "Picozul");
+    assert.equal((await title())?.title, "Juniper");
     const said = await r.client.stepWait({ film: r.dir });
     assert.ok(said.status === "answered");
-    assert.ok(said.answer.lines.includes("The film is called Picozul from now on."));
+    assert.ok(said.answer.lines.includes("The film is called Juniper from now on."));
   }));
 
 test("a find carries the question it answers, and the page of Explore the answer so far", () =>
   exploring(async (r) => {
-    save(r, "picozul", 1, { kind: "fact", title: "Picozul", question: "which new name" });
+    save(r, "juniper", 1, { kind: "fact", title: "Juniper", question: "which new name" });
     save(r, "beads", 2, { kind: "test", title: "Beads", question: "Does it move well?" });
     save(r, "old", 3, { kind: "fact", title: "10%" });
     assert.deepEqual((await tableOf(r))?.questions?.[1], {
@@ -169,13 +169,13 @@ test("a find carries the question it answers, and the page of Explore the answer
       {
         question: "Which new name?",
         answer: "Three look free. Two are taken.",
-        finds: ["picozul"],
+        finds: ["juniper"],
       },
       { question: "Does it move well?", finds: ["beads"] },
     ]);
     assert.deepEqual(
       ids(table),
-      ["picozul", "beads", "old"],
+      ["juniper", "beads", "old"],
       "one without a question is there too",
     );
     rmSync(join(r.dir, "finds/beads.json"));

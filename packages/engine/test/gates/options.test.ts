@@ -12,8 +12,8 @@ const RESEARCH = `${FILM}.research`;
 const CONCEPT = `${FILM}.concept`;
 
 const CONCEPT_OPTIONS = [
-  { id: "x", line: "the coat check" },
-  { id: "y", line: "the collision" },
+  { id: "x", line: "the empty station" },
+  { id: "y", line: "the storm" },
 ];
 
 /** Every projected decisions file, parsed with the spec's schema for it. */

@@ -14,6 +14,8 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const MAX_BYTES = 1_000_000;
+/** The readme's moving wall of films, the one picture worth more. */
+const HEAVY = { path: "docs/pictures/films.webp", bytes: 3_500_000 };
 
 const PATHS: [RegExp, string][] = [
   [/(^|\/)(\.docs|\.agentry|\.opencode|\.claude)\//, "private notes or agent state"],
@@ -40,7 +42,8 @@ const TEXTS: [RegExp, string][] = [
 
 export function findings(path: string, text: string | undefined, bytes: number): string[] {
   const found = PATHS.filter(([rule]) => rule.test(path)).map(([, why]) => `${path}: ${why}`);
-  if (bytes > MAX_BYTES) found.push(`${path}: ${bytes} bytes, more than ${MAX_BYTES}`);
+  const most = path === HEAVY.path ? HEAVY.bytes : MAX_BYTES;
+  if (bytes > most) found.push(`${path}: ${bytes} bytes, more than ${most}`);
   for (const [i, line] of (text ?? "").split("\n").entries()) {
     for (const [rule, why] of TEXTS) if (rule.test(line)) found.push(`${path}:${i + 1}: ${why}`);
   }

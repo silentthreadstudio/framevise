@@ -55,7 +55,7 @@ export function Answered({ step, detail }: { step: StepId; detail: RoomFilmRespo
   );
 }
 
-/** "Picozul" of "Picozul — a sky full of numbers": all of it is said beside its picture. */
+/** "Juniper" of "Juniper — a garden of numbers": all of it is said beside its picture. */
 const shortName = (title: string) => title.split(/\s+[—–]\s+/)[0] ?? title;
 
 /** His own words to a step, as he wrote them: to his yes, and his notes on what he said yes to. */

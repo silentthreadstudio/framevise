@@ -167,16 +167,16 @@ describe("framevise loop", () => {
     withRig(async ({ home, film }) => {
       const run = (...args: string[]) => framevise([...args, "--json"], film, home);
       const options = [
-        { id: "a", line: "open on the coat check" },
-        { id: "b", line: "open on the collision = no music" },
+        { id: "a", line: "open on the empty station" },
+        { id: "b", line: "open on the storm = no music" },
       ];
       const submit = await run(
         "submit",
         "research",
         "--option",
-        "a=open on the coat check",
+        "a=open on the empty station",
         "--option",
-        "b=open on the collision = no music",
+        "b=open on the storm = no music",
       );
       assert.equal(submit.code, 0, submit.stdout);
       assert.deepEqual(submit.json, { ok: true, gate: "research" });
