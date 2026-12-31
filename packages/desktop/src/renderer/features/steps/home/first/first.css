@@ -310,9 +310,29 @@
   color: var(--state-note);
 }
 
+/* The page with the three ways holds the most: its button stays in a window of any usual height. */
+.start-step:has(.start-ways) {
+  & .start-folder {
+    --who: clamp(56px, 10vh, 150px);
+    margin-top: clamp(12px, 2.6vh, 44px);
+  }
+
+  .home & button.start-go {
+    margin-top: clamp(16px, 2.8vh, 40px);
+  }
+
+  & .start-note {
+    margin-top: clamp(12px, 2vh, 28px);
+  }
+
+  & .start-warn {
+    margin-top: clamp(12px, 2vh, 24px);
+  }
+}
+
 /* What it brings into his other chats, before he presses. */
 .start-warn {
-  max-width: 44em;
+  max-width: 880px;
   margin-top: 24px;
   color: var(--state-note);
   text-wrap: pretty;
@@ -729,18 +749,13 @@
     margin-top: 0;
   }
 
-  .start-ways,
-  .start-warn {
+  .start-ways {
     margin-top: 12px;
   }
 
   .home .start-ways button {
     min-height: 0;
     padding-block: 12px;
-  }
-
-  .start-folder {
-    --who: 72px;
   }
 
   .home button.start-go,

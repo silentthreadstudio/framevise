@@ -18,7 +18,7 @@ export const NAMES: Record<FirstStep, string> = {
 export const WAYS: readonly { id: SetupWay; name: string; line: string }[] = [
   { id: "folder", name: "Its own folder", line: "For making videos" },
   { id: "project", name: "One project", line: "The Director answers in it" },
-  { id: "user", name: "Everywhere", line: "In all your projects, when you call him" },
+  { id: "user", name: "Everywhere", line: "In all your projects" },
 ];
 
 /** Where one of the ways puts it, as he would say it, and for which chats that is done. */
