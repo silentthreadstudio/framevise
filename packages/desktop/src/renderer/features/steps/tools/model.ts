@@ -71,7 +71,7 @@ export function toneOf(tool: Tool): "done" | "team" | "yours" | "idle" {
 }
 
 /** "130 MB" of what the engine says about its size. */
-export const sizeOf = ({ size }: Tool) => /\d[\d.,]* [KMGT]B/.exec(size ?? "")?.[0];
+export const sizeOf = ({ size }: Pick<Tool, "size">) => /\d[\d.,]* [KMGT]B/.exec(size ?? "")?.[0];
 
 /** "57 MB from Martin Riedl": how much a press fetches, and who made it or gives it out. */
 export function comesFrom(tool: Tool): string | undefined {

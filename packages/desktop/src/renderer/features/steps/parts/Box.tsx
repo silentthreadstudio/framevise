@@ -10,6 +10,8 @@ import { CrewLines } from "../team/Crew.tsx";
 import type { BarState } from "../use-pen.ts";
 import { Keys } from "./Keys.tsx";
 import type { Main } from "./StepBar.tsx";
+import { SuggestLine } from "./Suggest.tsx";
+import type { Suggested } from "./use-suggest.ts";
 
 export interface Arrived {
   words: string;
@@ -41,6 +43,8 @@ export function Box(props: {
   sent: { state: State; words: string } | undefined;
   /** A new round that waits until he looks. */
   arrived: Arrived | undefined;
+  /** A tool that the Director would like to have. */
+  suggest: Suggested | undefined;
   trouble: string | undefined;
   /** He looks back: nothing to write. */
   back: boolean;
@@ -75,6 +79,7 @@ export function Box(props: {
           <CrewLines detail={detail} />
         </div>
       )}
+      {!back && <SuggestLine of={props.suggest} look={props.look} />}
       {news ? (
         <p className="box-line" data-state="done">
           <Icon name="done" />

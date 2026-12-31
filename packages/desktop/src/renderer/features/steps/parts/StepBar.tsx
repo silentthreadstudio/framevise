@@ -26,6 +26,7 @@ import type { Action } from "./Menu.tsx";
 import { Panel } from "./Panel.tsx";
 import { RoomContext } from "./room.ts";
 import type { Topics } from "./topic.ts";
+import { useSuggest } from "./use-suggest.ts";
 
 export interface Selected {
   /** What a comment that is begun now would be on, after "On". */
@@ -174,6 +175,7 @@ function Both(
   },
 ) {
   const { bar, back, detail, online, read, onOpen, step, open, rounds, room, said } = props;
+  const suggest = useSuggest(detail, room.client);
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const draft = bar?.draft;
@@ -424,7 +426,7 @@ function Both(
     <>
       {open ? (
         <Panel
-          {...{ ...props, keys, close, field, onKeyDown, room, writing }}
+          {...{ ...props, keys, close, field, onKeyDown, room, writing, suggest }}
           arrived={fresh}
           open={waits}
           trouble={bar?.error}
@@ -443,7 +445,7 @@ function Both(
         />
       ) : (
         <Box
-          {...{ bar, detail, step, opener, news, sent, look }}
+          {...{ bar, detail, step, opener, news, sent, look, suggest }}
           keys={keys}
           arrived={fresh}
           trouble={bar?.error}

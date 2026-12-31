@@ -25,7 +25,9 @@ import { Over } from "./Over.tsx";
 import { Places } from "./Places.tsx";
 import type { RoomContext } from "./room.ts";
 import type { Main, StepBarProps, Suggestion } from "./StepBar.tsx";
+import { Suggest } from "./Suggest.tsx";
 import { AtIt, Talk } from "./Talk.tsx";
+import type { Suggested } from "./use-suggest.ts";
 
 export function Panel(
   props: StepBarProps & {
@@ -33,6 +35,7 @@ export function Panel(
     /** How many of his messages are still open. */
     open: number;
     arrived: Arrived | undefined;
+    suggest: Suggested | undefined;
     keys: readonly Main[];
     room: NonNullable<ContextType<typeof RoomContext>>;
     field: RefObject<HTMLTextAreaElement | null>;
@@ -231,6 +234,7 @@ export function Panel(
             </section>
           )}
           {!back && <AtIt detail={detail} open={props.open} reads={reads} />}
+          {!back && <Suggest of={props.suggest} />}
         </div>
       </section>
       <div className="side-foot">

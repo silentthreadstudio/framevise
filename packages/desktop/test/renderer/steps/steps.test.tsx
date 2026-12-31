@@ -194,6 +194,7 @@ describe("a step on screen", () => {
         <Box
           {...{ bar: undefined, detail: detailOf("plan"), step: "intent", held, unsent: 0 }}
           {...{ news: undefined, sent: undefined, arrived: undefined, trouble: undefined }}
+          suggest={undefined}
           {...{ asks: "Ask", written: "", back: true, opener: { current: null }, look() {} }}
           keys={[{ label: "Back to Film Plan", onPress() {}, tone: "light" }]}
         />,

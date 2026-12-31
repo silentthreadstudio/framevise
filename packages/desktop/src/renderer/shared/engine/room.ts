@@ -16,6 +16,7 @@ import {
   type RoomUnopenedFilm,
   Tool,
   type ToolId,
+  ToolSuggest,
   ToolsResponse,
 } from "@framevise/spec";
 import type { RoomHandover } from "../../../preload/bridge.ts";
@@ -43,6 +44,8 @@ export interface RoomClient {
   /** Runs what installs one. Only his press calls it. */
   install(id: ToolId): Promise<Tool>;
   stop(id: ToolId): Promise<Tool>;
+  /** His no to the tool that the Director suggests for a film. */
+  decline(film: string, tool: ToolId): Promise<ToolSuggest>;
   film(slug: string): Promise<RoomFilmResponse>;
   /** What a finished film can carry when it is exported, once what is asked there was done. */
   exported(film: string, request?: RoomExportRequest): Promise<RoomExport>;
@@ -135,6 +138,8 @@ export function createRoomClient(
     },
     install: async (id) => Tool.parse(await post(`tools/${id}/install`, {})),
     stop: async (id) => Tool.parse(await post(`tools/${id}/stop`, {})),
+    decline: async (film, tool) =>
+      ToolSuggest.parse(await post(`films/${encodeURIComponent(film)}/suggests/decline`, { tool })),
     film: async (slug) => RoomFilmResponse.parse(await get(`films/${encodeURIComponent(slug)}`)),
     exported: async (film, request) => {
       const path = `films/${encodeURIComponent(film)}/export`;

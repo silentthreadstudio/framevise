@@ -156,6 +156,18 @@ button.box-write > b {
   color: var(--state-team);
 }
 
+.box-line[data-suggest="installing"] {
+  color: var(--state-team);
+}
+
+.box-line[data-suggest="ready"] {
+  color: var(--state-done);
+}
+
+.box-line[data-suggest="failed"] {
+  color: var(--state-yours);
+}
+
 .box-line[data-state="unsent"] {
   color: var(--state-note);
 }
@@ -905,6 +917,76 @@ button.copy-key[data-done] {
 
 .side-foot > * {
   flex: none;
+}
+
+/* A tool the Director would like to have: his words, and the one press that gets it. */
+.suggest {
+  --tone: var(--lit);
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radius-picture);
+  background: var(--raise);
+  box-shadow: inset 0 0 0 2px var(--tone);
+}
+
+.suggest[data-state="installing"] {
+  --tone: var(--state-team);
+}
+
+.suggest[data-state="ready"] {
+  --tone: var(--state-done);
+}
+
+.suggest[data-state="failed"] {
+  --tone: var(--state-yours);
+}
+
+.side .suggest h3 {
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+}
+
+.side .suggest:not([data-state="open"]) h3 {
+  color: var(--tone);
+}
+
+.suggest-from {
+  color: var(--text-2);
+}
+
+.suggest-wrong {
+  color: var(--state-yours);
+}
+
+.suggest-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.suggest-keys button {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 18px;
+  border-radius: var(--radius-key);
+  color: var(--text-2);
+  font-weight: var(--weight-strong);
+}
+
+.suggest-keys button.suggest-get {
+  background: var(--play-top);
+  color: var(--deck);
+}
+
+.suggest-keys button.suggest-no:hover {
+  color: var(--text);
 }
 
 /* How long the step still takes, under those who are at work. */
