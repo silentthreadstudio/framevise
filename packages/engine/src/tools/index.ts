@@ -65,6 +65,8 @@ export interface ToolsOptions {
   platform?: string;
   arch?: string;
   detectMs?: number;
+  /** An install began, or `ended`: well, not well, or stopped. */
+  changed?: (tool: Tool, ended: boolean) => void;
 }
 
 export interface Tools {
@@ -255,6 +257,7 @@ export function createTools(options: ToolsOptions): Tools {
     return {
       ...{ id: entry.id, name: entry.name, does: entry.does, need: entry.need },
       ...{ licence: entry.licence, site: entry.site },
+      ...(entry.by ? { by: entry.by } : {}),
       ...(entry.parts ? { parts: now.parts ?? [...entry.parts] } : {}),
       ...(system?.size ? { size: system.size } : {}),
       ...(command ? { command } : {}),
@@ -341,15 +344,17 @@ export function createTools(options: ToolsOptions): Tools {
       const now = await state(entry);
       if (job.stop.signal.aborted) {
         last.set(entry.id, { why: "You stopped it before it finished.", output: job.output });
-        return;
+      } else {
+        if (!why && now.state !== "ready") {
+          why = `The install ran, and framevise still cannot find ${entry.name}. ${now.why ?? ""}`;
+        }
+        const failed = why ? { why: why.trim(), failed: true } : {};
+        last.set(entry.id, { ...failed, output: job.output });
       }
-      if (!why && now.state !== "ready") {
-        why = `The install ran, and framevise still cannot find ${entry.name}. ${now.why ?? ""}`;
-      }
-      last.set(entry.id, { ...(why ? { why: why.trim(), failed: true } : {}), output: job.output });
     } finally {
       running = undefined;
     }
+    options.changed?.(await told(entry), true);
   };
 
   return {
@@ -394,7 +399,9 @@ export function createTools(options: ToolsOptions): Tools {
       last.delete(entry.id);
       found.delete(entry.id);
       job.done = run(job, place, plan);
-      return told(entry);
+      const begun = await told(entry);
+      if (running === job) options.changed?.(begun, false);
+      return begun;
     },
     stop: async (id) => {
       const entry = entryOf(id);

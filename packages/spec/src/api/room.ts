@@ -22,6 +22,7 @@ import {
   StepId,
 } from "../steps/sheet.ts";
 import { Idea, TeamAnswer } from "../steps/talk.ts";
+import { ToolSuggest } from "../tools/suggests.ts";
 import {
   Decision,
   EngineEvent,
@@ -689,6 +690,8 @@ export const RoomFilmResponse = z.strictObject({
   places: z.array(RoomPlace).optional(),
   /** On a new film: before and after of each comment that was done. */
   pairs: z.array(RoomPair).optional(),
+  /** On a new film: the tool the Director suggested last, until he suggests another. */
+  suggests: ToolSuggest.optional(),
 });
 export type RoomFilmResponse = z.infer<typeof RoomFilmResponse>;
 

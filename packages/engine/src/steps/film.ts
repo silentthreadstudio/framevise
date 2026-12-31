@@ -52,7 +52,7 @@ import {
 import { filmPath } from "../film/confine.ts";
 import { readFilmJson } from "../film/read.ts";
 import { NEW_FORMATS } from "../film/skeleton.ts";
-import { gateId, openGates } from "../gates/index.ts";
+import { gateId, MAX_WAIT_MS, openGates } from "../gates/index.ts";
 import type { Journal } from "../journal/index.ts";
 import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
@@ -65,6 +65,7 @@ import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.
 import type { PictureOf } from "./preview.ts";
 import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
+import { isToolMark, type Suggests } from "./suggest.ts";
 import { openTalk, type Talk } from "./talk.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
@@ -120,9 +121,10 @@ export interface StepsFilm {
   heard(): void;
   /**
    * The notes to the team that nobody has read, in words, oldest first; undefined with none. `time`:
-   * with them, or alone, that the time of the step comes to its end, under an id of its own.
+   * with them, or alone, that the time of the step comes to its end, under an id of its own. What
+   * became of a suggested tool comes in the same way; `tool`: that alone, so nothing needs an answer.
    */
-  letters(time?: boolean): { say: string; notes: string[] } | undefined;
+  letters(time?: boolean): { say: string; notes: string[]; tool?: true } | undefined;
   /** Whether the end of the step's time is still to be told. */
   timeEnds(): boolean;
   /** The Director has the step's time as it stands: it is not told again. */
@@ -161,6 +163,7 @@ export interface StepsFilmOptions {
   /** What the user wrote in the conversations that lead this film. */
   heard: () => Said[];
   pictureOf?: PictureOf | undefined;
+  suggests?: Suggests | undefined;
 }
 
 const refuse = (message: string) => new RefusalError({ error: "validation", message });
@@ -172,7 +175,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   steps: StepsFilm;
   process: Process;
 } {
-  const { journal, slug, dir, definition, onProjectionError, heard, pictureOf } = options;
+  const { journal, slug, dir, definition, onProjectionError, heard, pictureOf, suggests } = options;
   const machine = openProcess({ journal, film: slug, dir, definition, onProjectionError });
   const gates = openGates(journal, slug, dir, onProjectionError);
   const finds = openFinds({ journal, slug, dir, pictureOf });
@@ -282,7 +285,11 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const closed = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1).map((id) => STEP_NAMES[id]);
     const shown = lastShown(step);
     const { clock, lines: time } = timeOf(step, state);
-    const lines = [`Video ${slug}. Step: ${name}.`, ...time];
+    const lines = [
+      `Video ${slug}. Step: ${name}.`,
+      ...time,
+      ...(suggests?.lacks(slug, step) ?? []),
+    ];
     if (state === "waiting" && shown) {
       const until =
         asked() === undefined
@@ -999,6 +1006,15 @@ export function openStepsFilm(options: StepsFilmOptions): {
     // The step shown last, whether its answer is here already or not.
     const last = journal.submissions(slug).findLast((s) => s.stage.shown);
     const step = last && STEP_IDS.find((id) => id === last.stage.id);
+    // Who suggests a tool knows every answer from before: what he waits for is that tool.
+    const suggested = suggests?.waits(slug);
+    const answered = journal.decisions(slug).at(-1)?.seq ?? 0;
+    if (suggested !== undefined && current()?.state !== "waiting" && answered < suggested) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, Math.min(maxMs ?? MAX_WAIT_MS, MAX_WAIT_MS)).unref();
+      });
+      return { status: "pending" };
+    }
     if (!step) {
       throw early(`Nothing was shown to the user yet. ${now().lines.join("\n")}`);
     }
@@ -1408,11 +1424,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const letters: StepsFilm["letters"] = (time = false) => {
     const written = userLetters();
+    const tool = suggests?.outcome(slug);
     const ends = time ? untoldTime() : undefined;
-    if (!ends) return written;
+    const marks = [...(tool && !wasTold(tool.mark) ? [tool] : []), ...(ends ? [ends] : [])];
+    if (marks.length === 0) return written;
     return {
-      say: [...(written ? [written.say] : []), ends.say].join("\n"),
-      notes: [...(written?.notes ?? []), ends.mark],
+      say: [...(written ? [written.say] : []), ...marks.map(({ say }) => say)].join("\n"),
+      notes: [...(written?.notes ?? []), ...marks.map(({ mark }) => mark)],
+      ...(!written && marks.every(({ mark }) => isToolMark(mark)) ? { tool: true } : {}),
     };
   };
   const userLetters = (): ReturnType<StepsFilm["letters"]> => {
@@ -1449,7 +1468,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const read: StepsFilm["read"] = (ids) => {
     const at = new Date().toISOString();
     for (const n of unread()) if (ids.includes(n.id)) gates.putNote({ ...n, read: at });
-    for (const id of ids) if (isMark(id)) told(id);
+    for (const id of ids) if (isMark(id) || isToolMark(id)) told(id);
   };
 
   const planRows = (page: string) => tableRows(readFileSync(filmPath(dir, page), "utf8")).rows;

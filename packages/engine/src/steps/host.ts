@@ -27,7 +27,7 @@ import type { Said, StepsFilm } from "./film.ts";
 import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { foundIn, handedIn, type Use, useOf } from "./pictures.ts";
-import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin } from "./shell.ts";
+import { DIRECTOR, NOT_A_HELPERS, orderIn, ordersWithin, toolsIn } from "./shell.ts";
 import { openTeam, type Team } from "./team.ts";
 import { fromTheUser, ideaIn, withoutMarks } from "./words.ts";
 import { helpersIn, workOf } from "./work.ts";
@@ -136,7 +136,7 @@ const WRITERS = new Set(["write", "edit", "multiedit", "notebookedit", "patch", 
 /** What a host lets an agent send itself later: it comes as a message of the user, with no mark. */
 const LATER = new Set(["croncreate", "schedulewakeup"]);
 
-const COMMANDS = DIRECTOR.map((name) => `framevise ${name}`).join(", ");
+const COMMANDS = [...DIRECTOR, "tools"].map((name) => `framevise ${name}`).join(", ");
 
 export function openHost({ journal, films, home, memory, changed }: HostOptions): Host {
   const { unled } = memory;
@@ -310,6 +310,12 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const ours = event.agent !== undefined && /^(?:.*:)?fv-/.test(event.agent);
     const command = text(input.command);
     if (who === "main" && SHELLS.has(tool)) {
+      const tools = toolsIn(command);
+      if (tools) {
+        return tools === "look" || !ledBy(session)?.steps.now().step
+          ? undefined
+          : "Only the user installs something. Suggest it: framevise suggest <tool> --why '<what it is for in this film>'";
+      }
       const order = orderIn(command);
       if (order?.help) return undefined;
       const own = ledBy(session);

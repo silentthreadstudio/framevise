@@ -155,6 +155,10 @@ export const COMMANDS: Record<string, Listed> = {
     "hand in a step's work to be checked",
     () => import("./commands/submit/index.ts"),
   ),
+  suggest: command(
+    "suggest a tool that is missing here to the user, who may install it",
+    () => import("./commands/suggest/index.ts"),
+  ),
   tools: command(
     "list the programs films need, or install one at a terminal",
     () => import("./commands/tools/index.ts"),
@@ -262,6 +266,7 @@ const OPTIONS: Record<string, string> = {
   "yes --pick": "the id of the answer the user picked",
   "wait --notes": "wait for what the user writes to the team, where it does not come by itself",
   "--ideas": "a file with two or three ideas to see, such as show/ideas.json",
+  "--why": "what the tool is for in this film, in one sentence the user reads",
   "--now": "what the note asks for is being changed now, and comes with the next round",
   "--idea": "a file with your own words about the film, copied into idea.md",
   "--dir":

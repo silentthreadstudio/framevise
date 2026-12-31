@@ -22,7 +22,7 @@ const openedAgo = async (minutes?: number) => {
     journal.appendDecision("lio", "lio.intent", { verdict: "approve", pick: "a", at });
     journal.close();
   }
-  const quiet = { log: () => {}, pictureOf: async () => undefined };
+  const quiet = { log: () => {}, pictureOf: async () => undefined, tools: { list: [] } };
   engine = await serve({ home: r.home, graceMs: GRACE_MS, ...quiet });
   client = clientOn(enginePaths(r.home));
   // Node still holds a connection to the engine that stopped, in this same process.

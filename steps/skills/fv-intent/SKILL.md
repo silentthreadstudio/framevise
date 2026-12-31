@@ -60,6 +60,8 @@ Almost no words. The app shows the film at the left in two sentences, and at the
 - **`ask` and `answers`:** one question, only if the answer changes the film. The one you would take has `"suggested": true`, so that a yes is enough. Otherwise leave both out. "Shall I go?" does not count.
 - **A raw idea:** two or three `answers` instead, one of them always the literal one, each with a `line` and its picture in `file`. No `rows`, no `pictures`. `say` is one sentence: which one you would take, and why; that one may have `"suggested": true`, and nothing is picked for them.
 
+If `framevise next` says that the voices are not on this computer, no row offers a voice to hear: open `fv-tools` first.
+
 Never wait for a picture or a sound. Name its file and show the sheet: what the sheet names may be made, and made again after a mistake, until the user answers, and nothing else. Each one comes into its place by itself. Do not show the sheet again for it.
 
 When they answer, `wait` prints the rows they changed, with the old and the new value. Those are their words now. If they want another round, show the new values and draw the pictures again for them.

@@ -65,6 +65,8 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
   mkdirSync(folder, { recursive: true });
   const engine = await serve({
     ...{ home, log: () => {}, pictureOf: async () => undefined },
+    // What is on the computer that runs the tests changes no line of a step.
+    tools: { list: [] },
     ...options,
   });
   const client = clientOn(enginePaths(home));

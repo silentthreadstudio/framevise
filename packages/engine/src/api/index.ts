@@ -13,6 +13,7 @@ import { type EngineInfo, PROTOCOL } from "@framevise/spec";
 import { ownCode } from "../client/code.ts";
 import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
+import { registeredDirs } from "../client/registry.ts";
 import { audioTools, VERSION } from "../client/shipped.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
@@ -23,9 +24,10 @@ import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openMaking } from "../steps/making.ts";
 import { openPictures, type Pictures } from "../steps/pictures.ts";
 import type { PictureOf } from "../steps/preview.ts";
+import { openSuggests } from "../steps/suggest.ts";
 import { openWho, type Who } from "../steps/who.ts";
 import { createTools, type Tools, type ToolsOptions } from "../tools/index.ts";
-import { openFilms } from "./films.ts";
+import { type Films, openFilms } from "./films.ts";
 import { clearLeft, newName, type Owned, place } from "./owned.ts";
 import { createPage, isWhole } from "./page.ts";
 import { createEvents, createRoom, publishing, ROOM_PREFIX } from "./room/index.ts";
@@ -127,6 +129,18 @@ function liveLock(paths: EnginePaths): boolean {
   }
 }
 
+/** The slugs of the films that go through the six steps; one that cannot load is left out. */
+function newFilms(films: Films, home: string): string[] {
+  return registeredDirs(home).flatMap((dir) => {
+    try {
+      const { slug, steps } = films.byDir(dir);
+      return steps ? [slug] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /**
  * Starts the engine on `home`; throws `JournalBusyError` when another engine holds it, and
  * `SocketPathError` when the home's path is too long for its socket.
@@ -225,8 +239,14 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
     files.token = place(tokenFile, paths.token);
 
-    const films = openFilms({
+    const suggests = openSuggests({
       journal,
+      films: () => newFilms(films, paths.home),
+      changed: (film) => events.publish({ type: "work", film, seq: journal.lastSeq(film) }),
+      tell: (film) => toTeam(film),
+    });
+    const films: Films = openFilms({
+      ...{ journal, suggests },
       heard: (film) => heardIn(journal, memory, film),
       registry: paths.registry,
       pictureOf: options.pictureOf,
@@ -273,7 +293,19 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     const worker = audioTools(paths.home);
     const voice = { worker, ...options.work?.voice };
     const mix = { worker, ...options.work?.mix };
-    tools = createTools({ spawn, home: paths.home, audio: worker, ...options.tools });
+    const found = createTools({
+      ...{ spawn, home: paths.home, audio: worker },
+      changed: (tool, ended) => suggests.saw([tool], ended),
+      ...options.tools,
+    });
+    tools = {
+      ...found,
+      list: async (again) => {
+        const all = await found.list(again);
+        suggests.saw(all.tools);
+        return all;
+      },
+    };
     let pagePort = 0;
     const gatePage = createPage({
       journal,
@@ -295,7 +327,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
         workIn(journal, memory, film, making.of(film.slug), watched.of(film), away),
       who: workers.of,
       finished,
-      tools,
+      ...{ tools, suggests },
     });
     const page = await listen(
       { hostname: "127.0.0.1", port: 0, maxBody: PAGE_LISTEN_MAX },
@@ -316,7 +348,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       work,
       voice,
       making,
-      tools,
+      ...{ tools, suggests },
       home: paths.home,
       host: openHost({ journal, films, home: paths.home, memory, changed: workers.look }),
       team: memory.team,

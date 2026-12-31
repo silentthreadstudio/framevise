@@ -33,6 +33,7 @@ import {
   type RoomWork,
   type Shown,
   Slug,
+  ToolDeclineRequest,
   ToolPress,
   UNOPENED_MAX,
 } from "@framevise/spec";
@@ -42,6 +43,7 @@ import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
 import { excusedIn } from "../../process/submitted.ts";
 import type { Finished } from "../../steps/finished.ts";
+import type { Suggests } from "../../steps/suggest.ts";
 import type { Tools } from "../../tools/index.ts";
 import type { Film, Films } from "../films.ts";
 import { loopbackHosts, readBody, tokenCheck } from "../page.ts";
@@ -76,11 +78,14 @@ export interface RoomOptions {
   finished?: Finished;
   /** The programs films need; only the app's own window starts or stops an install. */
   tools?: Tools;
+  /** What the Director suggests of them. */
+  suggests?: Suggests;
 }
 
 export function createRoom(options: RoomOptions): Handler {
   const { journal, films, events, home, token, port, maxBody, log, work, finished, tools } =
     options;
+  const { suggests } = options;
   const allowed = tokenCheck(token);
   const timeline = createTimeline({ home, journal, log });
 
@@ -171,6 +176,9 @@ export function createRoom(options: RoomOptions): Handler {
       finished?.make(film);
       const done = finished?.of(film);
       const { clock } = film.steps.now();
+      // An engine that has just started does not know yet whether it is there.
+      if (suggests?.of(film.slug)) await tools?.list();
+      const suggested = suggests?.of(film.slug);
       return {
         ...answer,
         ...(who ? { who } : {}),
@@ -180,6 +188,7 @@ export function createRoom(options: RoomOptions): Handler {
         ...(table ? { table } : {}),
         ...(draft ? { draft } : {}),
         ...said,
+        ...(suggested ? { suggests: suggested } : {}),
         gates: gates.map(({ gate, latest, options }) => {
           const before = submissions.flatMap(({ stage: { id, shown } }) =>
             id === gate.stage && shown ? [shown] : [],
@@ -317,6 +326,19 @@ export function createRoom(options: RoomOptions): Handler {
         if (body === undefined) return tooLarge(maxBody);
         parseRecord(ToolPress, parseJson(body), "request");
         return json(200, await tools[press](decoded(id)));
+      }
+      if (
+        suggests &&
+        head === "films" &&
+        rest.length === 3 &&
+        rest[1] === "suggests" &&
+        rest[2] === "decline"
+      ) {
+        if (request.headers.get("origin") !== ROOM_ORIGIN) return refused();
+        const body = await readBody(request, maxBody);
+        if (body === undefined) return tooLarge(maxBody);
+        const { tool } = parseRecord(ToolDeclineRequest, parseJson(body), "request");
+        return json(200, suggests.decline(bySlug(decoded(id)).slug, tool));
       }
       if (head === "gates" && rest.length === 2 && rest[1] === "decide") {
         const body = await readBody(request, maxBody);

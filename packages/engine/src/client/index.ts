@@ -71,6 +71,8 @@ import {
   SubmitResponse,
   TeamAnswered,
   type TeamAnswerRequest,
+  ToolSuggested,
+  type ToolSuggestRequest,
   type ToolsRequest,
   ToolsResponse,
   type VoiceJobRequest,
@@ -220,6 +222,8 @@ export interface EngineClient {
   stepWait(request: StepWaitRequest): Promise<StepWaitResponse>;
   /** What the Director says to the user in the app. */
   stepAnswer(request: TeamAnswerRequest): Promise<TeamAnswered>;
+  /** Suggests a tool to the user, who alone installs it. */
+  suggest(request: ToolSuggestRequest): Promise<ToolSuggested>;
   /** The new film meant in a folder. */
   stepWhich(request: StepWhichRequest): Promise<StepWhichResponse>;
   /** The files of a film that has its last yes; those that are not there yet are being made. */
@@ -538,6 +542,7 @@ export function clientOn(paths: EnginePaths): EngineClient {
     stepChange: async (request) => StepWritten.parse(await added("steps/change", request)),
     stepWait: async (request) => StepWaitResponse.parse(await added("steps/wait", request)),
     stepAnswer: async (request) => TeamAnswered.parse(await added("steps/answer", request)),
+    suggest: async (request) => ToolSuggested.parse(await added("steps/suggest", request)),
     stepWhich: async (request) => StepWhichResponse.parse(await added("steps/which", request)),
     finished: async (request) => {
       try {

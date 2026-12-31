@@ -4,7 +4,26 @@
  */
 
 /** The Director's commands. */
-export const DIRECTOR = ["new", "next", "show", "yes", "change", "wait", "answer"] as const;
+export const DIRECTOR = [
+  "new",
+  "next",
+  "show",
+  "yes",
+  "change",
+  "wait",
+  "answer",
+  "suggest",
+] as const;
+
+/**
+ * Whether `line` is `framevise tools` alone, which only looks, or would install something. It is
+ * none of the Director's orders: it is about no film, so whoever runs it leads none by it.
+ */
+export function toolsIn(line: string): "look" | "install" | undefined {
+  const [program = "", name, ...args] = plainWords(line.replace(ERRORS_TOO, "")) ?? [];
+  if (!/^(?:.*\/)?(?:framevise|fv)$/.test(program) || name !== "tools") return undefined;
+  return args.every((arg) => arg.startsWith("-")) ? "look" : "install";
+}
 
 /** The words of a plain command; undefined when a shell would do more than run one program. */
 export function plainWords(line: string): string[] | undefined {
@@ -83,7 +102,16 @@ export interface Order {
 }
 
 /** Options of these commands that take a word. */
-const TAKES = new Set(["--film", "--after", "--pick", "--dir", "--format", "--idea", "--ideas"]);
+const TAKES = new Set([
+  "--film",
+  "--after",
+  "--pick",
+  "--dir",
+  "--format",
+  "--idea",
+  "--ideas",
+  "--why",
+]);
 
 /** The Director's command in `line`, or undefined when it is none or more than one. */
 export function orderIn(line: string): Order | undefined {
@@ -111,4 +139,4 @@ export function orderIn(line: string): Order | undefined {
 
 /** What a helper may not run: the Director's commands but `next` and `wait`, and the approvals. */
 export const NOT_A_HELPERS =
-  /(?:^|[\s;&|(`"'/])(?:framevise|fv)["']?\s+(?:--?\S+\s+)*(new|show|yes|change|answer|hook|gate)\b/;
+  /(?:^|[\s;&|(`"'/])(?:framevise|fv)["']?\s+(?:--?\S+\s+)*(new|show|yes|change|answer|suggest|hook|gate)\b/;

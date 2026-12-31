@@ -186,6 +186,7 @@ export const TOOLS: readonly ToolEntry[] = [
     need: "voice",
     licence: "Apache-2.0 models; the Python packages have their own",
     site: "https://huggingface.co/hexgrad/Kokoro-82M",
+    by: "hexgrad, who makes Kokoro",
     darwin: {
       steps: [
         sync("--group", "speaking"),

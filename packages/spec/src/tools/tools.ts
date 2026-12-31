@@ -132,6 +132,8 @@ export interface ToolEntry {
   licence: string;
   /** The official address. */
   site: string;
+  /** Who makes it, where framevise fetches no files that name their giver. */
+  by?: string;
   parts?: readonly ToolPart[];
   darwin?: ToolSystem;
   linux?: ToolSystem;
@@ -154,6 +156,8 @@ export const Tool = z.strictObject({
   need: ToolNeed,
   licence: z.string().min(1),
   site: z.url(),
+  /** Who makes it, where nothing in `fetch` names one. */
+  by: z.string().min(1).optional(),
   size: z.string().optional(),
   /** The screen shows it only while its state is not `ready`. */
   onlyWhenMissing: z.literal(true).optional(),
