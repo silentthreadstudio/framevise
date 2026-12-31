@@ -810,7 +810,13 @@ html[data-side] .step[data-film] .explore-dock:not(:has(.parts-strip, .timeline-
   padding: 0;
 }
 
+/* The box beside it is higher: it stands at the middle of that, and not over an empty half. */
+.step[data-film] .explore-dock:has(> .box) > .parts-strip {
+  grid-row: 1 / span 4;
+}
+
 .explore-dock .parts-strip[data-named] {
+  align-items: stretch;
   gap: 8px;
   /* Room for the ring of the chosen one, and at the end for what fades. */
   margin: -6px;
