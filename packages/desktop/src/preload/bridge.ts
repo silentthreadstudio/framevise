@@ -75,12 +75,18 @@ export const SETUP_CHANNEL = "fv:setup";
 /** Where films are started: the two that framevise works in. */
 export type SetupHost = "claude" | "opencode";
 
+/** Where framevise is: in a folder of its own, in one project of his, or in all of them. */
+export type SetupWay = "folder" | "project" | "user";
+
 /**
- * `look` only reads. `link` makes the command, `choose` has him pick a folder, `prepare` sets the
- * folder up for a host, `show` opens it in the Finder. The page never names a path or a program.
+ * `look` only reads. `link` makes the command, `choose` has him pick the folder of its own or a
+ * project, `prepare` sets framevise up in one of the three ways for a host, `show` opens the folder
+ * in the Finder. The page never names a path or a program.
  */
 export type SetupAsk =
-  { act: "look" | "link" | "choose" | "show" } | { act: "prepare"; host: SetupHost };
+  | { act: "look" | "link" }
+  | { act: "choose" | "show"; way: "folder" | "project" }
+  | { act: "prepare"; way: SetupWay; host: SetupHost };
 
 /** What of the first steps is done on this Mac. Every path is written as he would say it. */
 export interface SetupState {
@@ -98,10 +104,19 @@ export interface SetupState {
   };
   /** Which of the two are on this Mac. */
   hosts: SetupHost[];
+  /** The way it is set up, the one he took last; its own folder while it is not. */
+  way: SetupWay;
   /** The films' folder, chosen or suggested, and what it is set up for. */
   folder: { at: string; for: SetupHost[] };
-  /** What starts each host in that folder, to paste into a terminal. */
-  opens: Record<SetupHost, string>;
+  /** The project he chose, once there is one. */
+  project?: { at: string; for: SetupHost[] };
+  /**
+   * For all his projects: where the files go, and what that brings into his other chats. Absent
+   * where the command does not tell, and then only a folder of its own is offered.
+   */
+  user?: { at: Record<SetupHost, string>; for: SetupHost[]; says: Record<SetupHost, string> };
+  /** What opens the Director the way it is set up, to paste into a terminal. */
+  opens: string;
   /** The last ask, when it did not work, and why: one or two sentences for him. */
   failed?: { act: SetupAsk["act"]; why: string };
 }

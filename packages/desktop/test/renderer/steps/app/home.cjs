@@ -90,7 +90,7 @@ module.exports = async ({ app, win }) => {
   await until("document.querySelector('.start-two')", "the first film");
   await everySize("hm-first-film");
   await press(".snippet button");
-  same(await js("window.__clip"), "cd ~/Framevise && claude", "opens the chat there");
+  same(await js("window.__clip"), "framevise", "opens the Director in its own folder");
   await until("document.querySelector('.snippet button').textContent === 'Copied'", "says so");
   await press(".snippet button", { nth: 1 });
   same(

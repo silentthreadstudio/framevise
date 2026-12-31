@@ -1,7 +1,10 @@
 /** The first steps: which one is his now, what a press fetches, and the row of downloads. */
 import { describe, expect, test } from "bun:test";
 import type { Tool, ToolId } from "@framevise/spec";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { SetupState } from "../../../src/preload/bridge.ts";
+import { Film } from "../../../src/renderer/features/steps/home/first/Film.tsx";
+import { Folder } from "../../../src/renderer/features/steps/home/first/Folder.tsx";
 import {
   doneOf,
   firstOpen,
@@ -21,7 +24,7 @@ const tool = (id: ToolId, more: Partial<Tool> = {}): Tool => ({
 });
 const setup = (more: Partial<SetupState> = {}): SetupState => ({
   ...{ hosts: ["claude"], folder: { at: "~/Framevise", for: ["claude"] } },
-  opens: { claude: "", opencode: "" },
+  ...{ way: "folder", opens: "framevise" },
   ...more,
 });
 const KIT = [
@@ -39,6 +42,10 @@ describe("where he is", () => {
     expect(now(setup(missing), KIT)).toBe("command");
     expect(now(setup({ folder: { at: "", for: [] } }), KIT)).toBe("folder");
     expect(now(setup(), KIT)).toBe("tools");
+    // Any of the three ways does it.
+    const user = { at: { claude: "", opencode: "" }, says: { claude: "", opencode: "" } };
+    const everywhere = setup({ way: "user", user: { ...user, for: ["claude"] } });
+    expect(now({ ...everywhere, folder: { at: "", for: [] } }, KIT)).toBe("tools");
     const there = KIT.map((one) => ({ ...one, state: "ready" as const }));
     expect(now(setup(), there)).toBe("film");
     // The last one is still on its way.
@@ -66,6 +73,50 @@ describe("where he is", () => {
     );
     expect(lies(tool("browser", { fetch }))).toBe("~/Library/framevise/tools/browser");
     expect(lies(tool("ffmpeg"))).toBeUndefined();
+  });
+});
+
+describe("where framevise goes", () => {
+  const read = (html: string) =>
+    html
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const props = (state: SetupState) => ({
+    ...{ setup: { state, ask: async () => undefined }, heading: { current: null }, done: false },
+  });
+  const user: NonNullable<SetupState["user"]> = {
+    ...{ at: { claude: "~/.claude", opencode: "~/.config/opencode" }, for: [] },
+    says: { claude: "Every chat lists it", opencode: "Same" },
+  };
+  const none = { folder: { at: "~/Framevise", for: [] } };
+  const page = (more: Partial<SetupState>) =>
+    renderToStaticMarkup(<Folder {...props(setup({ ...none, user, ...more }))} />);
+
+  test("three ways, its own folder first and taken", () => {
+    const html = page({});
+    const at = ["Its own folder", "One project", "Everywhere"].map((name) => html.indexOf(name));
+    expect(at).toEqual(at.toSorted((a, b) => a - b));
+    expect(at).not.toContain(-1);
+    const [, taken] = html.split('aria-pressed="true"');
+    expect(read(`<b ${taken}`)).toStartWith("Its own folder");
+    expect(read(html)).toContain("~/Framevise Choose another Use this folder");
+  });
+
+  test("a project is chosen first; everywhere, the warning stands before the press", () => {
+    expect(read(page({ way: "project" }))).toContain("No project yet Choose a project");
+    const all = read(page({ way: "user" }));
+    expect(all).toContain("~/.claude Every chat lists it. Set it up everywhere");
+  });
+
+  test("the last step shows the command that opens it", () => {
+    const film = (more: Partial<SetupState>) =>
+      read(renderToStaticMarkup(<Film {...props(setup(more))} />));
+    expect(film({})).toContain("Type this in your terminal framevise Copy");
+    expect(film({})).toContain("It opens Claude Code.");
+    expect(film({ way: "user", user: { ...user, for: ["claude", "opencode"] } })).toContain(
+      "It opens Claude Code or OpenCode, and asks once which.",
+    );
   });
 });
 

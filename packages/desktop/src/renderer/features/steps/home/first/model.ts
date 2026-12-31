@@ -1,6 +1,6 @@
 /** The first steps: which are done, which one is his now, and what a press would fetch. */
 import type { Tool, ToolId } from "@framevise/spec";
-import type { SetupState } from "../../../../../preload/bridge.ts";
+import type { SetupHost, SetupState, SetupWay } from "../../../../../preload/bridge.ts";
 import type { Member } from "../../team/team.ts";
 import { sizeOf, wanted } from "../../tools/model.ts";
 
@@ -9,10 +9,28 @@ export type FirstStep = (typeof FIRST)[number];
 
 export const NAMES: Record<FirstStep, string> = {
   command: "Command",
-  folder: "Folder",
+  folder: "Place",
   tools: "Tools",
   film: "First film",
 };
+
+/** The three ways to have framevise, its own folder first. */
+export const WAYS: readonly { id: SetupWay; name: string; line: string }[] = [
+  { id: "folder", name: "Its own folder", line: "For making videos" },
+  { id: "project", name: "One project", line: "The Director answers in it" },
+  { id: "user", name: "Everywhere", line: "In all your projects, when you call him" },
+];
+
+/** Where one of the ways puts it, as he would say it, and for which chats that is done. */
+export function placeOf(
+  { folder, project, user }: SetupState,
+  way: SetupWay,
+  host?: SetupHost,
+): { at?: string; for: SetupHost[] } {
+  if (way === "folder") return folder;
+  if (way === "project") return project ?? { for: [] };
+  return { ...(user && host ? { at: user.at[host] } : {}), for: user?.for ?? [] };
+}
 
 /** What the first film needs, in the order it is fetched, and who of the team works with each. */
 export const KIT: readonly { id: ToolId; who: Member }[] = [
@@ -73,7 +91,7 @@ export function doneOf(
 ): Record<FirstStep, boolean> {
   return {
     command: setup !== undefined && (!setup.command || setup.command.state === "ready"),
-    folder: (setup?.folder.for.length ?? 0) > 0,
+    folder: setup !== undefined && placeOf(setup, setup.way).for.length > 0,
     tools: tools !== undefined && !getting && !tools.some(wanted),
     film: false,
   };

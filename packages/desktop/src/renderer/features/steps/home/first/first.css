@@ -266,6 +266,58 @@
   text-align: left;
 }
 
+/* The three ways, beside each other; the one he takes has the yellow edge. */
+.start-ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: 880px;
+  margin: clamp(16px, 3.4vh, 36px) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.home .start-ways button {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+  min-height: 84px;
+  padding: 18px 22px;
+  border-radius: var(--radius-float);
+  background: var(--raise);
+  color: var(--text-2);
+  text-align: left;
+}
+
+.home .start-ways button:hover:enabled {
+  background: var(--key);
+}
+
+.start-ways b {
+  color: var(--text);
+  font-size: var(--type-heading);
+  font-weight: var(--weight-strong);
+}
+
+.home .start-ways button[aria-pressed="true"] {
+  background: var(--tint-note);
+  box-shadow: inset 0 0 0 2px var(--state-note);
+}
+
+.start-ways [aria-pressed="true"] b {
+  color: var(--state-note);
+}
+
+/* What it brings into his other chats, before he presses. */
+.start-warn {
+  max-width: 44em;
+  margin-top: 24px;
+  color: var(--state-note);
+  text-wrap: pretty;
+}
+
 /* Which chat, where he has both. */
 .start-with {
   display: flex;
@@ -518,6 +570,12 @@
   font-weight: var(--weight-strong);
 }
 
+.start-opens {
+  grid-column: 2;
+  margin-top: 10px;
+  color: var(--text-2);
+}
+
 .start-two > li > :is(.snippet, .stand) {
   grid-column: 2;
   margin-top: 18px;
@@ -671,6 +729,20 @@
     margin-top: 0;
   }
 
+  .start-ways,
+  .start-warn {
+    margin-top: 12px;
+  }
+
+  .home .start-ways button {
+    min-height: 0;
+    padding-block: 12px;
+  }
+
+  .start-folder {
+    --who: 72px;
+  }
+
   .home button.start-go,
   .start-with,
   .start-wrong {
@@ -705,6 +777,11 @@
 
 /* As narrow as the window goes: what stood beside each other stands below. */
 @media (max-width: 560px) {
+  .start-ways {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
   .start-way .icon {
     display: none;
   }

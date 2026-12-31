@@ -1,21 +1,38 @@
-/** The second step: one folder for all his films, set up for the chat he uses. */
+/** The second step: where framevise is to be, one of three ways, set up for the chat he uses. */
 import { useState } from "react";
-import type { SetupHost } from "../../../../../preload/bridge.ts";
+import type { SetupHost, SetupWay } from "../../../../../preload/bridge.ts";
 import { Icon } from "../../../../shared/ui/index.ts";
 import { HOSTS, keepHost, readHost } from "../host.ts";
 import type { StepProps } from "./FirstSteps.tsx";
+import { placeOf, WAYS } from "./model.ts";
 import { Stand } from "./Stand.tsx";
 
 const SITES: Record<SetupHost, string> = {
   claude: "https://claude.com/claude-code",
   opencode: "https://opencode.ai",
 };
+/** What the way asks for, and what he reads once it is set up. */
+const SAYS: Record<SetupWay, { go: string; ready: string; other: string; note: string }> = {
+  folder: {
+    ...{ go: "Use this folder", ready: "Your films go here", other: "Choose another" },
+    note: "Your other folders stay as they are.",
+  },
+  project: {
+    ...{ go: "Use this project", ready: "It is in your project", other: "Choose another" },
+    note: "Its videos are made in it too.",
+  },
+  user: {
+    ...{ go: "Set it up everywhere", ready: "It is in all your projects", other: "" },
+    note: "New videos go to their own folder, never into a project.",
+  },
+};
 const ALL: readonly SetupHost[] = ["claude", "opencode"];
 
 export function Folder({ setup, heading, done }: StepProps) {
-  const { hosts, folder, failed: last } = setup.state;
+  const { hosts, user, failed: last } = setup.state;
   const failed = last && last.act !== "link" ? last.why : undefined;
   const [host, setHost] = useState<SetupHost>(readHost);
+  const [way, setWay] = useState<SetupWay>(setup.state.way);
   const busy = setup.busy === "prepare";
   if (hosts.length === 0 && !done) {
     return (
@@ -44,28 +61,53 @@ export function Folder({ setup, heading, done }: StepProps) {
   }
   // The one he took, where he has it.
   const taken = hosts.includes(host) ? host : (hosts[0] ?? host);
-  const made = folder.for.includes(taken);
-  const ready = done && made;
+  const place = placeOf(setup.state, way, taken);
+  const ready = place.for.includes(taken);
+  const words = SAYS[way];
+  // One for all his projects has no folder to pick, and a project has to be picked first.
+  const picks = way === "user" ? undefined : { act: "choose" as const, way };
+  const lacks = place.at === undefined;
+  const go = () => {
+    if (busy) return;
+    if (lacks && picks) {
+      void setup.ask(picks);
+      return;
+    }
+    keepHost(taken);
+    void setup.ask({ act: "prepare", way, host: taken });
+  };
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
-        {ready ? "Your films go here" : "Where do your films go?"}
+        {ready ? words.ready : "Where do you want framevise?"}
       </h1>
-      <p className="start-say">One folder for all of them. Each film gets its own inside it.</p>
+      {user && (
+        <fieldset className="start-ways" disabled={busy}>
+          <legend className="sr-only">Where framevise is</legend>
+          {WAYS.map(({ id, name, line }) => (
+            <button
+              key={id}
+              type="button"
+              className="bare"
+              aria-pressed={id === way}
+              onClick={() => setWay(id)}
+            >
+              <b>{name}</b>
+              <span>{line}</span>
+            </button>
+          ))}
+        </fieldset>
+      )}
       <Stand
         who={["scout"]}
         tone={busy ? "team" : ready ? "done" : failed ? "wrong" : "rest"}
         className="start-folder"
       >
         <Icon name="folder" />
-        <strong>{folder.at}</strong>
-        {!busy && (
-          <button
-            type="button"
-            className="bare home-key"
-            onClick={() => setup.ask({ act: "choose" })}
-          >
-            Choose another
+        <strong>{place.at ?? "No project yet"}</strong>
+        {!busy && !lacks && picks && (
+          <button type="button" className="bare home-key" onClick={() => setup.ask(picks)}>
+            {words.other}
           </button>
         )}
       </Stand>
@@ -93,32 +135,40 @@ export function Folder({ setup, heading, done }: StepProps) {
           {failed}
         </p>
       )}
-      {ready ? (
-        <button
-          type="button"
-          className="bare home-key start-go"
-          onClick={() => setup.ask({ act: "show" })}
-        >
-          Show in Finder
-        </button>
-      ) : (
+      {way === "user" && user && !ready && (
+        <p className="start-warn">{user.says[taken].replace(/\.?$/, ".")}</p>
+      )}
+      {!ready ? (
         <button
           type="button"
           className="bare home-key start-go"
           data-tone={busy ? undefined : "go"}
           aria-disabled={busy || undefined}
-          onClick={() => {
-            keepHost(taken);
-            void setup.ask({ act: "prepare", host: taken });
-          }}
+          onClick={go}
         >
-          {busy ? "Setting it up" : failed ? "Try again" : "Use this folder"}
+          {busy
+            ? "Setting it up"
+            : lacks
+              ? "Choose a project"
+              : failed && last?.act === "prepare"
+                ? "Try again"
+                : words.go}
         </button>
+      ) : (
+        way !== "user" && (
+          <button
+            type="button"
+            className="bare home-key start-go"
+            onClick={() => setup.ask({ act: "show", way })}
+          >
+            Show in Finder
+          </button>
+        )
       )}
       <p className="start-note">
         {ready
-          ? `It is set up for ${folder.for.map((one) => HOSTS[one]).join(" and ")}.`
-          : `framevise writes its team into this folder, for ${HOSTS[taken]}. Your other folders stay as they are.`}
+          ? `It is set up for ${place.for.map((one) => HOSTS[one]).join(" and ")}.`
+          : `framevise writes its team there, for ${HOSTS[taken]}. ${words.note}`}
       </p>
     </>
   );

@@ -1,24 +1,34 @@
 /**
- * What the first steps did, for later: the command and the films' folder, each a row like a tool.
+ * What the first steps did, for later: the command and where framevise is, each a row like a tool.
  * They are done here again when one of them is gone, after an app was moved for instance.
  */
 import { type ReactNode, useState } from "react";
-import type { SetupHost } from "../../../../preload/bridge.ts";
+import type { SetupHost, SetupWay } from "../../../../preload/bridge.ts";
 import { Icon } from "../../../shared/ui/index.ts";
+import { placeOf } from "../home/first/model.ts";
 import { useSetup } from "../home/first/use-setup.ts";
 import { HOSTS, readHost } from "../home/host.ts";
 import { Snippet } from "../home/Snippet.tsx";
 
+const NAMES: Record<SetupWay, string> = {
+  folder: "Films folder",
+  project: "Your project",
+  user: "All your projects",
+};
+
 export function Own() {
   const { state, busy, ask } = useSetup(({ command }) => command?.state === "line");
   if (!state) return null;
-  const { command, folder, hosts, opens, failed } = state;
+  const { command, way, hosts, opens, failed } = state;
+  const place = placeOf(state, way, readHost());
+  const his = way === "user" ? undefined : way;
   const other = (Object.keys(HOSTS) as SetupHost[]).filter(
-    (host) => hosts.includes(host) && !folder.for.includes(host),
+    (host) => hosts.includes(host) && !place.for.includes(host),
   );
   const kept = readHost();
   const next = other.includes(kept) ? kept : other[0];
-  const made = folder.for.length > 0;
+  const made = place.for.length > 0;
+  const names = place.for.map((host) => HOSTS[host]);
   return (
     <section className="tools-own" aria-labelledby="tools-own">
       <h2 id="tools-own">framevise on this Mac</h2>
@@ -59,21 +69,19 @@ export function Own() {
         )}
         <Line
           id="folder"
-          name="Films folder"
+          name={NAMES[way]}
           says={
-            made
-              ? `${folder.at}, for ${folder.for.map((host) => HOSTS[host]).join(" and ")}`
-              : folder.at
+            made ? `${his ? `${place.at}, for` : "For"} ${names.join(" and ")}` : (place.at ?? "")
           }
           tone={made ? "done" : "idle"}
           state={made ? "Ready" : "Not set up"}
           open={failed !== undefined && failed.act !== "link"}
           press={
             made
-              ? { says: "Show in Finder", run: () => ask({ act: "show" }) }
+              ? his && { says: "Show in Finder", run: () => ask({ act: "show", way: his }) }
               : next && {
                   says: busy === "prepare" ? "Setting it up" : "Use it",
-                  run: () => ask({ act: "prepare", host: next }),
+                  run: () => ask({ act: "prepare", way, host: next }),
                 }
           }
         >
@@ -82,30 +90,38 @@ export function Own() {
               {failed.why}
             </p>
           )}
-          {folder.for.map((host) => (
-            <div key={host} className="tool-opens">
-              <h3>Open {HOSTS[host]} there, from your terminal</h3>
-              <Snippet text={opens[host]} what={`the line that opens ${HOSTS[host]}`} />
+          {made && (
+            <div className="tool-opens">
+              <h3>Open the Director, from your terminal</h3>
+              <Snippet text={opens} what="the command that opens the Director" />
             </div>
-          ))}
+          )}
           <div className="tool-more">
             {made && next && (
               <button
                 type="button"
                 className="bare home-key"
-                onClick={() => ask({ act: "prepare", host: next })}
+                onClick={() => ask({ act: "prepare", way, host: next })}
               >
                 Set it up for {HOSTS[next]} too
               </button>
             )}
-            <button type="button" className="bare home-key" onClick={() => ask({ act: "choose" })}>
-              Choose another folder
-            </button>
+            {his && (
+              <button
+                type="button"
+                className="bare home-key"
+                onClick={() => ask({ act: "choose", way: his })}
+              >
+                Choose another {his}
+              </button>
+            )}
           </div>
           <p className="tool-note">
             {hosts.length === 0
               ? "Neither Claude Code nor OpenCode is on this Mac yet."
-              : "The films in it stay where they are when you choose another one."}
+              : his
+                ? "The films in it stay where they are when you choose another one."
+                : "To undo it, run framevise uninstall --scope user in your terminal."}
           </p>
         </Line>
       </ul>

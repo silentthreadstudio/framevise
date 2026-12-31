@@ -1,14 +1,22 @@
-/** The last of the first steps: the chat is opened in his folder and is told the idea. */
+/** The last of the first steps: the Director is opened from his terminal and is told the idea. */
+
+import type { SetupWay } from "../../../../../preload/bridge.ts";
 import { TEAM } from "../../team/team.ts";
-import { EXAMPLE, HOSTS, readHost } from "../host.ts";
+import { EXAMPLE, HOSTS } from "../host.ts";
 import { Snippet } from "../Snippet.tsx";
 import type { StepProps } from "./FirstSteps.tsx";
+import { placeOf } from "./model.ts";
 import { Stand } from "./Stand.tsx";
 
+const OPEN: Record<SetupWay, string> = {
+  folder: "Type this in your terminal",
+  project: "Type this in your terminal",
+  user: "Type this in your terminal, in any folder",
+};
+
 export function Film({ setup, heading }: StepProps) {
-  const { folder, opens, hosts } = setup.state;
-  const kept = readHost();
-  const host = folder.for.includes(kept) ? kept : (folder.for[0] ?? hosts[0] ?? kept);
+  const { opens, way } = setup.state;
+  const hosts = placeOf(setup.state, way).for.map((one) => HOSTS[one]);
   return (
     <>
       <h1 ref={heading} tabIndex={-1}>
@@ -16,8 +24,11 @@ export function Film({ setup, heading }: StepProps) {
       </h1>
       <ol className="start-two">
         <li>
-          <h2>Open {HOSTS[host]} from your terminal</h2>
-          <Snippet text={opens[host]} what={`the line that opens ${HOSTS[host]}`} />
+          <h2>{OPEN[way]}</h2>
+          <Snippet text={opens} what="the command that opens the Director" />
+          <p className="start-opens">
+            It opens {hosts.length > 1 ? `${hosts.join(" or ")}, and asks once which` : hosts[0]}.
+          </p>
         </li>
         <li>
           <h2>Tell it your idea, or try this one</h2>
