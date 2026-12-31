@@ -8,7 +8,11 @@ import { createRoomClient } from "../../../src/renderer/shared/engine/index.ts";
 
 const of: ToolSuggest = {
   ...{ tool: "voices", why: "So that you can hear both lines before you choose." },
-  ...{ size: "About 1.8 GB: two models.", by: "hexgrad", at: "2026-01-01T10:00:00Z" },
+  ...{
+    size: "About 1.8 GB: two models.",
+    by: "hexgrad, who makes Kokoro",
+    at: "2026-01-01T10:00:00Z",
+  },
   state: "open",
 };
 const tool: Tool = {

@@ -22,9 +22,9 @@ export function Suggest({ of: one }: { of: Suggested | undefined }) {
   if (!one) return null;
   const { state, of, tool, trouble, busy } = one;
   const size = sizeOf(of);
-  const from = [size, of.by && (size ? `from ${of.by}` : `From ${of.by}`)]
-    .filter(Boolean)
-    .join(" ");
+  // The name alone; what more there is to say of the maker stands under Tools.
+  const by = of.by?.split(",")[0];
+  const from = [size, by && (size ? `from ${by}` : `From ${by}`)].filter(Boolean).join(" ");
   return (
     <section className="suggest" data-state={state} aria-label="A tool for this film">
       <h3 role="status">
