@@ -113,6 +113,30 @@ describe("a step on screen", () => {
     expect(html).not.toContain("late.svg");
   });
 
+  test("with no sketch yet there are no empty frames, and who draws one is seen", () => {
+    const clear = detailOf("clear");
+    const at = "2026-01-01T10:00:00.000Z";
+    const none: RoomFilmResponse = {
+      ...structuredClone(clear),
+      who: { state: "yours", since: at },
+      work: { ...clear.work, helpers: [] } as RoomFilmResponse["work"],
+    };
+    const sheet = none.gates[0]?.submission?.shown?.sheet;
+    delete sheet?.pictures;
+    const helper = { id: "a", agent: "fv-animator", task: "Draws the end", since: at };
+    const drawn: RoomFilmResponse = {
+      ...none,
+      work: {
+        ...clear.work,
+        helpers: [{ ...helper, state: "working" }],
+      } as RoomFilmResponse["work"],
+    };
+    const [still, busy] = [none, drawn].map((one) => page("clear.intent", one));
+    expect(still).not.toContain("strip-blank");
+    expect(read(still ?? "")).toContain("No sketch yet");
+    expect(read(busy ?? "")).toContain("The Animator works on your idea");
+  });
+
   test("a new round says what he wrote and what is no longer as it was", () => {
     const html = read(page("clear-again.intent"));
     // His words of the round before are kept, under their round.

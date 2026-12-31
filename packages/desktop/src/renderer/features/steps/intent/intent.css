@@ -186,3 +186,8 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+/* Nothing is on its way: an empty frame would say that something is. */
+.page .page-wait[data-none] {
+  background: none;
+}

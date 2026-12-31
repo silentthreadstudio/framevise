@@ -1,7 +1,7 @@
 /**
  * Intent: the film in a few words, the Director's one question, and what it is made with, a row
- * for each thing; its sketches, or its ideas, play their part in the strip. Words come first: until there
- * is a sketch the page is read, not looked at.
+ * for each thing; its sketches, or its ideas, play their part in the strip. Words come first: until
+ * there is a sketch its place says who draws it.
  */
 import {
   type Decision,
@@ -57,17 +57,16 @@ export function Intent(props: PageProps) {
         sub:
           decision?.pick === id || draft.pick === id ? "Your pick" : suggested ? "Suggested" : "",
       }))
-    : (pictures.length > 0
-        ? pictures
-        : [{ title: "Beginning" }, { title: "Middle" }, { title: "End" }]
-      ).map((one, i) => ({
-        ...{ key: `sketch-${i}`, title: one.title, sub: "" },
-        file: "file" in one ? (one.file as string) : undefined,
-      }));
-  const large =
+    : pictures.map(({ title, file }, i) => ({ key: `sketch-${i}`, title, sub: "", file }));
+  const large: (typeof items)[number] | undefined =
     items.find(({ key }) => key === (looked ?? pick)) ??
     (ways ? items.find(({ sub }) => sub === "Suggested") : undefined) ??
     items[0];
+  // Asked before there is a sketch: the turn is his, and those who draw it work all the same.
+  const { who, ...rest } = detail;
+  const team = who?.state === "yours" ? rest : detail;
+  const helped = detail.work?.helpers.some(({ state }) => state === "working");
+  const draws = !decision && !back && (helped || who?.state === "working");
   /** Which of the film's sketches is large, from 1: a note is on it, and the bar names it. */
   const sketch = !ways && pictures.length > 0 && large ? items.indexOf(large) + 1 : 0;
   // He just starts to write: on the way he picked, or on the sketch that is chosen.
@@ -161,7 +160,15 @@ export function Intent(props: PageProps) {
           ) : undefined
         }
         instead={
-          pictures.length > 0 || ways ? <p className="page-wait">The sketch comes here</p> : null
+          pictures.length > 0 || ways ? (
+            <p className="page-wait">The sketch comes here</p>
+          ) : draws ? (
+            <CrewStage detail={team} />
+          ) : (
+            <p className="page-wait" data-none="">
+              No sketch yet
+            </p>
+          )
         }
       >
         <Head page={props} of={of}>
@@ -205,14 +212,16 @@ export function Intent(props: PageProps) {
         {back && <Decided {...{ sheet, before }} />}
       </Page>
       <div className="step-dock">
-        <Strip
-          label={ways ? "The ideas" : "The sketches"}
-          ratio={drawn}
-          // Among ideas the ring is his choice; what only is shown large has none.
-          chosen={ways ? pick : large?.key}
-          onChoose={choose}
-          parts={items.map((item) => part(item, files, there, url))}
-        />
+        {items.length > 0 && (
+          <Strip
+            label={ways ? "The ideas" : "The sketches"}
+            ratio={drawn}
+            // Among ideas the ring is his choice; what only is shown large has none.
+            chosen={ways ? pick : large?.key}
+            onChoose={choose}
+            parts={items.map((item) => part(item, files, there, url))}
+          />
+        )}
         <StepBar
           bar={back ? undefined : bar}
           {...{ detail, back }}
@@ -341,10 +350,6 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
   // A few words are the title themselves; more of them stand under the name of the film.
   const long = idea !== undefined && idea.length > HEADLINE;
   const words = long ? title : (idea ?? "Your film begins");
-  const blank = Array.from({ length: Math.max(0, 3 - sketches.length) }, (_, i) => ({
-    key: `blank-${i}`,
-    label: "A sketch comes here",
-  }));
   return (
     <>
       <Page
@@ -371,16 +376,15 @@ export function Making(props: StepViewProps & { pen: Pen; bar: BarState | undefi
         </Head>
       </Page>
       <div className="step-dock">
-        <Strip
-          label="The sketches"
-          ratio={ratioOfFormat()}
-          chosen={large?.key}
-          onChoose={setLooked}
-          parts={[
-            ...sketches.map(({ key, title, src }) => ({ key, label: title, name: title, src })),
-            ...blank,
-          ]}
-        />
+        {sketches.length > 0 && (
+          <Strip
+            label="The sketches"
+            ratio={ratioOfFormat()}
+            chosen={large?.key}
+            onChoose={setLooked}
+            parts={sketches.map(({ key, title, src }) => ({ key, label: title, name: title, src }))}
+          />
+        )}
         <StepBar
           bar={bar}
           {...{ detail, online }}
