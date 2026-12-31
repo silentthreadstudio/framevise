@@ -20,6 +20,10 @@ const probed = async (path, entries, more = []) => {
   return (await run("ffprobe", args)).stdout.trim();
 };
 
+/** The time of the step is another at each run: `clock.test.ts` holds its words. */
+const timeless = (lines) =>
+  lines.filter((line) => !/^(Time for |This round of changes has no limit)/.test(line));
+
 module.exports = async ({ app, win }) => {
   const { js, until, expect, go, shot, pause } = lib({ app, win });
   const { key, type, press, hover, tabTo, allInReach, home, size } = await hand(win(), pause);
@@ -123,9 +127,9 @@ module.exports = async ({ app, win }) => {
     await allInReach(step);
     await shot(`six-${step}`, ...size);
   };
-  /** What the Director hears, without the line that names the next command and the ids. */
+  /** What the Director hears, without its last lines: the time of the step and the next command and the ids. */
   const heard = async () =>
-    (await director("wait")).slice(0, -1).map((line) =>
+    timeless((await director("wait")).slice(0, -1)).map((line) =>
       line.replace(/ \[([nw]-[\w-]+)\]/g, (_, id) => {
         owed.add(id);
         return "";

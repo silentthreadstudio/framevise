@@ -14,6 +14,10 @@ const HEIGHTS = { 1440: 900, 1000: 720 };
 /** The blocks along a clip's foot that say its picture's number (clips.ts). */
 const BITS = 12;
 
+/** The time of the step is another at each run: `clock.test.ts` holds its words. */
+const timeless = (lines) =>
+  lines.filter((line) => !/^(Time for |This round of changes has no limit)/.test(line));
+
 module.exports = async ({ app, win }) => {
   const { js, until, expect, go, shot, pause } = lib({ app, win });
   /** The first film starts the engine, which the page then finds by itself. */
@@ -49,13 +53,13 @@ module.exports = async ({ app, win }) => {
       `${film}.${step}`,
       `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && [...document.images].every((i) => i.complete) && document.querySelector(':is(.player .play, .done-play button):not(:disabled)')`,
     );
-  /** What `framevise wait` says to the Director, without the line that names the next command. */
+  /** What `framevise wait` says to the Director, without its last lines: the time of the step and the next command. */
   const heard = async (film) => {
     const main = join(DESKTOP, "../cli/src/main.ts");
     const args = [main, "wait", "--film", join(ROOT, "work", film)];
     const { stdout } = await promisify(execFile)(BUN, args, { env: process.env, timeout: 20_000 });
     // The ids that the Director answers by are new each time.
-    const lines = stdout.trim().split("\n").slice(0, -1);
+    const lines = timeless(stdout.trim().split("\n").slice(0, -1));
     return lines.map((line) => line.replace(/ \[[nw]-[\w-]+\]/g, ""));
   };
   /** A message is told as one, with all its words, and answers no step. */
