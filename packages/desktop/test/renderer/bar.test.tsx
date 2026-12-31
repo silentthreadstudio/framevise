@@ -4,6 +4,7 @@ import type { RoomFilmSummary } from "@framevise/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Bar } from "../../src/renderer/app/Bar.tsx";
 import { NotRunning } from "../../src/renderer/app/NotRunning.tsx";
+import { Strip } from "../../src/renderer/app/Strip.tsx";
 import type { Start } from "../../src/renderer/app/use-start.ts";
 import { agentLine, approvalName, filmLine, nextWaiting } from "../../src/renderer/app/words.ts";
 
@@ -86,6 +87,23 @@ describe("the bar's words", () => {
     expect(top([film("a", 6)], 2)).toContain("2 tools are missing</button>");
     // With no film yet the first steps say it themselves.
     expect(top([], 2)).not.toContain("missing");
+  });
+
+  test("the first steps have no tabs over them, and the window's strip names what is open", () => {
+    const at = (first: boolean) =>
+      renderToStaticMarkup(
+        <Bar
+          {...{ status: "online", films: [], gateId: null, first }}
+          onFilms={() => {}}
+          onOpen={() => {}}
+        />,
+      );
+    expect([at(true), at(false)].map((html) => html.includes(">Tools</button>"))).toEqual([
+      false,
+      true,
+    ]);
+    expect(renderToStaticMarkup(<Strip name="The kite" />)).toContain(">The kite</span>");
+    expect(renderToStaticMarkup(<Strip />)).toContain(">framevise</span>");
   });
 
   test("say one thing about the agent, a render before a wait", () => {

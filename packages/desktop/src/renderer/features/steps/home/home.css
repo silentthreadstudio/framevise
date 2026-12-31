@@ -6,7 +6,16 @@
 @import "./first/first.css";
 
 :root:has(.bar[data-home]) {
-  --bar-height: calc(var(--strip-height) + 72px);
+  --bar-height: calc(var(--strip-height) + 84px);
+}
+
+/* The first steps have the page for themselves. */
+:root:has(.bar[data-first]) {
+  --bar-height: var(--strip-height);
+}
+
+.bar[data-first] {
+  display: none;
 }
 
 .step.home {
@@ -33,10 +42,9 @@
   line-height: 1.05;
 }
 
-/* The tabs: the open one is joined to its page, the other is a key that lies behind it. */
+/* The tabs, of the family of a film's steps: a small face, and the name under it. */
 
 .bar[data-home] {
-  align-items: flex-end;
   gap: 28px;
   padding: 0 clamp(24px, 3.34vw, 56px);
   background: var(--dock);
@@ -48,35 +56,45 @@
 .home-nav {
   display: flex;
   flex: none;
-  align-items: flex-end;
-  gap: 6px;
+  gap: 10px;
 }
 
 .bar button.home-tab {
-  height: 60px;
-  padding: 0 24px;
-  border-radius: var(--radius-picture) var(--radius-picture) 0 0;
-  background: var(--raise);
+  display: grid;
+  gap: 5px;
+  padding: 0;
   color: var(--text-2);
-  font-size: var(--type-lead);
+  font-size: var(--type-body);
+  line-height: 1.25;
+  text-align: left;
   font-weight: var(--weight-strong);
 }
 
+.home-face {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 42px;
+  border-radius: var(--radius-thumb);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 2px var(--key);
+}
+
 .bar button.home-tab:hover {
-  background: var(--key);
   color: var(--text);
 }
 
 .bar button.home-tab[aria-current] {
-  height: 66px;
-  background: var(--panel);
   color: var(--text);
   cursor: default;
 }
 
-.bar button.home-tab:focus-visible,
-.bar button.home-tools:focus-visible {
-  outline-offset: -4px;
+.home-tab[aria-current] .home-face {
+  box-shadow: inset 0 0 0 3px var(--state-note);
+}
+
+.bar button.home-tab:focus-visible {
+  outline-offset: 6px;
 }
 
 .home-turn {

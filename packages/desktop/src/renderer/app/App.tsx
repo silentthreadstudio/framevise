@@ -51,6 +51,7 @@ export function App({
     () => true,
   );
   const films = list?.films;
+  const first = gateId === null && list?.films.length === 0 && !list.unopened;
   // That the Director went, or came back, tells nobody: it is looked for while the team has the film.
   const theirs = films?.some((f) => f.film === gateId?.split(".")[0] && f.steps && !f.gate);
   useEffect(() => {
@@ -136,6 +137,7 @@ export function App({
         client={state.status === "looking" ? undefined : state.client}
         onFilms={() => onOpen(null)}
         onOpen={onOpen}
+        first={first && !offline}
         missing={tools === undefined || toolsUnknown ? undefined : missingNeeded(tools)}
       />
       <div

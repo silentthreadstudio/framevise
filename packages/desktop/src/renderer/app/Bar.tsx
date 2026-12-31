@@ -19,6 +19,7 @@ export function Bar({
   onFilms,
   onOpen,
   missing,
+  first,
 }: {
   status: Status;
   films: readonly RoomFilmSummary[] | undefined;
@@ -32,6 +33,8 @@ export function Bar({
   onOpen: (gateId: string) => void;
   /** How many tools that every film needs are missing, once that is known. */
   missing?: number | undefined;
+  /** There is no film yet, and the first steps are on screen. */
+  first?: boolean | undefined;
 }) {
   if (gateId === null || gateId === "tools") {
     return (
@@ -41,6 +44,7 @@ export function Bar({
           status,
           films,
           gateId,
+          first,
           missing,
           onFilms,
           onOpen,
