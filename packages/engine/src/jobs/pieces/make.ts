@@ -46,6 +46,8 @@ export interface MadePieces {
   videos: string[];
   /** The stretches that were filmed; absent for a film of which nothing was kept. */
   again?: Span[];
+  /** Files changed, and yet no picture that was looked at. */
+  unseen: boolean;
 }
 
 export async function makePieces(making: PieceMaking): Promise<MadePieces> {
@@ -111,6 +113,7 @@ export async function makePieces(making: PieceMaking): Promise<MadePieces> {
   for (const span of spans) pieces.used(span);
   return {
     videos: spans.map(pieces.video),
+    unseen: asked.length > 0 && wanted.length === 0,
     ...(kept.some(Boolean) ? { again: stretches(wanted) } : {}),
   };
 }

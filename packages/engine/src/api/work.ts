@@ -112,6 +112,7 @@ import { type LocalVoiceOptions, localVoiceRunner } from "../jobs/local-voice.ts
 import { type MixRunnerOptions, mixRunner } from "../jobs/mix.ts";
 import { pageCopiesOf } from "../jobs/page-copies.ts";
 import { type FilmBorder, filmBorder, pageBase } from "../jobs/page-copy.ts";
+import { openKeep } from "../jobs/page-engine/keep.ts";
 import {
   PAGE_FILM_KIND,
   type PageFilmInput,
@@ -239,6 +240,7 @@ export function createWork({
   const totalGb = options.totalMemGb ?? totalmem() / 2 ** 30;
   const budgetGb = totalGb - OWNER_RESERVE_GB;
   const freeDiskGb = diskSpace(options.freeDiskGb);
+  const keep = openKeep({ headroom: options.headroom });
   const made = createScheduler({
     journal,
     log,
@@ -246,10 +248,11 @@ export function createWork({
       hyperframesRunner(options.hyperframes),
       pageFilmRunner({
         log,
+        keep,
         ...options.pages,
         ...(options.freeDiskGb ? { freeDiskGb: options.freeDiskGb } : {}),
       }),
-      pictureRunner(),
+      pictureRunner(keep),
       mixRunner(options.mix),
       assembleRunner(),
       sizesRunner(),
@@ -260,6 +263,7 @@ export function createWork({
     ],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.
     machine: { memBudgetGb: Math.max(budgetGb, Number.MIN_VALUE), gpuSlots: 1 },
+    idle: keep,
     ...(options.spawn ? { spawn: options.spawn } : {}),
     ...(options.headroom ? { headroom: options.headroom } : {}),
   });
@@ -667,7 +671,10 @@ export function createWork({
     voice,
     cancelJob: cancel,
     scheduler,
-    close: () => scheduler.close(),
+    async close() {
+      await scheduler.close();
+      await keep.close();
+    },
   };
 }
 

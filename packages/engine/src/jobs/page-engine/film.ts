@@ -5,7 +5,7 @@
  *
  * The browser's own screenshot of the picture in the middle is the witness: the way the page is
  * painted into the stage is young, and where it goes wrong nobody else would notice. A draft has
- * none: it is looked at once and thrown away.
+ * none: it is looked at once and thrown away, and it may be drawn by a browser that is kept.
  *
  * Or it only looks at some pictures of the page (`lookAt`), to tell whether a film made of it
  * before still shows them.
@@ -26,6 +26,7 @@ import {
 import { chromeFor } from "./chrome.ts";
 import { STAGE_PAGE } from "./gate.ts";
 import { TELL } from "./in-page.ts";
+import type { Kept } from "./keep.ts";
 import { alike, markBytes } from "./marks.ts";
 import { drawing, runUp } from "./run-up.ts";
 import { STAGE, type Staged, type Unlike } from "./stage.ts";
@@ -40,28 +41,34 @@ const TOGETHER = 10;
 const PACKING_MS = 20_000;
 /** Two pictures that should be one may be clearly off in this share of their pixels, at most. */
 const OFF_MAX = 0.01;
+/** Seconds: a scene up to this long is held against its witness as it is made, and not before. */
+const SHORT_S = 10;
 /** From here on a page looks different where it was opened: one that remembers nothing has 0. */
 const OFF_SEEN = 0.0002;
 
 /** A page on the stage. */
-interface Staging {
-  /** The page's own copy of the project: the browser can read all of it and nothing else. */
-  root: string;
-  /** The page in it. */
+interface Shown {
+  /** The page in its copy of the project. */
   page: string;
-  /** The version of new pages the film pins. */
-  version: string;
   w: number;
   h: number;
   fps: number;
+  limits?: { noPictureMs?: number } | undefined;
+}
+
+/** A page on the stage of a browser of its own. */
+interface Staging extends Shown {
+  /** The page's own copy of the project: the browser can read all of it and nothing else. */
+  root: string;
+  /** The version of new pages the film pins. */
+  version: string;
   /** A folder to work in; nothing is left there. */
   scratch: string;
-  limits?: { noPictureMs?: number } | undefined;
   /** Resolves once the browser may start, where `exec` has it wait for its turn. */
   turn?: Promise<void> | undefined;
 }
 
-export interface SceneFilming extends Staging {
+interface Filmed extends Shown {
   /** The pictures `[from, to)` of the page's clock. */
   from: number;
   to: number;
@@ -72,6 +79,8 @@ export interface SceneFilming extends Staging {
   /** Set to have every picture marked, so that another day's page can be held against it. */
   marks?: true | undefined;
 }
+
+export interface SceneFilming extends Staging, Filmed {}
 
 export interface FilmedScene {
   frames: number;
@@ -99,20 +108,38 @@ export async function filmScene(
   exec: Exec,
   progress: (fraction: number) => void,
 ): Promise<FilmedScene> {
-  return onStage(scene, exec, (browser) => filmed(scene, browser, progress));
+  return onStage(scene, exec, (browser) => filmed(scene, { browser, open: false }, progress));
 }
 
 /**
- * Looks at some pictures of the page, those of each of `stretches` after those of the one before,
+ * Looks at some pictures of the page in a browser that is kept, those of each of `stretches` after those of the one before,
  * and tells which stretches still look the same. One that does not is not looked at any further.
  * It ends as a filming does where the page is at fault.
  */
 export async function lookAt(
-  scene: Staging,
+  scene: Shown,
   stretches: readonly Seen[],
-  exec: Exec,
+  kept: Kept,
 ): Promise<{ same: boolean[]; read: string[] }> {
-  return onStage(scene, exec, (browser) => compared(scene, stretches, browser));
+  return compared(scene, stretches, kept);
+}
+
+/** Films a draft in a browser that is kept: `filmScene` for one that nobody keeps. */
+export async function filmDraft(
+  scene: Filmed & { draft: { w: number; h: number } },
+  kept: Kept,
+  progress: (fraction: number) => void,
+): Promise<FilmedScene> {
+  checkSize(scene);
+  return filmed(scene, kept, progress);
+}
+
+function checkSize({ w, h }: Shown): void {
+  if (w % 4 === 0 && h % 2 === 0) return;
+  throw new PageStopped(
+    `a video of ${w} x ${h} cannot be packed: give the format a width that divides by 4 and a ` +
+      "height that divides by 2 in film.json",
+  );
 }
 
 /** Runs `use` with a browser that has the stage, which is gone when this ends. */
@@ -124,12 +151,7 @@ async function onStage<T>(
   const { root, w, h, scratch, limits, turn } = scene;
   const chrome = chromeFor(scene.version);
   if (typeof chrome !== "string") throw new PageStopped(chrome.why);
-  if (w % 4 || h % 2) {
-    throw new PageStopped(
-      `a video of ${w} x ${h} cannot be packed: give the format a width that divides by 4 and a ` +
-        "height that divides by 2 in film.json",
-    );
-  }
+  checkSize(scene);
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(scratch, "browser-"));
   try {
@@ -139,12 +161,14 @@ async function onStage<T>(
   }
 }
 
-/** Sets the stage; gives what opens the page on it, anew where it was open. */
+/** Sets the stage, and gives what opens the page on it, anew where it was open. */
 async function staged(
-  { page, w, h, fps, limits, draft, marks }: Staging & Pick<SceneFilming, "draft" | "marks">,
-  browser: OpenPage,
+  { page, w, h, fps, limits, draft, marks }: Shown & Pick<Filmed, "draft" | "marks">,
+  on: Stage,
 ): Promise<() => Promise<void>> {
+  const { browser } = on;
   const { ask, within, still } = browser;
+  browser.at = AT_START;
   // Less than the page may stand still, so that the chip is not taken for the page.
   const packingMs = Math.min(PACKING_MS, (limits?.noPictureMs ?? PACKING_MS) / 2);
   const wanted: Staged = {
@@ -152,7 +176,7 @@ async function staged(
     ...{ fps, quality: draft ? DRAFT_QUALITY : QUALITY, packingMs, marks: marks === true },
   };
   const stage = async () => {
-    await browser.load(STAGE_PAGE);
+    if (!on.open) await browser.load(STAGE_PAGE);
     await ask(`__fvStage.set(${JSON.stringify(wanted)})`);
   };
   await within(stage(), still("window.ready"));
@@ -163,24 +187,31 @@ async function staged(
       await browser.answered();
     };
     await within(opened(), still("window.ready"));
+    on.open = true;
   };
 }
 
+/** A browser with the stage; `open` where the page stands on it already. */
+type Stage = Pick<Kept, "browser" | "open">;
+
 async function filmed(
-  scene: SceneFilming,
-  browser: OpenPage,
+  scene: Filmed,
+  on: Stage,
   progress: (fraction: number) => void,
 ): Promise<FilmedScene> {
   const { page, fps, from, to, out, draft } = scene;
+  const { browser } = on;
   const { ask } = browser;
+  const used = on.open;
   const drawn = await drawing(browser, fps);
   const middle = from + Math.floor((to - from) / 2);
 
-  await browser.open(page);
-  const back = await runUp(browser, fps);
+  let back = 0;
   const start = (picture: number) => Math.max(0, picture - back);
   // The witness: the browser shows the page, with nothing of ours around it.
   const witnessed = async () => {
+    await browser.open(page);
+    back = await runUp(browser, fps);
     await drawn(start(middle), middle, () =>
       ask(`__fvPage.before(${start(middle)}, ${middle}, ${fps})`),
     );
@@ -191,23 +222,31 @@ async function filmed(
   };
   const witness = draft ? undefined : await witnessed();
 
-  const open = await staged(scene, browser);
+  // A draft made with a page that was drawn before is told by its first picture whether it can be.
+  const open = await staged(used ? { ...scene, marks: true } : scene, on);
   const before = (picture: number) =>
     drawn(start(picture), picture, () => ask(`__fvStage.before(${start(picture)}, ${picture})`));
   const notes: string[] = [];
-  if (witness) {
-    // The stage draws that one picture as well, before the hour a long scene may take.
+  /** Holds the picture in the middle, of a page that starts there, against the witness. */
+  const judged = async () => {
     await open();
     await before(middle);
     const seen = () => ask(`__fvStage.witness(${middle}, "${witness}")`);
     notes.push(...painted(await drawn(middle, middle + 1, seen), middle / fps));
-  }
+  };
+  const remembers = async () =>
+    notes.push(...remembered(await ask("__fvStage.remembered()"), middle / fps));
+  // Before the hour a long scene may take; a short one is made by the time this would have told.
+  const first = witness !== undefined && to - from > SHORT_S * fps;
+  if (first) await judged();
 
   // Anew: what that picture left in the page would else be in the film.
-  await open();
+  if (!used) await open();
+  if (draft) back = await runUp(browser, fps, "__fvStage.back()");
   await before(from);
   writeFileSync(out, "");
   let frames = 0;
+  let doubt = false;
   const seen: Buffer[] = [];
   for (let at = from; at < to; at += TOGETHER) {
     const end = Math.min(to, at + TOGETHER);
@@ -219,7 +258,12 @@ async function filmed(
       seen.push(Buffer.from(marks, "base64"));
       frames = count;
       if (witness && at <= middle && middle < end) {
-        notes.push(...remembered(await ask("__fvStage.remembered()"), middle / fps));
+        if (first) await remembers();
+        else {
+          // The film's own picture is the browser's: then it is painted well, and remembers nothing.
+          const { share, spots }: Unlike = await ask(`__fvStage.shows("${witness}")`);
+          doubt = share > OFF_SEEN || spots > 0;
+        }
       }
       // Chrome keeps a copy of each canvas in the page for every picture until it is swept.
       await browser.send("HeapProfiler.collectGarbage");
@@ -229,18 +273,36 @@ async function filmed(
   if (frames !== to - from) {
     throw new GaveUp(`the video chip gave back ${frames} of ${to - from} pictures`, "try again");
   }
-  return { frames, notes, marks: Buffer.concat(seen), read: browser.read() };
+  if (doubt) {
+    // Which of the two it is, only a page that starts there tells.
+    await judged();
+    await remembers();
+  }
+  const marks = Buffer.concat(seen);
+  if (used) {
+    const look = () => ask(`__fvStage.look([${from}], ${back})`);
+    const again = await drawn(start(from), from + 1, look);
+    if (!alike(Buffer.from(again.marks, "base64"), marks.subarray(0, marks.length / frames))) {
+      // It shows what was drawn before the draft: made once more, by a page that drew nothing.
+      on.open = false;
+      return filmed(scene, on, progress);
+    }
+  }
+  return { frames, notes, marks, read: browser.read() };
 }
 
 async function compared(
-  scene: Staging,
+  scene: Shown,
   stretches: readonly Seen[],
-  browser: OpenPage,
+  on: Stage,
 ): Promise<{ same: boolean[]; read: string[] }> {
   const { w, h, fps } = scene;
+  const { browser } = on;
   const { ask, still } = browser;
+  const used = on.open;
   await browser.send("Runtime.addBinding", { name: TELL });
-  await (await staged(scene, browser))();
+  const open = await staged(scene, on);
+  if (!used) await open();
   const before = await browser.within(ask("__fvStage.back()"), still("window.film"));
   // What is wrong with it is said when the page is filmed.
   if (!(typeof before === "number" && before >= 0)) {

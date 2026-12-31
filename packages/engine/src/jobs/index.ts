@@ -52,6 +52,7 @@ export {
   type MixRunnerOptions,
   mixRunner,
 } from "./mix.ts";
+export { openKeep } from "./page-engine/keep.ts";
 export {
   PAGE_FILM_KIND,
   type PageFilmInput,
@@ -68,6 +69,7 @@ export {
   createScheduler,
   DEFAULT_GPU_SLOTS,
   DEFAULT_KILL_GRACE_MS,
+  type Idle,
   type JobHandle,
   type JobResult,
   type Machine,

@@ -238,7 +238,7 @@ export function createMakers({
       const all = path.startsWith("film/") && from === 0 && !draft;
       if (all && film.steps?.now().step === "cut") making?.begins(film.slug, handle.id, to);
       return follow(film, handle, async (output) => {
-        const { notes, fps, again } = output as PageFilmOutput;
+        const { notes, fps, again, unseen } = output as PageFilmOutput;
         const file = filmPath(film.dir, path);
         const { video, audio, duration } = await probe(file);
         const { silent, lines } = audio
@@ -251,7 +251,7 @@ export function createMakers({
             `${path}: ${short(duration)} s, second ${short(from)} to ${short(to)} of ${page}, ` +
               `${video?.w} x ${video?.h} at ${fps} pictures a second` +
               `${draft ? ", a draft" : ""}${audio ? "" : ", without sound"}.`,
-            ...filmedAgain(again, to - from),
+            ...(unseen ? [UNSEEN] : filmedAgain(again, to - from)),
             ...(silent ? [`Its sound is silent from start to end: look at ${sound}.`] : []),
             ...lines.map((line) => `Sound: ${line}`),
             ...(length && length < to - 1 / fps
@@ -341,6 +341,11 @@ export function createMakers({
     },
   };
 }
+
+/** What is said where a change was looked for and not found: it may be too small or too short. */
+const UNSEEN =
+  "Files of the page changed, but its pictures look the same, so none was filmed: if you changed " +
+  "something small or short, make the clip again with --anew.";
 
 /** Which seconds of a clip of `seconds` were filmed, where a part of it was there already. */
 function filmedAgain(again: PageFilmOutput["again"], seconds: number): string[] {

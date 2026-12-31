@@ -26,8 +26,8 @@ export interface RunContext {
   readonly signal: AbortSignal;
   /**
    * Runs one process under the job's declared resources: waits for its turn in the FIFO queue,
-   * holds the resources while the process lives, and frees them when it exits. The job takes its
-   * ticket at submit and every process it starts waits under that same ticket, so a local job
+   * holds the resources while the process lives, and frees them when it exits. A light GPU job
+   * passes those before it that have to wait, one at a time. The job takes its ticket at submit and every process it starts waits under that same ticket, so a local job
    * keeps its place until it ends, even while it awaits other work first: a chunked render calls
    * this once per chunk, and a job queued behind it starts nothing until the render has finished.
    * A job of a runner with a `provider` is taken to wait on the network whenever it asks for no
@@ -36,6 +36,12 @@ export interface RunContext {
    * Called after the job has ended, it runs nothing and resolves with an exit whose `error` says so.
    */
   exec(argv: readonly string[], options?: RunOptions): Promise<Exit>;
+  /**
+   * Does work under the job's turn that starts no program of its own, such as asking one that is
+   * there already: it waits and holds the resources as `exec` does, for as long as `work` takes.
+   * `work` ends by itself when `signal` aborts. Rejects when the job is cancelled before its turn.
+   */
+  hold<T>(work: () => Promise<T>): Promise<T>;
   /** A local TCP port no other job holds, released when the job ends. */
   port(): Promise<number>;
   /** Reports progress from 0 to 1. */

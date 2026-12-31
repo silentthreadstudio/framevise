@@ -94,7 +94,7 @@ async function filmed() {
     journal.close();
     cleanup();
   });
-  /** Makes the clip and tells what was filmed, with how many browsers, and every picture of it. */
+  /** Makes the clip and tells what was filmed, with how many browsers of its own, and every picture of it. */
   const make = async (given: Partial<Clip> = {}) => {
     browsers = 0;
     const { kind, input } = await clipJob({
@@ -104,10 +104,10 @@ async function filmed() {
     });
     const { job, output } = await scheduler.submit({ film: "lio", kind, input }).done;
     assert.equal(job.status, "done", job.reason);
-    const { again, notes } = output as PageFilmOutput;
+    const { again, unseen, notes } = output as PageFilmOutput;
     assert.deepEqual(notes, []);
     const file = join(film, "film/film.mp4");
-    return { again, browsers, file, pictures: await digests(file) };
+    return { again, unseen, browsers, file, pictures: await digests(file) };
   };
   return { put, make, tone };
 }
@@ -218,7 +218,8 @@ test("what moves everything has everything filmed again", real, (t) =>
     // A word nobody sees changes a file, and no picture; the next time nobody has to look.
     put("shared.js", `${FILES["shared.js"].replace("20 + t", "28 + t")} // moved`);
     const looked = await make();
-    assert.deepEqual([looked.again, looked.browsers], [[], 1]);
-    assert.equal((await make()).browsers, 0);
+    assert.deepEqual([looked.again, looked.unseen], [[], true]);
+    const asked = await make();
+    assert.deepEqual([asked.again, asked.unseen], [[], undefined]);
   }),
 );

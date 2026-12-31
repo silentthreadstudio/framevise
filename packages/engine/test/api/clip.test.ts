@@ -92,6 +92,37 @@ test("a page gives a picture, and a strip of several seconds", real, (t) =>
   }),
 );
 
+test(
+  "a page that shows what it drew before is drawn anew, and one of chance is refused",
+  real,
+  (t) =>
+    onGpu(t, async () => {
+      const drawn = (what: string) =>
+        page(
+          `const g = c.getContext("2d"); window.draw = (t) => { g.fillStyle = "#fff"; ${what} };`,
+          {
+            body: '<canvas id="c" width="1000" height="1000"></canvas>',
+          },
+        );
+      // It never clears its canvas, and does not say that it remembers.
+      r.put("tests/a/index.html", drawn("g.fillRect(t * 200, 100, 100, 100);"));
+      for (const [name, second] of [
+        ["a", 1],
+        ["b", 3],
+        ["c", 1],
+      ] as const) {
+        const made = await ended(await picture(`tests/a/${name}.png`, [second]));
+        assert.ok(made.status === "done", JSON.stringify(made));
+      }
+      const bytes = (name: string) => readFileSync(join(r.dir, `tests/a/${name}.png`));
+      assert.ok(bytes("a").equals(bytes("c")) && !bytes("a").equals(bytes("b")));
+      r.put("tests/a/index.html", drawn("g.fillRect(Math.random() * 900, 100, 100, 100);"));
+      const made = await ended(await picture("tests/a/d.png", [1]));
+      assert.ok(made.status === "failed");
+      assert.match(made.message, /at second 1 the picture came out different .* no chance in it/);
+    }),
+);
+
 test("a page that fails names its second, and leaves no file", real, (t) =>
   onGpu(t, async () => {
     r.put("tests/a/index.html", page("window.draw = (t) => { if (t > 1.2) nothing.here(); };"));
@@ -177,6 +208,8 @@ test("a clip shows and sounds its seconds, at the end as at the start", real, (t
     };
     assert.equal(await said(), "No picture was filmed: they are all as they were.");
     const path = join(r.dir, "tests/a/index.html");
+    writeFileSync(path, `${readFileSync(path, "utf8")}<!-- nothing that is seen -->`);
+    assert.match((await said()) ?? "", /its pictures look the same, so none was filmed: .*--anew/);
     writeFileSync(path, readFileSync(path, "utf8").replace("[1.5, 4.5]", "[1.5, 4.4]"));
     assert.equal(await said(), "Filmed 4 to 5 again, the rest is as it was.");
     assert.equal(await said({ anew: true }), "Filmed all of it again.");

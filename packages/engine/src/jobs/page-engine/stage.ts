@@ -84,7 +84,10 @@ let count = 0;
 /** The last picture looked at since the page was opened. */
 let looked = -1;
 let painted = [];
-let kept;
+/** The picture in the middle as the film has it, warm, and drawn by a page that started there. */
+let kept = {};
+/** Lets go of the chip's part of an earlier film. */
+let clear = () => {};
 
 /** Paints the page as it is now. */
 const paint = () => new Promise((done, no) => {
@@ -124,6 +127,8 @@ const converter = () => {
   }
   gl.viewport(0, 0, w / 4, h * 1.5);
   const bytes = new Uint8Array(w * h * 1.5);
+  // Chrome takes the oldest 3D from a page that has too many, and that may be the film's own.
+  clear = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
   return () => {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -225,8 +230,12 @@ const shown = async (picture) => {
 };
 
 window.__fvStage = {
-  /** Makes the stage ready for the film. */
+  /** Makes the stage ready for a film; a page that is open on it stays as it is. */
   async set(wanted) {
+    clear();
+    if (encoder?.state === "configured") encoder.close();
+    [packed, marks, count, looked, painted, kept] = [[], [], 0, -1, [], {}];
+    page?.performance.clearResourceTimings();
     film = wanted;
     for (const one of [frame, canvas]) one.style.cssText = "width:" + film.page.w + "px;height:" + film.page.h + "px";
     canvas.width = film.w;
@@ -314,8 +323,14 @@ window.__fvStage = {
     if (fault) return fault;
     const bytes = Uint8Array.fromBase64(png);
     const own = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-    kept = { cold: pixels(canvas) };
+    kept.cold = pixels(canvas);
     return unlike(kept.cold, pixels(own));
+  },
+
+  /** The picture in the middle as the film has it, against the browser's own picture of it, a PNG. */
+  async shows(png) {
+    const own = await createImageBitmap(new Blob([Uint8Array.fromBase64(png)], { type: "image/png" }));
+    return unlike(kept.warm, pixels(own));
   },
 
   /** The same picture as the film has it, against the one drawn by a page that started there. */
