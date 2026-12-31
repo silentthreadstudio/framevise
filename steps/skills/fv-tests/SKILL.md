@@ -48,6 +48,13 @@ One thing at a time, with a label: what it is, what to judge, what to ignore, an
 
 **The big moment** goes on the sheet as one or two clips with their sound, never three. `title` is the name of the moment ("The honey lands"), `say` one line with what one should feel there ("You should want to touch it."), `weak` what you are not sure of, as a question. With two clips each has its own `weak` in its answer, one short line. `sounds`, `scenes` and `takes` as in `fv-film`.
 
+**A showpiece shows its two or three hard moments,** the ones marked `hard` in the plan, not only the big one; `framevise next` names them.
+
+- Each has a maker of its own, all at the same time, in the look the user chose, and a file of its own that goes into the film as it is.
+- Then one of them puts the moments one after the other into **one clip**, with half a second of black between, and that clip is the `file` of the one answer. `scenes` says where each stands, with its number in the plan: `{ "title": "The honey", "from": 0, "to": 5, "moment": 4 }`. `title` names them together, and `ask` is about all of them: "Do these three carry the film?"
+- The user writes on the second they mean. Change only that moment, and show the clip again with all of them.
+- Two versions only where one of them really can go two ways; the other moments are the same in both clips.
+
 ## After the answer
 
 | Answer | Then |

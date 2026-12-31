@@ -24,7 +24,7 @@ How one video goes from a sentence to a film, with several people making it and 
 1. **Load the skill of the step when you enter it.** Every time, also when you know it from the last video: it holds what you must not forget.
 2. **One step at a time.** Nobody works on the next one before the yes to this one is written down.
 3. **A yes is something the user wrote, after they saw the thing.** An older sentence is not a yes to something new. "Let's finish", "go faster", "I trust you" change the speed, not who decides.
-4. **One yes opens one step.** Never two with the same sentence. (The look and the big moment may be one clip, and then one yes.)
+4. **One yes opens one step.** Never two with the same sentence. (In a small film the look and the big moment may be one clip, and then one yes.)
 
 ## The program that holds the steps
 
@@ -85,8 +85,8 @@ The app numbers the answers 1, 2, 3 in the order of the sheet. Call them by that
 | `intent` | Intent | `title`, `format`, up to three grey sketches in `pictures`, and in `rows` what can be changed with a press; one question only if its answer changes the film. For a raw idea two or three `answers` instead, each with its picture. `fv-intent` has the whole sheet |
 | `explore` | Explore | two or three `answers`, each with a quick grey sketch in `file` and in `from` the finds it grew from. What was found is on the table already, from `finds/` |
 | `plan` | Film Plan | `moments`, each with its seconds, what one sees and a grey sketch; `rows`; `sound`, the song cut to them. Write it whole first, then the sketches come in one by one. `fv-plan` has the whole sheet |
-| `looks` | Tests: the look | two or three `answers`, each a clip of the same seconds (or a picture) with its `colours` and `letters`: `fv-tests` says how. `"alsoMoment": true` if the same clips also settle the big moment |
-| `moment` | Tests: the big moment | one or two `answers`, each a clip; `title` and `say` as `fv-tests` says |
+| `looks` | Tests: the look | two or three `answers`, each a clip of the same seconds (or a picture) with its `colours` and `letters`: `fv-tests` says how. `"alsoMoment": true` if the same clips also settle the big moment, never in a showpiece |
+| `moment` | Tests: the big moment | one or two `answers`, each a clip; `title` and `say` as `fv-tests` says. Of a showpiece the clip holds its two or three hard moments, and `scenes` where each stands |
 | `cut` | Film | `file`: the whole film, one clip with its sound. `say`: two short sentences, the rest belongs in the chat. If they want none, `silent` with their words. `credit`: the line that names the song, on every round, if its licence asks for one. What became of their comments is in `came`, as on every step |
 
 **Every comment gets an answer.** What you answered with words or ideas needs no more. For the rest, from the second round of a step, and in the first after a yes with words, `came` has one entry for each, by the id that `framevise next` gives: `{ "note": "w-1a2b3c4d", "done": true, "what": "The old one walks slower", "at": { "moment": 2 } }`, with `why` where it is not done. `own` lists what you changed without being asked. What you want to ask or tell them about the film goes on the sheet (`say`, `weak`, `ask`), not only into the chat: they read the app.

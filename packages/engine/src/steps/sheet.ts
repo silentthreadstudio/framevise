@@ -267,7 +267,7 @@ const INSIDE: Record<string, readonly string[]> = {
   at: ["answer", "moment", "picture", "row", "time"],
   moments: ["title", "seconds", "file", "see", "hear", "becomes", "new", "newIn", "big", "hard"],
   sounds: ["voice", "music", "effects"],
-  scenes: ["title", "from", "to"],
+  scenes: ["title", "from", "to", "moment"],
   takes: ["id", "title", "file", "part", "line", "lines"],
   lines: ["text", "from", "to"],
   ideas: ["id", "title", "file", "from", "to", "suggested"],

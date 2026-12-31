@@ -18,6 +18,7 @@ import {
   LOOK_PARTS,
   type LookMix,
   lengthOf,
+  type Miss,
   type MomentOrder,
   momentChanges,
   momentsNow,
@@ -66,7 +67,7 @@ import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.
 import type { PictureOf } from "./preview.ts";
 import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
-import { planLacks } from "./showpiece.ts";
+import { hardLacks, hardLine, planLacks, type Tried } from "./showpiece.ts";
 import { sizeIn, sizeLine } from "./size.ts";
 import { isToolMark, type Suggests } from "./suggest.ts";
 import { openTalk, type Talk } from "./talk.ts";
@@ -292,7 +293,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const lines = [
       `Video ${slug}. Step: ${name}.`,
       ...time,
-      sizeLine(step, size),
+      sizeLine(step, size, step === "moment" ? hardLine(planned().hard) : undefined),
       ...(suggests?.lacks(slug, step) ?? []),
     ];
     if (state === "waiting" && shown) {
@@ -594,9 +595,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     inTurn(async () => {
       only(step);
       const again = current()?.state === "changes" || wroteOn(step);
-      const read = readSheet(dir, step, again, (sheet) =>
-        step === "plan" && sizeIn(dir) === "showpiece" ? planLacks(sheet) : [],
-      );
+      const read = readSheet(dir, step, again, (sheet) => moreOf(step, sheet));
       const sheet = withShape(
         read.moments ? { ...read, moments: sketched(dir, read.moments) } : read,
         shape(),
@@ -687,6 +686,33 @@ export function openStepsFilm(options: StepsFilmOptions): {
     return [
       `The sound lasts ${inSeconds(Math.round(sound * 10) / 10)}, and the moments ${inSeconds(all)} together: cut it to them.`,
     ];
+  };
+
+  /** The plan's moments as the user left them, and those of them that are hard to make. */
+  const planned = (): { plan: Tried[]; hard: Tried[] } => {
+    const moments = lastShown("plan")?.shown.sheet.moments ?? [];
+    const all = momentsNow(moments, planAnswer()?.moments ?? asPlanned(moments));
+    const plan = all.map(({ title }, i) => ({ n: i + 1, title }));
+    return { plan, hard: plan.filter((_, i) => all[i]?.moment?.hard) };
+  };
+
+  /** What a showpiece asks of a sheet beside what every film does. */
+  const moreOf = (step: StepId, sheet: Sheet): Miss[] => {
+    if (sizeIn(dir) !== "showpiece") return [];
+    if (step === "plan") return planLacks(sheet);
+    if (step === "looks" && sheet.alsoMoment) {
+      return [
+        {
+          message:
+            'This film is a showpiece: its hard moments are shown on their own, after the look. Take "alsoMoment" out.',
+        },
+      ];
+    }
+    if (step !== "moment") return [];
+    const { plan, hard } = planned();
+    const clock = timeOf(step, current()?.state ?? "open").clock;
+    const late = clock?.limit !== undefined && clock.used >= clock.limit;
+    return hardLacks(sheet, plan, hard, late);
   };
 
   /** What the user last said to the plan. */

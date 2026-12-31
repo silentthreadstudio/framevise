@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { hardLacks } from "../../src/steps/showpiece.ts";
 import { refusal, rig } from "./rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
@@ -110,5 +111,60 @@ describe("the plan of a showpiece", () => {
   test("asks nothing of a small film", async () => {
     r.put("film.json", JSON.stringify({ ...film(), size: "small" }));
     await r.show("plan");
+  });
+});
+
+describe("the hard moments of a showpiece", () => {
+  const one = (scenes?: object[], more: object = {}) => ({
+    answers: [{ id: "a", title: "Both", line: "One sentence.", file: "tests/hard.mp4" }],
+    ...(scenes ? { scenes } : {}),
+    ...more,
+  });
+  const BOTH = [
+    { title: "Part 4", from: 0, to: 0.5, moment: 4 },
+    { title: "Part 5", from: 0.5, to: 1, moment: 5 },
+  ];
+
+  test("are all in the clip, by their place in the plan as the user left it", async () => {
+    await r.through("intent");
+    await r.through("explore");
+    showpiece();
+    await r.show("plan", plan());
+    // The first moment goes out, so the hard ones are 3 and 4 now.
+    const moments = [2, 3, 4, 5, 6].map((of) => ({ of }));
+    assert.equal((await r.decide("plan", { verdict: "approve", moments })).status, 200);
+    assert.match(await refusal(r.show("looks", { alsoMoment: true })), /Take "alsoMoment" out/);
+    await r.through("looks");
+    assert.match(await says("Size:"), /the hardest moments of the plan, 3 "Part 4" and 4 "Part 5"/);
+    assert.match(await refusal(r.show("moment", one())), /Missing: 3 "Part 4" and 4 "Part 5"\./);
+    assert.match(await refusal(r.show("moment", one(BOTH))), /Missing: 3 "Part 4"\./);
+    const now = BOTH.map((scene) => ({ ...scene, moment: scene.moment - 1 }));
+    await r.show("moment", one(now));
+    assert.equal((await r.decide("moment", { verdict: "approve", pick: "a" })).status, 200);
+  });
+
+  test("are two at least where the plan marks none, and late, what is there with its doubt", () => {
+    const moments = [1, 2, 3].map((n) => ({ n, title: `Part ${n}` }));
+    const sheet = (scenes: object[], weak?: string) =>
+      ({ say: "Both.", scenes, ...(weak ? { weak } : {}) }) as Parameters<typeof hardLacks>[0];
+    const lacks = (own: ReturnType<typeof sheet>, late = false, hard = moments.slice(1)) =>
+      hardLacks(own, moments, hard, late).map(({ message }) => message);
+    const [first, second] = BOTH.map((scene, i) => ({ ...scene, moment: i + 1 }));
+    assert.match(lacks(sheet([first ?? {}]), false, [])[0] ?? "", /two or three hard moments/);
+    assert.deepEqual(lacks(sheet([first ?? {}, second ?? {}]), false, []), []);
+    assert.match(
+      lacks(sheet(BOTH))[0] ?? "",
+      /The plan has 3 moments, and "scenes" names moment 4/,
+    );
+    assert.match(lacks(sheet([second ?? {}]), true)[0] ?? "", /show what is there now/);
+    assert.deepEqual(lacks(sheet([second ?? {}], "Part 3 is not there yet."), true), []);
+    assert.equal(lacks(sheet([second ?? {}], "Part 3 is not there yet."))[0]?.includes("3"), true);
+  });
+
+  test("a small film shows its big moment as before", async () => {
+    for (const step of ["intent", "explore", "plan", "looks", "moment"] as const) {
+      await r.through(step);
+    }
+    assert.equal(await says("Size:"), "Size: small.");
   });
 });

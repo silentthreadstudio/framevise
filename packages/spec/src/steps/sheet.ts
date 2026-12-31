@@ -162,6 +162,8 @@ export const SheetSounds = z.strictObject({
 });
 export type SheetSounds = z.infer<typeof SheetSounds>;
 
+export const MOMENTS_MAX = 20;
+
 const Second = z.number().nonnegative();
 const inOrder = ({ from, to }: { from?: number | undefined; to?: number | undefined }) =>
   from === undefined || to === undefined || to > from;
@@ -175,6 +177,8 @@ export const SheetScene = z
     }),
     from: Second,
     to: Second,
+    /** The moment of the plan that it is, by its place there from 1: of a clip that tries several. */
+    moment: z.number().int().positive().max(MOMENTS_MAX).optional(),
   })
   .refine(inOrder, ENDS_LATER);
 export type SheetScene = z.infer<typeof SheetScene>;
@@ -205,7 +209,6 @@ export type SheetTake = z.infer<typeof SheetTake>;
 /** The most things the Director lists as changed without being asked. */
 export const OWN_MAX = 10;
 
-export const MOMENTS_MAX = 20;
 export const MomentSeconds = z.number().positive().max(600);
 
 /** The longest texts of a moment, in letters. */

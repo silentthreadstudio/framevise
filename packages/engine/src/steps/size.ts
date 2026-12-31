@@ -19,13 +19,13 @@ export const SIZE_ROW =
   '"others": [{ "value": "Showpiece, every scene another world", "size": "showpiece" }] }';
 
 /** What the size asks for in `step`, in one line. */
-export function sizeLine(step: StepId, size: FilmSize | undefined): string {
+export function sizeLine(step: StepId, size: FilmSize | undefined, asks = ASKS[step]): string {
   if (step === "intent" && size === undefined) {
     return `Size: not said yet, and without it the film is small. Propose small or showpiece as a row, with the reason in it: ${SIZE_ROW}`;
   }
-  return size === "showpiece" ? `Size: showpiece.${ASKS[step] ?? ""}` : "Size: small.";
+  return size === "showpiece" ? `Size: showpiece.${asks ? ` ${asks}` : ""}` : "Size: small.";
 }
 
 const ASKS: Partial<Record<StepId, string>> = {
-  plan: ' Each moment says in "new" and "newIn" what is new in the picture, and two or three have "hard": true, the hardest to make.',
+  plan: 'Each moment says in "new" and "newIn" what is new in the picture, and two or three have "hard": true, the hardest to make.',
 };

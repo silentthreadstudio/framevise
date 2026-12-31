@@ -51,3 +51,56 @@ export function planLacks({ moments = [] }: Sheet): Miss[] {
   }
   return misses;
 }
+
+/** A moment of the plan as the user left it, by its place there from 1. */
+export type Tried = { n: number; title: string };
+
+const triedNames = (moments: readonly Tried[]) =>
+  listed(moments.map(({ n, title }) => `${n} "${title}"`));
+
+/** What the clip of the hard moments has to hold, for the Director; `plan` marks those to try. */
+export const hardLine = (hard: readonly Tried[]) =>
+  `Try and show ${hard.length > 1 ? `the hardest moments of the plan, ${triedNames(hard)}` : "two or three moments, the hardest of the plan"}: ` +
+  `one after the other in one clip, and "scenes" says where each stands: ${SCENES}`;
+
+const SCENES =
+  '"scenes": [{ "title": "The honey", "from": 0, "to": 5, "moment": 4 }, { "title": "The storm", "from": 5, "to": 11, "moment": 7 }]';
+
+/**
+ * What is missing among the hard moments of a showpiece. `late`: the time of the step is over, and
+ * then it is shown as it is, with what is missing said in "weak".
+ */
+export function hardLacks(
+  sheet: Sheet,
+  plan: readonly Tried[],
+  hard: readonly Tried[],
+  late: boolean,
+): Miss[] {
+  const { scenes = [], weak, answers = [] } = sheet;
+  const shown = new Set(scenes.flatMap(({ moment }) => moment ?? []));
+  const unknown = [...shown].filter((n) => plan.length > 0 && n > plan.length);
+  if (unknown.length > 0) {
+    return [
+      {
+        message: `The plan has ${plan.length} moments, and "scenes" names moment ${unknown.join(", ")}.`,
+      },
+    ];
+  }
+  // A plan from before the film was a showpiece marks none, or the user took them out of it.
+  const missing = hard.filter(({ n }) => !shown.has(n));
+  const few = hard.length < 2 && shown.size < 2;
+  if (missing.length === 0 && !few) return [];
+  if (late && (weak || answers.some((one) => one.weak))) return [];
+  return [
+    {
+      message:
+        (few
+          ? `This film is a showpiece, so two or three hard moments are shown before the film is made; here ${shown.size === 0 ? "none is named" : "is one"}.`
+          : `This film is a showpiece, so all its hard moments are shown before the film is made. Missing: ${triedNames(missing)}.`) +
+        ` They stand one after the other in one clip. Write where each one is: ${SCENES}.` +
+        (late
+          ? ' The time is over: show what is there now, and name in "weak" what is missing.'
+          : ""),
+    },
+  ];
+}
