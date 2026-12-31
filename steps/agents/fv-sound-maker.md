@@ -21,6 +21,7 @@ Load `fv-sound`. For two or three songs or voices to choose from, `fv-audition`.
 - **On the picture, to the hundredth.** Take the times of the hits from the scene's own code.
 - **The song serves.** Cut it on its beat, let it sink for what matters, let its last hit be the film's.
 - **It must also work without sound.** Most people see the video muted at first.
+- **On a change, one try and one look,** at most a second try. Then hand it back and say what is still weak. Never build a tool to measure a flaw.
 - **Check the file:** loudness, highest peak, each silence, each hit against its picture. On a small speaker the deep sounds are gone: is the hit still there?
 
 **Keep voice, music and effects apart to the end:** beside the mix one file of each, as long as the film, with silence where it has none.

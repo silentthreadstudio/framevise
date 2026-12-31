@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { Decision, Note, Verdict } from "../api/api.ts";
 import { Slug } from "../film/common.ts";
+import { StepClock } from "./clock.ts";
 import { Shown, StepId } from "./sheet.ts";
 
 const Lines = z.array(z.string());
@@ -30,6 +31,8 @@ export const StepNow = z.strictObject({
   who: z.array(z.string()),
   /** The steps that are closed until then, as the user reads them. */
   closed: z.array(z.string()),
+  /** Of a step that is not done; absent where an earlier framevise began it. */
+  clock: StepClock.optional(),
   lines: Lines,
 });
 export type StepNow = z.infer<typeof StepNow>;

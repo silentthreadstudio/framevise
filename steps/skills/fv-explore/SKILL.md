@@ -54,8 +54,8 @@ The app shows a table that fills while your team works. Everything found lies th
 
 - **Read what comes in at once.** One finding can make another job useless, or turn it.
 - **Look at a finding against you twice.** If all of them prove what you thought at the start, the brief was leading, or nobody looked.
-- **Stop in time.** When the last thing you learned changed nothing in the video, it is enough.
-- **Watching is slow, a small test is quick.** Films take an agent many times longer than ten lines of code. Say how many to watch, and give a time to stop.
+- **Stop in time.** When the last thing you learned changed nothing in the video, it is enough. At two thirds of the time you MUST write the directions from what lies on the table. What comes in later still lands there.
+- **Watching is slow, a small test is quick.** Films take an agent many times longer than ten lines of code. Say how many to watch.
 - If the user writes something new, change `intent.md` first, then tell only the jobs it touches, or stop them.
 - Tell the user what surprised you, in one line. Do not send them reports.
 

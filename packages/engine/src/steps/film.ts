@@ -58,6 +58,7 @@ import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
+import { clockOf, isMark, limitOf, markOf, timeLine } from "./clock.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
@@ -117,8 +118,15 @@ export interface StepsFilm {
   taken: Talk["taken"];
   /** The Director has the answers as they stand: their comments are read from now on. */
   heard(): void;
-  /** The notes to the team that nobody has read, in words, oldest first; undefined with none. */
-  letters(): { say: string; notes: string[] } | undefined;
+  /**
+   * The notes to the team that nobody has read, in words, oldest first; undefined with none. `time`:
+   * with them, or alone, that the time of the step comes to its end, under an id of its own.
+   */
+  letters(time?: boolean): { say: string; notes: string[] } | undefined;
+  /** Whether the end of the step's time is still to be told. */
+  timeEnds(): boolean;
+  /** The Director has the step's time as it stands: it is not told again. */
+  timeRead(): void;
   /** These notes have reached the Director's conversation. */
   read(notes: readonly string[]): void;
   /**
@@ -273,7 +281,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const name = STEP_NAMES[step];
     const closed = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1).map((id) => STEP_NAMES[id]);
     const shown = lastShown(step);
-    const lines = [`Video ${slug}. Step: ${name}.`];
+    const { clock, lines: time } = timeOf(step, state);
+    const lines = [`Video ${slug}. Step: ${name}.`, ...time];
     if (state === "waiting" && shown) {
       const until =
         asked() === undefined
@@ -336,7 +345,23 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     if (step === "plan" && state !== "waiting") lines.push(...draftFaults());
     if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
-    return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
+    return {
+      ...{ film: slug, dir, step, state, name, skill, gets, who: [...who], closed },
+      ...(clock ? { clock } : {}),
+      lines,
+    };
+  };
+
+  /** The clock of the open step, and what the Director reads of it. */
+  const timeOf = (step: StepId, state: "open" | "waiting" | "changes") => {
+    const { minutes, wrong } = limitOf(dir, step);
+    const clock = clockOf(journal, slug, step, minutes);
+    const line = clock && timeLine(step, state, clock);
+    return { clock, lines: [...(line ? [line] : []), ...(wrong ? [wrong] : [])] };
+  };
+  const timeNow = (): string[] => {
+    const cur = current();
+    return cur ? timeOf(cur.step, cur.state).lines : [];
   };
 
   /** Whether the Director showed it himself: not brought, and not a copy of another step. */
@@ -616,6 +641,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const link = `framevise://gate/${gateOf(step)}`;
       const lines = [
         `${STEP_NAMES[step]} is shown${shown.round > 1 ? ` again, for the ${ordinal(shown.round)} time` : ""}.`,
+        ...timeNow(),
         `The user sees it in the app: ${link}`,
         "Run framevise wait in the background now: it ends when the user answers or writes in the app.",
         ...[stillToMake(missingOf(shown)) ?? []].flat(),
@@ -987,7 +1013,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
         : step;
     const { status } = await gates.wait(gateOf(told), maxMs);
     const answer = status === "decided" ? latest(told) : undefined;
-    return answer ? { status: "answered", answer } : { status: "pending" };
+    if (!answer) return { status: "pending" };
+    return { status: "answered", answer: { ...answer, lines: [...answer.lines, ...timeNow()] } };
   };
 
   /** The rows he changed, by name; only to what the sheet offered. */
@@ -1358,7 +1385,37 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const unread = () => journal.notes(slug).filter((n) => n.to === "team" && !n.read);
 
-  const letters: StepsFilm["letters"] = () => {
+  /** What of the time nobody has told the Director yet, while somebody works. */
+  const untoldTime = () => {
+    const cur = current();
+    if (!cur) return undefined;
+    const { clock, lines } = timeOf(cur.step, cur.state);
+    const mark = clock?.running ? markOf(cur.step, clock) : undefined;
+    if (!mark || wasTold(mark)) return undefined;
+    return { mark, say: [`Video ${slug}. Step: ${STEP_NAMES[cur.step]}.`, ...lines].join("\n") };
+  };
+  const wasTold = (mark: string) =>
+    journal.host(slug).some(({ row }) => row.what === "timed" && row.mark === mark);
+  const told = (mark: string) => {
+    if (!wasTold(mark)) journal.appendHost(slug, { session: "", what: "timed", mark });
+  };
+  const timeRead: StepsFilm["timeRead"] = () => {
+    const cur = current();
+    const clock = cur && timeOf(cur.step, cur.state).clock;
+    const mark = clock && markOf(cur.step, clock);
+    if (mark) told(mark);
+  };
+
+  const letters: StepsFilm["letters"] = (time = false) => {
+    const written = userLetters();
+    const ends = time ? untoldTime() : undefined;
+    if (!ends) return written;
+    return {
+      say: [...(written ? [written.say] : []), ends.say].join("\n"),
+      notes: [...(written?.notes ?? []), ends.mark],
+    };
+  };
+  const userLetters = (): ReturnType<StepsFilm["letters"]> => {
     const notes = unread();
     if (notes.length === 0) return undefined;
     const lines = lastMarks(notes).map((n) => {
@@ -1392,6 +1449,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const read: StepsFilm["read"] = (ids) => {
     const at = new Date().toISOString();
     for (const n of unread()) if (ids.includes(n.id)) gates.putNote({ ...n, read: at });
+    for (const id of ids) if (isMark(id)) told(id);
   };
 
   const planRows = (page: string) => tableRows(readFileSync(filmPath(dir, page), "utf8")).rows;
@@ -1572,7 +1630,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
   };
   return {
     steps: {
-      ...{ now, show, yes, change, wait, decide, note, letters, read },
+      ...{ now, show, yes, change, wait, decide, note, letters, read, timeRead },
+      timeEnds: () => untoldTime() !== undefined,
       ...{ message, answer, asked, talk: () => talk.read(), scenes, taken: talk.taken },
       ...{
         heard: heardAnswers,

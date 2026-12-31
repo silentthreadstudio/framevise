@@ -73,6 +73,8 @@ export interface ServeOptions {
   graceMs?: number;
   /** How long a sign of the team says that it works, where no host tells it. */
   signMs?: number;
+  /** How much too late a look at a film comes when the computer slept (see steps/who.ts). */
+  sleptMs?: number;
   /** How often the pictures of a new film are looked at while somebody works. */
   lookMs?: number;
 }
@@ -141,7 +143,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const events = createEvents();
   const memory = openMemory();
   /** Wakes the Director for a note, once there are films. */
-  let toTeam = (_film: string) => {};
+  let toTeam = (_film: string, _time?: boolean) => {};
   /** Puts the files of a film there that got its last yes. */
   let finish = (_film: string) => {};
   const making = openMaking();
@@ -234,16 +236,24 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
         ),
       log,
     });
-    toTeam = (slug) => {
+    toTeam = (slug, time) => {
       const { steps } = films.byGate(`${slug}.intent`);
-      if (steps) memory.team.wrote({ slug, steps });
+      if (steps) memory.team.wrote({ slug, steps }, time);
     };
     const workers = openWho({
-      ...{ journal, memory, films, graceMs: options.graceMs, signMs: options.signMs },
+      ...{
+        journal,
+        memory,
+        films,
+        graceMs: options.graceMs,
+        signMs: options.signMs,
+        sleptMs: options.sleptMs,
+      },
       changed: (film) => {
         events.publish({ type: "work", film, seq: journal.lastSeq(film) });
         pictures?.look(film);
       },
+      timeEnds: (film) => toTeam(film, true),
     });
     who = workers;
     const watched = openPictures({

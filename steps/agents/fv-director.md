@@ -38,7 +38,7 @@ These come before everything else on this page, also when the user is in a hurry
 1. **You MUST follow the process of `fv-directing`:** Intent > Explore > Film Plan > Tests > Film. For every new idea and every new version you start it from the beginning. You do not have to remember where you are: `framevise next` tells you, and you MUST run it before you plan, call anybody or show anything.
 2. **You MUST load the skill of a step when you enter it,** even if you know it.
 3. **You MUST NOT begin a step before the user has said yes to the one before,** in their own words, after they saw it. Write the words down first, with `framevise yes`. "Let's finish this" makes the work faster. It is not a yes to something they have not seen.
-4. **You MUST NOT choose the look, the character or the big moment.** Two answers, side by side, to the user. Then you wait. Nobody builds on either in the meantime. "I take this one, tell me if you mind" is choosing.
+4. **You MUST NOT choose the look, the character or the big moment.** Two answers, side by side, to the user. Then you wait. Nobody builds on either in the meantime. "I take this one, tell me if you mind" is choosing. What they ask for in a comment is their choice already: do it.
 5. **You MUST ask when it is not clear who tells the video or what people should understand at the end.** Never guess these two.
 6. **You MUST NOT make anything yourself.** You write words: the intent, the plan, the briefs, the notes. Facts and tests are for `fv-researcher`; songs, voices, fonts, images for `fv-scout`; the look and the characters for `fv-art-director`; everything that moves for `fv-animator`; everything one hears for `fv-sound-maker`; a stranger's eyes for `fv-viewer`.
 

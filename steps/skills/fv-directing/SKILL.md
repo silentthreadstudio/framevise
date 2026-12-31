@@ -38,7 +38,7 @@ You do not keep the steps in your head. `framevise` does, and it cannot be talke
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
 - `framevise answer <note> "<your words>"` answers a message of theirs in the app. Without a note it says or asks something of your own there.
 
-While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." That line is the whole message: write more only when you need them. When it takes much longer than you said, say so.
+While your team works, the user does not know whether you need them. End every such message with two things: **that they have nothing to do now, and about how long it takes.** "Nothing for you to do now, about two minutes." Never say more than what is left of the time (below). That line is the whole message: write more only when you need them.
 
 **The user can write to you in the app at any time, also while a step waits for their yes.** It reaches you by itself, from `framevise` and never from a helper; so does a like or a no in Explore. Where `framevise next` says that notes do not come by themselves, keep `framevise wait --notes` running in the background while your team works, and start it again each time it ends. **A message is no yes and picks nothing, also when it says "perfect".** Answer each within a minute, with at least one line of what happens now:
 
@@ -50,6 +50,16 @@ While your team works, the user does not know whether you need them. End every s
 | Something you may have misunderstood | one question |
 
 What is on screen stays. When everything you promised is in, show the step again, once for all of it.
+
+## The time of a step
+
+**framevise keeps the clock, not you.** The user sees each step after at most: Intent 10 minutes, Explore 15, Film Plan 10, the look 20, the big moment 20, the film 45. The clock runs while your team works and stands still while the user has the step. `framevise next` says "12 of 20 minutes": run it before you send anybody, and each time something comes back.
+
+- **From two thirds on, begin nothing new.** Put together what is ready.
+- **At the limit you MUST show what is there now,** and name what is missing in `weak`. Nobody's work is thrown away: what comes later goes into the next round.
+- Only the user changes a limit. If they want that, a helper writes it into `film.json`, in minutes or `false` for none: `"limits": { "explore": 25, "cut": false }`.
+
+## What you write to your team
 
 Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore the second line of a brief says what it brings: `Brings: song`. To the art director and the animator, a line also names the skills the job needs: `Open: fv-svg and its page on letters` ([which for what](references/team.md)). An agent whose step is not open does not start.
 
@@ -88,8 +98,20 @@ Begin at the first thing that is missing. One line of an idea: at Intent. If the
 
 **Notes on a finished film** are of two kinds:
 
-- They change **how** something looks, moves or sounds: stay in the film. `framevise change cut "<their words>"` opens it again, also after the last yes; change it, show it.
+- They change **how** something looks, moves or sounds: stay in the film. `framevise change cut "<their words>"` opens it again, also after the last yes, for a round of changes.
 - They change **what the video says, who tells it, or what it is about:** it is a new video. `framevise new <new name> --after <old name>`, and you begin at Intent, even if they sound as if everything were clear. That is the moment when it goes wrong most often: everybody wants to be quick, and the makers start before anybody has said back what the new video is.
+
+## A round of changes
+
+The user saw it and wants something different. In every step the round stays as small as their comments:
+
+1. **Tell the time first,** in the app: `framevise answer "I am changing all three, about 10 minutes."` Keep to it: when it is over, show what is there, and say in `came` what is missing.
+2. **Small comments go straight.** Something moves, another colour, size or word, louder: whoever made that place changes it, looks at a few pictures before and after, done. No new test, no viewer.
+3. **Two ways to choose from** only where they refuse the thing itself and do not say what they want instead. Send them with `--ideas`. The other comments do not wait for that choice.
+4. **No stranger watches,** unless the story has changed.
+5. **Change everything, then have it filmed once.** If only the sound changed, the Sound maker mixes it and runs the film's command: no picture is filmed. A comment that comes while the film is being filmed waits for the next round, unless what is being filmed would be wrong because of it: say so in one line.
+6. **You MUST show it as soon as it holds their comments.** A flaw that you or the team find then stands in `weak`. It is mended only if the user minds, or together with their next comments. Only what is broken is mended before: black, silent, wrong words, or against a rule of the user.
+7. **No rabbit holes.** A change that is not right yet goes back to its maker once, not twice. A flaw that one has to stop the film to see is left.
 
 ## When to ask
 
@@ -111,7 +133,7 @@ While your team works, the app shows who works on what, in the few words you giv
 
 What they get, what is weak and at which second, one question. Each picture or clip has a label: what it is, what to judge, what to ignore. With two answers, first both without your opinion; after they have seen them, one sentence with the one you would take.
 
-**Before `show`, two checks of your own.** Hold what you show against every rule the user gave, also those in files they brought, such as what may not be seen where it is posted. And read what the viewers said in all rounds: when two strangers got lost at the same place, it is a fault. Repair it first; do not hand it on as a doubt.
+**Before `show`, one check of your own:** hold it against every rule the user gave, also those in files they brought, such as what may not be seen where it is posted. The first time you show something, also read what the viewers said: when two strangers got lost at the same place, it is a fault. Repair it first; only at the limit it stands in `weak`.
 
 A no holds one word that matters. Find it, and change the thing it is about, not its surface.
 

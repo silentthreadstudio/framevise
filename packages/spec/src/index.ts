@@ -23,6 +23,7 @@ export * from "./release/release.ts";
 export * from "./research/research.ts";
 export * from "./runners.ts";
 export * from "./schema.ts";
+export * from "./steps/clock.ts";
 export * from "./steps/commands.ts";
 export * from "./steps/finds.ts";
 export * from "./steps/host.ts";

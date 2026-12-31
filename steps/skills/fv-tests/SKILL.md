@@ -24,6 +24,8 @@ It is also the cheapest place to hear a no.
 
 Leave out what has no doubt. If the plan has only one, make one test.
 
+**The versions are made at the same time.** First the movement that they share, plain, in one file; then all of them at once, each in a file of its own. What else is on this list is made beside them or not at all: the user never waits for it. A version that is not there at two thirds of the time is left out, but two looks there must be.
+
 Which piece answers which doubt, and how to make it: [pieces](references/pieces.md).
 
 ## One world for all pieces
@@ -34,9 +36,9 @@ A picture in the middle of a movement also says how things move at that moment: 
 
 ## Before the user sees it
 
-Look at it yourself, as strips and in full size, with the doubt in one hand and the intent in the other. Is this the strongest you can bring? Repair the weakest thing once, and once more if a stranger or a strip shows a fault you had not seen. If you would explain it with "imagine that", it is not ready.
+Look at it yourself, as strips and in full size, with the doubt in one hand and the intent in the other. Is this the strongest you can bring? Repair the weakest thing once, then show it and say what is still weak. If you would explain it with "imagine that", it is not ready.
 
-If you repaired the same thing twice and it is still wrong, stop repairing. What it **is** is wrong: go back to the plan and change that.
+If the user refuses the same thing twice, stop repairing. What it **is** is wrong: go back to the plan and change that.
 
 ## Show it
 

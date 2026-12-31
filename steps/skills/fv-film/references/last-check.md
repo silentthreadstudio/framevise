@@ -1,6 +1,6 @@
 # The last check
 
-On the finished file:
+On the finished file; after a round of changes only in what changed:
 
 - **It plays** from start to end; length, size and pictures per second are as planned. Colours are the same as in the scene.
 - **Nothing is empty or stuck:** no black or white picture, no stretch without movement that the plan does not want.

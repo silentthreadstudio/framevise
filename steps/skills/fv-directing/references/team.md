@@ -35,8 +35,12 @@ One line first: `Video: <name>`. Then about ten lines: the video in one sentence
 Say what it is for, **never how it should look or move**, and never "like this video". Whoever makes it brings the how, and should surprise you.
 
 - For the look, the character and the big moment, ask two makers, or one maker twice, for **two different answers.** They do not see each other's work. Both go to the user.
-- Two makers at once is plenty, and one that renders.
-- Somebody who made something goes on with it: write to them again, with your notes. A new one starts from nothing.
+- Two makers at once is plenty, three for the film, and one that renders.
+- **Nobody waits for somebody else's file.** Give each maker a file of their own and all they need to begin. If two would have to change the same file, it is one job for one maker.
+- **Say until when,** by the clock of the step: "Hand back what you have in 8 minutes."
+- **You MUST collect what you want to say: one message to a maker for each round,** not one for each thought. Look at everything that came back first, then write. Only what would make their work useless goes at once.
+- Somebody who made or judged something goes on with it: write to them again (in Claude Code `SendMessage`, not a new `Agent`). A new one starts from nothing.
+- **For a change, that message says three things:** which seconds changed or have to, what the user said, what to judge. Give those seconds and two before and after, not the film.
 
 ## Which model
 
@@ -50,7 +54,7 @@ You hold the whole video, and that needs the strongest model. A helper has one c
 
 ## When something comes back
 
-You did not make it, so you can judge it. Look at the strips and the frames, large and at phone size, and answer in writing:
+A change you only hold against the user's words. For something new: you did not make it, so you can judge it. Look at the strips and the frames, large and at phone size, and answer in writing:
 
 1. What is it about, with the sound off, for somebody who read nothing?
 2. **Is there one moment I would show to a friend?** At which second?
@@ -60,6 +64,6 @@ You did not make it, so you can judge it. Look at the strips and the frames, lar
 6. Have I seen this before?
 7. Does the picture change? The same things in the same places for more than ten seconds tire the eye. The same joke or trick a third time needs a reason.
 
-A weak answer goes back to the maker with the second and the reason, before the user sees it. Twice weak: the idea of that moment is wrong. Change the idea.
+Something new that is weak goes back to the maker once, with the second and the reason, while the step has time. Twice weak: the idea of that moment is wrong. Change the idea.
 
-The Viewer gets the clip and nothing else. "I do not get it" counts more than your "but it means". Tell the user what the stranger said, also when it speaks against the answer you like.
+A stranger gets the clip and nothing else. "I do not get it" counts more than your "but it means". Tell the user what the stranger said, also when it speaks against the answer you like.

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { RoomWho } from "@framevise/spec";
 import type { Film, Films } from "../api/films.ts";
 import type { Journal } from "../journal/index.ts";
+import { standsStill } from "./clock.ts";
 import type { HostMemory } from "./host.ts";
 import { helpersIn, stateOf } from "./work.ts";
 
@@ -29,6 +30,8 @@ const LOOK_MS = 30_000;
 const LEFT_MS = 60 * 60_000;
 /** For so long the files of a film are not looked at again. */
 const FILES_MS = 2_000;
+/** A look that comes so much too late means that the computer slept meanwhile. */
+const SLEPT_MS = 60_000;
 /** What framevise writes itself with an answer of the user is no sign of the team. */
 const OWN_MS = 1_000;
 /** The most names read of a film: a folder of frames is not worth more time than that. */
@@ -59,8 +62,11 @@ export interface WhoOptions {
   memory: HostMemory;
   films: Pick<Films, "byGate">;
   changed: (film: string) => void;
+  /** The time of the open step comes to its end while helpers work, and nobody told the Director. */
+  timeEnds?: (film: string) => void;
   graceMs?: number | undefined;
   signMs?: number | undefined;
+  sleptMs?: number | undefined;
 }
 
 interface Sign {
@@ -76,9 +82,11 @@ type Said = { who: RoomWho; left?: number | undefined };
 
 export function openWho(options: WhoOptions): Who {
   const { journal, memory, films, changed, graceMs = GRACE_MS, signMs = SIGN_MS } = options;
+  const { sleptMs = SLEPT_MS, timeEnds } = options;
   const opened = Date.now();
   const told = new Map<string, string>();
-  const timers = new Map<string, NodeJS.Timeout>();
+  /** By film: the next look at it, and when it is due. */
+  const timers = new Map<string, { timer: NodeJS.Timeout; due: number }>();
   /** By film: when its last command came. */
   const commands = new Map<string, number>();
   const signs = new Map<string, Sign>();
@@ -217,14 +225,31 @@ export function openWho(options: WhoOptions): Who {
     return is("unknown", sign.at, LOOK_MS);
   };
 
+  /** Writes down that nobody works on the open step since `since`, or, without it, that somebody does. */
+  const keepTime = (slug: string, since?: string) => {
+    if (standsStill(journal.host(slug)) === (since !== undefined)) return;
+    const row = since
+      ? { what: "still" as const, at: since }
+      : { what: "goes" as const, at: new Date().toISOString() };
+    journal.appendHost(slug, { session: "", ...row });
+  };
+
   const later = (slug: string, ms: number) => {
-    clearTimeout(timers.get(slug));
+    const before = timers.get(slug);
+    clearTimeout(before?.timer);
+    // After a sleep something else may ask first: how late the look is stays known.
+    const late = before && Date.now() - before.due > sleptMs;
+    const due = late ? before.due : Date.now() + ms;
     const timer = setTimeout(() => {
       timers.delete(slug);
+      if (Date.now() - due > sleptMs && !standsStill(journal.host(slug))) {
+        keepTime(slug, new Date(due).toISOString());
+        keepTime(slug);
+      }
       check(slug);
     }, ms);
     timer.unref();
-    timers.set(slug, timer);
+    timers.set(slug, { timer, due });
   };
 
   const check = (slug: string) => {
@@ -239,6 +264,15 @@ export function openWho(options: WhoOptions): Who {
     }
     if (!said) return;
     const { who, left } = said;
+    const waits = film.steps?.now().state === "waiting";
+    // Of a film whose last sign is older than this engine nobody knows: the computer may have been off.
+    const before = who.state === "unknown" && Date.parse(who.since) < opened;
+    if (!waits && (who.state === "unheard" || before)) keepTime(slug, who.since);
+    else if (waits || who.state === "working") keepTime(slug);
+    // One who rests alone may have asked the user something: that is no time to wake him.
+    if (who.state === "working" && who.agent !== DIRECTOR && film.steps?.timeEnds()) {
+      timeEnds?.(slug);
+    }
     const last = signs.get(slug)?.at ?? Date.now();
     const forgotten = who.state !== "working" && Date.now() - last > LEFT_MS;
     if (left !== undefined && !forgotten) later(slug, Math.max(left, 10));
@@ -288,7 +322,7 @@ export function openWho(options: WhoOptions): Who {
       journal.appendHost(slug, { session: "", what: "heard", at: new Date().toISOString() });
     },
     close: () => {
-      for (const timer of timers.values()) clearTimeout(timer);
+      for (const { timer } of timers.values()) clearTimeout(timer);
     },
   };
 }

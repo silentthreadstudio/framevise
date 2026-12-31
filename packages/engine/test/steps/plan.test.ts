@@ -167,6 +167,7 @@ describe("the film plan", () => {
       "- The rain stops., a new one: moment 3, at 0:08, 3 seconds: The rain stops.",
       "- The run: taken out (it was moment 2, at 0:02, 3 seconds)",
       "show/plan.json has them so already. What is new has no sketch yet.",
+      "Time for Look: 0 of 20 minutes.",
     ]);
     assert.deepEqual(
       own().moments.map((m: SheetMoment) => [m.seconds, m.file]),

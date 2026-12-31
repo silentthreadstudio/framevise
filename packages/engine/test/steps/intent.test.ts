@@ -74,6 +74,7 @@ test("what he changed reaches the Director as one list, and a new shape is the f
     "The user changed, and it counts from now on:",
     "- Length: 30 seconds, not 60 seconds",
     "- Shape: Tall, not Wide",
+    "Time for Explore: 0 of 15 minutes.",
   ]);
   const film = JSON.parse(readFileSync(join(r.dir, "film.json"), "utf8"));
   assert.deepEqual(Object.keys(film.formats), ["9x16"]);
@@ -96,6 +97,7 @@ test("a change of a row asks for a new round by itself; so do words on a row and
     "- Length: 90 seconds, not 60 seconds",
     "Note on Length: Like the song",
     'Note on the question "How should it end?": Like the song',
+    "This round of changes has no limit of its own: the time you tell the user counts.",
   ]);
 });
 
