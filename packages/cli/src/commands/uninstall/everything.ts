@@ -176,10 +176,10 @@ function goes({ engine, links, folders, making }: Survey): string[] {
       ? [`- ${dir}, ${size(bytes.all)}:`, `  ${parts?.join(", ")}`]
       : []),
     ...links.map((link) => `- ${link}, the command (a link)`),
-    ...some(
-      folders,
-      ({ dir, scope, added }) =>
-        `- what framevise added to ${scope === "user" ? "your own settings in " : ""}${dir} (${added} files and settings)`,
+    ...some(folders, ({ dir, scope, added }) =>
+      scope === "user"
+        ? `- its agents and skills in Claude Code and OpenCode for all your projects (${added} files)`
+        : `- what framevise added to ${dir} (${added} files and settings)`,
     ),
     ...(making.length > 0 ? [`It also stops what is being made now: ${making.join(", ")}.`] : []),
   ];

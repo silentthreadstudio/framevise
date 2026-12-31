@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { enginePaths, librariesFolder } from "@framevise/engine/client";
 import { TOOLS } from "@framevise/spec";
-import { FOLDERS_FILE } from "../install/folders.ts";
+import { FOLDERS_FILE, START_FILE } from "../install/folders.ts";
 import { below, real } from "../install/scope.ts";
 
 /** Something that stays, and why or what to do about it. */
@@ -37,13 +37,14 @@ export interface EngineFolder {
 
 /** What the engine and the command write there beside the paths of `enginePaths`. */
 const RECORDS = [
-  ...["staged", "chunks.noindex", "timeline", "running.json", "export.json", FOLDERS_FILE],
+  ...["staged", "chunks.noindex", "timeline", "running.json", "export.json"],
+  ...[FOLDERS_FILE, START_FILE],
   // The Finder's own note of how a folder looks.
   ".DS_Store",
 ];
 /** Files being written when a program was cut off, and the engine's under a private name. */
 const PARTIAL =
-  /^(?:(?:films|folders)\.json\.\d+|export\.json|running\.json)\.tmp$|^\.[0-9a-f]{8}$/;
+  /^(?:(?:films|folders|start)\.json\.\d+|export\.json|running\.json)\.tmp$|^\.[0-9a-f]{8}$/;
 /** What a person put there or paid for. */
 const THEIRS: Record<string, string> = {
   "secrets.env": "holds the keys you wrote there: delete it yourself if you do not need them",

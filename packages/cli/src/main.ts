@@ -296,7 +296,9 @@ const OPTIONS: Record<string, string> = {
   "--outro": "end the copy with framevise's outro, 2.5 seconds; stays for the next film too",
   "--no-outro": "end the copy with the film's last picture",
   "--host": "the agent app: claude or opencode",
-  "--scope": "project (this folder, the default) or user (your own config)",
+  "--scope":
+    "folder (one of framevise's own, ~/Framevise), project (this folder, the default) or user (all your projects)",
+  "--ways": "write nothing; list the three ways, where each is and what it is set up for",
   "--check": "write nothing; list what differs from a fresh install",
   "--no-permissions": "leave the allow rules for framevise out",
   "--permissions": "put the allow rules back",

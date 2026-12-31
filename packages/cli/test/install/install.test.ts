@@ -147,12 +147,20 @@ test("with --no-permissions Claude Code gets no trust note and no trust rule", (
 const allowIn = (file: string) =>
   (readJson(file) as { permissions?: { allow?: string[] } }).permissions?.allow ?? [];
 
-test("with --scope user Claude Code gets no trust note and no trust rule, only allow rules", () =>
+test("--scope user says before the first write what it costs in every other chat", () =>
   withRig(async ({ ctx, home }) => {
-    const run = await install(ctx, { host: "claude", scope: "user", answers: claude });
-    assert.deepEqual(run.notes, []);
-    assert.doesNotMatch(read(join(home, ".claude/rules/fv-loop.md")), /trust/i);
-    assert.ok(allowIn(join(home, ".claude/settings.json")).includes("Bash(framevise:*)"));
+    const before: string[] = [];
+    const say = (line: string) => {
+      assert.equal(existsSync(join(home, ".claude")), false, "said before anything is written");
+      before.push(line);
+    };
+    const run = await install({ ...ctx, say }, { host: "claude", scope: "user", answers: claude });
+    assert.equal(before.length, 1);
+    assert.match(
+      before[0] ?? "",
+      /^Every chat of Claude Code, in every project, will list the \d+/,
+    );
+    assert.deepEqual(run.notes, before, "and in the answer, for the app");
   }));
 
 test("granting permissions again brings the trust note and rule back", () =>
@@ -354,27 +362,41 @@ test("keeps the user's own settings and an equal permission they wrote", () =>
     );
   }));
 
-test("--scope user writes to the temp HOME's config folders, never the project", () =>
+test("--scope user adds only its own agents and skills, and leaves the user's settings", () =>
   withRig(async ({ ctx, project, home }) => {
+    const mine = {
+      ".claude/settings.json": '{ "agent": "mine", "permissions": { "allow": ["Read"] } }',
+      ".claude/agents/mine.md": "mine\n",
+      ".config/opencode/opencode.jsonc": '{ /* mine */ "default_agent": "build" }',
+    };
+    for (const [path, text] of Object.entries(mine)) {
+      mkdirSync(join(home, path, ".."), { recursive: true });
+      writeFileSync(join(home, path), text);
+    }
+    const before = snapshot(home);
     await install(ctx, { host: "claude", scope: "user", answers: claude });
     await install(ctx, { host: "opencode", scope: "user", answers: opencode });
     assert.deepEqual(snapshot(project), {});
-    assert.ok(existsSync(join(home, ".claude/agents/fv-director.md")));
-    assert.ok(existsSync(join(home, ".claude/rules/fv-loop.md")));
-    assert.ok(existsSync(join(home, ".config/opencode/agents/fv-director.md")));
-    assert.ok(existsSync(join(home, ".config/opencode/skills/fv-directing/SKILL.md")));
-    const config = readJson(join(home, ".config/opencode/opencode.jsonc")) as Record<
-      string,
-      unknown
-    >;
-    assert.deepEqual(config.instructions, [join(home, ".config/opencode/fv-loop.md")]);
-    assert.ok(existsSync(join(home, ".claude/settings.json")));
+    const after = snapshot(home);
+    for (const path of Object.keys(mine)) assert.equal(after[path], before[path], path);
+    const added = Object.keys(after).filter((path) => !(path in before) && !path.endsWith("/"));
+    const ours =
+      /^(?:\.claude|\.config\/opencode)\/(?:agents\/fv-[a-z-]+\.md$|skills\/fv-)|^\.fv\//;
+    assert.deepEqual(
+      added.filter((path) => !ours.test(path)),
+      [],
+    );
     const record = assertRecorded(home, (host) =>
       host === "claude" ? join(home, ".claude") : join(home, ".config/opencode"),
     );
     assert.equal(record.scope, "user");
     assert.ok(record.hosts.claude?.files.some((f) => f.path === "agents/fv-director.md"));
-    assert.ok(existsSync(join(home, ".fv/profile.json")));
+    assert.deepEqual([record.hosts.claude?.merged, record.hosts.opencode?.merged], [[], []]);
+    for (const host of ["claude", "opencode"] as const) {
+      assert.deepEqual(check(ctx, { host, scope: "user", answers: {} }), { ok: true, drift: [] });
+    }
+    await uninstall(ctx, "user");
+    assert.deepEqual(snapshot(home), before);
   }));
 
 test("--scope user follows XDG_CONFIG_HOME for OpenCode", () =>
@@ -391,17 +413,11 @@ test("--scope user follows CLAUDE_CONFIG_DIR for Claude Code, still as user sett
     const dir = join(rig.root, "claude-work");
     const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: dir } };
     const run = await install(ctx, { host: "claude", scope: "user", answers: claude });
-    for (const file of [
-      "agents/fv-director.md",
-      "skills/fv-directing/SKILL.md",
-      "rules/fv-loop.md",
-      "settings.json",
-    ]) {
+    for (const file of ["agents/fv-director.md", "skills/fv-directing/SKILL.md"]) {
       assert.ok(existsSync(join(dir, file)), file);
     }
-    assert.ok(allowIn(join(dir, "settings.json")).includes("Bash(framevise:*)"));
-    assert.deepEqual(run.notes, [], "user settings: the allow rules wait on no trust");
-    assert.doesNotMatch(read(join(dir, "rules/fv-loop.md")), /trust/i);
+    assert.ok(read(join(dir, "agents/fv-director.md")).includes(join(dir, "skills/fv-directing/")));
+    assert.ok(!run.notes.some((note) => /trust/.test(note)), "no rule of a project waits on trust");
     assert.equal(existsSync(join(rig.home, ".claude")), false);
     assert.equal(assertRecorded(rig.home, () => dir).hosts.claude?.root, dir);
   }));
@@ -410,7 +426,7 @@ test("an empty CLAUDE_CONFIG_DIR leaves Claude Code in ~/.claude", () =>
   withRig(async (rig) => {
     const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: "" } };
     await install(ctx, { host: "claude", scope: "user", answers: claude });
-    assert.ok(existsSync(join(rig.home, ".claude/rules/fv-loop.md")));
+    assert.ok(existsSync(join(rig.home, ".claude/agents/fv-director.md")));
   }));
 
 test("refuses a relative CLAUDE_CONFIG_DIR for Claude Code, and writes nothing", () =>
@@ -422,7 +438,10 @@ test("refuses a relative CLAUDE_CONFIG_DIR for Claude Code, and writes nothing",
     );
     assert.deepEqual(snapshot(rig.root), before, "HOME, the project and bin are unchanged");
     await install(ctx, { host: "opencode", scope: "user", answers: opencode });
-    assert.ok(existsSync(join(rig.home, ".config/opencode/fv-loop.md")), "OpenCode is not held");
+    assert.ok(
+      existsSync(join(rig.home, ".config/opencode/agents/fv-director.md")),
+      "OpenCode is not held",
+    );
   }));
 
 test("refuses a CLAUDE_CONFIG_DIR holding a control character, and writes nothing", () =>
@@ -527,7 +546,7 @@ test("install leaves the user's agent and hooks as they are, says so, and uninst
     assert.deepEqual(settings.hooks?.PreToolUse?.[0], mine.hooks.PreToolUse[0]);
     assert.equal(settings.hooks?.PreToolUse?.length, 2);
     assert.match(run.kept[0]?.why ?? "", /"agent" is already "my-agent" and stays/);
-    assert.match(run.next, /run claude --agent fv-director/);
+    assert.match(run.next, /in ".+" run framevise and tell it/);
     assert.deepEqual(check(ctx, { scope: "project", answers: {} }), { ok: true, drift: [] });
 
     await uninstall(ctx, "project");

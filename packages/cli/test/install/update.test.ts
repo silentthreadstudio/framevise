@@ -297,25 +297,20 @@ function withOldCaveat(base: string, file: string, path: string): void {
 }
 
 test("update drops the old trust caveat where the allow rules do not wait on trust", () =>
-  withRig(async ({ ctx, project, home }) => {
-    const cases = [
-      { scope: "project", permissions: false, base: project, path: ".claude/rules/fv-loop.md" },
-      { scope: "user", permissions: true, base: home, path: "rules/fv-loop.md" },
-    ] as const;
-    for (const { scope, permissions, base, path } of cases) {
-      const file = join(base, scope === "user" ? ".claude" : "", path);
-      await install(ctx, { host: "claude", scope, answers: { ...claude, permissions } });
-      withOldCaveat(base, file, path);
-      const stale = { host: "claude", path, state: "stale" };
-      assert.deepEqual(check(ctx, { scope, answers: {} }), { ok: false, drift: [stale] }, scope);
-      const result = await update(ctx, scope);
-      assert.deepEqual(result.changes, [{ host: "claude", path, action: "replace" }], scope);
-      assert.deepEqual(result.notes, [], scope);
-      assert.doesNotMatch(read(file), /trust/i, scope);
-      assert.deepEqual(check(ctx, { scope, answers: {} }), { ok: true, drift: [] }, scope);
-    }
+  withRig(async ({ ctx, project }) => {
+    const path = ".claude/rules/fv-loop.md";
+    const file = join(project, path);
+    const answers = { ...claude, permissions: false };
+    await install(ctx, { host: "claude", scope: "project", answers });
+    withOldCaveat(project, file, path);
+    const stale = { host: "claude", path, state: "stale" };
+    const drift = () => check(ctx, { scope: "project", answers: {} });
+    assert.deepEqual(drift(), { ok: false, drift: [stale] });
+    const result = await update(ctx, "project");
+    assert.deepEqual(result.changes, [{ host: "claude", path, action: "replace" }]);
+    assert.deepEqual(result.notes, []);
+    assert.doesNotMatch(read(file), /trust/i);
+    assert.deepEqual(drift(), { ok: true, drift: [] });
     const own = readJson(join(project, ".claude/settings.json")) as Settings;
     assert.equal(own.permissions, undefined);
-    const user = readJson(join(home, ".claude/settings.json")) as Settings;
-    assert.ok(user.permissions?.allow.includes("Bash(framevise:*)"));
   }));

@@ -36,12 +36,18 @@ export function which(name: string, path: string): string | undefined {
 
 export const NAMES: Record<Host, string> = { claude: "Claude Code", opencode: "OpenCode" };
 
-/** The host's MAJOR.MINOR.PATCH from `<host> --version`; OpenCode is also looked for in ~/.opencode/bin. */
-export function hostVersion(host: Host, env: NodeJS.ProcessEnv, home: string): string {
+/** The host's program; OpenCode is also looked for in ~/.opencode/bin. */
+export function programOf(host: Host, env: NodeJS.ProcessEnv, home: string): string | undefined {
   const fallback = join(home, ".opencode", "bin", "opencode");
-  const bin =
+  return (
     which(host, env.PATH ?? "") ??
-    (host === "opencode" && existsSync(fallback) ? fallback : undefined);
+    (host === "opencode" && existsSync(fallback) ? fallback : undefined)
+  );
+}
+
+/** The host's MAJOR.MINOR.PATCH from `<host> --version`. */
+export function hostVersion(host: Host, env: NodeJS.ProcessEnv, home: string): string {
+  const bin = programOf(host, env, home);
   if (bin === undefined) {
     throw new Refusal(`${NAMES[host]} is not installed: no ${host} on the PATH`);
   }

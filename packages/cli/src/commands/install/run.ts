@@ -4,7 +4,7 @@
  * a shipped `release.json` through `validateRelease`. Everything that can refuse is checked before
  * the first write; the record is written last.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { allowRulesWaitOnTrust, type FileWrite, generate, type Profile } from "@framevise/hosts";
 import {
@@ -52,6 +52,8 @@ export interface Context {
   /** The framevise version recorded. */
   version: string;
   ask?: Ask;
+  /** Tells the person something before the first write. */
+  say?: (line: string) => void;
 }
 
 type HostAnswers = NonNullable<InstallProfile["hosts"][Host]>;
@@ -79,7 +81,24 @@ function notesFor(host: Host, scope: InstallScope, answers: HostAnswers): string
   ];
 }
 
-const DIRECTOR = "fv-director";
+export const DIRECTOR = "fv-director";
+
+/** How the user himself calls the Director where he is no default. */
+const SWITCH: Record<Host, string> = {
+  claude: `start claude --agent ${DIRECTOR}`,
+  opencode: `choose ${DIRECTOR} in a chat of OpenCode (Shift+Tab, or /agents)`,
+};
+
+/** What an install for the user costs him in his other work, said before it is written. */
+export function inEveryChat(host: Host, source: string): string {
+  const skills = readdirSync(join(source, "steps", "skills")).filter((n) => n.startsWith("fv-"));
+  const read = host === "claude" ? " OpenCode reads the skills of Claude Code too." : "";
+  return (
+    `Every chat of ${NAMES[host]}, in every project, will list the ${skills.length} skills and the ` +
+    `team of ${CLI}, also where no video is made.${read} Your settings stay as they are, and ` +
+    `${host} by itself opens as before`
+  );
+}
 
 const RECORD = "install.json";
 const PROFILE = "profile.json";
@@ -120,6 +139,11 @@ function readProfile(lay: Layout): InstallProfile | undefined {
   return parsed.data;
 }
 
+/** Whether the user, asked at the install for all his projects, lets `host` call framevise. */
+export function allowsCalls(ctx: Pick<Context, "home" | "env">, host: Host): boolean {
+  return readProfile(layout("user", ctx.home, ctx.home, ctx.env))?.hosts[host]?.permissions ?? true;
+}
+
 function writeJson(file: string, value: unknown): void {
   const text = `${JSON.stringify(value, null, 2)}\n`;
   if (existsSync(file) && readFileSync(file, "utf8") === text) return;
@@ -150,22 +174,13 @@ function planFor(
     cli: { name: CLI, fvLinked: alias === "fv" },
     permissions: answers.permissions,
     scope: lay.scope,
+    ...(lay.scope === "user" ? { root: lay.root(host) } : {}),
     stopHook: "stopHook" in answers ? answers.stopHook : false,
     ...(answers.model === undefined ? {} : { model: answers.model }),
     ...(shared?.voice === undefined ? {} : { voice: shared.voice }),
     ...(shared?.music === undefined ? {} : { music: shared.music }),
   };
-  return toScope(lay, host, generate(host, profile, sourceOf(ctx, lay.scope)));
-}
-
-/**
- * The root to plan from. A folder gets the agents and skills for the six steps, and update brings
- * them to one that still has the earlier set. In a user's own settings the Director would answer
- * everywhere, so only the earlier set was ever written there. No command writes there any more, and
- * the compiled program does not bring that set.
- */
-function sourceOf(ctx: Context, scope: InstallScope): string {
-  return scope === "project" ? join(ctx.source, "steps") : ctx.source;
+  return toScope(lay, host, generate(host, profile, join(ctx.source, "steps")));
 }
 
 /** The answers given as flags; a flag not given keeps the saved answer. */
@@ -247,6 +262,8 @@ export async function install(ctx: Context, options: InstallOptions) {
   ];
   const { prepared } = prepareAndLink(ctx, lay, hosts, saved, false);
   const out: Outcome = { changes: [], kept: [] };
+  const everywhere = scope === "user" ? [inEveryChat(host, ctx.source)] : [];
+  for (const line of everywhere) ctx.say?.(line);
   const files = await apply(prepared[0] as Prepared, { ask: ctx.ask, uninstalling: false }, out);
   const profile: InstallProfile = {
     ...saved,
@@ -262,15 +279,18 @@ export async function install(ctx: Context, options: InstallOptions) {
     hosts: { ...record?.hosts, [host]: { version, ...files, ...where } },
   });
   const fix = pathFix(ctx.env, ctx.home, ctx.source, ctx.built);
-  const notes = notesFor(host, scope, answers);
+  const notes = [...everywhere, ...notesFor(host, scope, answers)];
   if (fix !== undefined) {
     notes.push(`${CLI} is not on the PATH, so ${NAMES[host]} cannot run it: run the PATH command`);
   }
   // The user has another agent, which stays: the next step names the one that makes films.
   const other = out.kept.some((k) => k.pointer !== undefined);
-  const open = other
-    ? `in ${quoted(ctx.project)} run ${host} --agent ${DIRECTOR} and tell it your idea`
-    : `open ${NAMES[host]} in ${quoted(ctx.project)} and tell it your idea`;
+  const open =
+    scope === "user"
+      ? `run ${CLI} in any folder, or ${SWITCH[host]}, and tell it your idea`
+      : other
+        ? `in ${quoted(ctx.project)} run ${CLI} and tell it your idea`
+        : `open ${NAMES[host]} in ${quoted(ctx.project)} and tell it your idea`;
   return {
     ok: true,
     scope,
