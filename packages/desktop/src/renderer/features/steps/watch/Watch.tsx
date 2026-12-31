@@ -314,7 +314,7 @@ export function Watch(props: PageProps & { from?: number | undefined }) {
           <>
             <div
               className="see-card"
-              data-tall={shape < 0.8 ? "" : undefined}
+              data-tall={shape < 1 ? "" : undefined}
               {...arrival}
               data-both={film && view === "both" && before ? "" : undefined}
               style={

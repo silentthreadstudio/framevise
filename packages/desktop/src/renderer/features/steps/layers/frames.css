@@ -75,10 +75,29 @@ fieldset.stage-ways {
   top: 78px;
 }
 
+.page-see:has(> .see-over) .see-card[data-tall] {
+  --tabs: 162px;
+  --own: min(100cqw - var(--side) * 2 - var(--tabs), var(--room) * var(--ratio) * var(--n));
+  left: max(50%, var(--side) + var(--tabs) + var(--own) / 2);
+  width: var(--own);
+}
+
+/* Without the room between them it stands under them too. */
 @container (max-width: 780px) {
-  .page-see:has(> .see-over > .rounds) .see-card[data-tall] {
+  .page-see:has(> .see-over > :is(.rounds, .which, .adding)) .see-card[data-tall] {
+    --tabs: 0px;
     --room: calc(100cqh - 94px);
     top: 78px;
+    left: 50%;
+  }
+}
+
+@container (max-width: 560px) {
+  .page-see:has(> .see-over) .see-card[data-tall] {
+    --tabs: 0px;
+    --room: calc(100cqh - 94px);
+    top: 78px;
+    left: 50%;
   }
 }
 
@@ -89,6 +108,11 @@ fieldset.stage-ways {
   overflow: hidden;
   outline: none;
   pointer-events: none;
+}
+
+/* Its place reaches a little under the words: no card is seen there. */
+.page:not([data-wide]) .fan {
+  mask-image: linear-gradient(to right, transparent 6px, var(--dock) 10px);
 }
 
 .fan[data-open] {

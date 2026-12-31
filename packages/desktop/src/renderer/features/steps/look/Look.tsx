@@ -183,6 +183,7 @@ export function Look(props: PageProps) {
             <div
               ref={card}
               className="see-card"
+              data-tall={ratio < 1 ? "" : undefined}
               {...arrival}
               style={{ "--ratio": ratio, "--n": 1 } as CSSProperties}
             >
