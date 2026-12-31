@@ -259,6 +259,16 @@ module.exports = async ({ app, win }) => {
   await until("document.activeElement.matches('.inside button')", "back in the way");
   await shot("six-looked-back", ...size);
   await show("plan", plan);
+  // He pointed at nothing yet: his words are on all of the plan, and then on the part he presses.
+  await type("Hm");
+  const on = "document.querySelector('.over-place')?.textContent";
+  await until(`${on} === 'On all of it'`, "on the whole plan");
+  await key("Backspace");
+  await key("Backspace");
+  await press(".strip-part", { nth: 1 });
+  await until(`${on}?.startsWith('At ')`, "on the part he pressed");
+  await key("Escape");
+  await until("!document.querySelector('.side')", "closed again");
   // The song has the last place of the strip; while it plays, the drawing it has reached is lit.
   const sound = "document.querySelector('.songs audio')";
   await until(`${sound}?.readyState >= 1`, "the sound");

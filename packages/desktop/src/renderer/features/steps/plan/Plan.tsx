@@ -22,7 +22,13 @@ import {
   withLength,
 } from "@framevise/spec";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type About, type Draft, type Update, writeMark } from "../../../shared/review/draft.ts";
+import {
+  type About,
+  type Draft,
+  says,
+  type Update,
+  writeMark,
+} from "../../../shared/review/draft.ts";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { count } from "../../../shared/review/model.ts";
 import { Onward, type StepViewProps, Told, useHeading } from "../Around.tsx";
@@ -31,6 +37,7 @@ import { Takes } from "../compare/Takes.tsx";
 import { Ask } from "../intent/Ask.tsx";
 import { Answered, YouWrote } from "../LookedBack.tsx";
 import { askedFor } from "../model.ts";
+import { widen } from "../page/area.ts";
 import { ratioOfFormat } from "../page/shown.ts";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
@@ -125,6 +132,8 @@ export function Plan(
   const [told, setTold] = useState(false);
   const whole = chosen === WHOLE;
   const tile = whole ? undefined : (tiles.find(({ key }) => key === chosen) ?? tiles[0]);
+  /** The part he chose himself. The first one stands there before that, and he pointed at nothing. */
+  const pointed = chosen === undefined ? undefined : tile;
 
   /** The second that his song has reached, where that is a second of the film. */
   const second = useRef<number>(undefined);
@@ -142,19 +151,26 @@ export function Plan(
             ...(time === undefined ? {} : { time: inPlan(of.now, time) }),
           };
   const page = useRef<HTMLDivElement>(null);
-  // He just starts to write: on the part that his song has reached, else on the one he looks at.
+  // He just starts to write: on the part that his song has reached, else on the one he chose.
   pen.chosen.current = () => {
     if (lit !== undefined && sounds) {
       const at = second.current;
       for (const tag of page.current?.querySelectorAll("audio") ?? []) tag.pause();
       return about(tiles[lit], at);
     }
-    return about(tile);
+    return about(pointed);
   };
 
   const choose = (key: string) => {
     setChosen(key);
     setTold(false);
+    // With no word in the field yet, it is about what he chose last.
+    const on = about(tiles.find((one) => one.key === key)) ?? { at: { step } };
+    props.update((d) =>
+      d.writing && !says(d.writing)
+        ? { ...d, writing: { ...on, key: d.writing.key, text: d.writing.text } }
+        : d,
+    );
   };
 
   // A note taken up again, from the list or from the page: its part comes with it.
@@ -440,11 +456,15 @@ export function Plan(
   // What the bar is about: the part of the words that he began, else the one he chose.
   const begun = draft.writing?.text.trim() ? draft.writing : undefined;
   const about_ = begun
-    ? tiles.find(({ of, key }) =>
-        begun.fresh === undefined ? of === begun.at.moment : key === `new-${begun.fresh}`,
+    ? tiles.find(
+        ({ of, key }) =>
+          key === `new-${begun.fresh}` || (of !== undefined && of === begun.at.moment),
       )
-    : tile;
-  const selected = { name: about_ ? `“${about_.now.title}”` : "all of it" };
+    : pointed;
+  const selected = {
+    name: about_ ? `“${about_.now.title}”` : "all of it",
+    onWider: draft.writing?.at.moment === undefined ? undefined : () => widen(props.update, step),
+  };
   const asksFor =
     draft.writing?.fresh !== undefined ? "What do we see?" : "Ask, or say what to change";
 
@@ -452,7 +472,7 @@ export function Plan(
   const read = (text: string): Doing | undefined => {
     const asked = typed(text, {
       parts: tiles.map(({ now }) => now),
-      at: about_?.at,
+      at: (about_ ?? tile)?.at,
       step: STEP,
       most: MOMENTS_MAX,
     });
