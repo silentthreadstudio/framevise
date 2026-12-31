@@ -411,7 +411,7 @@ export function Timeline(props: {
               <ul aria-label="Scenes">
                 {scenes
                   .filter((scene) => scene.from < total)
-                  .map((scene) => (
+                  .map((scene, i) => (
                     <li
                       key={scene.id}
                       style={{ left: percent(scene.from), width: percent(scene.dur) }}
@@ -440,7 +440,10 @@ export function Timeline(props: {
                         }}
                       >
                         <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
-                        <span dir="auto">{scene.name}</span>
+                        {/* Its number, for where the name has no room. */}
+                        <span dir="auto" data-number={i + 1}>
+                          <b>{scene.name}</b>
+                        </span>
                       </button>
                     </li>
                   ))}

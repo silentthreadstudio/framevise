@@ -221,14 +221,15 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
 
 .player button.scene,
 .player button.scene:hover:not(:disabled) {
+  --foot: var(--raise);
   border-radius: var(--radius-small);
-  background: var(--raise);
+  background: var(--foot);
   box-shadow: none;
   color: var(--text-2);
 }
 
 .player button.scene:hover:not(:disabled) {
-  background: var(--lit);
+  --foot: var(--lit);
   color: var(--text);
 }
 
@@ -241,12 +242,14 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   background: var(--raise);
 }
 
-/* A name that has no room goes to a line that is not seen: it is never cut. */
+/* A name that has no room goes to a line that is not seen: it is never cut. Then the number shows,
+   which the name covers where it has room. */
 .player .tl-scenes button.scene span,
 .player .tl-scenes button.scene:is(:hover, :focus-visible) span {
   inset: auto 0 0;
   display: flex;
   flex-wrap: wrap;
+  isolation: isolate;
   width: auto;
   min-width: 0;
   max-width: none;
@@ -266,6 +269,54 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   width: 6px;
   height: var(--strip-name);
   content: "";
+}
+
+.player .tl-scenes button.scene span::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: attr(data-number);
+  text-align: center;
+}
+
+.player .tl-scenes b {
+  flex: 1 0 auto;
+  background: var(--foot);
+}
+
+/* The one on screen says its whole name, over its neighbours where it has to. */
+.player .tl-scenes button.scene[aria-current] {
+  --foot: var(--text);
+  overflow: visible;
+}
+
+.player .tl-scenes button.scene[aria-current][data-about] {
+  --foot: var(--owner);
+}
+
+.player .tl-scenes button.scene[aria-current] .scene-pictures {
+  border-radius: var(--radius-small) var(--radius-small) 0 0;
+}
+
+.player .tl-scenes button.scene[aria-current] span {
+  right: auto;
+  z-index: 2;
+  flex-wrap: nowrap;
+  width: max-content;
+  min-width: 100%;
+  padding-inline-end: 6px;
+  border-radius: 0 0 var(--radius-small) var(--radius-small);
+  background: var(--foot);
+  box-shadow:
+    2px 0 var(--deck),
+    -2px 0 var(--deck);
+  color: var(--deck);
+}
+
+/* Towards the middle, where there is room. */
+.player .tl-scenes button.scene[aria-current][data-late] span {
+  right: 0;
+  left: auto;
 }
 
 .player button.scene[aria-current]::after {
@@ -460,6 +511,10 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
 
   .player .tl-scenes button.scene span {
     display: none;
+  }
+
+  .player .tl-scenes button.scene[aria-current] .scene-pictures {
+    border-radius: inherit;
   }
 
   .player :is(.steps, .transport-end) button {

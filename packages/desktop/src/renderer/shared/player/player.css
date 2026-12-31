@@ -270,6 +270,10 @@ button.scene {
   text-overflow: ellipsis;
 }
 
+.tl-scenes b {
+  font: inherit;
+}
+
 button.scene[aria-current] {
   color: var(--text);
   font-weight: 600;
