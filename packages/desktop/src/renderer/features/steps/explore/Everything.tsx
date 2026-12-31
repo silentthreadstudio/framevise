@@ -17,8 +17,8 @@ import { type Only, Side } from "./Side.tsx";
 import type { Thing } from "./things.ts";
 import { type Eye, fit, into, openEye, opening, type View, WHOLE } from "./view.ts";
 
-/** Below this the list starts closed: the table needs the room. */
-const NARROW = 1266;
+/** Below this the list starts closed: the strip names the questions too, and the finds need the room. */
+const NARROW = 1500;
 
 export function Everything(props: {
   detail: StepViewProps["detail"];
