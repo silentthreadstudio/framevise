@@ -147,7 +147,7 @@ test("it is installed: the app sees it at each point, and the wait ends when it 
   ends(0);
   assert.deepEqual(await held, {
     ...{ status: "notes", tool: true },
-    say: `Video lio: Voices is installed and ready. Go on with what you suggested it for: ${WHY}`,
+    say: `Video lio: Voices is installed and ready. Make now what you suggested it for: "${WHY}"`,
   });
   assert.equal((await inApp())?.state, "ready");
 });

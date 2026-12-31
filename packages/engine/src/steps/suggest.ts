@@ -140,7 +140,7 @@ export function openSuggests({ journal, films, changed, tell }: SuggestsOptions)
       const { seq, tool, state, why } = one.ended;
       const name = nameOf(tool);
       const says = {
-        ready: `${name} is installed and ready. Go on with what you suggested it for: ${one.row.why}`,
+        ready: `${name} is installed and ready. Make now what you suggested it for: "${one.row.why}"`,
         failed: `${name} could not be installed${why ? `: ${why}` : "."} The user sees it and can try again. Go on without it until then.`,
         declined: `The user said no to ${name}, and that stands for this film. Go on without it.`,
       };
