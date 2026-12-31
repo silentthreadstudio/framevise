@@ -2,7 +2,8 @@
  * `framevise new <slug> [--after <film>] [--format <id>] [--idea <file>] [--dir <path>]
  * [--pages <own|hyperframes>]`: the engine makes the film folder `<dir>/<slug>` and
  * registers it, at its first step. `--dir` defaults to the folder framevise is installed in, at or
- * above the current one, or else the current one; it is never a hidden folder. `--after` makes a new version of a film,
+ * above the current one, or else framevise's own, `~/Framevise`; only where nothing is set up is it
+ * the current one. It is never a hidden folder. `--after` makes a new version of a film,
  * in a folder beside it. The idea file is read here and its words are kept as they are, in
  * `idea.md`. framevise draws the pages of the film itself, unless `--pages hyperframes` has
  * HyperFrames draw them, in the earlier steps.
@@ -12,7 +13,7 @@ import { resolve } from "node:path";
 import { FormatId, IDEA_MAX, PagesBy, Slug } from "@framevise/spec";
 import { hasControl, quoted } from "../../control/index.ts";
 import { linkEngine } from "../../engine-link/index.ts";
-import { filmsRoot, isHidden } from "../../engine-link/root.ts";
+import { isHidden, newFilmRoot } from "../../engine-link/root.ts";
 import type { Command } from "../../main.ts";
 import { told, UsageError } from "../../output/index.ts";
 
@@ -47,7 +48,7 @@ const newCommand: Command = {
     const dir = values.dir as string | undefined;
     if (dir === "") throw new UsageError("--dir needs a folder: pass --dir <path>");
     const here = process.cwd();
-    const root = dir === undefined ? filmsRoot(here) : resolve(dir);
+    const root = dir === undefined ? newFilmRoot(here) : resolve(dir);
     if (hasControl(root)) {
       throw new UsageError(`the folder ${quoted(root)} holds a control character`);
     }

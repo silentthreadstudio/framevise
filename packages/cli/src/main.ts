@@ -264,7 +264,8 @@ const OPTIONS: Record<string, string> = {
   "--ideas": "a file with two or three ideas to see, such as show/ideas.json",
   "--now": "what the note asks for is being changed now, and comes with the next round",
   "--idea": "a file with your own words about the film, copied into idea.md",
-  "--dir": "where to make the film folder <slug>; without it, this folder",
+  "--dir":
+    "where to make the film folder <slug>; without it, the folder framevise is set up in, or ~/Framevise",
   "--beat": "only this beat; without it, the whole film",
   "--synth": "add one of framevise's own effects instead of a file",
   "--id": "a new name for the asset: lowercase words joined by -",
