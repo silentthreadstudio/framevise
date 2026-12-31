@@ -57,6 +57,22 @@ describe("the size", () => {
     assert.equal(await says("Time"), "Time for Explore: 0 of 7 minutes.");
   });
 
+  test("is said with an intent that the user brought along, and never small in silence", async () => {
+    await r.host.said("A showpiece, please. All of it is in intent.md");
+    r.put("intent.md", "An old man sells umbrellas.");
+    const words = "A showpiece, please";
+    const brought = { brought: true } as const;
+    const said = await refusal(r.yes("intent", words, brought));
+    assert.match(said, /--size showpiece or --size small/);
+    assert.equal(await says("Size:").then((l) => l.startsWith("Size: not said yet")), true);
+    const { now } = await r.yes("intent", words, { ...brought, size: "showpiece" });
+    assert.equal(film().size, "showpiece");
+    assert.ok(now.lines.some((l) => l.startsWith("Size: showpiece.")));
+    r.put("explore.md", "Two ways.");
+    const later = r.yes("explore", words, { ...brought, size: "small" });
+    assert.match(await refusal(later), /goes only with an intent/);
+  });
+
   test("a row that cannot be changed to the other size is refused", async () => {
     const said = await refusal(r.show("intent", intent(SMALL, SMALL)));
     assert.match(said, /The row "Tamaño" says how big the film is: it has one of the two sizes/);

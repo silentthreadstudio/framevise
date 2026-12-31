@@ -59,6 +59,7 @@ Almost no words. The app shows the film at the left in two sentences, and at the
 - **`pictures`:** three quick grey sketches at most, such as beginning, middle and end, made by the Art Director in minutes and saved in `tried/`. The user sees each one as soon as it is saved, under the name of its file.
 - **`rows`:** only what matters to this film and could be otherwise, six at most. The app offers other lengths and shapes by itself; for the rest write one to three `others`. In another language give the row its `kind`: `length`, `shape`, `voice`, `sound` or `language`.
 - **How big the film should be is always a row.** You propose it, with one plain reason about this film, all in the value and at most 60 letters: "Small, because one joke carries it"; `others` holds the other size, and each has its `size`. **Small** is one idea told well, in one or two places. **A showpiece** is for a film that people should talk about: it brings something new to see all the way through, and it takes about half as long again. A small film is not a worse one: do not propose a showpiece for a quick joke, nor a small one because it is easier. Without an answer it is small.
+- **A brought intent has no row,** so you say the size with it: `framevise yes intent '<their words>' --brought --size showpiece`. It is what they wrote. If they wrote nothing about it, take `small` and tell them in one line that it can be a showpiece.
 - **`ask` and `answers`:** one question, only if the answer changes the film. The one you would take has `"suggested": true`, so that a yes is enough. Otherwise leave both out. "Shall I go?" does not count.
 - **A raw idea:** two or three `answers` instead, one of them always the literal one, each with a `line` and its picture in `file`. No `rows`, no `pictures`: how big it is comes with the round after. `say` is one sentence: which one you would take, and why; that one may have `"suggested": true`, and nothing is picked for them.
 
@@ -78,7 +79,7 @@ A real shop, product or person whose facts are missing: say in one line in the c
 - **said** (their words) and **guessed** (yours), apart;
 - who tells it, for whom, and the sentence they take home;
 - the feeling, clear in the first seconds;
-- length, shape, sound, where it will be seen;
+- length, shape, sound, small or showpiece, where it will be seen;
 - **not this:** what they refused or do not want;
 - open: what the next step must find.
 
