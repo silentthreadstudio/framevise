@@ -389,7 +389,11 @@ function Both(
             : lacks
               ? undefined
               : onYes(step, shown.sheet),
-        under: unsent ? "Send or delete your comments first" : goesOn(step, shown.sheet, owed),
+        under: unsent
+          ? "Send or delete your comments first"
+          : lacks
+            ? undefined
+            : goesOn(step, shown.sheet, owed),
         className: "key-yes",
       });
     }
