@@ -16,6 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
+import { Figure } from "../team/Figure.tsx";
 import { memberOf } from "../team/team.ts";
 import { Card } from "./Card.tsx";
 import { hold } from "./media.ts";
@@ -368,6 +369,7 @@ function Idea(props: CanvasProps & { laid: Laid; said: string }) {
 
 /** Where the next find will stand, and who is at it. It is there only as long as that is so. */
 function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
+  const who = memberOf(helper.agent);
   return (
     <div
       className="working"
@@ -375,7 +377,8 @@ function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
       data-low={box.h < 100 ? "" : undefined}
     >
       <p>
-        <b>{memberOf(helper.agent).name}</b>
+        <Figure who={who.id} works />
+        <b>{who.name}</b>
         {helper.task && <span dir="auto">{helper.task}</span>}
       </p>
     </div>

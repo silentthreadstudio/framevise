@@ -358,13 +358,9 @@ button.side-key {
   line-height: 1.35;
 }
 
-.working p::before {
-  width: 10px;
-  height: 10px;
+.working .crew {
+  width: 64px;
   margin-bottom: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  content: "";
 }
 
 .working span {
@@ -381,7 +377,8 @@ button.side-key {
   gap: var(--space-2);
 }
 
-.working[data-low] p::before {
+.working[data-low] .crew {
+  width: 32px;
   flex: none;
   margin: 0;
 }
