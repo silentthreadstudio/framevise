@@ -4,6 +4,7 @@
  * its own (StepsBar.tsx).
  */
 import type { RoomApprovals, RoomFilmResponse, RoomFilmSummary } from "@framevise/spec";
+import { isHis } from "../features/steps/home/listed.ts";
 import { Top } from "../features/steps/home/Top.tsx";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
@@ -57,7 +58,7 @@ export function Bar({
   const slug = gone || gateId === null ? undefined : gateId.split(".")[0];
   const film = films?.find((f) => f.film === slug);
   const onScreen = film ? [film] : [];
-  const waiting = films?.filter((f) => f.gate).length ?? 0;
+  const waiting = films?.filter(isHis).length ?? 0;
   if (film?.steps && gateId) {
     return (
       <StepsBar
@@ -66,7 +67,7 @@ export function Bar({
         client={client}
         here={gateId.slice(film.film.length + 1)}
         online={status === "online"}
-        waiting={waiting - (film.gate ? 1 : 0)}
+        waiting={waiting - (isHis(film) ? 1 : 0)}
         onFilms={onFilms}
         onOpen={onOpen}
       />

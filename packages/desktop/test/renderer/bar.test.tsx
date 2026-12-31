@@ -83,6 +83,9 @@ describe("the bar's words", () => {
     expect(top([film("a", 6)])).not.toContain("wait");
     expect(top([film("a", 0)])).toContain("1 film waits for you");
     expect(top([film("a", 0), film("b", 1)])).toContain("2 films wait for you");
+    // The team works on what he wrote about it: it comes back to him.
+    const who = { state: "working", since: "2026-12-30T10:00:00.000Z" } as const;
+    expect(top([film("a", 0, { who }), film("b", 1)])).toContain("1 film waits for you");
     expect(top([], 0)).toContain(">Tools</button>");
     expect(top([film("a", 6)], 2)).toContain("2 tools are missing</button>");
     // With no film yet the first steps say it themselves.

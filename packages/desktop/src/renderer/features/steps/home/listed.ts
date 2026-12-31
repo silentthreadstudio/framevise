@@ -27,9 +27,12 @@ const ORDER: Record<State, number> = {
   gone: 3,
 };
 
+/** It waits for him, and the team does not work on what he wrote about it. */
+export const isHis = ({ gate, who }: RoomFilmSummary): boolean =>
+  gate !== null && who?.state !== "working";
+
 function stateOf(film: RoomFilmSummary): State {
-  // Of a step that waits, only work on what he wrote about it is told as work.
-  if (film.gate) return film.who?.state === "working" ? "making" : "waiting";
+  if (film.gate) return isHis(film) ? "waiting" : "making";
   if (film.stage === null) return "done";
   if (film.away || film.who?.state === "unheard") return "stopped";
   if (film.job?.status === "running" || film.who?.state === "working") return "making";

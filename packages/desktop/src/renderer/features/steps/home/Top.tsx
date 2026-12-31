@@ -4,6 +4,7 @@
  */
 import type { RoomFilmSummary } from "@framevise/spec";
 import { Icon } from "../../../shared/ui/index.ts";
+import { isHis } from "./listed.ts";
 
 export function Top(props: {
   status: string;
@@ -21,7 +22,7 @@ export function Top(props: {
   const { status, said, films = [], gateId, first, missing, onFilms, onOpen } = props;
   const inTools = gateId === "tools";
   const online = status === "online";
-  const waiting = films.filter((film) => film.gate).length;
+  const waiting = films.filter(isHis).length;
   const lacks = online && missing !== undefined && missing > 0;
   const line = lacks ? `${missing} ${missing === 1 ? "tool is" : "tools are"} missing` : "";
   /** The film he makes now needs it; with none, there is time. */
