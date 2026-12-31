@@ -31,7 +31,7 @@ export interface Topics {
   /** "This moment"; absent for a picture, which has none. */
   moment?: string | undefined;
   /** What he would write on now, where that is not this moment. */
-  begins?: "one" | undefined;
+  begins?: "one" | "whole" | undefined;
   /** The named scene he is in: its name and its seconds. */
   scene?: { name: string; range: readonly [number, number] } | undefined;
   /** The things that are seen and heard there. */

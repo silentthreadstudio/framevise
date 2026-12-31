@@ -55,7 +55,7 @@ export function useTopics(of: {
     ...names,
     ...(clip ? {} : { moment: undefined }),
     // Of several side by side it is all of one, until he has gone into it.
-    begins: names.one && !(clip && began) ? "one" : undefined,
+    begins: names.one && !(clip && began) ? "one" : clip && clips.untouched ? "whole" : undefined,
     scene: clip && scene ? spanOf(scene, clips.group) : undefined,
     things: clip ? ["picture", ...sounds] : [],
     onPick: (choice) => {

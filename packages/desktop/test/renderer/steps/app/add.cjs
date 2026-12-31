@@ -43,11 +43,15 @@ module.exports = async ({ app, win }) => {
     await type(text);
   };
 
+  const about = () => js("document.querySelector('.topic-key b')?.textContent");
+
   const walk = async (film, step) => {
     const at = `document.querySelector('.step')?.dataset.film === '${film}' && document.querySelector('.step').dataset.step === '${step}' && document.querySelector('.key')`;
     await go(`${film}.${step}`, at);
     await write("The words sit too far left");
     same(await keys(), ["Add comment", "Send now"], "while he writes");
+    if (step === "cut")
+      same(await about(), "The whole film", "before he played or marked anything");
     await key("Enter");
     await until(`${waiting}.length === 1`, "added with Enter");
     await write("Another hat");

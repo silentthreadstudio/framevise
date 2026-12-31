@@ -30,6 +30,7 @@ const says = (one: Mark | undefined) => topicWords(one, topics).filter(Boolean).
 
 test("the button says what the comment is about, whatever he marked", () => {
   expect(says(undefined)).toBe("This moment");
+  expect(topicWords(undefined, { ...topics, begins: "whole" })[0]).toBe("The whole film");
   expect(says(mark())).toBe("This moment, 0:16");
   expect(says(mark({ time: undefined }))).toBe("The whole film");
   expect(says(mark({ region }))).toBe("An area, 0:16");

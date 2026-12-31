@@ -112,6 +112,8 @@ export interface Clips {
   around(from: number, to: number): void;
   /** He is about to mark the picture: the clip shows the second that is written. */
   wake(): void;
+  /** He has not played it, gone into it or marked anything: he sees all of it, and no second. */
+  untouched: boolean;
 }
 
 export function useClips(props: {
@@ -271,14 +273,14 @@ export function useClips(props: {
     if (start !== undefined) group.go(frameOf(start));
     else group.pause();
   };
+  const alone = (item: Item) => !item.answer || items.length === 1;
   /**
    * The second it stands on: one clip alone is judged by its seconds, the first of them too. Of
    * several side by side it is all of one, until he has gone into it.
    */
   const aboutIt = (item: Item, region?: Box): About => {
     const second = isClip(item) && ready.has(item.key) ? group.seconds(item.key) : undefined;
-    const alone = !item.answer || items.length === 1;
-    const time = second !== undefined && (region || alone || second > 0) ? second : undefined;
+    const time = second !== undefined && (region || alone(item) || second > 0) ? second : undefined;
     return {
       at: item.answer ? { step, answer: item.answer } : { step },
       ...(time === undefined ? {} : { time }),
@@ -286,6 +288,15 @@ export function useClips(props: {
       on: nameOf(item.answer && item.title, time),
     };
   };
+  // Until he plays or goes through it, a clip rests on a telling picture; the time says the start.
+  const moves = useStanding(group, ({ wanted, playing }) => (playing || wanted > 0 ? "yes" : ""));
+  /** The round that he has gone into. */
+  const [into, setInto] = useState<number>();
+  const goes = (moves !== "" && !itself) || (open !== undefined && startOf(open) !== undefined);
+  useEffect(() => {
+    if (goes) setInto(round);
+  }, [goes, round]);
+  const untouched = props.timed === true && !goes && into !== round;
   // He just starts to write: on the film, on the one that is large, or on his pick.
   pen.chosen.current = () => {
     // On a second with nothing picked, it is the one he hears.
@@ -295,6 +306,10 @@ export function useClips(props: {
     // He had not gone to this second himself, so his words are not on it.
     if (itself) group.go(0);
     else group.pause();
+    // The first second is one of many to him, until he has been to it.
+    if (untouched && alone(item) && isClip(item) && group.current().wanted === 0) {
+      return { at: { step } };
+    }
     const about = aboutIt(item);
     // What he writes on is what he sees: the picture that stood for all of it goes.
     if (about.time !== undefined) wake();
@@ -347,8 +362,6 @@ export function useClips(props: {
     return () => removeEventListener("keydown", listen);
   }, []);
 
-  // Until he plays or goes through it, a clip rests on a telling picture; the time says the start.
-  const moves = useStanding(group, ({ wanted, playing }) => (playing || wanted > 0 ? "yes" : ""));
   const [woken, setWoken] = useState(false);
   useEffect(() => {
     if (moves) setWoken(true);
@@ -489,6 +502,7 @@ export function useClips(props: {
 
   return {
     ...{ group, checking, numbered, rate, heard, picture, pins, selected: openKey, rest, wake },
+    untouched,
     around: (from, to) => {
       wake();
       group.around(Math.max(0, frameOf(from)), frameOf(to));
