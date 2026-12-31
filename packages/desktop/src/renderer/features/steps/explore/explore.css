@@ -833,6 +833,15 @@ button.way-name:hover b {
   margin-top: 22px;
 }
 
+/* Its name stands under it, and small it has no room for more. */
+.inside .tile-sound {
+  padding: 12px;
+}
+
+.inside .tile-sound > span {
+  display: none;
+}
+
 .inside .tile-words[data-fact] > b {
   font-size: var(--type-label);
 }
