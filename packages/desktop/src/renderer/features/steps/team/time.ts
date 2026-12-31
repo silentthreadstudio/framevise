@@ -1,5 +1,5 @@
 /** The time of a step, in words: never exact, and no alarm where it takes longer. */
-import type { RoomFilmResponse } from "@framevise/spec";
+import type { StepClock } from "@framevise/spec";
 import { useEffect, useState } from "react";
 
 /** How often the minutes are counted again. */
@@ -13,21 +13,6 @@ export function useNow(): number {
   }, []);
   return now;
 }
-
-/** The engine's clock of the open step, or of the round of changes that is made on it. */
-export interface StepClock {
-  /** The seconds that the team worked on it, at `at`. */
-  used: number;
-  /** The seconds it may take. Absent where there is no limit. */
-  limit?: number | undefined;
-  /** It stands still while the user has the step, and while nobody works on it. */
-  running: boolean;
-  at: string;
-}
-
-/** The one place that reads it: the shared type of the answer does not name the clock yet. */
-export const clockOf = (detail: RoomFilmResponse): StepClock | undefined =>
-  (detail as { clock?: StepClock }).clock;
 
 /** How long it takes from now on, in the words of a person who waits. */
 export function leftIn(seconds: number): string {
