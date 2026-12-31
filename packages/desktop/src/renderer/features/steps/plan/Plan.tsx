@@ -441,7 +441,7 @@ export function Plan(
         begun.fresh === undefined ? of === begun.at.moment : key === `new-${begun.fresh}`,
       )
     : tile;
-  const selected = { name: about_ ? about_.now.title : "all of it" };
+  const selected = { name: about_ ? `“${about_.now.title}”` : "all of it" };
   const asksFor =
     draft.writing?.fresh !== undefined ? "What do we see?" : "Ask, or say what to change";
 

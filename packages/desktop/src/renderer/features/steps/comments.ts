@@ -159,6 +159,20 @@ function from([a, b]: readonly [number, number]): string {
 /** The same second, for a scene that ends with the last picture of the film. */
 const near = (a: number, b: number) => Math.abs(a - b) < 0.1;
 
+/**
+ * "on “On a phone”": a title that somebody wrote stands in its quotes, since it may begin with any
+ * word. What the app itself calls a thing, "Row 7" or "the question", goes on in the sentence.
+ */
+function onNamed(name: string, at: NoteAt | undefined, time?: number): string {
+  const { answer, picture, find, row, moment } = at ?? {};
+  const titled = [answer, picture, find, row, moment].some((one) => one !== undefined);
+  if (!titled || at?.ask || name === `Row ${row}`) return `on ${name}`;
+  // Its second may stand behind it (`nameOf`), and is no part of the title.
+  const tail = time === undefined ? "" : `, ${second(time)}`;
+  const title = tail && name.endsWith(tail) ? name.slice(0, -tail.length) : name;
+  return `on “${title}”${name.slice(title.length)}`;
+}
+
 /** Where a comment is, in a few words. */
 export function where(
   {
@@ -190,7 +204,7 @@ export function where(
     ...(range ? [`${from(range)}${part && part !== "sound" ? `, ${LANES[part]}` : ""}`] : []),
     ...(time === undefined ? [] : [`at ${second(time)}`]),
     ...(time === undefined || !part ? [] : [`only the ${LANES[part].toLowerCase()}`]),
-    ...(named && named !== second(time ?? -1) ? [`on ${named}`] : []),
+    ...(named && named !== second(time ?? -1) ? [onNamed(named, at, time)] : []),
     ...(region ? ["on one area"] : []),
   ];
   const more = also?.length ?? 0;
@@ -215,7 +229,7 @@ export function markWhere(mark: Mark, sheet: Sheet, order?: Draft["order"]): str
     return where({ time, region, also, part }, sheet);
   }
   const thing = mark.part ? `, only the ${LANES[mark.part].toLowerCase()}` : "";
-  return `${mark.region ? `on ${mark.on ?? "this"}` : lower(`On ${mark.on ?? "this"}`)}${thing}`;
+  return `${mark.on ? onNamed(mark.on, mark.at, mark.time) : "on this"}${thing}`;
 }
 
 /** His notes on a step that the engine has; what he pressed on a find is no comment. */
@@ -347,7 +361,7 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
     if (flies.has(word.key) || !word.at) continue;
     put(now, {
       key: word.key,
-      where: word.on ? `on ${word.on}` : "on all of it",
+      where: word.on ? onNamed(word.on, word.at, word.time) : "on all of it",
       text: word.text,
       state: "unsent",
       before: true,

@@ -29,7 +29,7 @@ import type { Topics } from "./topic.ts";
 import { useSuggest } from "./use-suggest.ts";
 
 export interface Selected {
-  /** What a comment that is begun now would be on, after "On". */
+  /** What a comment that is begun now would be on, after "On": a title in its quotes. */
   name: string;
   src?: string | undefined;
   icon?: string | undefined;

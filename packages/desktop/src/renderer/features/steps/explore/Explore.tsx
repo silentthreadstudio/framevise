@@ -387,7 +387,7 @@ export function Explore(props: ExploreProps) {
   const named = wide
     ? "all of Explore"
     : thing
-      ? thing.title
+      ? `“${thing.title}”`
       : way
         ? several
           ? `way ${letterOf(wayAt)}`

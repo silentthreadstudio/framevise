@@ -81,6 +81,25 @@ test("a part is marked at the place it is of", () => {
   expect(markPlace(mark({ region }), 0, undefined).region).toBeUndefined();
 });
 
+test("a title stands in quotes, since it may begin with any word", () => {
+  const title = "On a phone, 4:5: the one I would take";
+  const mark = { key: "m", text: "Warmer", on: title };
+  const answers = [
+    { id: "a", title },
+    { id: "b", title: "Wide" },
+  ];
+  const sheet = { say: "", answers };
+  const answer = { step: "intent" as const, answer: "a" };
+  expect(markWhere({ ...mark, at: answer }, sheet)).toBe(`on “${title}”`);
+  expect(where({ at: answer }, sheet)).toBe(`on “${title}”`);
+  // The second behind it is no part of it.
+  const second = { ...mark, at: answer, time: 8, on: `${title}, 0:08` };
+  expect(markWhere(second, sheet)).toBe(`on “${title}”, 0:08`);
+  // What the app calls a thing is no title.
+  expect(where({ at: { step: "plan", row: 7 } }, { say: "" })).toBe("on Row 7");
+  expect(markWhere({ ...mark, at: { step: "intent" }, on: undefined }, sheet)).toBe("on all of it");
+});
+
 test("a scene is a range with its name, and goes to the team as its seconds", () => {
   const scene = { name: "Three moves", range: [16, 24] as const };
   const at = { step: "cut" as const, round: 2 };

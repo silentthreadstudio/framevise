@@ -141,7 +141,7 @@ module.exports = async ({ app, win }) => {
   await key("T", "T");
   await until(writing, "a letter opens the panel");
   await expect(`${field}.value === 'T'`, "and is the first one in it");
-  await expect(`${about} === 'On The street'`, "about his pick");
+  await expect(`${about} === 'On “The street”'`, "about his pick");
   await type("he lit window should be in every reading.");
   await key("Enter");
   await until(`${unsent} === 1`, "the comment waits");

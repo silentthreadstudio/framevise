@@ -227,7 +227,8 @@ export function Intent(props: PageProps) {
           {...{ detail, back }}
           online={props.online}
           selected={{
-            name: about ?? (ways && picked ? parted(picked.title)[0] : (large?.title ?? title)),
+            name:
+              about ?? `“${ways && picked ? parted(picked.title)[0] : (large?.title ?? title)}”`,
             ...(file && !moving ? { src: url(file) } : { icon: "picture" as const }),
             onWider:
               writing &&
