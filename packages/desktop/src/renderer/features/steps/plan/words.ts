@@ -1,5 +1,5 @@
 /** How the page of one part says what is known of it, in few words. */
-import type { momentChanges } from "@framevise/spec";
+import type { momentChanges, NewIn } from "@framevise/spec";
 import type { Tile } from "./order.ts";
 
 /** "3.5 seconds". */
@@ -7,6 +7,14 @@ export const long = (seconds: number) => {
   const n = Math.round(seconds * 10) / 10;
   return `${n} ${n === 1 ? "second" : "seconds"}`;
 };
+
+/** What is new in the picture, in the two lines that a card has room for: "Camera", "light +1". */
+export function newWords([first, second, ...more]: readonly NewIn[] = []): string[] | undefined {
+  if (!first) return undefined;
+  const words = [first.charAt(0).toUpperCase() + first.slice(1)];
+  if (second) words.push(more.length > 0 ? `${second} +${more.length}` : second);
+  return words;
+}
 
 /** What he changed of a part himself, a word for each. */
 export function wordsOf(

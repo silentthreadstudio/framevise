@@ -1482,6 +1482,69 @@ html[data-side] .step[data-film] .step-dock {
   max-width: min(156px, 72px * var(--ratio));
 }
 
+/* A word or two under each picture: a part may be wider than its picture, for them. */
+.step[data-film] .step-dock .parts-strip[data-short] {
+  gap: 6px;
+  height: 98px;
+}
+
+.step[data-film] .step-dock .parts-strip[data-short] .strip-part {
+  --wide: min(100cqw, 60px * var(--ratio));
+  max-width: max(60px * var(--ratio), 76px);
+}
+
+.parts-strip[data-short] .strip-part > :is(img, .strip-blank) {
+  width: var(--wide);
+}
+
+.strip-short {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 16px;
+  text-align: left;
+}
+
+.strip-short > span {
+  display: block;
+  /* The longest word may take the gap beside it. */
+  margin-right: -6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip-part[aria-selected="true"] > .strip-short {
+  color: var(--text);
+}
+
+/* At the foot of the picture: its number stands at the top. */
+.strip-hard {
+  position: absolute;
+  top: calc(var(--wide) / var(--ratio) - 20px);
+  left: 2px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-mark);
+  background: var(--dock);
+  color: var(--text);
+}
+
+.strip-hard .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.parts-strip[data-short] .strip-mark {
+  top: calc(var(--wide) / var(--ratio) - 14px);
+  right: auto;
+  bottom: auto;
+  left: calc(var(--wide) - 14px);
+}
+
 .step[data-film] .explore-dock .parts-strip[data-named],
 .step-dock.explore-dock .parts-strip[data-named] {
   height: auto;

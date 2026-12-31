@@ -35,7 +35,7 @@ import { ratioOfFormat } from "../page/shown.ts";
 import type { Action } from "../parts/Menu.tsx";
 import { Page } from "../parts/Page.tsx";
 import { type Doing, StepBar } from "../parts/StepBar.tsx";
-import { type Part as Place, Strip } from "../parts/Strip.tsx";
+import { type Part as Place, Strip, TRIED } from "../parts/Strip.tsx";
 import { changeKey, Rows } from "../Rows.tsx";
 import { Said } from "../Said.tsx";
 import { Say } from "../Say.tsx";
@@ -48,7 +48,7 @@ import { inPlan, momentAt, orderOf, reorder, type Tile, tilesOf } from "./order.
 import { Part } from "./Part.tsx";
 import { Songs } from "./Songs.tsx";
 import { typed } from "./typed.ts";
-import { long, wordsOf } from "./words.ts";
+import { long, newWords, wordsOf } from "./words.ts";
 
 /** A song of another length than the film, by more seconds than this, does not say where the film is. */
 const NEAR = 1;
@@ -343,10 +343,14 @@ export function Plan(
         key: one.key,
         src,
         marked: said > 0 || words.length > 0,
+        short: newWords(moment?.newIn),
+        hard: moment?.hard,
         label: [
           `${i + 1}, ${title}`,
           long(one.now.seconds),
           ...(moment?.big ? ["the big moment"] : []),
+          ...(moment?.hard ? [TRIED.toLowerCase()] : []),
+          ...(moment?.new ? [`new in the picture: ${moment.new}`] : []),
           ...words,
           ...(said > 0 ? [count(said, "note")] : []),
           ...(src ? [] : ["no drawing yet"]),

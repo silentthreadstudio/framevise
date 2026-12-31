@@ -31,9 +31,16 @@ export interface Part {
   node?: ReactNode;
   /** It is no part of the row that is counted and moved: it stands at the end, with its name. */
   place?: string | undefined;
+  /** A word or two under its picture, each on a line, for parts that are numbered. */
+  short?: readonly string[] | undefined;
+  /** It is hard to make, and so it is tried before the film is. */
+  hard?: boolean | undefined;
   /** Notes wait on it, or he changed it. */
   marked?: boolean | undefined;
 }
+
+/** What a hard one is marked with, in words. */
+export const TRIED = "Tried first";
 
 /** So far a press is a press, and no move. */
 const STILL = 6;
@@ -151,6 +158,7 @@ export function Strip(props: {
       data-sounds={sounds ? "" : undefined}
       data-many={parts.length > 11 ? "" : undefined}
       data-named={parts.some(({ name }) => name !== undefined) ? "" : undefined}
+      data-short={parts.some(({ short, hard }) => short || hard) ? "" : undefined}
       style={{ "--ratio": ratio } as CSSProperties}
     >
       {shown.map((part) => {
@@ -198,6 +206,18 @@ export function Strip(props: {
               <span className="strip-name" dir="auto">
                 <span className="strip-title">{part.name}</span>
                 {part.sub && <small>{part.sub}</small>}
+              </span>
+            )}
+            {part.short && (
+              <small className="strip-short">
+                {part.short.map((word) => (
+                  <span key={word}>{word}</span>
+                ))}
+              </small>
+            )}
+            {part.hard && (
+              <span className="strip-hard" title={TRIED}>
+                <Icon name="flask" />
               </span>
             )}
             {part.marked && <i className="strip-mark" />}

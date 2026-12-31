@@ -28,7 +28,12 @@ export function Part(props: {
   return (
     <>
       <p className="part-n">
-        {[`${at + 1} of ${all}`, ...(moment?.big ? ["the big moment"] : []), ...words].join(", ")}
+        {[
+          `${at + 1} of ${all}`,
+          ...(moment?.big ? ["the big moment"] : []),
+          ...(moment?.hard ? ["tried first"] : []),
+          ...words,
+        ].join(", ")}
       </p>
       <h1
         ref={heading}
@@ -58,6 +63,11 @@ export function Part(props: {
       ) : (
         <p className="part-see" dir="auto">
           {short || "Say what we see here."}
+        </p>
+      )}
+      {moment?.new && (
+        <p className="part-quiet" dir="auto">
+          <strong>New in the picture:</strong> {moment.new}
         </p>
       )}
       <p className="part-quiet" dir="auto">
