@@ -92,7 +92,10 @@ export type HostRow =
   | { session: ""; what: "answer"; answer: TeamAnswer; files?: Record<string, string> }
   /** The user answered while nobody waited for it; and that the Director has the answer since. */
   | { session: ""; what: "unheard" | "heard"; at: string }
-  | { session: ""; what: "began" };
+  /** The clock of the open step stands still, because nobody works or the computer slept, or goes on. */
+  | { session: ""; what: "still" | "goes"; at: string }
+  /** `at` is missing of a film that an earlier framevise made. */
+  | { session: ""; what: "began"; at?: string };
 
 export interface Journal {
   readonly path: string;

@@ -70,6 +70,7 @@ test("a pick and notes from the app come back from wait word for word", async ()
     "The user picked b: Way b",
     "The user's words: B, but at night",
     "Note on b: Way b: This one, “slower”",
+    "Time for Film Plan: 0 of 10 minutes.",
   ]);
 
   await r.show("plan", { came: await r.came() });
@@ -83,6 +84,7 @@ test("a pick and notes from the app come back from wait word for word", async ()
   assert.deepEqual(bare(second.answer.lines), [
     "Film Plan: change this, in the app.",
     "Note on moment 2 (The run), at second 2: Too long",
+    "This round of changes has no limit of its own: the time you tell the user counts.",
   ]);
 });
 
@@ -278,6 +280,7 @@ test("a look may be mixed, and a note on one of them is no pick", async () => {
   assert.deepEqual(bare(none.lines).slice(1), [
     "The user picked none of them. A note on one of them is no pick.",
     "Note on b: Way b: Not this.",
+    "This round of changes has no limit of its own: the time you tell the user counts.",
   ]);
 
   await r.show("looks", { came: await r.came() });
@@ -296,5 +299,6 @@ test("a look may be mixed, and a note on one of them is no pick", async () => {
     "- letters: as in a, Way a",
     "- colours: as in a, Way a",
     "Note on a: Way a: Faster.",
+    "Time for Big moment: 0 of 20 minutes.",
   ]);
 });

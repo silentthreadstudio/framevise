@@ -3,6 +3,7 @@
  * composition with named windows, never both.
  */
 import { z } from "zod";
+import { StepLimits } from "../steps/clock.ts";
 import {
   AssetId,
   Box,
@@ -357,6 +358,8 @@ const FilmBase = z.strictObject({
     .optional(),
   /** Absent: every capability uses the profile default. */
   capabilities: FilmCapabilities.optional(),
+  /** How many minutes the team has for a step, where the user wants others than framevise. */
+  limits: StepLimits.optional(),
   /** Where a black picture is intended; absent, no black frame is. */
   intendedBlack: z.array(BlackSpan).optional(),
   /** Where the picture is meant to hold nearly still, in film order; absent, nowhere is. */

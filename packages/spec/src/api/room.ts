@@ -9,6 +9,7 @@ import { Box, FilePath, FormatId, Slug, TextLine } from "../film/common.ts";
 import { StyleframeMoment } from "../film/styleframes.ts";
 import { Job } from "../jobs/jobs.ts";
 import { ProcessMode } from "../process/process.ts";
+import { StepClock } from "../steps/clock.ts";
 import { FindKind, QUESTION_MAX, RoomTable } from "../steps/finds.ts";
 import { MomentOrder } from "../steps/plan.ts";
 import {
@@ -672,6 +673,8 @@ export const RoomFilmResponse = z.strictObject({
   after: Slug.optional(),
   /** On a new film that is not finished, as in the list. */
   who: RoomWho.optional(),
+  /** The time of the step that is open, on a new film that is not finished. */
+  clock: StepClock.optional(),
   /** On a new film that is not finished. */
   work: RoomWork.optional(),
   /** On a new film that has its last yes, once its files are there. */

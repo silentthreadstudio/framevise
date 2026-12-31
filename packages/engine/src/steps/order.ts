@@ -11,6 +11,8 @@ export interface StepOf {
   /** The agents that have work in it; none when the Director writes it alone. */
   who: readonly string[];
   jobs: readonly string[];
+  /** The time the team has until the user sees it, where film.json says no other. */
+  minutes: number;
   /** A sheet to start from, which `next` and a refusal print. */
   example: string;
 }
@@ -46,6 +48,7 @@ export const STEPS: Record<StepId, StepOf> = {
       "raw idea up to three ways to choose from, each with a quick picture",
     who: ["fv-art-director"],
     jobs: PICTURE,
+    minutes: 10,
     example: sheet(
       '"title": "The film\'s name", "format": "9x16", ' +
         '"pictures": [{ "title": "Beginning", "file": "tried/beginning.png" }], ' +
@@ -57,6 +60,7 @@ export const STEPS: Record<StepId, StepOf> = {
     gets: "what was found, with its sources, and two or three ways to tell it",
     who: ["fv-researcher", "fv-scout", "fv-art-director", "fv-animator", "fv-sound-maker"],
     jobs: TRIES,
+    minutes: 15,
     example: sheet(`"answers": [${answer("a", "")}, ${answer("b", "")}], "ask": "Which one?"`),
   },
   plan: {
@@ -64,6 +68,7 @@ export const STEPS: Record<StepId, StepOf> = {
     gets: "the whole film as quick grey sketches with their seconds, on the time of its song",
     who: ["fv-art-director", "fv-sound-maker"],
     jobs: HEARD,
+    minutes: 10,
     example:
       '{ "say": "The film in one sentence.", "rows": [{ "name": "Length", "value": "42 seconds" }], ' +
       `"moments": [${MOMENT}, …], "sound": "tried/song-cut.wav" }`,
@@ -73,6 +78,7 @@ export const STEPS: Record<StepId, StepOf> = {
     gets: "the same seconds in two or three looks, playing together, each with its colours and letters",
     who: MAKERS,
     jobs: ALL_JOBS,
+    minutes: 20,
     example: sheet(`"answers": [${look("a")}, ${look("b")}]`),
   },
   moment: {
@@ -80,6 +86,7 @@ export const STEPS: Record<StepId, StepOf> = {
     gets: "the big moment in one or two clips, playing together",
     who: [...MAKERS, "fv-sound-maker"],
     jobs: ALL_JOBS,
+    minutes: 20,
     example:
       '{ "say": "What one should feel there, in one line.", "title": "The name of the moment", ' +
       `"answers": [${answer("a", "tests/a.mp4")}, ${answer("b", "tests/b.mp4")}], ` +
@@ -90,6 +97,7 @@ export const STEPS: Record<StepId, StepOf> = {
     gets: "the whole film, with its sound",
     who: [...MAKERS, "fv-sound-maker"],
     jobs: ALL_JOBS,
+    minutes: 45,
     example: sheet('"file": "film/film.mp4", "weak": "Second 4 is slow.", "ask": "Is it done?"'),
   },
 };

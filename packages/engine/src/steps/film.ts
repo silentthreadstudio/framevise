@@ -58,6 +58,7 @@ import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
 import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
+import { clockOf, limitOf, timeLine } from "./clock.ts";
 import { marksIn, openFinds } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
@@ -273,7 +274,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
     const name = STEP_NAMES[step];
     const closed = STEP_IDS.slice(STEP_IDS.indexOf(step) + 1).map((id) => STEP_NAMES[id]);
     const shown = lastShown(step);
-    const lines = [`Video ${slug}. Step: ${name}.`];
+    const { clock, lines: time } = timeOf(step, state);
+    const lines = [`Video ${slug}. Step: ${name}.`, ...time];
     if (state === "waiting" && shown) {
       const until =
         asked() === undefined
@@ -336,7 +338,23 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     if (step === "plan" && state !== "waiting") lines.push(...draftFaults());
     if (closed.length > 0) lines.push(`Closed until the user's yes: ${listed(closed)}.`);
-    return { film: slug, dir, step, state, name, skill, gets, who: [...who], closed, lines };
+    return {
+      ...{ film: slug, dir, step, state, name, skill, gets, who: [...who], closed },
+      ...(clock ? { clock } : {}),
+      lines,
+    };
+  };
+
+  /** The clock of the open step, and what the Director reads of it. */
+  const timeOf = (step: StepId, state: "open" | "waiting" | "changes") => {
+    const { minutes, wrong } = limitOf(dir, step);
+    const clock = clockOf(journal, slug, step, minutes);
+    const line = clock && timeLine(step, state, clock);
+    return { clock, lines: [...(line ? [line] : []), ...(wrong ? [wrong] : [])] };
+  };
+  const timeNow = (): string[] => {
+    const cur = current();
+    return cur ? timeOf(cur.step, cur.state).lines : [];
   };
 
   /** Whether the Director showed it himself: not brought, and not a copy of another step. */
@@ -616,6 +634,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
       const link = `framevise://gate/${gateOf(step)}`;
       const lines = [
         `${STEP_NAMES[step]} is shown${shown.round > 1 ? ` again, for the ${ordinal(shown.round)} time` : ""}.`,
+        ...timeNow(),
         `The user sees it in the app: ${link}`,
         "Run framevise wait in the background now: it ends when the user answers or writes in the app.",
         ...[stillToMake(missingOf(shown)) ?? []].flat(),
@@ -987,7 +1006,8 @@ export function openStepsFilm(options: StepsFilmOptions): {
         : step;
     const { status } = await gates.wait(gateOf(told), maxMs);
     const answer = status === "decided" ? latest(told) : undefined;
-    return answer ? { status: "answered", answer } : { status: "pending" };
+    if (!answer) return { status: "pending" };
+    return { status: "answered", answer: { ...answer, lines: [...answer.lines, ...timeNow()] } };
   };
 
   /** The rows he changed, by name; only to what the sheet offered. */

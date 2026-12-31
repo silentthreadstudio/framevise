@@ -170,9 +170,11 @@ export function createRoom(options: RoomOptions): Handler {
       // One that was finished before framevise made them gets its files now.
       finished?.make(film);
       const done = finished?.of(film);
+      const { clock } = film.steps.now();
       return {
         ...answer,
         ...(who ? { who } : {}),
+        ...(clock ? { clock } : {}),
         ...(atHand ? { work: atHand } : {}),
         ...(done ? { finished: done } : {}),
         ...(table ? { table } : {}),

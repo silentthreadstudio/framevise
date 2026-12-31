@@ -73,6 +73,8 @@ export interface ServeOptions {
   graceMs?: number;
   /** How long a sign of the team says that it works, where no host tells it. */
   signMs?: number;
+  /** How much too late a look at a film comes when the computer slept (see steps/who.ts). */
+  sleptMs?: number;
   /** How often the pictures of a new film are looked at while somebody works. */
   lookMs?: number;
 }
@@ -239,7 +241,14 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       if (steps) memory.team.wrote({ slug, steps });
     };
     const workers = openWho({
-      ...{ journal, memory, films, graceMs: options.graceMs, signMs: options.signMs },
+      ...{
+        journal,
+        memory,
+        films,
+        graceMs: options.graceMs,
+        signMs: options.signMs,
+        sleptMs: options.sleptMs,
+      },
       changed: (film) => {
         events.publish({ type: "work", film, seq: journal.lastSeq(film) });
         pictures?.look(film);

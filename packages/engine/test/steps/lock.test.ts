@@ -242,6 +242,7 @@ describe("a finished film", () => {
     assert.deepEqual(bare(waited.answer.lines), [
       "Film: change this, in the app.",
       "Note at second 0.5: Slower",
+      "This round of changes has no limit of its own: the time you tell the user counts.",
     ]);
     assert.deepEqual(await animate(), ["cut", "changes", ""]);
   });
