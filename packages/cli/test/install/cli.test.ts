@@ -25,8 +25,11 @@ test("install, --check (0, then 4 naming the path), update and uninstall end to 
     assert.equal(removed.code, 0);
     assert.deepEqual(
       Object.keys(snapshot(rig.project)),
-      [".claude/", ".claude/agents/", ".claude/agents/fv-director.md"],
-      "only the edited file stays",
+      [
+        ...[".fv/", ".fv/kept/", ".fv/kept/claude/", ".fv/kept/claude/agents/"],
+        ".fv/kept/claude/agents/fv-director.md",
+      ],
+      "only the text of the edited file stays, where no host reads it",
     );
   }));
 

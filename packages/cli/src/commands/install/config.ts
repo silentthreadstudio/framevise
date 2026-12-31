@@ -127,6 +127,41 @@ export function removeElement(
   if (at < 0) return false;
   arrayAt(config, pointer, false)?.splice(at, 1);
   config.dirty = true;
+  dropEmpty(config, pointer);
+  return true;
+}
+
+/** A hook that calls framevise, under either of its names. */
+const OUR_HOOK = /^(?:framevise|fv) hook\b/;
+
+/**
+ * Takes out of the hooks at `pointer` those that call framevise, whatever else about them was edited
+ * by hand; another command in the same entry stays. True when there was one.
+ */
+export function removeOurHooks(config: ConfigDoc, pointer: string): boolean {
+  const list = pointer.startsWith("/hooks/") ? arrayAt(config, pointer, false) : undefined;
+  if (list === undefined) return false;
+  let found = false;
+  const left = list.filter((entry) => {
+    if (!isObject(entry) || !Array.isArray(entry.hooks)) return true;
+    const others = entry.hooks.filter(
+      (hook) =>
+        !(isObject(hook) && typeof hook.command === "string" && OUR_HOOK.test(hook.command)),
+    );
+    if (others.length === entry.hooks.length) return true;
+    found = true;
+    entry.hooks = others;
+    return others.length > 0;
+  });
+  if (!found) return false;
+  list.splice(0, list.length, ...left);
+  config.dirty = true;
+  dropEmpty(config, pointer);
+  return true;
+}
+
+/** Takes out the containers on the way to `pointer` that are empty now, from the inside out. */
+function dropEmpty(config: ConfigDoc, pointer: string): void {
   const keys = segments(pointer);
   for (let depth = keys.length; depth > 0; depth--) {
     const parent = keys
@@ -140,7 +175,6 @@ export function removeElement(
     if (!empty) break;
     delete (parent as JsonObject)[key];
   }
-  return true;
 }
 
 /** Writes a changed file as 2-space JSON, or deletes it when nothing is left in it. */

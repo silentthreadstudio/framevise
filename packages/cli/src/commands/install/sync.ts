@@ -1,7 +1,8 @@
 /**
  * Applies `reconcile`'s actions for one host (plan § 5.5): writes and deletes files, puts a
- * hand-edited file's new version in `.fv/pending/<path>` and asks, merges and unmerges config
- * elements, and returns what to record. install, update and uninstall all go through here;
+ * hand-edited file's new version in `.fv/pending/<path>` and asks, takes an edited file away on
+ * uninstall with its text kept in `.fv/kept/`, merges and unmerges config elements, and returns what
+ * to record. install, update and uninstall all go through here;
  * `drift` is the read-only twin behind `install --check`.
  */
 import {
@@ -14,7 +15,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, parse, relative } from "node:path";
 import { diff } from "node:util";
 import {
   type Action,
@@ -36,6 +37,7 @@ import {
   indexOf,
   loadConfig,
   removeElement,
+  removeOurHooks,
   removeSingle,
   saveConfig,
   setSingle,
@@ -46,6 +48,7 @@ import {
   firstMissing,
   guard,
   guardFile,
+  keptFile,
   type Layout,
   pendingFile,
   Refusal,
@@ -66,7 +69,7 @@ export interface Change {
 
 /**
  * A file kept as the owner left it: its new version waits in `pending`, or it is no longer
- * framevise's. Or a value of a config file, which also names its `pointer`.
+ * framevise's. Or, after an uninstall, his text of it, in `copy`. Or a value of a config file, which also names its `pointer`.
  */
 export interface Kept {
   host: Host;
@@ -74,6 +77,8 @@ export interface Kept {
   pointer?: string;
   /** Where this release's version waits, from the base folder. */
   pending?: string;
+  /** Where the text he wrote is now, from the base folder; the file itself is gone. */
+  copy?: string;
   why: string;
 }
 
@@ -185,6 +190,23 @@ export function pendingOf(lay: Layout, host: Host): string[] {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
+/**
+ * Writes the owner's text of an edited file where no host reads it, and says where. A copy that is
+ * there from before stays: another text goes beside it under the next free name.
+ */
+function keepText(lay: Layout, host: Host, path: string): string {
+  const first = keptFile(lay, host, path);
+  const { dir, name, ext } = parse(first);
+  const text = readAt(lay.root(host), path) ?? "";
+  for (let n = 1; ; n++) {
+    const file = n === 1 ? first : join(dir, `${name}-${n}${ext}`);
+    guardFile(lay.base, file);
+    if (existsSync(file) && readFileSync(file, "utf8") !== text) continue;
+    writeAt(file, text);
+    return file;
+  }
+}
+
 /** Whether a recorded pointer names a list's element, or a single value. */
 const inList = (pointer: string) => plannedPointer(pointer) !== pointer;
 const indexIn = (pointer: string) => Number(pointer.slice(pointer.lastIndexOf("/") + 1));
@@ -230,7 +252,7 @@ function actionsFor(
 
 export interface SyncOptions {
   ask: Ask | undefined;
-  /** Uninstall asks before deleting an edited file; update keeps it. */
+  /** Uninstall takes an edited file away and keeps its text; update leaves it. */
   uninstalling: boolean;
 }
 
@@ -261,6 +283,7 @@ export function prepare(
           ? a.recorded.path
           : undefined;
     if (path !== undefined) guardFile(lay.base, pendingFile(lay, host, path));
+    if (a.type === "orphan-edited") guardFile(lay.base, keptFile(lay, host, a.recorded.path));
   }
   return { lay, host, recorded, actions, docs: loadConfigs(lay, host, actions) };
 }
@@ -325,10 +348,15 @@ export async function apply(
         clearPending(a.recorded.path);
         break;
       case "orphan-edited": {
-        const question = `${a.recorded.path} was edited by hand. Delete it anyway? [y/N] `;
-        if (options.uninstalling && options.ask && (await options.ask(question))) {
+        if (options.uninstalling) {
+          // Left where it is, the host would still read it, and its hooks would still run.
+          const copy = shown(lay, keepText(lay, host, a.recorded.path));
           removeAt(join(root, a.recorded.path), root, stop);
           change(a.recorded.path, "delete");
+          out.kept.push({
+            ...{ host, path: a.recorded.path, copy },
+            why: `edited by hand: removed, and your text of it is in ${copy}`,
+          });
         } else {
           out.kept.push({
             host,
@@ -363,7 +391,8 @@ export async function apply(
         const removed = inList(a.recorded.pointer)
           ? removeElement(doc, array, a.recorded.sha256, indexIn(a.recorded.pointer))
           : removeSingle(doc, array, a.recorded.sha256);
-        if (removed) {
+        // One that was edited is not found by its hash, and would go on calling framevise.
+        if (removed || (options.uninstalling && removeOurHooks(doc, array))) {
           change(a.recorded.file, "unmerge", array);
         }
         break;

@@ -201,8 +201,9 @@ replacing it.
 
 ## Remove
 
-**One place.** This takes out what framevise wrote there. Your films stay, and so do your own files and settings. It asks
-before it removes a file that you edited:
+**One place.** This takes out what framevise wrote there. Your films stay, and so do your own files and settings. If you
+edited one of framevise's files, it goes too, so that nothing of framevise works on. Your text of it is kept in
+`.fv/kept`, and the command says where:
 
 | Place              | Remove it                                      |
 | ------------------ | ---------------------------------------------- |
@@ -227,7 +228,7 @@ If you moved a folder for films after it was set up, run `framevise uninstall` i
 | The engine, and its record of your films' steps and approvals | Your films                                                              |
 | The tools, libraries and voice models framevise fetched       | Tools that came from elsewhere, such as Homebrew                        |
 | The command in `~/.local/bin`                                 | The app                                                                 |
-| What framevise added to each of its places                    | Files in there that you edited                                          |
+| What framevise added to each of its places                    | Your text of framevise's files that you edited, in `.fv/kept`           |
 |                                                               | `secrets.env`, if you wrote keys into one, and voice takes you paid for |
 
 Then drag Framevise to the Trash, and delete `~/Library/Application Support/Framevise App`, which holds the app's own
