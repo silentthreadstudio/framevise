@@ -57,8 +57,8 @@ with an Apple chip. It leaves out the audio worker's speaking group, which only 
 
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`,
   imperative, lowercase, no trailing period, 72 characters or fewer. One logical change per commit.
-- **Boundaries.** Respect the dependency rules in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The gate
-  enforces them.
+- **Boundaries.** Respect the dependency rules, listed at the top of
+  [scripts/check-deps.ts](scripts/check-deps.ts). The gate enforces them.
 - **Tests.** Every change proves its behaviour with a test; every bug fix adds a regression test.
   Run Bun's tests with `bun run test`, not a bare `bun test`: the script gives each test 60 s, where Bun's
   own default is 5 s and no setting file of Bun 1.5.0 raises it past the first test file. A test that needs

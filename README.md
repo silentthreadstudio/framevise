@@ -123,8 +123,7 @@ It says what goes and what stays, and asks once. Then drag the app to the Trash.
 
 ## More
 
-[Install, update, remove](docs/install.md) · [Security](docs/SECURITY.md) · [How it is built](docs/ARCHITECTURE.md) ·
-[Contributing](CONTRIBUTING.md)
+[Install, update, remove](docs/install.md) · [Security](docs/SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 ## Licence
 

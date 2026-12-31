@@ -1,5 +1,5 @@
 /**
- * Checks the workspace dependency rules (docs/ARCHITECTURE.md, "Dependency rules").
+ * Checks the workspace dependency rules.
  *
  *   1. spec imports nothing in the workspace.
  *   2. engine imports spec only; engine/src/client imports spec only and stays inside client/.

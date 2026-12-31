@@ -120,7 +120,7 @@ test("every link from page to page leads to a file and a heading that are there"
         .replaceAll(/[^\w\- ]/g, "")
         .replaceAll(" ", "-"),
     );
-  const pages = [...Object.keys(PAGES), "docs/ARCHITECTURE.md"];
+  const pages = Object.keys(PAGES);
   for (const from of pages) {
     for (const [, to = ""] of page(from).matchAll(/\]\(([^)\s]+)\)|(?:src|srcset)="[^"]+"/g)) {
       if (to === "" || /^https?:/.test(to)) continue;
