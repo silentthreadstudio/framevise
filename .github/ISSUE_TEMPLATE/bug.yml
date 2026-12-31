@@ -1,0 +1,32 @@
+name: Something does not work
+description: The app, the command or a step of the process does something wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: A picture of the window helps a lot.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: "1. Open a film  2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: Version of framevise and of macOS
+      placeholder: 0.1.0, macOS 26.2, M4
+    validations: { required: true }
+  - type: dropdown
+    id: host
+    attributes:
+      label: Where does the Director run?
+      options: [Claude Code, OpenCode, Not sure]
+  - type: textarea
+    id: log
+    attributes:
+      label: What `framevise tools` prints, or an error message
+      description: Look through it first. Take out names, paths and keys you do not want in public.
+      render: text

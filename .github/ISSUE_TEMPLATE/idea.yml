@@ -1,0 +1,13 @@
+name: An idea
+description: Something framevise should do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: wish
+    attributes:
+      label: What do you want to make, and what is in the way?
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
