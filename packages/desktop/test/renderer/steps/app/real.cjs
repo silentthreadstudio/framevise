@@ -27,7 +27,7 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, drag, press, allInReach, home } = await hand(win(), pause);
+  const { key, type, selectAll, drag, press, allInReach, home } = await hand(win(), pause);
   await home();
   const size = async (width) => {
     win().setContentSize(width, HEIGHTS[width]);
@@ -72,6 +72,19 @@ module.exports = async ({ app, win }) => {
     );
   };
 
+  /** Letters that pile up while the page is busy all arrive: React ends a page after 50 that leave work. */
+  const pileUp = async (where) => {
+    const field = "document.querySelector('.bar-text').value";
+    const had = await js(field);
+    void js("{ const end = performance.now() + 500; while (performance.now() < end); }");
+    await pause(100);
+    for (let n = 0; n < 120; n++) win().webContents.sendInputEvent({ type: "char", keyCode: "a" });
+    await until(`${field} === ${JSON.stringify(had + "a".repeat(120))}`, `120 letters ${where}`);
+    await selectAll();
+    await key("Backspace");
+    if (had) await type(had);
+  };
+
   await make("words");
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "online");
 
@@ -81,6 +94,7 @@ module.exports = async ({ app, win }) => {
   await key("3", "3");
   await press(".box-write");
   await until(writing, "the panel on his pick");
+  await pileUp("on Intent");
   await type("The lit window should be in every reading, “always”.");
   await key("Enter");
   await key("Escape");
@@ -110,6 +124,7 @@ module.exports = async ({ app, win }) => {
   await press(".strip-part", { nth: 1 });
   await press(".box-write");
   await until(writing, "the panel on the second moment");
+  await pileUp("on the plan");
   await type("Leave the light on.");
   await key("Enter");
   await send("send");
@@ -124,6 +139,7 @@ module.exports = async ({ app, win }) => {
   await both("looks");
   await drag(".frame", [0.25, 0.25], [0.5, 0.75]);
   await until("document.activeElement.matches('.bar-text')", "a note beside the place");
+  await pileUp("on a place");
   await type("More flour in this light.");
   await key("Enter");
   await expect("!document.querySelector('.player')", "no player for pictures");
@@ -140,4 +156,12 @@ module.exports = async ({ app, win }) => {
     ],
     "a look, as the Director hears it",
   );
+
+  // A film, where his words are on a second.
+  await make("film");
+  await opened("whole", "cut");
+  if (!(await js("Boolean(document.querySelector('.bar-text'))"))) await press(".box-write");
+  await press(".bar-text");
+  await type("a");
+  await pileUp("on a film");
 };

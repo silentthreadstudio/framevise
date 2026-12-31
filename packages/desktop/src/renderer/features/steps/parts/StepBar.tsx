@@ -187,11 +187,14 @@ function Both(
   const off = !online || Boolean(bar?.sending);
 
   const doing = writing ? read?.(text) : undefined;
-  /** Which of the two is picked, or that he wants it as a comment after all. */
-  const [pick, setPick] = useState(0);
+  /**
+   * Which of the two is picked, for these words: others are read anew. It is no effect of each letter:
+   * React ends a page after 50 letters that pile up and each leave it another update.
+   */
+  const [picked, setPicked] = useState({ text, pick: 0 });
+  const pick = picked.text === text ? picked.pick : 0;
+  /** He wants it as a comment after all. */
   const [asNote, setAsNote] = useState<string>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: other words are read anew
-  useEffect(() => setPick(0), [text]);
   const understood = doing && asNote !== text ? doing : undefined;
 
   const close = (byHand?: boolean) => {
@@ -413,7 +416,7 @@ function Both(
     }
     if (understood && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
-      return setPick((was) => 1 - was);
+      return setPicked({ text, pick: 1 - pick });
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
