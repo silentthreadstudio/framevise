@@ -128,5 +128,4 @@ It says what goes and what stays, and asks once. Then drag the app to the Trash.
 
 ## Licence
 
-Apache-2.0 ([LICENSE](LICENSE)), except [`workers/blender`](workers/blender), which is GPL-3.0-or-later. What
-framevise is made with keeps its own licences: [NOTICES.md](NOTICES.md).
+Apache-2.0 ([LICENSE](LICENSE)). What framevise is made with keeps its own licences: [NOTICES.md](NOTICES.md).

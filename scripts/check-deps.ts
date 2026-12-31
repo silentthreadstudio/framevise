@@ -7,7 +7,7 @@
  *   4. desktop imports spec and engine/client.
  *   5. hosts imports spec only.
  *   6. nothing imports cli or desktop.
- *   8. GPL code lives only in workers/blender.
+ *   8. every package and Python worker is Apache-2.0.
  *   9. Bun-only APIs appear only in the engine's three runtime adapter folders.
  *  10. scripts/pack/main.ts, the shipped program's entry, imports the engine's and the command's
  *      main.ts and nothing else: the one place where both meet stays without logic of its own.
@@ -39,7 +39,6 @@ export const BUN_ADAPTERS = [
 const PROGRAM = "scripts/pack/main.ts";
 const PROGRAM_IMPORTS = ["../../packages/engine/src/main.ts", "../../packages/cli/src/main.ts"];
 
-const GPL_WORKER = "workers/blender";
 const SOURCE = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
 const TEST = /\.test\.(ts|tsx|js|mjs)$/;
 
@@ -171,12 +170,11 @@ export function checkManifest(pkg: string, manifest: { dependencies?: Record<str
   return findings;
 }
 
-/** Rule 8: every package and worker is Apache-2.0 except workers/blender, which is GPL-3.0-or-later. */
+/** Rule 8: every package and Python worker is Apache-2.0. */
 export function checkLicence(relPath: string, licence: string | undefined): Finding[] {
-  const want = relPath.startsWith(GPL_WORKER) ? "GPL-3.0-or-later" : "Apache-2.0";
-  return licence === want
-    ? []
-    : [{ rule: 8, file: relPath, message: `licence is ${licence ?? "missing"}, expected ${want}` }];
+  if (licence === "Apache-2.0") return [];
+  const message = `licence is ${licence ?? "missing"}, expected Apache-2.0`;
+  return [{ rule: 8, file: relPath, message }];
 }
 
 export function checkRepo(root: string): Finding[] {

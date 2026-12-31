@@ -103,8 +103,8 @@ describe("the shipped program's entry (rule 10)", () => {
 });
 
 describe("licences (rule 8)", () => {
-  test("GPL only in workers/blender", () => {
-    expect(checkLicence("workers/blender/pyproject.toml", "GPL-3.0-or-later")).toEqual([]);
+  test("every package and worker is Apache-2.0", () => {
+    expect(checkLicence("workers/audio/pyproject.toml", "Apache-2.0")).toEqual([]);
     expect(checkLicence("workers/audio/pyproject.toml", "GPL-3.0-or-later")).toHaveLength(1);
     expect(checkLicence("packages/spec/package.json", "Apache-2.0")).toEqual([]);
     expect(checkLicence("packages/spec/package.json", undefined)).toHaveLength(1);
@@ -121,7 +121,7 @@ describe("checkRepo", () => {
     try {
       put("packages/hosts/package.json", JSON.stringify({ license: "Apache-2.0" }));
       put("packages/hosts/src/index.ts", 'import "@framevise/spec";\n');
-      put("workers/blender/pyproject.toml", 'license = "GPL-3.0-or-later"\n');
+      put("workers/audio/pyproject.toml", 'license = "Apache-2.0"\n');
       expect(checkRepo(root)).toEqual([]);
 
       put("packages/hosts/src/bad.ts", 'import "@framevise/engine";\n');

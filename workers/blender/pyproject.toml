@@ -1,8 +1,0 @@
-[project]
-name = "fv-blender"
-version = "0.0.0"
-description = "framevise Blender worker: headless Blender scenes, run by the engine as a separate program."
-requires-python = ">=3.12"
-license = "GPL-3.0-or-later"
-license-files = ["LICENSE"]
-dependencies = []

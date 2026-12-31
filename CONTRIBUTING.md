@@ -64,5 +64,4 @@ The desktop app's tests and the speaking group are for macOS. Elsewhere the gate
 
 ## Licence of contributions
 
-Contributions are licensed under Apache-2.0, except changes inside `workers/blender`, which are licensed under
-GPL-3.0-or-later.
+Contributions are licensed under Apache-2.0.

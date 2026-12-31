@@ -14,7 +14,6 @@ framevise is a Bun-workspaces monorepo: TypeScript packages under `packages/`, P
 - **`scripts/pack`**: Makes what is shipped: the command and the engine as one program, the files it needs beside it, the install command and the release.
 - **`workers/audio`**: Python (uv): voice, alignment, mixing and stems.
 - **`workers/capture`**: Node: records a page and its code as a take. It is not shipped, and no command runs it yet.
-- **`workers/blender`**: The place of the Blender worker, which is not built yet. GPL-3.0-or-later.
 
 ## How a film moves
 
@@ -45,7 +44,7 @@ offered is refused.
 5. `hosts` imports `spec` only.
 6. Nothing imports `cli` or `desktop`.
 7. Python workers are reached only as processes exchanging JSON files. No TypeScript imports Python.
-8. GPL code lives only in `workers/blender`, run as a separate program.
+8. Everything here is Apache-2.0. A GPL tool is run as a separate program, never linked or copied in.
 9. Bun-only APIs (`bun:sqlite`, `Bun.spawn`, `Bun.serve`) appear only in the engine's runtime adapters
    (`journal/db/`, `jobs/proc/`, `api/transport/`), each with a Node twin.
 10. `scripts/pack/main.ts`, the entry of the shipped program, imports the `main.ts` of the engine and of the command
