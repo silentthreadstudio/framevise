@@ -17,7 +17,13 @@ import {
   type Thing,
   thingsOf,
 } from "../../../src/renderer/features/steps/explore/things.ts";
-import { edgeOf, fit, opening, zoomed } from "../../../src/renderer/features/steps/explore/view.ts";
+import {
+  edgeOf,
+  fit,
+  mostBeyond,
+  opening,
+  zoomed,
+} from "../../../src/renderer/features/steps/explore/view.ts";
 import { markRequest } from "../../../src/renderer/shared/review/draft.ts";
 import { films } from "./app/film.ts";
 
@@ -168,6 +174,14 @@ describe("the table of Explore", () => {
     expect([at(400, 200), at(-80, 200)]).toEqual([undefined, undefined]);
     expect([at(-300, 200), at(950, 200)]).toEqual(["left", "right"]);
     expect([at(400, -200), at(400, 590)]).toEqual(["up", "down"]);
+  });
+
+  test("all that is new out of sight is counted, and the way goes to the most of it", () => {
+    const at = (x: number, y: number): Box => ({ x, y, w: 100, h: 100 });
+    const boxes = [at(0, 0), at(900, 0), at(0, 800), at(200, 800)];
+    const seen = mostBeyond(boxes, { x: 0, y: 0, z: 1 }, 500, 500);
+    expect(seen).toEqual({ edge: "down", there: [at(0, 800), at(200, 800)], all: 3 });
+    expect(mostBeyond([at(0, 0)], { x: 0, y: 0, z: 1 }, 500, 500).edge).toBeUndefined();
   });
 
   test("it comes nearer around the pointer, and a group fits in what is seen", () => {

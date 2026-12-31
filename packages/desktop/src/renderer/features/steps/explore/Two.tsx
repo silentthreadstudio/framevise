@@ -19,9 +19,11 @@ export function Two(props: {
   /** They are of a round that he sent back. */
   old: boolean;
   likes: number;
+  /** Gets the place at its end, where the canvas has its keys: over it they would lie on the finds. */
+  keys(place: HTMLElement | null): void;
   onGo(at: Spot): void;
 }) {
-  const { at, finds, fresh, ways, yours, old, likes, onGo } = props;
+  const { at, finds, fresh, ways, yours, old, likes, keys, onGo } = props;
   const place = (spot: Spot, name: string, count: string, sign: React.ReactNode, off = false) => (
     <button
       type="button"
@@ -60,6 +62,7 @@ export function Two(props: {
           {likesLine(likes)}
         </p>
       )}
+      <div ref={keys} className="spots-keys" />
     </div>
   );
 }

@@ -112,6 +112,14 @@ button.spots-place:disabled {
   color: var(--state-team);
 }
 
+/* The keys of the canvas: they lie on no find here. */
+.spots-keys {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
 .spots-likes {
   color: var(--text-2);
   font-size: var(--type-body);

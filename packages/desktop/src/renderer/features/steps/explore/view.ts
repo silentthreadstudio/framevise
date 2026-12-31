@@ -141,6 +141,17 @@ export function edgeOf({ x, y, w, h }: Box, view: View, wide: number, high: numb
   return top < 0 ? "up" : "down";
 }
 
+export type Edge = NonNullable<ReturnType<typeof edgeOf>>;
+
+/** Of `boxes` how many are out of sight, and the edge behind which the most of them lie. */
+export function mostBeyond(boxes: readonly Box[], view: View, wide: number, high: number) {
+  const by = Map.groupBy(boxes, (box) => edgeOf(box, view, wide, high));
+  by.delete(undefined);
+  const [first] = [...by].sort(([, a], [, b]) => b.length - a.length);
+  const all = [...by.values()].reduce((sum, { length }) => sum + length, 0);
+  return { edge: first?.[0], there: first?.[1] ?? [], all };
+}
+
 /** Never lets all of it slip out of sight. */
 export function held({ x, y, z }: View, all: Box, w: number, h: number): View {
   const least = 120;

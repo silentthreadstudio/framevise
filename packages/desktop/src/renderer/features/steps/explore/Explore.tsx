@@ -183,6 +183,7 @@ export function Explore(props: ExploreProps) {
   const main = useRef<HTMLDivElement>(null);
   /** The foot, where a clip that is large has its line of time. */
   const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const [keys, setKeys] = useState<HTMLElement | null>(null);
   const face = (id: string, part: string) =>
     main.current?.querySelector<HTMLElement>(`[data-thing="${CSS.escape(id)}"] ${part}`);
   /** Grows out of its place, or goes back into it. */
@@ -333,6 +334,7 @@ export function Explore(props: ExploreProps) {
           {...{ detail, working, things, grown, fresh, source, heading, comments, onMark }}
           sample={title}
           opened={openThing}
+          keys={keys}
           above={above}
           onSeen={see}
           onOpen={open}
@@ -405,6 +407,7 @@ export function Explore(props: ExploreProps) {
         yours={ready}
         old={working && answers.length > 0}
         likes={things.filter((one) => one.mark === "like" && !one.gone).length}
+        keys={setKeys}
         onGo={goSpot}
       />
       <div ref={main} className="explore-page" data-place={thing ? "opened" : way ? "ways" : place}>

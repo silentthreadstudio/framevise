@@ -1,22 +1,17 @@
 /* How near */
 
 .zoom {
-  position: absolute;
-  right: 20px;
-  bottom: 20px;
   display: flex;
   padding: 4px;
-  border-radius: var(--radius-float);
-  background: var(--raise);
-  box-shadow: 0 0 0 1px var(--lit);
-  cursor: auto;
+  border-radius: var(--radius-bar);
+  background: var(--dock);
 }
 
 .zoom > button {
   display: grid;
   place-items: center;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   background: none;
   box-shadow: none;
@@ -40,56 +35,21 @@
 
 /* What came out of sight */
 
-.table-edge {
-  position: absolute;
+.table-new {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-float);
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-card);
   background: var(--agent);
   box-shadow: none;
   color: var(--deck);
-  font-size: var(--type-label);
+  font-size: var(--type-body);
   font-weight: var(--weight-strong);
 }
 
-.table-edge > .icon {
-  width: 14px;
-  height: 14px;
-}
-
-.table-edge:is([data-edge="left"], [data-edge="up"]) > .icon {
-  order: -1;
-}
-
-.table-edge[data-edge="left"] {
-  top: var(--along);
-  left: 12px;
-  translate: 0 -50%;
-}
-
-.table-edge[data-edge="right"] {
-  top: var(--along);
-  right: 12px;
-  translate: 0 -50%;
-}
-
-.table-edge[data-edge="up"] {
-  top: 12px;
-  left: var(--along);
-  translate: -50%;
-}
-
-.table-edge[data-edge="down"] {
-  bottom: 100px;
-  left: var(--along);
-  translate: -50%;
-}
-
-@media (max-width: 760px) {
-  .zoom {
-    bottom: 92px;
-  }
+.table-new > .icon {
+  width: 16px;
+  height: 16px;
 }

@@ -33,6 +33,8 @@ export function Everything(props: {
   /** What he opened, which lies over the table while the table keeps its place under it. */
   opened?: ReactNode;
   above: ReactNode;
+  /** Where the keys of the canvas stand. */
+  keys: HTMLElement | null;
   onSeen(id: string): void;
   onOpen(id: string): void;
   onMark?: ((id: string, mark: FindMark) => void) | undefined;
@@ -167,6 +169,7 @@ export function Everything(props: {
         read={read}
         onRead={setRead}
         hidden={Boolean(props.opened)}
+        keys={props.keys}
         sample={props.sample}
         comments={props.comments}
         onComment={props.onComment}

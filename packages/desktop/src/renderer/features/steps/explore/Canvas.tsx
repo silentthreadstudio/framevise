@@ -13,13 +13,14 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { createPortal } from "react-dom";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
 import { memberOf } from "../team/team.ts";
 import { Card } from "./Card.tsx";
 import { hold } from "./media.ts";
 import { around, type Box, type Laid, type Layout } from "./places.ts";
-import { type Eye, edgeOf, fit, held, into, useEye, WHOLE, zoomed } from "./view.ts";
+import { type Edge, type Eye, fit, held, into, mostBeyond, useEye, WHOLE, zoomed } from "./view.ts";
 
 /** How long a thing lies in front of him before it is not new any more. */
 const SEEN_MS = 8_000;
@@ -44,12 +45,14 @@ export interface CanvasProps {
   onAnswer?: ((id: string, mark: "again" | "leave") => void) | undefined;
   /** Something lies over all of it. */
   hidden: boolean;
+  /** Beside the names of the two places: how near, and what is new out of sight. */
+  keys: HTMLElement | null;
   /** Told how large the window's part is, before anything is drawn in it. */
   room: RefObject<HTMLElement | null>;
 }
 
 export function Canvas(props: CanvasProps) {
-  const { layout, eye, fresh, onSeen, room, hidden } = props;
+  const { layout, eye, fresh, onSeen, room, hidden, keys } = props;
   const world = useRef<HTMLDivElement>(null);
   const all = useMemo(() => around(layout.laid), [layout]);
   const live = useRef({ all, eye });
@@ -198,7 +201,7 @@ export function Canvas(props: CanvasProps) {
     if (to.x !== x || to.y !== y) eye.go(to);
   };
 
-  return (
+  const table = (
     <section
       ref={room}
       className="table"
@@ -226,9 +229,21 @@ export function Canvas(props: CanvasProps) {
           <Region key={one.region.key} laid={one} at={layout.at} {...props} />
         ))}
       </div>
-      <Edges {...{ eye, room, fresh }} at={layout.at} />
-      <Zoom eye={eye} move={move} all={all} room={room} />
     </section>
+  );
+  return (
+    <>
+      {table}
+      {!hidden &&
+        keys &&
+        createPortal(
+          <>
+            <Beyond {...{ eye, room, fresh }} at={layout.at} />
+            <Zoom eye={eye} move={move} all={all} room={room} />
+          </>,
+          keys,
+        )}
+    </>
   );
 }
 
@@ -369,8 +384,8 @@ function Working({ helper, box }: { helper: RoomHelper; box: Box }) {
 
 const EDGES = ["left", "right", "up", "down"] as const;
 
-/** What came while he looked elsewhere: at that edge how many, and a press goes there. */
-function Edges(props: {
+/** What came while he looked elsewhere: how many, and a press goes to where the most of them lie. */
+function Beyond(props: {
   eye: Eye;
   at: Layout["at"];
   fresh: ReadonlySet<string>;
@@ -378,46 +393,30 @@ function Edges(props: {
 }) {
   const { eye, at, fresh, room } = props;
   const boxes = [...fresh].flatMap((id) => at.get(id) ?? []);
-  const beyond = (view: ReturnType<Eye["now"]>) => {
+  const size = () => {
     const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
-    return EDGES.map((edge) => boxes.filter((box) => edgeOf(box, view, w, h) === edge));
+    return [w, h] as const;
   };
-  // How many, and how far along the edge: beside the first of them.
-  const signs = useEye(eye, (view) => {
-    const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
-    return beyond(view)
-      .map((there, i) => {
-        const [one] = there;
-        if (!one) return "0 0";
-        const [from, size, all] =
-          i < 2 ? [view.y + one.y * view.z, one.h, h] : [view.x + one.x * view.z, one.w, w];
-        const middle = from + (size * view.z) / 2;
-        return `${there.length} ${Math.round(Math.min(Math.max(middle, 48), all - 48) / 4) * 4}`;
-      })
-      .join(",");
+  const most = (view: ReturnType<Eye["now"]>) => mostBeyond(boxes, view, ...size());
+  const sign = useEye(eye, (view) => {
+    const { edge, all } = most(view);
+    return edge ? `${all} ${edge}` : "";
   });
-  return signs.split(",").map((sign, i) => {
-    const [n, along] = sign.split(" ");
-    const edge = EDGES[i];
-    if (n === "0" || !edge) return null;
-    return (
-      <Button
-        key={edge}
-        className="table-edge"
-        data-edge={edge}
-        style={{ "--along": `${along}px` } as CSSProperties}
-        aria-label={`${n} new, out of sight. Go there`}
-        onClick={() => {
-          const there = beyond(eye.now())[i];
-          const { clientWidth: w = 0, clientHeight: h = 0 } = room.current ?? {};
-          if (there?.length) eye.go(fit(around(there), w, h, Math.max(eye.now().z, 1)));
-        }}
-      >
-        {n} new
-        <Icon name={edge} />
-      </Button>
-    );
-  });
+  if (!sign) return null;
+  const [n, edge] = sign.split(" ") as [string, Edge];
+  return (
+    <Button
+      className="table-new"
+      aria-label={`${n} new, out of sight. Go there`}
+      onClick={() => {
+        const { there } = most(eye.now());
+        if (there.length > 0) eye.go(fit(around(there), ...size(), Math.max(eye.now().z, 1)));
+      }}
+    >
+      {n} new
+      <Icon name={edge} />
+    </Button>
+  );
 }
 
 function Zoom(props: {
