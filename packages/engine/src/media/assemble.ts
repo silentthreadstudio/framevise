@@ -136,20 +136,29 @@ export interface ClipSound {
 }
 
 /**
- * A video in itself of the pictures in `video`: packed as a finished film, or with its pictures as
- * they are (`draft`), and with its sound where it has one, cut or filled with silence to its length.
+ * A video in itself of the pictures of `videos`, one after the other and as they are, with its
+ * sound where it has one, cut or filled with silence to its length. The videos were packed alike,
+ * and each begins with a whole picture.
  */
 export async function packClip(
-  { video, file, fps, sound, draft }: ClipPack,
+  { videos, file, fps, sound, scratch }: ClipPack,
   exec: Exec = localExec,
 ): Promise<number> {
-  const total = (await probe(video, exec)).video?.frames ?? 0;
+  const list = join(scratch, "videos.txt");
+  const quoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+  let total = 0;
+  let lines = "";
+  for (const video of videos) {
+    const frames = (await probe(video, exec)).video?.frames ?? 0;
+    total += frames;
+    lines += `file ${quoted(video)}\nduration ${(frames / fps).toFixed(6)}\n`;
+  }
+  writeFileSync(list, lines);
   await run(exec, [
-    ...["ffmpeg", "-v", "error", "-progress", "pipe:1", "-y", "-i", video],
+    ...["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list],
     ...(sound ? ["-ss", String(sound.from), "-i", sound.file] : []),
-    ...["-map", "0:v:0"],
+    ...["-map", "0:v:0", "-c:v", "copy"],
     ...(sound ? ["-map", "1:a:0", "-af", "apad", ...SOUND_ENCODE] : ["-an"]),
-    ...(draft ? ["-c:v", "copy"] : [...ENCODE, "-g", String(wholeEvery(fps)), "-r", String(fps)]),
     ...["-t", String(total / fps), "-movflags", "+faststart", file],
   ]);
   const made = (await probe(file, exec)).video?.frames ?? 0;
@@ -158,11 +167,51 @@ export async function packClip(
 }
 
 export interface ClipPack {
-  video: string;
+  videos: readonly string[];
   file: string;
   fps: number;
   sound?: ClipSound | undefined;
-  draft?: boolean | undefined;
+  /** A folder to work in. */
+  scratch: string;
+}
+
+/** A part of a video: its pictures `[from, to)`, and the file it goes to. */
+export interface Part {
+  file: string;
+  from: number;
+  to: number;
+}
+
+/** How a part is packed: as a finished film is, on its own, so that `packClip` can join it. */
+const partEncode = (fps: number) => [
+  ...ENCODE,
+  ...["-g", String(wholeEvery(fps)), "-r", String(fps)],
+  ...["-video_track_timescale", String(fps * 512)],
+];
+
+/** What the packing of a part depends on: parts are joined only where it is the same. */
+export const partPacking = (fps: number) => partEncode(fps).join(" ");
+
+/** Packs parts of `video`, a few of them, each as a file of its own; all at once. */
+export async function packParts(
+  { video, fps, parts }: { video: string; fps: number; parts: readonly Part[] },
+  exec: Exec = localExec,
+): Promise<void> {
+  await run(exec, [
+    ...["ffmpeg", "-v", "error", "-y"],
+    // A little before its first picture, whose time may not be a whole number of anything.
+    ...parts.flatMap(({ from }) => ["-ss", String(Math.max(0, (from - 0.25) / fps)), "-i", video]),
+    ...parts.flatMap(({ file, from, to }, i) => [
+      ...["-map", `${i}:v:0`, "-vf", `setpts=N/(${fps}*TB)`, ...partEncode(fps)],
+      ...["-frames:v", String(to - from), file],
+    ]),
+  ]);
+  for (const { file, from, to } of parts) {
+    const made = (await probe(file, exec)).video?.frames ?? 0;
+    if (made !== to - from) {
+      throw new Error(`a part of the film has ${made} pictures, ${to - from} were drawn`);
+    }
+  }
 }
 
 /** A whole picture comes this often, in pictures: every half second. */

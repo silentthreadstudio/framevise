@@ -78,6 +78,8 @@ export interface OpenPage {
   open(page: string): Promise<void>;
   /** Draws a second and waits until all it shows is there; `text` is told to the page. */
   draw(second: number, text: boolean): Promise<void>;
+  /** The files of the copy the page has read so far, by their paths in it. */
+  read(): string[];
   /** The browser's own picture of the page, as a PNG. */
   screenshot(): Promise<Buffer>;
 }
@@ -200,6 +202,7 @@ export async function inBrowser<T>(
       begun: () => false,
       answered: requests.done,
       load,
+      read: () => [...gate.read],
       async open(name) {
         const ready = async () => {
           await load(name);

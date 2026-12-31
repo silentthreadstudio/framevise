@@ -168,6 +168,18 @@ test("a clip shows and sounds its seconds, at the end as at the start", real, (t
       assert.deepEqual(light, [false, true, false, true]);
       assert.ok(Math.abs(first - 0.5) < 0.02 && Math.abs(last - 3.5) < 0.02, `${first} ${last}`);
     }
+
+    // Asked for once more, with one thing in it changed.
+    const said = async (more: Partial<ClipRequest> = {}) => {
+      const made = await ended(await clip({ sound: "tests/a/mix.wav", ...more }));
+      assert.ok(made.status === "done", JSON.stringify(made));
+      return made.lines[1];
+    };
+    assert.equal(await said(), "No picture was filmed: they are all as they were.");
+    const path = join(r.dir, "tests/a/index.html");
+    writeFileSync(path, readFileSync(path, "utf8").replace("[1.5, 4.5]", "[1.5, 4.4]"));
+    assert.equal(await said(), "Filmed 4 to 5 again, the rest is as it was.");
+    assert.equal(await said({ anew: true }), "Filmed all of it again.");
   }),
 );
 

@@ -210,7 +210,7 @@ export function createMakers({
       });
     },
 
-    async clip(film, { folder, page: typed, out, from, to, sound: heardAt, draft }) {
+    async clip(film, { folder, page: typed, out, from, to, sound: heardAt, draft, anew }) {
       const path = outOf(film, folder, out, ".mp4");
       open(film, "clip", path);
       const page = pageOf(film, folder, typed);
@@ -225,6 +225,7 @@ export function createMakers({
         ...{ film: filmBorder(film.dir), page, from, to, path, ...size },
         ...(sound === undefined ? {} : { sound: { path: sound, from } }),
         ...(draft ? { draft } : {}),
+        ...(anew ? { anew } : {}),
       }).catch((e) => {
         throw refuse(messageOf(e));
       });
@@ -237,7 +238,7 @@ export function createMakers({
       const all = path.startsWith("film/") && from === 0 && !draft;
       if (all && film.steps?.now().step === "cut") making?.begins(film.slug, handle.id, to);
       return follow(film, handle, async (output) => {
-        const { notes, fps } = output as PageFilmOutput;
+        const { notes, fps, again } = output as PageFilmOutput;
         const file = filmPath(film.dir, path);
         const { video, audio, duration } = await probe(file);
         const { silent, lines } = audio
@@ -250,6 +251,7 @@ export function createMakers({
             `${path}: ${short(duration)} s, second ${short(from)} to ${short(to)} of ${page}, ` +
               `${video?.w} x ${video?.h} at ${fps} pictures a second` +
               `${draft ? ", a draft" : ""}${audio ? "" : ", without sound"}.`,
+            ...filmedAgain(again, to - from),
             ...(silent ? [`Its sound is silent from start to end: look at ${sound}.`] : []),
             ...lines.map((line) => `Sound: ${line}`),
             ...(length && length < to - 1 / fps
@@ -338,6 +340,16 @@ export function createMakers({
       };
     },
   };
+}
+
+/** Which seconds of a clip of `seconds` were filmed, where a part of it was there already. */
+function filmedAgain(again: PageFilmOutput["again"], seconds: number): string[] {
+  if (!again) return [];
+  if (again.length === 0) return ["No picture was filmed: they are all as they were."];
+  const filmed = again.reduce((sum, { from, to }) => sum + to - from, 0);
+  if (filmed > seconds - 1e-6) return ["Filmed all of it again."];
+  const which = again.map(({ from, to }) => `${short(from)} to ${short(to)}`).join(", ");
+  return [`Filmed ${which} again, the rest is as it was.`];
 }
 
 /** Why the voice cannot speak; one that is not installed needs the user, and says so. */

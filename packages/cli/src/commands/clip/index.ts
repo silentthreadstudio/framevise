@@ -4,7 +4,7 @@ import { make, secondIn } from "../../making/index.ts";
 import { UsageError } from "../../output/index.ts";
 
 const USAGE =
-  "<page> <out.mp4> --from <second> --to <second> [--sound <a.wav>] [--draft] [--film <dir>] [--json]";
+  "<page> <out.mp4> --from <second> --to <second> [--sound <a.wav>] [--draft | --anew] [--film <dir>] [--json]";
 
 const clip: Command = {
   usage: USAGE,
@@ -13,6 +13,7 @@ const clip: Command = {
     to: { type: "string" },
     sound: { type: "string" },
     draft: { type: "boolean" },
+    anew: { type: "boolean" },
   },
   run: async ({ positionals, values }) => {
     const [page, out, ...more] = positionals;
@@ -27,6 +28,7 @@ const clip: Command = {
         ...{ ...place, page, out, from, to },
         ...(sound === undefined ? {} : { sound }),
         ...(values.draft === true ? { draft: true } : {}),
+        ...(values.anew === true ? { anew: true } : {}),
       }),
     );
   },
