@@ -250,6 +250,7 @@ module.exports = async ({ app, win }) => {
     await both("moment-mark");
     await key("Enter");
     await key("Escape");
+    await until("!document.querySelector('.bar-text')", "the panel has gone");
     await key("1", "1");
     await key("Home");
     await key("ArrowRight", undefined, true);

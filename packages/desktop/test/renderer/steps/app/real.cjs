@@ -98,6 +98,7 @@ module.exports = async ({ app, win }) => {
   await type("The lit window should be in every reading, “always”.");
   await key("Enter");
   await key("Escape");
+  await until("!document.querySelector('.bar-text')", "the panel has gone");
   await key("2", "2");
   await press(".box-write");
   await type("The dough, and the baker has the last word.");
@@ -145,6 +146,7 @@ module.exports = async ({ app, win }) => {
   await expect("!document.querySelector('.player')", "no player for pictures");
   // A place is no pick: he takes one by its number.
   await key("Escape");
+  await until("!document.querySelector('.bar-text')", "the panel has gone");
   await key("1", "1");
   await send("yes");
   same(
