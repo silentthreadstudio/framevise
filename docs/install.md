@@ -135,7 +135,8 @@ In that folder the Director answers you, also when you open it with `claude` alo
 
 **One project.** This writes the same into the project you are in. The Director then answers there in place of the usual
 Claude Code or OpenCode, and the project's videos are made in it. If the project already names an agent of its own, that
-one stays, and `framevise` opens the Director.
+one stays, and `framevise` opens the Director. Your home folder cannot be the project, since the Director would then answer in
+every folder below it.
 
 **Everywhere.** This puts the team beside your own agents and skills, and changes none of your settings. Plain `claude` and
 `opencode` open as before, without the Director. You call him with `framevise`. New videos go to `~/Framevise`, never into

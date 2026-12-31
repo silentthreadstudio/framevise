@@ -1,6 +1,6 @@
 /** The real `framevise install|update|uninstall` binary: flags, JSON and exit codes (plan § 4.1). */
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "../spawning.ts";
 import { framevise, homeOf, hostAt, readJson, snapshot, withRig } from "./helpers.ts";
@@ -104,6 +104,23 @@ test("--scope folder takes the folder that is named, and remembers it", () =>
     const refused = await framevise(rig, all);
     assert.equal(refused.code, 3, refused.stdout);
     assert.match((refused.json as { message: string }).message, /holds everything you have/);
+  }));
+
+test("one project is never the home folder or one above it, by whatever path it is named", () =>
+  withRig(async (rig) => {
+    const link = join(rig.root, "link");
+    symlinkSync(rig.home, link);
+    mkdirSync(join(rig.home, "below"));
+    const before = homeOf(rig);
+    for (const dir of [rig.home, rig.root, "/", link, `${rig.home}/below/..`, "../home"]) {
+      const { code, json } = await framevise(rig, ["install", "--host", "claude", "--film", dir]);
+      assert.equal(code, 3, dir);
+      const { message } = json as { message: string };
+      assert.match(message, /holds everything you have\. .*--scope folder .*--scope user/);
+    }
+    assert.deepEqual(homeOf(rig), before);
+    const below = ["install", "--host", "claude", "--film", join(link, "below"), "--json"];
+    assert.equal((await framevise(rig, below)).code, 0, "a project below it is one");
   }));
 
 test("--opens keeps the program that framevise opens; an install without it leaves that", () =>

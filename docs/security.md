@@ -61,8 +61,8 @@ Each of these happens when you press its button, and not before:
   paste, and the app does not touch your shell's settings.
 - **Use this folder**, **Use this project** and **Set it up everywhere** run `framevise install` for
   [the place you chose](install.md#the-three-places). That asks Claude Code or OpenCode for its version and writes
-  [what the agents need](#what-the-agents-may-do). For a folder of its own or a project the app refuses your home folder and
-  those above it, since the Director would then answer you in every folder below.
+  [what the agents need](#what-the-agents-may-do). For a folder of its own or a project it refuses your home folder and those
+  above it, since the Director would then answer you in every folder below. In a terminal it does the same.
 - **The button under the tools** fetches the [tools](#the-tools) you do not have, one after the other: Headless Chrome,
   ffmpeg, uv and the film tools, and the voices if you ticked them.
 
