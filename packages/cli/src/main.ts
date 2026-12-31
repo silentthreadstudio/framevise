@@ -261,8 +261,6 @@ const OPTIONS: Record<string, string> = {
   "new --format": "the film's one format: 16x9, 9x16, 1x1 or 4x5; 9x16 without it",
   "--title": "the film's name as people read it, one line; without it, made from <slug>",
   "--after": "the film this one is a new version of; it is made beside that one",
-  "--pages":
-    "what draws the film's pages: own, framevise itself, or hyperframes, in the earlier steps; own without it",
   "--brought": "the user brought this step along, as intent.md, explore.md or plan.md",
   "--size": "how big the film of a brought intent is: small or showpiece",
   "yes --pick": "the id of the answer the user picked",

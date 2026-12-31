@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { enginePaths } from "@framevise/engine/client";
+import { connect, enginePaths } from "@framevise/engine/client";
 import { ROOM_ORIGIN } from "@framevise/spec";
 import { framevise, type Run } from "../../core/helpers.ts";
 import { MARK } from "./reaper.ts";
@@ -124,13 +124,12 @@ export interface Film {
 }
 
 export async function newFilm(session: Session, slug: string): Promise<Film> {
-  const idea = join(FIXTURE, "idea.md");
-  const args = ["new", slug, "--format", "9x16", "--idea", idea, "--dir", session.films, "--json"];
-  // Its fixture is of HyperFrames pages.
-  args.push("--pages", "hyperframes");
-  const made = await framevise(args, session.films, session.home);
-  assert.equal(made.code, 0, made.stdout + made.stderr);
-  const { dir } = made.json as { dir: string };
+  // Its fixture is of HyperFrames pages, which no command starts a film with any more.
+  const engine = await connect({ home: session.home, autostart: false });
+  const { dir } = await engine.newFilm({
+    ...{ slug, root: session.films, format: "9x16", pages: "hyperframes" },
+    idea: readFileSync(join(FIXTURE, "idea.md"), "utf8"),
+  });
   const skeleton = JSON.parse(readFileSync(join(dir, "film.json"), "utf8")) as Json;
 
   const run = (...args: string[]) =>

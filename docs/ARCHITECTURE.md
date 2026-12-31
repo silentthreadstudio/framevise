@@ -27,12 +27,12 @@ one GPU-heavy job at a time on small machines. `framevise show` puts a step in f
 from the room, or from the chat with `framevise yes`, which takes only words the person wrote after the step was shown.
 Every decision is written to the journal.
 
-**Films from before the six steps** keep the stages they began with, and `framevise new --pages hyperframes` still
-starts one. They go by `framevise submit` and `framevise gate`. There a submission can offer the director options at
-its stage's gate (`framevise submit <step> --option <id>=<line>`, repeated once per option): each an id and one line.
-The engine refuses options on a stage with no gate and a repeated id. The decision records the options offered and,
-when the director picks one (`framevise gate decide <gate_id> <verdict> --pick <id>`), the id picked; a pick the stage
-never offered is refused.
+**Films from before the six steps** keep the stages they began with, and no command starts one any more. They go by
+`framevise submit` and `framevise gate`. There a submission can offer the director options at its stage's gate
+(`framevise submit <step> --option <id>=<line>`, repeated once per option): each an id and one line. The engine
+refuses options on a stage with no gate and a repeated id. The decision records the options offered and, when the
+director picks one (`framevise gate decide <gate_id> <verdict> --pick <id>`), the id picked; a pick the stage never
+offered is refused.
 
 ## Dependency rules
 
@@ -75,7 +75,7 @@ asked, and a film never mixes the two:
 - **`"runners": { "page": "1.0.0" }`**: pages framevise draws itself. `framevise new` starts every film so
   (`PAGES` in `engine/src/api/new.ts` is the one place that chooses).
 - **`"runners": { "hyperframes": "0.10.52" }`**: HyperFrames compositions, drawn by its CLI. Films that began so
-  stay so, an imported film is one, and `framevise new --pages hyperframes` starts one.
+  stay so; no command starts one any more.
 
 A page of the second kind is plain HTML that sets:
 

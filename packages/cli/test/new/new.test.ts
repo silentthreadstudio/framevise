@@ -47,18 +47,6 @@ test("new --title gives the film the name people read", () =>
     assert.deepEqual([film.id, film.title], ["on-friday", "We launch on Friday"]);
   }));
 
-test("new --pages hyperframes starts a film whose pages HyperFrames draws", () =>
-  withRig(async ({ root, home }) => {
-    const pins = [];
-    for (const [slug, ...pages] of [["own"], ["older", "--pages", "hyperframes"]] as const) {
-      const made = await framevise(["new", slug, ...pages, "--json"], root, home);
-      assert.equal(made.code, 0, made.stdout);
-      const film = JSON.parse(readFileSync(join(root, slug, "film.json"), "utf8"));
-      pins.push(Object.keys(film.runners));
-    }
-    assert.deepEqual(pins, [["page"], ["hyperframes"]]);
-  }));
-
 test("new refuses the slug of a loaded film whose folder was deleted", () =>
   withRig(async ({ root, home }) => {
     const first = ["new", "loaded", "--dir", "wrong", "--json"];
@@ -125,7 +113,7 @@ test("new refuses bad arguments with exit 2 before any engine starts", () =>
       [["new", "demo", "--dir", ""]],
       [["new", "demo", "--format", "4x3"]],
       [["new", "demo", "--format", ""]],
-      [["new", "demo", "--pages", "mine"]],
+      [["new", "demo", "--pages", "own"]],
       [["new", "demo", "--title", ""]],
       [["new", "demo", "--title", "x".repeat(81)]],
       [["new", "demo", "--film", root]],

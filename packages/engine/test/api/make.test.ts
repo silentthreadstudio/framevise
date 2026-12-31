@@ -35,7 +35,7 @@ import { openFilms } from "../../src/api/films.ts";
 import { serve } from "../../src/api/index.ts";
 import { clearCueLeftovers } from "../../src/api/make.ts";
 import { createWork, type Work } from "../../src/api/work.ts";
-import { enginePaths, writeRegistry } from "../../src/client/index.ts";
+import { connect, enginePaths, writeRegistry } from "../../src/client/index.ts";
 import { buildCues } from "../../src/cues/index.ts";
 import { fileDigest, filmState } from "../../src/film/fingerprint.ts";
 import { madeRecord, pictureOf, recordOf } from "../../src/film/made.ts";
@@ -1462,16 +1462,9 @@ describe("a film framevise new made before the six steps", () => {
       writeFileSync(join(dir, path), text);
     };
     try {
-      writeFileSync(join(root, "idea.txt"), "Show where a request goes.");
-      const made = await once(root, [
-        "new",
-        "walked",
-        "--idea",
-        "idea.txt",
-        "--pages",
-        "hyperframes",
-      ]);
-      assert.equal(made.code, 0, JSON.stringify(made.out));
+      const client = await connect({ home, autostart: false });
+      const idea = "Show where a request goes.";
+      await client.newFilm({ slug: "walked", root, idea, pages: "hyperframes" });
 
       for (const name of ["inspiration", "subject", "audience"]) put(`research/${name}.md`, "x");
       put("research/measurements/README.md", "none yet");

@@ -85,9 +85,7 @@ export function ordersWithin(line: string): string[] {
     while (BEFORE.test(words[0] ?? "")) words.shift();
     const [program = "", name] = words;
     if (!/^(?:.*\/)?(?:framevise|fv)$/.test(program)) return [];
-    // A film drawn by HyperFrames goes the earlier steps, which have no lock.
-    if (!DIRECTOR.some((d) => d === name) || /--pages[= ]hyperframes/.test(part)) return [];
-    return [name as string];
+    return DIRECTOR.some((d) => d === name) ? [name as string] : [];
   });
 }
 
@@ -109,7 +107,6 @@ const TAKES = new Set([
   "--pick",
   "--size",
   "--dir",
-  "--pages",
   "--format",
   "--idea",
   "--ideas",

@@ -388,7 +388,10 @@ export type ImportResponse = z.infer<typeof ImportResponse>;
  */
 export const IDEA_MAX = 128 * 1024;
 
-/** What draws a new film's pages: framevise itself, or HyperFrames. */
+/**
+ * What draws a new film's pages: framevise itself, or HyperFrames, in the steps before the six. No
+ * command asks for the second any more; such films still open, and the tests start one so.
+ */
 export const PagesBy = z.enum(["own", "hyperframes"]);
 export type PagesBy = z.infer<typeof PagesBy>;
 
