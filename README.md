@@ -108,7 +108,7 @@ two. Both are on until you switch them off. The original never has them.
 - Publishing. You get a file, and you post it.
 
 framevise has been tested on macOS 26 only. Apple has not checked the app:
-[what that means](docs/security.md#apple-has-not-checked-the-app).
+[what that means](docs/SECURITY.md#apple-has-not-checked-the-app).
 
 ## Remove it
 
@@ -123,7 +123,7 @@ It says what goes and what stays, and asks once. Then drag the app to the Trash.
 
 ## More
 
-[Install, update, remove](docs/install.md) · [Security](docs/security.md) · [How it is built](docs/ARCHITECTURE.md) ·
+[Install, update, remove](docs/install.md) · [Security](docs/SECURITY.md) · [How it is built](docs/ARCHITECTURE.md) ·
 [Contributing](CONTRIBUTING.md)
 
 ## Licence

@@ -26,7 +26,7 @@ const page = (path: string) => readFileSync(join(REPO, path), "utf8");
 const PAGES = {
   "README.md": page("README.md"),
   "docs/install.md": page("docs/install.md"),
-  "docs/security.md": page("docs/security.md"),
+  "docs/SECURITY.md": page("docs/SECURITY.md"),
   "CONTRIBUTING.md": page("CONTRIBUTING.md"),
 };
 type Page = keyof typeof PAGES;
@@ -87,7 +87,7 @@ const SECRETS = "chmod 600 ~/Library/Application\\ Support/framevise/secrets.env
 const RUN: Record<Page, string[]> = {
   "README.md": [],
   "docs/install.md": [ZPROFILE, ...CHECKOUT, ZSHRC, ...UNLINK],
-  "docs/security.md": [SECRETS],
+  "docs/SECURITY.md": [SECRETS],
   "CONTRIBUTING.md": [],
 };
 
@@ -223,7 +223,7 @@ test("the pages' commands set framevise up from a checkout, and remove it", asyn
     for (const line of [...inTables, "framevise install --ways"]) {
       assert.ok(PAGES["docs/install.md"].includes(`\`${line}\``), line);
     }
-    assert.ok(PAGES["docs/security.md"].includes(`\`${ASKED}\``));
+    assert.ok(PAGES["docs/SECURITY.md"].includes(`\`${ASKED}\``));
     const other = folder.set.replace("claude", "opencode");
     const said = sh([
       ...[...CHECKOUT, folder.set, other, folder.update],

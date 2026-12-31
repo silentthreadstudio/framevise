@@ -124,8 +124,8 @@ describe("asking for the pictures", () => {
           return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
         },
       },
-      film: "juno",
-      path: "film/renders/juno-4x5.mp4",
+      film: "kite",
+      path: "film/renders/kite-4x5.mp4",
       timeline: first,
       give: (found) => given.push(found),
       load,

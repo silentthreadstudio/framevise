@@ -93,7 +93,7 @@ module.exports = async ({ app, win }) => {
 
   const ready = `${readout}?.dataset.frame === '0' && ${loaded}`;
   const lanes = "document.querySelectorAll('.tl-lane svg').length";
-  await go("juno.film", ready);
+  await go("kite.film", ready);
   await until(`${lanes} === 6`, "three lanes, each played and not");
   await expect(
     "[...document.querySelectorAll('.tl-lane .tl-name')].map((e) => e.textContent).join() === 'Voice,Music,Effects'",
@@ -136,11 +136,11 @@ module.exports = async ({ app, win }) => {
       return (await answer.json()).id;
     };
     return [
-      await post({ film: 'juno', time: 14.5, format: '4x5', region: { x: 200, y: 300, w: 500, h: 400 },
+      await post({ film: 'kite', time: 14.5, format: '4x5', region: { x: 200, y: 300, w: 500, h: 400 },
         text: 'Let the line grow the flowers. Do not show them already open.' }),
-      await post({ film: 'juno', range: [20.2, 23.4], text: 'The music stops too hard before Mum.' }),
-      await post({ film: 'juno', time: 26, text: 'The message deletes faster than I can read it.' }),
-      await post({ film: 'juno', text: 'The whole film could breathe a little.' }),
+      await post({ film: 'kite', range: [20.2, 23.4], text: 'The music stops too hard before Mum.' }),
+      await post({ film: 'kite', time: 26, text: 'The message deletes faster than I can read it.' }),
+      await post({ film: 'kite', text: 'The whole film could breathe a little.' }),
     ];
   })()`);
   writeFileSync(join(ROOT, "note"), ids[0]);
@@ -377,7 +377,7 @@ module.exports = async ({ app, win }) => {
   win().webContents.reload();
   await pause(300);
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "again");
-  await go("juno.film", loaded);
+  await go("kite.film", loaded);
   await press("f");
   await press("f");
   await press("f");

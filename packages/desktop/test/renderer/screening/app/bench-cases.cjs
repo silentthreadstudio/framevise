@@ -96,7 +96,7 @@ module.exports = async ({ app, win }) => {
   await reload(0);
   await size(1360);
   const lanes = "document.querySelectorAll('.tl-lane svg').length >= 6";
-  await go("juno.film", `${loaded} && ${lanes}`);
+  await go("kite.film", `${loaded} && ${lanes}`);
   await js(SEEN);
 
   // Thirty notes, some long, nine of them at one time.
@@ -109,7 +109,7 @@ module.exports = async ({ app, win }) => {
       const text = i === 1 ? 'A'.repeat(600)
         : i === 2 ? 'This is a long note that goes on and on. '.repeat(30)
         : 'Note number ' + i + ' about this moment';
-      await post({ film: 'juno', text, time: i < 9 ? 14.5 : i * 0.97 });
+      await post({ film: 'kite', text, time: i < 9 ? 14.5 : i * 0.97 });
     }
   })()`);
   await until("document.querySelectorAll('.notes-list li').length === 30", "thirty notes");
@@ -207,7 +207,7 @@ module.exports = async ({ app, win }) => {
 
   // A second round: a long box on top leaves the picture its size and says what it holds back.
   await reload(20);
-  await go("juno.film", `${loaded} && document.querySelector('.bench-top li')`);
+  await go("kite.film", `${loaded} && document.querySelector('.bench-top li')`);
   for (const [format, width, height] of [
     ["16x9", 1360, 880],
     ["16x9", 1132, 720],
@@ -285,16 +285,16 @@ module.exports = async ({ app, win }) => {
   }
 
   // Files that do not load: said in the picture's place, and the decision stays whole.
-  const renders = join(ROOT, "films", "juno", "film", "renders");
+  const renders = join(ROOT, "films", "kite", "film", "renders");
   for (const format of ["9x16", "1x1"]) {
-    const file = join(renders, `juno-${format}.mp4`);
+    const file = join(renders, `kite-${format}.mp4`);
     copyFileSync(file, `${file}.kept`);
     writeFileSync(file, "not a video");
   }
   await size(1360);
   // A second round too: the box on top takes its share of the window.
   await reload(20);
-  await go("juno.film", loaded);
+  await go("kite.film", loaded);
   for (
     let i = 0;
     i < 4 &&
@@ -397,7 +397,7 @@ module.exports = async ({ app, win }) => {
   await size(1360);
   // Loading it again, by keyboard, brings the picture back and keeps the focus in the player.
   for (const format of ["9x16", "1x1"]) {
-    const file = join(renders, `juno-${format}.mp4`);
+    const file = join(renders, `kite-${format}.mp4`);
     copyFileSync(`${file}.kept`, file);
   }
   if (await js("!!document.querySelector('.load-failed button')")) {
@@ -413,10 +413,10 @@ module.exports = async ({ app, win }) => {
   }
 
   // A file that was not there and is put back can be loaded from its place.
-  const square = join(renders, "juno-1x1.mp4");
+  const square = join(renders, "kite-1x1.mp4");
   renameSync(square, `${square}.away`);
   await reload(0);
-  await go("juno.film", loaded);
+  await go("kite.film", loaded);
   for (
     let i = 0;
     i < 4 &&

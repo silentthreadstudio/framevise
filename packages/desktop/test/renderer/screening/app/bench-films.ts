@@ -114,7 +114,7 @@ function render(film: string, path: string, format: Format, seconds: number, shi
 }
 
 const FILMS = {
-  juno: { gate: "film", formats: FORMATS },
+  kite: { gate: "film", formats: FORMATS },
   takes: { gate: "animatic", formats: TAKE_FORMATS },
   hardest: { gate: "beat", formats: ["4x5"] as Format[] },
 } as const;
@@ -125,9 +125,9 @@ const EXPECTS = { beat: ["beats/"], animatic: ["film/animatic/"], film: ["film/r
 const imported = step === "make-imported";
 
 if (step === "make" || imported) {
-  writeFileSync(at("juno", "film.json"), JSON.stringify(filmJson("juno", FORMATS, SCENES, "Juno")));
-  const made = FORMATS.flatMap((f) => render("juno", `film/renders/juno-${f}.mp4`, f, SECONDS));
-  recordMade(home, "juno", dir("juno"), made);
+  writeFileSync(at("kite", "film.json"), JSON.stringify(filmJson("kite", FORMATS, SCENES, "Kite")));
+  const made = FORMATS.flatMap((f) => render("kite", `film/renders/kite-${f}.mp4`, f, SECONDS));
+  recordMade(home, "kite", dir("kite"), made);
 
   writeFileSync(
     at("takes", "film.json"),
@@ -201,9 +201,9 @@ if (step === "gates") {
 if (step === "ready") {
   const engine = await connect({ home });
   await engine.noteReady({
-    film: dir("juno"),
+    film: dir("kite"),
     note_id: readFileSync(join(root, "note"), "utf8"),
-    fix: "film/renders/juno-16x9.mp4",
+    fix: "film/renders/kite-16x9.mp4",
     say: "The stems now grow out of the line.",
   });
 }

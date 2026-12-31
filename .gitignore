@@ -4,6 +4,8 @@
 CLAUDE.md
 CLAUDE.local.md
 .claude/
+AGENTS.md
+.opencode/
 
 # secrets
 .env

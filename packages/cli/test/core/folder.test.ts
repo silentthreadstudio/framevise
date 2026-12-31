@@ -290,7 +290,7 @@ describe("framevise in a film folder with hostile files", () => {
     }),
   );
 
-  // A limit, not a protection: `docs/security.md` says so, and this fails when Bun changes it.
+  // A limit, not a protection: `docs/SECURITY.md` says so, and this fails when Bun changes it.
   test("cannot stop Bun printing a broken package.json's value, raw", SHEBANG, () =>
     withRig(async (rig) => {
       const sub = join(rig.film, "sub");
