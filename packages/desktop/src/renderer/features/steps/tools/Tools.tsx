@@ -1,6 +1,6 @@
 /**
  * What films need and framevise does not bring: one list, each with how it stands and three ways to
- * get it. It runs an install only on his press, and only once the command stands under his eyes.
+ * get it. It runs an install only on his press, and shows what runs while it does.
  */
 import type { Tool, ToolId } from "@framevise/spec";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -24,7 +24,7 @@ import {
 import { Own } from "./Own.tsx";
 import { useTools } from "./use-tools.ts";
 
-/** The button that opens a row becomes the one that installs: a double press does not do both. */
+/** The button that installs becomes the one that stops: a double press does not do both. */
 export const DOUBLE_MS = 600;
 
 export function Tools({ connection }: { connection: Connection; onOpen(to: null): void }) {
@@ -177,7 +177,7 @@ function Row(props: RowProps) {
   );
 }
 
-/** The one button of a row: closed it opens it, so that he sees what runs before he says yes. */
+/** The one button of a row. One press installs, and opens the row: he sees what runs, and can stop it. */
 function Press({ tool, open, other, busy, onToggle, onInstall, onStop }: RowProps) {
   const at = useRef(0);
   if (tool.state === "ready") return null;
@@ -189,42 +189,43 @@ function Press({ tool, open, other, busy, onToggle, onInstall, onStop }: RowProp
         className="bare home-key"
         aria-label={`Stop installing ${tool.name}`}
         aria-disabled={busy || undefined}
-        onClick={() => onStop()}
+        onClick={() => performance.now() - at.current > DOUBLE_MS && onStop()}
       >
         Stop
       </button>
     );
   }
-  if (!open) {
-    return (
+  if (!tool.install) {
+    // There is only something to read.
+    return open ? null : (
       <button
         type="button"
         className="bare home-key"
         data-tone={tone}
-        aria-label={`Install ${tool.name}: shows how`}
-        onClick={() => {
-          at.current = performance.now();
-          onToggle(true);
-        }}
+        aria-label={`Show how to get ${tool.name}`}
+        onClick={() => onToggle(true)}
       >
-        Install
+        Show
       </button>
     );
   }
-  if (!tool.install) return null;
   return (
     <button
       type="button"
       className="bare home-key"
       data-tone={tone}
+      aria-label={`${tool.state === "failed" ? "Try again to install" : "Install"} ${tool.name}`}
       aria-disabled={busy || other !== undefined || undefined}
-      aria-describedby={`tool-${tool.id}-runs`}
+      aria-describedby={open ? `tool-${tool.id}-runs` : undefined}
       onClick={() => {
-        if (other || performance.now() - at.current < DOUBLE_MS) return;
+        // Open, the row says what stands in the way.
+        onToggle(true);
+        if (busy || other) return;
+        at.current = performance.now();
         onInstall();
       }}
     >
-      {tool.state === "failed" ? "Try again" : "Install for me"}
+      {tool.state === "failed" ? "Try again" : "Install"}
     </button>
   );
 }

@@ -271,8 +271,8 @@ module.exports = async ({ app, win }) => {
   same(await js("window.__clip"), command, "copied whole");
   // Nothing was asked to install by looking.
   same(posts.length, 0, "no install without a press");
-  // A closed row opens first, and shows what would run.
-  await press(`${row("blender")} .home-key`);
+  // Its name opens a row, and shows what would run.
+  await press(`${row("blender")} .tool-name`);
   await until(`document.querySelector('${row("blender")} .snippet')`, "shows the command");
   same(posts.length, 0, "not installed by opening");
   await press(`${row("voices")} .tool-name`);
@@ -280,6 +280,8 @@ module.exports = async ({ app, win }) => {
   await hover(`${row("film-tools")} .snippet code`);
   await pause(300);
   await expect("!document.querySelector('.full-name, .tool [title]')", "no words float about");
+  // One press on a closed row installs, and opens it.
+  await press(`${row("film-tools")} .tool-name`);
   await press(`${row("film-tools")} .tool-head .home-key`);
   await until(`document.querySelector('${row("film-tools")}[data-tone=team] pre')`, "it runs");
   same(posts.at(-1), { path: "tools/film-tools/install", body: "{}" }, "the press");
