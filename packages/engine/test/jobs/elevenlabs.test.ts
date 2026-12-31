@@ -672,6 +672,7 @@ describe("voice-elevenlabs credits", () => {
       film: FILM,
       signal: new AbortController().signal,
       exec: () => Promise.reject(new Error("no process")),
+      hold: () => Promise.reject(new Error("no turn")),
       port: () => Promise.reject(new Error("no port")),
       progress: () => {},
       waiting: () => {},

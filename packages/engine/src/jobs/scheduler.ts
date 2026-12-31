@@ -6,7 +6,9 @@
  * a GPU-heavy job, nothing else beside an exclusive one, and headroom for the owner's own work.
  * A job takes its ticket at submit and keeps it until it ends: every process it starts waits under
  * that ticket, so a job keeps its place before and between processes and the jobs behind it wait.
- * A job that spends a provider's credits is the exception: while it asks for no process it waits
+ * A light GPU job is the first exception: it takes seconds and somebody waits for it, so it passes
+ * the jobs before it that have to wait, one at a time.
+ * A job that spends a provider's credits is the other: while it asks for no process it waits
  * on the network, and the jobs behind it start as they fit. Its credits are journaled as soon as
  * its runner reports them, and count toward the cap however the job ends. A record the journal
  * refuses once a job has ended is kept here, counts at the higher of the two figures, and is
@@ -60,6 +62,14 @@ export const FAR_ABOVE_ESTIMATE = 20;
  */
 const FILMS = "/films";
 
+/** Memory that is held while no job uses it, only so that a next one starts sooner. */
+export interface Idle {
+  /** GB. */
+  memGb(): number;
+  /** Gives at least `gb` of it back, last what a job of this `kind` may use; resolves once it is free. */
+  free(gb: number, kind: string): Promise<void>;
+}
+
 export interface SchedulerOptions {
   journal: Journal;
   runners: readonly Runner[];
@@ -67,6 +77,8 @@ export interface SchedulerOptions {
   spawn?: Spawn;
   headroom?: Partial<Headroom>;
   killGraceMs?: number;
+  /** Asked to give its memory back before a job starts that would not fit beside it. */
+  idle?: Idle;
   /**
    * The film's credit caps by provider (its `budget.credits`), read afresh at each call: a film
    * with none is `{}`, and nothing is sent for it. Required when a runner has a provider. A reader
@@ -673,7 +685,44 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   const behindOf = (head: Ticket) => queue.slice(queue.indexOf(head) + 1).filter((t) => !away(t));
 
-  /** Admits tickets from the head of the queue, in order, until one does not fit. */
+  /** Admits `t`, or has what is only held given back first where it is in the way. */
+  const admitBeside = async (t: Ticket) => {
+    const held = options.idle?.memGb() ?? 0;
+    const used = queue.reduce((sum, t) => sum + (t.running ? t.job.resources.memGb : 0), 0);
+    const over = used + held + t.job.resources.memGb - machine.memBudgetGb;
+    if (held > 0 && over > 0) {
+      // All may be another by then: the queue is asked again from its head.
+      await options.idle?.free(over, t.job.kind);
+    } else {
+      const { admit } = t;
+      t.admit = undefined;
+      t.running = true;
+      admit?.(true);
+    }
+  };
+
+  /**
+   * Admits the first light job behind `head`, which has to wait: it takes seconds, and somebody
+   * waits for it. One at a time, so that the head is asked again after each: a light job never
+   * holds up one that would else fit.
+   */
+  const passBy = async (head: Ticket): Promise<boolean> => {
+    const light = ({ job }: Ticket) => job.resources.gpu === "light";
+    if (queue.some((t) => t.running && light(t))) return false;
+    const behind = behindOf(head);
+    const at = behind.findIndex((t) => t.admit && light(t));
+    const next = behind[at];
+    if (!next || blockedBy(next)) return false;
+    // A head that asks for nothing may be about to end: one that then fits goes first.
+    if (!head.admit && behind.slice(0, at).some((t) => t.admit && !blockedBy(t))) return false;
+    await admitBeside(next);
+    return true;
+  };
+
+  /**
+   * Admits tickets from the head of the queue, in order, until one does not fit; past that one
+   * goes a light job alone.
+   */
   const drain = async () => {
     for (;;) {
       const head = front();
@@ -683,6 +732,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (!head.admit) {
         const behind = `waiting behind an earlier ${head.job.kind} job`;
         for (const t of behindOf(head)) note(t.job, behind);
+        if (await passBy(head)) continue;
         return;
       }
       let why = blockedBy(head);
@@ -696,19 +746,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       if (why) {
         note(head.job, why);
-        // The queue is strict FIFO: say why the jobs behind a paused head wait too, and take that
+        // The queue is FIFO but for light jobs: say why the jobs behind a paused head wait too, and take that
         // reason back once the head waits for something else.
         for (const t of behindOf(head)) {
           if (pausedHead) note(t.job, BEHIND_PAUSED);
           else if (t.job.record.reason === BEHIND_PAUSED)
             note(t.job, "waiting behind earlier jobs");
         }
+        if (await passBy(head)) continue;
         return;
       }
-      const { admit } = head;
-      head.admit = undefined;
-      head.running = true;
-      admit(true);
+      await admitBeside(head);
     }
   };
 
@@ -778,8 +826,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     void pump();
   };
 
-  const exec = async (job: LiveJob, argv: readonly string[], runOptions: RunOptions = {}) => {
-    const { beforeStart, signal, ...spawnOptions } = runOptions;
+  /** Waits for the job's turn: its ticket, which then runs, or why its turn does not come. */
+  const turnOf = async (job: LiveJob): Promise<Ticket | Exit> => {
     if (job.abort.signal.aborted) return CANCELLED;
     // The ticket was taken at submit and goes when the job ends, so a late process finds none. A
     // runner's leftover timer may call this with no catch: answer with an exit, never a rejection.
@@ -802,13 +850,43 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     });
     void pump();
     if (!(await admitted)) return CANCELLED;
+    if (job.record.status === "queued") {
+      try {
+        writeRunning(job);
+      } catch (e) {
+        giveBack(job, ticket);
+        throw e;
+      }
+    }
+    return ticket;
+  };
+
+  const giveBack = (job: LiveJob, ticket: Ticket) => {
+    ticket.running = false;
+    if (ticket.leaving) leave(job);
+    void pump();
+  };
+
+  const hold = async <T>(job: LiveJob, work: () => Promise<T>): Promise<T> => {
+    const ticket = await turnOf(job);
+    if ("code" in ticket) throw new Error(ticket.error ?? "cancelled");
+    try {
+      return await work();
+    } finally {
+      giveBack(job, ticket);
+    }
+  };
+
+  const exec = async (job: LiveJob, argv: readonly string[], runOptions: RunOptions = {}) => {
+    const { beforeStart, signal, ...spawnOptions } = runOptions;
+    const ticket = await turnOf(job);
+    if ("code" in ticket) return ticket;
 
     let proc: Proc | undefined;
     const halt = () => {
       if (proc) stop(job, proc);
     };
     try {
-      if (job.record.status === "queued") writeRunning(job);
       try {
         beforeStart?.();
       } catch (e) {
@@ -842,9 +920,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         job.procs.delete(proc);
         reap(proc);
       }
-      ticket.running = false;
-      if (ticket.leaving) leave(job);
-      void pump();
+      giveBack(job, ticket);
     }
   };
 
@@ -868,6 +944,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       film: job.film,
       signal: job.abort.signal,
       exec: (argv, spawnOptions) => exec(job, argv, spawnOptions),
+      hold: (work) => hold(job, work),
       port: async () => {
         const port = await ports.allocate();
         job.ports.add(port);

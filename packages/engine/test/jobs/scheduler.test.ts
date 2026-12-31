@@ -1085,6 +1085,126 @@ const spend = (label: string, declare: number, credits: number, ms = 20): JobReq
   input: { label, ms, declare, credits },
 });
 
+describe("scheduler light jobs", () => {
+  const plain = SPAWNS[0]?.spawn as Spawn;
+  const order = (s: ReturnType<typeof setup>) => s.rec.runs.map((r) => r.label);
+
+  test("pass the heavy ones that wait, one at a time", async () => {
+    const s = setup(plain);
+    try {
+      const heavy = ["a", "b"].map((label) =>
+        s.scheduler.submit(req("fake.heavy", { label, ms: 500 })),
+      );
+      await s.rec.started("a#1");
+      const light = ["x", "y"].map((label) =>
+        s.scheduler.submit(req("fake.light", { label, ms: 50 })),
+      );
+      await Promise.all([...heavy, ...light].map((j) => j.done));
+      assert.deepEqual(order(s), ["a#1", "x#1", "y#1", "b#1"]);
+      const [, x, y] = s.rec.runs;
+      assert.ok(x && y && !overlap(x, y), "two light ones ran at once");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("never hold up one that would fit without them", async () => {
+    const s = setup(plain, { machine: { memBudgetGb: 8 } });
+    try {
+      const x = s.scheduler.submit(req("fake.light", { label: "x", ms: 200 }));
+      await s.rec.started("x#1");
+      const big = s.scheduler.submit(req("fake.big", { label: "big", ms: 20 }));
+      const y = s.scheduler.submit(req("fake.light", { label: "y", ms: 20 }));
+      await Promise.all([x.done, big.done, y.done]);
+      assert.deepEqual(order(s), ["x#1", "big#1", "y#1"]);
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("run while the heavy ones are paused", async () => {
+    const s = setup(plain, {
+      headroom: { ...IDLE, read: async () => ({ load: 99, freePct: 90 }) },
+    });
+    try {
+      s.scheduler.submit(req("fake.heavy", { label: "a", ms: 20 }));
+      const look = s.scheduler.submit(req("fake.light", { label: "x", ms: 20 }));
+      assert.equal((await look.done).job.status, "done");
+      assert.deepEqual(order(s), ["x#1"]);
+    } finally {
+      await s.teardown();
+    }
+  });
+});
+
+describe("scheduler work that starts no program", () => {
+  const plain = SPAWNS[0]?.spawn as Spawn;
+  /** Holds its turn until it is let go or cancelled. */
+  const held = (letGo: Promise<void>, began: () => void): Runner => ({
+    kind: "fake.held",
+    resources: () => ({ memGb: 1, gpu: "heavy" }),
+    async run(_, ctx) {
+      const cancelled = new Promise<void>((_, no) => {
+        ctx.signal.addEventListener("abort", () => no(new Error("stopped")), { once: true });
+      });
+      await ctx.hold(() => {
+        began();
+        return Promise.race([letGo, cancelled]);
+      });
+      return { credits: 0 };
+    },
+  });
+
+  test("holds the job's turn, and gives it back when it ends or is cancelled", async () => {
+    let letGo = () => {};
+    const end = new Promise<void>((done) => {
+      letGo = done;
+    });
+    let began = 0;
+    const s = setup(plain, { runners: [held(end, () => began++), FAKES.heavy] });
+    try {
+      const ask = () => s.scheduler.submit({ film: FILM, kind: "fake.held", input: {} });
+      const first = ask();
+      const second = ask();
+      const last = s.scheduler.submit(req("fake.heavy", { label: "z", ms: 1 }));
+      assert.ok(await until(() => s.latest(first.id)?.status === "running"));
+      await sleep(30);
+      assert.deepEqual([began, s.latest(second.id)?.status, s.rec.runs.length], [1, "queued", 0]);
+      first.cancel();
+      assert.equal((await first.done).job.status, "cancelled");
+      assert.ok(await until(() => began === 2));
+      letGo();
+      assert.equal((await second.done).job.status, "done");
+      assert.equal((await last.done).job.status, "done");
+    } finally {
+      await s.teardown();
+    }
+  });
+
+  test("has memory that is only held given back where a job needs it, and else not", async () => {
+    let gb = 4;
+    let freed = 0;
+    const idle = {
+      memGb: () => gb,
+      free: async (over: number, kind: string) => {
+        assert.deepEqual([over, kind], [2, "fake.big"]);
+        await sleep(20);
+        assert.equal(s.rec.runs.length, 1);
+        [gb, freed] = [0, freed + 1];
+      },
+    };
+    const s = setup(plain, { machine: { memBudgetGb: 8 }, idle });
+    try {
+      await s.scheduler.submit(req("fake.light", { label: "x", ms: 1 })).done;
+      assert.equal(freed, 0);
+      await s.scheduler.submit(req("fake.big", { label: "big", ms: 1 })).done;
+      assert.equal(freed, 1);
+    } finally {
+      await s.teardown();
+    }
+  });
+});
+
 describe("scheduler credit caps", () => {
   const caps = (film: string) => (film === FILM ? { "comfy-cloud": 100 } : {});
 
@@ -1272,12 +1392,13 @@ describe("scheduler credit caps", () => {
       ...cloud,
       resources: () => ({ memGb: 8, gpu: "none", credits: 1 }),
     };
-    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [wide, FAKES.big, FAKES.light] });
+    const small = fakeRunner("fake.small", { memGb: 3, gpu: "none" });
+    const s = setup(SPAWNS[0]?.spawn as Spawn, { runners: [wide, FAKES.big, small] });
     try {
       const first = s.scheduler.submit(req("fake.big", { label: "a", ms: 100 }));
       const paid = s.scheduler.submit(spend("p", 1, 1));
       // It would fit beside the first, and must not pass the paid job that waits for memory.
-      const last = s.scheduler.submit(req("fake.light", { label: "z", ms: 1 }));
+      const last = s.scheduler.submit(req("fake.small", { label: "z", ms: 1 }));
       await Promise.all([first.done, paid.done, last.done]);
       assert.deepEqual(
         s.rec.runs.map((r) => r.label),
