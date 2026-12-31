@@ -3,8 +3,9 @@
  * The `framevise` binary. Each command lives in `commands/<name>/index.ts`, whose default export is
  * a `Command`, and is listed in `COMMANDS` below, loaded only when it runs: a folder on disk is
  * never a command by itself. Every command takes `--json` and `--film <dir>`; what it prints and
- * its exit code come from `output/`. With no command, `help` or `--help` it lists them, and
- * `--help` after a command says what that one takes and what each option does.
+ * its exit code come from `output/`. With `help` or `--help` it lists them, and `--help` after a
+ * command says what that one takes and what each option does. With no command, or with a first
+ * message for the Director in quotes, it is `start` for a person at a terminal, else the list too.
  *
  * `linkAlias` (in `alias/`, re-exported here) links the short name `fv` beside the binary, only
  * when no `fv` is on the PATH (D15); the installer calls it and allows `fv` only when it links.
@@ -142,6 +143,10 @@ export const COMMANDS: Record<string, Listed> = {
   ),
   say: command("speak a text with the free English voice", () => import("./commands/say/index.ts")),
   show: command("show the user the step that is open", () => import("./commands/show/index.ts")),
+  start: command(
+    "open Claude Code or OpenCode with the Director, as framevise alone does",
+    () => import("./commands/start/index.ts"),
+  ),
   status: command(
     "show where a film stands and what waits on you",
     () => import("./commands/status/index.ts"),
@@ -149,6 +154,10 @@ export const COMMANDS: Record<string, Listed> = {
   submit: command(
     "hand in a step's work to be checked",
     () => import("./commands/submit/index.ts"),
+  ),
+  suggest: command(
+    "suggest a tool that is missing here to the user, who may install it",
+    () => import("./commands/suggest/index.ts"),
   ),
   tools: command(
     "list the programs films need, or install one at a terminal",
@@ -226,7 +235,8 @@ function commandList(): Outcome {
   const lines = Object.entries(COMMANDS).map(([name, { about }]) => [name, about]);
   return {
     body: {
-      usage: "framevise <command>; framevise <command> --help says what it takes",
+      usage:
+        "framevise opens the Director; framevise <command>; framevise <command> --help says what it takes",
       commands: Object.fromEntries(lines),
     },
   };
@@ -256,14 +266,17 @@ const OPTIONS: Record<string, string> = {
   "yes --pick": "the id of the answer the user picked",
   "wait --notes": "wait for what the user writes to the team, where it does not come by itself",
   "--ideas": "a file with two or three ideas to see, such as show/ideas.json",
+  "--why": "what the tool is for in this film, in one sentence the user reads",
   "--now": "what the note asks for is being changed now, and comes with the next round",
   "--idea": "a file with your own words about the film, copied into idea.md",
-  "--dir": "where to make the film folder <slug>; without it, this folder",
+  "--dir":
+    "where to make the film folder <slug>; without it, the folder framevise is set up in, or ~/Framevise",
   "--beat": "only this beat; without it, the whole film",
   "--synth": "add one of framevise's own effects instead of a file",
   "--id": "a new name for the asset: lowercase words joined by -",
   "job --id": "a name for the take, or of the one to show; kokoro-<n> without it",
   "--with": "who speaks: kokoro, the free local voice, or elevenlabs; the film's choice without it",
+  "start --with": "the program to open, claude or opencode; it stays the one that opens",
   "--voice": "a Kokoro English voice, such as af_heart or bm_george; af_heart without it",
   "--speed": "how fast it speaks, from 0.8 to 2; 1 without it",
   "--capability":
@@ -296,7 +309,9 @@ const OPTIONS: Record<string, string> = {
   "--outro": "end the copy with framevise's outro, 2.5 seconds; stays for the next film too",
   "--no-outro": "end the copy with the film's last picture",
   "--host": "the agent app: claude or opencode",
-  "--scope": "project (this folder, the default) or user (your own config)",
+  "--scope":
+    "folder (one of framevise's own, ~/Framevise), project (this folder, the default) or user (all your projects)",
+  "--ways": "write nothing; list the three ways, where each is and what it is set up for",
   "--check": "write nothing; list what differs from a fresh install",
   "--no-permissions": "leave the allow rules for framevise out",
   "--permissions": "put the allow rules back",
@@ -327,10 +342,17 @@ function commandHelp(path: string[], command: Command): Outcome {
 
 const HELP = new Set(["--help", "-h"]);
 
+/** Whether a line that begins with `first` opens the Director: no command, or words for him. */
+const opens = (first: string | undefined) =>
+  first === undefined || /^--with(?:=|$)/.test(first) || /\S\s+\S/.test(first);
+
 async function dispatch(argv: string[]): Promise<Answer> {
   const words = argv.filter((arg) => arg !== "--json");
   const [first, ...after] = words;
   if (first === "--version" && after.length === 0) return version();
+  if (!argv.includes("--json") && process.stdin.isTTY && process.stdout.isTTY && opens(first)) {
+    return dispatch(["start", ...argv]);
+  }
   if (first === undefined || first === "help" || HELP.has(first)) {
     const topic = after.filter((arg) => arg !== "help" && !HELP.has(arg));
     return topic.length === 0 ? commandList() : dispatch([...topic, "--help"]);
@@ -340,7 +362,8 @@ async function dispatch(argv: string[]): Promise<Answer> {
   const load = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (load === undefined) {
     const names = Object.keys(COMMANDS).join("|");
-    throw new UsageError(`unknown command ${quoted(name)}: framevise <${names}> …`);
+    const hint = process.stdout.isTTY ? ". Words for the Director go in quotes" : "";
+    throw new UsageError(`unknown command ${quoted(name)}: framevise <${names}> …${hint}`);
   }
   let command = (await load()).default;
   let args = rest;

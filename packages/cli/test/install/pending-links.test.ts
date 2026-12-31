@@ -90,7 +90,7 @@ test("H: user scope, ~/.fv/pending linked outside: update refuses", () =>
 test("a project shipping .fv/pending -> HOME cannot delete the user-scope install (real binary)", () =>
   withRig(async (rig) => {
     await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
-    appendFileSync(join(rig.home, ".claude/rules/fv-loop.md"), "owner's own note\n");
+    appendFileSync(join(rig.home, ".claude/agents/fv-director.md"), "owner's own note\n");
     mkdirSync(join(rig.project, ".fv"));
     symlinkSync(rig.home, join(rig.project, ".fv/pending"));
     const home = homeOf(rig);

@@ -30,9 +30,9 @@ for (const [host, link, name] of [
     withRig(async (rig) => {
       const real = dotfiles(rig, link, name);
       await install(rig.ctx, { host, scope: "user", answers: {} });
-      const reference = join(real, "skills/fv-directing/references/commands.md");
+      const reference = join(real, "skills/fv-3d/references/three.md");
       assert.ok(existsSync(reference));
-      rmSync(join(rig.source, "skills/fv-directing/references/commands.md"));
+      rmSync(join(rig.source, "steps/skills/fv-3d/references/three.md"));
       const updated = await update(rig.ctx, "user");
       assert.ok(updated.changes.some((c) => c.action === "delete"));
       assert.equal(existsSync(reference), false);

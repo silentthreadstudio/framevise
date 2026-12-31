@@ -1,7 +1,7 @@
 /**
  * `framevise install --host claude|opencode [--check]` (plan § 5): writes the host's
  * agents, skills and loop rules (D26: framevise-owned files, never AGENTS.md or CLAUDE.md), records
- * them in `.fv/install.json` and the answers in `.fv/profile.json`. Always per folder (D7).
+ * them in `.fv/install.json` and the answers in `.fv/profile.json`.
  * The answer says when `framevise` is not on the PATH, with the command that fixes it (`path_fix`,
  * or on stderr without `--json`), and ends with the next step.
  * The folder is written down in the engine home, for `uninstall --everything`.
@@ -13,20 +13,24 @@
  * `--permissions`, `--no-stop-hook` and `--no-model` put a saved answer back to its default.
  *
  * A folder gets the agents and skills for the six steps (`steps/`), with the Director as the one who
- * answers in it; `--new` asks for the same and is kept for those who type it. A user's own settings
- * hold for every folder and the Director would answer in all of them, so `--scope user` is refused.
+ * answers in it; `--new` asks for the same and is kept for those who type it. `--scope` says where:
+ * `project`, this folder, is what it is without the flag; `folder`, one of framevise's own, is
+ * `~/Framevise` until another is named; `user` writes agents and skills beside the user's own and
+ * leaves his settings and the agent that answers him as they are. `--ways` lists the three.
  */
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { BUILT, engineHome, SHIPPED, VERSION } from "@framevise/engine/client";
-import { ClaudeModel, Host, InstallScope, OpenCodeModel } from "@framevise/spec";
+import { ClaudeModel, Host, type InstallScope, OpenCodeModel } from "@framevise/spec";
+import { escaped } from "../../control/index.ts";
 import type { Answer, Command, Input } from "../../main.ts";
 import { EXIT, type Outcome, UsageError } from "../../output/index.ts";
-import { noteFolder } from "./folders.ts";
+import { choose, noteFolder, ownFolder } from "./folders.ts";
 import { type Context, check, type Given, install } from "./run.ts";
-import { Refusal } from "./scope.ts";
+import { below, Refusal } from "./scope.ts";
 import type { Ask } from "./sync.ts";
+import { ways } from "./ways.ts";
 
 /** Asks on the terminal (stderr, so stdout stays one JSON value); none with `--json` or no TTY. */
 function terminalAsk(json: boolean): Ask | undefined {
@@ -54,28 +58,52 @@ export function context(values: Input["values"]): Context {
     built: BUILT,
     version: VERSION,
     ...(ask ? { ask } : {}),
+    ...(values.json === true
+      ? {}
+      : { say: (line) => void process.stderr.write(`framevise: ${escaped(line)}\n`) }),
   };
 }
 
-export function parseScope(raw: unknown): InstallScope {
-  const scope = InstallScope.safeParse(raw ?? "project");
-  if (!scope.success)
-    throw new UsageError(`--scope takes project or user, not ${JSON.stringify(raw)}`);
-  return scope.data;
+/** The three ways to have framevise, as `--scope` names them. */
+export const WAYS = ["folder", "project", "user"] as const;
+export type Way = (typeof WAYS)[number];
+
+export interface Placed {
+  ctx: Context;
+  way: Way;
+  /** How it is recorded: framevise's own folder is a project like another. */
+  scope: InstallScope;
 }
 
-/** For what writes agents and skills, which only a folder gets: a user's own settings are refused. */
-export function folderOnly(raw: unknown): "project" {
-  const scope = parseScope(raw);
-  if (scope === "project") return scope;
-  throw new Refusal("Set up a folder for your films: `framevise install --host claude`.");
+/** Where `--scope` and `--film` lead. */
+export function placed(values: Input["values"]): Placed {
+  const raw = values.scope ?? "project";
+  const way = WAYS.find((one) => one === raw);
+  if (!way) {
+    throw new UsageError(`--scope takes folder, project or user, not ${JSON.stringify(raw)}`);
+  }
+  const ctx = context(values);
+  if (way === "user") {
+    if (values.film !== undefined) throw new UsageError("--scope user is for no folder: no --film");
+    return { ctx, way, scope: "user" };
+  }
+  if (way === "project") return { ctx, way, scope: "project" };
+  const project = values.film === undefined ? ownFolder(engineHome(), ctx.home) : ctx.project;
+  return { ctx: { ...ctx, project }, way, scope: "project" };
 }
 
-export function parseHost(raw: unknown): Host | undefined {
+/** Writes down where it was installed; the folder of its own is remembered as that. */
+export function keepPlace({ ctx, way }: Placed): void {
+  if (way === "user") return;
+  noteFolder(engineHome(), ctx.project);
+  if (way === "folder") choose(engineHome(), { folder: ctx.project });
+}
+
+export function parseHost(raw: unknown, flag = "--host"): Host | undefined {
   if (raw === undefined) return undefined;
   const host = Host.safeParse(raw);
   if (!host.success)
-    throw new UsageError(`--host takes claude or opencode, not ${JSON.stringify(raw)}`);
+    throw new UsageError(`${flag} takes claude or opencode, not ${JSON.stringify(raw)}`);
   return host.data;
 }
 
@@ -92,7 +120,7 @@ export async function refusing(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 const USAGE =
-  "--host claude|opencode [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
+  "--host claude|opencode [--scope folder|project|user] [--ways] [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
 
 /** The answer a flag pair gives: true, false, or undefined when neither is set; both is a usage error. */
 function pair(values: Input["values"], yes: string, no: string): boolean | undefined {
@@ -134,11 +162,19 @@ function answers(host: Host | undefined, values: Input["values"]): Given {
   };
 }
 
+/** In a folder that holds the home too, the Director would answer in every project below. */
+function ownOnly({ project, home }: Context): void {
+  if (project !== home && !below(project, home)) return;
+  throw new Refusal(`${project} holds everything you have: name a folder of its own with --film`);
+}
+
 /**
  * The answer; for a person, the PATH command is printed by itself, as it is to be typed, and at a
  * terminal the next step is the last line.
  */
-function installed(body: Awaited<ReturnType<typeof install>>): Answer {
+function installed(
+  body: Omit<Awaited<ReturnType<typeof install>>, "scope"> & { scope: Way },
+): Answer {
   const { path_fix: fix, ...rest } = body;
   const said = { lines: [`framevise: next: ${body.next}`] };
   if (fix === undefined) return { body, said };
@@ -159,6 +195,7 @@ const installCommand: Command = {
     scope: { type: "string" },
     new: { type: "boolean" },
     check: { type: "boolean" },
+    ways: { type: "boolean" },
     permissions: { type: "boolean" },
     "no-permissions": { type: "boolean" },
     "stop-hook": { type: "boolean" },
@@ -171,16 +208,18 @@ const installCommand: Command = {
       if (positionals.length > 0) throw new UsageError(`framevise install ${USAGE}`);
       const host = parseHost(values.host);
       const given = answers(host, values);
-      const scope = folderOnly(values.scope);
-      const ctx = context(values);
+      const place = placed(values);
+      const { ctx, scope } = place;
+      if (values.ways === true) return { body: ways(ctx, engineHome()) };
       if (values.check === true) {
         const result = check(ctx, { scope, answers: given, ...(host ? { host } : {}) });
         return { body: result, exit: result.ok ? EXIT.ok : EXIT.misses };
       }
       if (host === undefined) throw new UsageError(`framevise install ${USAGE}`);
+      if (place.way === "folder") ownOnly(ctx);
       const body = await install(ctx, { host, scope, answers: given });
-      noteFolder(engineHome(), ctx.project);
-      return installed(body);
+      keepPlace(place);
+      return installed({ ...body, scope: place.way });
     }),
 };
 

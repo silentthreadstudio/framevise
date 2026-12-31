@@ -163,14 +163,14 @@ test("uninstall finds the OpenCode folder recorded at install, after XDG_CONFIG_
     const later = join(rig.root, "xdg-later");
     const at = (xdg: string) => ({ ...rig.ctx, env: { ...rig.ctx.env, XDG_CONFIG_HOME: xdg } });
     await install(at(first), { host: "opencode", scope: "user", answers: answers.opencode });
-    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-look/SKILL.md"), "\nRelease 2.\n");
     assert.equal(check(at(later), { scope: "user", answers: {} }).ok, false, "stale, not missing");
     assert.deepEqual(
       check(at(later), { scope: "user", answers: {} }).drift.map((d) => [d.path, d.state]),
-      [["skills/fv-directing/SKILL.md", "stale"]],
+      [["skills/fv-look/SKILL.md", "stale"]],
     );
     await update(at(later), "user");
-    assert.match(read(join(first, "opencode/skills/fv-directing/SKILL.md")), /Release 2\./);
+    assert.match(read(join(first, "opencode/skills/fv-look/SKILL.md")), /Release 2\./);
     await uninstall(at(later), "user");
     assert.equal(existsSync(first), false, "the first folder, which install created, is gone");
     assert.equal(existsSync(later), false, "nothing was written to the new one");
@@ -183,13 +183,13 @@ test("check, update and uninstall find Claude Code under CLAUDE_CONFIG_DIR", () 
     const home = snapshot(rig.home);
     await install(ctx, { host: "claude", scope: "user", answers: answers.claude });
     assert.equal(check(ctx, { scope: "user", answers: {} }).ok, true);
-    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-look/SKILL.md"), "\nRelease 2.\n");
     assert.deepEqual(
       check(ctx, { scope: "user", answers: {} }).drift.map((d) => [d.path, d.state]),
-      [["skills/fv-directing/SKILL.md", "stale"]],
+      [["skills/fv-look/SKILL.md", "stale"]],
     );
     await update(ctx, "user");
-    assert.match(read(join(dir, "skills/fv-directing/SKILL.md")), /Release 2\./);
+    assert.match(read(join(dir, "skills/fv-look/SKILL.md")), /Release 2\./);
     assert.equal(existsSync(join(rig.home, ".claude")), false, "nothing went to ~/.claude");
     await uninstall(ctx, "user");
     assert.equal(existsSync(dir), false, "the folder install created is gone");
@@ -208,9 +208,9 @@ test("a relative CLAUDE_CONFIG_DIR set after install blocks no check, update or 
     await install(claudeAt(rig, dir), { host: "claude", scope: "user", answers: answers.claude });
     const rel = claudeAt(rig, "rel");
     assert.equal(check(rel, { scope: "user", answers: {} }).ok, true);
-    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-look/SKILL.md"), "\nRelease 2.\n");
     await update(rel, "user");
-    assert.match(read(join(dir, "skills/fv-directing/SKILL.md")), /Release 2\./);
+    assert.match(read(join(dir, "skills/fv-look/SKILL.md")), /Release 2\./);
     await uninstall(rel, "user");
     assert.equal(existsSync(dir), false, "the recorded folder is gone");
     assert.equal(existsSync(join(rig.project, "rel")), false);
@@ -221,13 +221,13 @@ test("uninstall finds the Claude Code folder recorded at install, after CLAUDE_C
     await install(rig.ctx, { host: "claude", scope: "user", answers: answers.claude });
     const later = join(rig.root, "claude-later");
     const ctx = claudeAt(rig, later);
-    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-look/SKILL.md"), "\nRelease 2.\n");
     assert.deepEqual(
       check(ctx, { scope: "user", answers: {} }).drift.map((d) => [d.path, d.state]),
-      [["skills/fv-directing/SKILL.md", "stale"]],
+      [["skills/fv-look/SKILL.md", "stale"]],
     );
     await update(ctx, "user");
-    assert.match(read(join(rig.home, ".claude/skills/fv-directing/SKILL.md")), /Release 2\./);
+    assert.match(read(join(rig.home, ".claude/skills/fv-look/SKILL.md")), /Release 2\./);
     await uninstall(ctx, "user");
     assert.equal(existsSync(join(rig.home, ".claude")), false, "~/.claude, which install made");
     assert.equal(existsSync(later), false, "nothing was written to the new one");
@@ -242,11 +242,11 @@ test("a Claude Code record without its folder means ~/.claude, whatever CLAUDE_C
     writeFileSync(file, JSON.stringify({ ...record, hosts: { claude } }));
     const later = join(rig.root, "claude-later");
     const ctx = { ...rig.ctx, env: { ...rig.ctx.env, CLAUDE_CONFIG_DIR: later } };
-    appendFileSync(join(rig.source, "skills/fv-directing/SKILL.md"), "\nRelease 2.\n");
+    appendFileSync(join(rig.source, "steps/skills/fv-look/SKILL.md"), "\nRelease 2.\n");
     await update(ctx, "user");
-    assert.match(read(join(rig.home, ".claude/skills/fv-directing/SKILL.md")), /Release 2\./);
+    assert.match(read(join(rig.home, ".claude/skills/fv-look/SKILL.md")), /Release 2\./);
     await uninstall(ctx, "user");
-    assert.equal(existsSync(join(rig.home, ".claude/rules/fv-loop.md")), false);
+    assert.equal(existsSync(join(rig.home, ".claude/agents/fv-director.md")), false);
     assert.equal(existsSync(later), false, "no second copy was written");
   }));
 

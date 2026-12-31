@@ -2,6 +2,7 @@
  * `plan(host, profile, source)`: the files and config entries one host gets (seam S8, ADR 003). Pure:
  * it reads nothing and writes nothing, so the installer, `install --check` and the tests share it.
  */
+import { join } from "node:path";
 import { FilePath, type Host, ReleaseAssetId, Version } from "@framevise/spec";
 import { planClaude } from "./adapters/claude/index.ts";
 import { planOpenCode } from "./adapters/opencode/index.ts";
@@ -45,7 +46,8 @@ function order(a: FileWrite, b: FileWrite): number {
 
 export function plan(host: Host, profile: Profile, source: Source): FileWrite[] {
   const checked = Profile.parse(profile);
-  const writes = ADAPTERS[host](parseSource(source, checked, SKILLS[host]), checked);
+  const skills = checked.root === undefined ? SKILLS[host] : join(checked.root, "skills");
+  const writes = ADAPTERS[host](parseSource(source, checked, skills), checked);
   for (const w of writes) check(w);
   // A stable sort keeps the adapter's order among merges into one array (rule order matters).
   return writes.sort(order);

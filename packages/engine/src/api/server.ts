@@ -48,6 +48,8 @@ import {
   SubmitRequest,
   type TeamAnswered,
   TeamAnswerRequest,
+  type ToolSuggested,
+  ToolSuggestRequest,
   ToolsRequest,
   VoiceJobRequest,
 } from "@framevise/spec";
@@ -55,10 +57,12 @@ import { measureTakes } from "../film/read.ts";
 import type { LocalVoiceOptions } from "../jobs/local-voice.ts";
 import type { Journal } from "../journal/index.ts";
 import { parseRecord, RefusalError } from "../process/index.ts";
+import type { StepsFilm } from "../steps/film.ts";
 import type { Finished } from "../steps/finished.ts";
 import type { Host } from "../steps/host.ts";
 import type { Making } from "../steps/making.ts";
-import type { Team } from "../steps/team.ts";
+import type { Suggests } from "../steps/suggest.ts";
+import type { Letters, Team } from "../steps/team.ts";
 import type { Who } from "../steps/who.ts";
 import type { Tools } from "../tools/index.ts";
 import { addToFilm, withAssetWarnings } from "./assets.ts";
@@ -95,6 +99,8 @@ export interface ApiOptions {
   log: (message: string) => void;
   /** What of the programs films need is here. Installing has no route on this API. */
   tools?: Tools;
+  /** What the Director suggests of them. */
+  suggests?: Suggests;
   /** Answers the hooks of a host; without it there is no `host` route. */
   host?: Host;
   /** Hands the user's notes to a Director whose host does not bring them. */
@@ -108,7 +114,23 @@ export interface ApiOptions {
 }
 
 /** Routes of the Director alone: whoever runs one knows the last answer. */
-const DIRECTORS = new Set(["next", "steps/show", "steps/yes", "steps/change", "steps/answer"]);
+const DIRECTORS = new Set([
+  "next",
+  "steps/show",
+  "steps/yes",
+  "steps/change",
+  "steps/answer",
+  "steps/suggest",
+]);
+
+/** What ends a `framevise wait` before the user's answer. */
+const notesIn = ({ say, tool }: Letters, steps: StepsFilm): StepWaitResponse => {
+  if (!tool) return { status: "notes", say };
+  const again = steps.now().state === "waiting" ? `\n${STILL_WAITS}` : "";
+  return { status: "notes", say: `${say}${again}`, tool };
+};
+const STILL_WAITS =
+  "Run framevise wait in the background again: the step on show still waits for its yes.";
 
 /** Told with a step at work, to a Director whose host brings no notes. */
 const NOTES_BY_HAND =
@@ -116,7 +138,7 @@ const NOTES_BY_HAND =
 
 export function createApi(options: ApiOptions): Handler {
   const { info, journal, films, work, voice, making, home, page, log, host, team, who } = options;
-  const { earlierFilms, tools, finished } = options;
+  const { earlierFilms, tools, suggests, finished } = options;
   const checks = createChecks();
   /** Where a gate is read: in the desktop app, and on the gate page. */
   const places = (gateId: string) => ({
@@ -145,6 +167,8 @@ export function createApi(options: ApiOptions): Handler {
       // What the team saved wrongly is told with the step.
       await steps?.table();
       if (!steps) return process.next();
+      // So that it can name what is missing here before he promises it.
+      await tools?.list();
       const now = steps.now();
       // A helper asks with its role; the Director has the answer from here on.
       if (body && !(body as { role?: string }).role) {
@@ -240,20 +264,20 @@ export function createApi(options: ApiOptions): Handler {
       if (!notes) {
         const ends = who?.waits(slug) ?? (() => {});
         left.addEventListener("abort", ends);
-        let say: string | undefined;
+        let brought: Letters | undefined;
         let stop = () => {};
         try {
           const answer = await new Promise<StepWaitResponse>((resolve, reject) => {
             steps.wait(maxMs).then(resolve, reject);
             if (!team || left.aborted) return;
-            stop = team.awaits({ slug, steps }, (words) => {
-              say = words;
-              resolve({ status: "notes", say: words });
+            stop = team.awaits({ slug, steps }, (letters) => {
+              brought = letters;
+              resolve(notesIn(letters, steps));
             });
             left.addEventListener("abort", stop);
           });
           // Read by now, so they are told even where he answered in the same moment.
-          if (say !== undefined) return { status: "notes", say };
+          if (brought) return notesIn(brought, steps);
           if (answer.status === "answered" && !left.aborted) {
             steps.heard();
             who?.heard(slug);
@@ -319,6 +343,26 @@ export function createApi(options: ApiOptions): Handler {
 
   if (tools) {
     routes.tools = (body) => tools.list(parseRecord(ToolsRequest, body, "request").again);
+  }
+
+  if (tools && suggests) {
+    routes["steps/suggest"] = async (body): Promise<ToolSuggested> => {
+      const { film, tool, why } = parseRecord(ToolSuggestRequest, body, "request");
+      const steps = stepsOf(film);
+      const { slug } = films.byDir(film);
+      const now = steps.now();
+      if (!now.step)
+        throw new RefusalError({ error: "out_of_order", message: now.lines.join("\n") });
+      const { tools: found } = await tools.list(true);
+      const made = suggests.suggest(slug, found, tool, why);
+      return {
+        ...{ film: slug, suggests: made },
+        lines: [
+          "The user sees it in the app, with a button to install it. Do not ask for it in the chat too.",
+          "Go on with what does not need it. framevise wait, in the background, ends when it is ready, when it failed or when the user says no.",
+        ],
+      };
+    };
   }
 
   if (host) {

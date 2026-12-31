@@ -1,6 +1,6 @@
 /**
- * Where an install lives (D7). Project scope: every host path is relative to the project, and the
- * record sits in `<project>/.fv/`. User scope: each host's paths move onto its user config folder
+ * Where an install lives. Project scope, which framevise's own folder has too: every host path is
+ * relative to the project, and the record sits in `<project>/.fv/`. User scope: each host's paths move onto its user config folder
  * (`$CLAUDE_CONFIG_DIR` or `~/.claude/`, `$XDG_CONFIG_HOME/opencode/`), and the record sits in
  * `~/.fv/`.
  */
@@ -129,23 +129,15 @@ function present(path: string): boolean {
 const PREFIX: Record<Host, string> = { claude: ".claude/", opencode: ".opencode/" };
 
 /**
- * A host plan is project-scoped. For user scope, each path loses its `.claude/` or `.opencode/`
- * prefix (`opencode.jsonc` stays at the config folder's top), and an `instructions` entry naming a
- * planned file becomes that file's absolute path: OpenCode searches a relative entry from the
- * workspace, never from its config folder.
+ * A host plan names its files from a project. For user scope, whose plan holds files alone, each path
+ * loses its `.claude/` or `.opencode/` prefix.
  */
 export function toScope(lay: Layout, host: Host, plan: readonly FileWrite[]): FileWrite[] {
   if (lay.scope === "project") return [...plan];
   const prefix = PREFIX[host];
-  const strip = (path: string) => (path.startsWith(prefix) ? path.slice(prefix.length) : path);
-  const planned = new Set(plan.flatMap((w) => (w.kind === "file" ? [w.path] : [])));
   return plan.map((w) => {
-    if (w.kind === "file") return { ...w, path: strip(w.path) };
-    const value =
-      typeof w.value === "string" && planned.has(w.value)
-        ? join(lay.root(host), strip(w.value))
-        : w.value;
-    return { ...w, file: strip(w.file), value };
+    if (w.kind !== "file") throw new Error(`${w.file} ${w.pointer}: a user's own settings stay`);
+    return { ...w, path: w.path.startsWith(prefix) ? w.path.slice(prefix.length) : w.path };
   });
 }
 

@@ -1,8 +1,7 @@
 /** The real `framevise install|update|uninstall` binary: flags, JSON and exit codes (plan § 4.1). */
 import assert from "node:assert/strict";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { install } from "../../src/commands/install/run.ts";
 import { test } from "../spawning.ts";
 import { framevise, homeOf, hostAt, readJson, snapshot, withRig } from "./helpers.ts";
 
@@ -31,30 +30,80 @@ test("install, --check (0, then 4 naming the path), update and uninstall end to 
     );
   }));
 
-test("--scope user is refused with what to do instead, and uninstall still takes it", () =>
+interface Ways {
+  programs: { host: string; installed: boolean }[];
+  ways: { scope: string; dir?: string; hosts: string[]; set_up?: { dir: string }[] }[];
+  opens: string | null;
+}
+
+test("--scope folder, project and user each install, update, check and uninstall their own", () =>
   withRig(async (rig) => {
     const before = homeOf(rig);
-    await install(rig.ctx, { host: "claude", scope: "user", answers: {} });
-    const old = homeOf(rig);
-    for (const args of [
-      ["install", "--host", "claude"],
-      ["install", "--host", "claude", "--new"],
-      ["install", "--check"],
-      ["update"],
-    ]) {
-      const run = await framevise(rig, [...args, "--scope", "user", "--json"]);
-      assert.equal(run.code, 3, `${args.join(" ")}: ${run.stdout}`);
-      assert.equal(
-        (run.json as { message: string }).message,
-        "Set up a folder for your films: `framevise install --host claude`.",
-      );
+    const own = join(rig.home, "Framevise");
+    const places = [
+      ["folder", own, "claude"],
+      ["project", rig.project, "claude"],
+      ["user", rig.home, "opencode"],
+    ] as const;
+    for (const [scope, dir, host] of places) {
+      const run = await framevise(rig, ["install", "--host", host, "--scope", scope, "--json"]);
+      assert.equal(run.code, 0, run.stdout);
+      assert.equal((run.json as { scope: string }).scope, scope);
+      assert.ok(existsSync(join(dir, ".fv/install.json")), scope);
+    }
+    const { json } = await framevise(rig, ["install", "--ways", "--json"]);
+    const { programs, ways, opens } = json as Ways;
+    assert.deepEqual(
+      programs.map(({ host, installed }) => [host, installed]),
+      [
+        ["claude", true],
+        ["opencode", true],
+      ],
+    );
+    assert.deepEqual(
+      ways.map(({ scope, dir, hosts }) => [scope, dir && realpathSync(dir), hosts]),
+      [
+        ["folder", realpathSync(own), ["claude"]],
+        ["project", realpathSync(rig.project), ["claude"]],
+        ["user", undefined, ["opencode"]],
+      ],
+    );
+    assert.deepEqual(
+      ways[1]?.set_up?.map(({ dir }) => dir),
+      [realpathSync(rig.project)],
+    );
+    assert.equal(opens, null);
+
+    for (const [scope, dir] of places) {
+      const at = ["--scope", scope, "--json"];
+      assert.equal((await framevise(rig, ["install", "--check", ...at])).code, 0, scope);
+      assert.equal((await framevise(rig, ["update", ...at])).code, 0, scope);
+      assert.equal((await framevise(rig, ["uninstall", ...at])).code, 0, scope);
+      assert.equal(existsSync(join(dir, ".fv")), false, scope);
     }
     assert.deepEqual(snapshot(rig.project), {});
-    assert.deepEqual(homeOf(rig), old);
+    assert.deepEqual(
+      Object.keys(homeOf(rig)).filter((path) => !path.startsWith(".framevise")),
+      [...Object.keys(before), "Framevise/"],
+      "the folder itself stays, since his films would be in it",
+    );
+  }));
 
-    const removed = await framevise(rig, ["uninstall", "--scope", "user", "--json"]);
-    assert.equal(removed.code, 0, removed.stdout);
-    assert.deepEqual(homeOf(rig), before);
+test("--scope folder takes the folder that is named, and remembers it", () =>
+  withRig(async (rig) => {
+    const named = join(rig.root, "films");
+    const first = ["install", "--host", "claude", "--scope", "folder", "--film", named, "--json"];
+    assert.equal((await framevise(rig, first)).code, 0);
+    assert.equal((await framevise(rig, ["update", "--scope", "folder", "--json"])).code, 0);
+    const more = await framevise(rig, ["install", "--host", "opencode", "--scope", "folder"]);
+    assert.equal(more.code, 0, more.stdout);
+    assert.ok(existsSync(join(named, "opencode.jsonc")));
+    assert.equal(existsSync(join(rig.home, "Framevise")), false);
+
+    const all = [...first.slice(0, 6), rig.home, "--json"];
+    const refused = await framevise(rig, all);
+    assert.equal(refused.code, 3, refused.stdout);
+    assert.match((refused.json as { message: string }).message, /holds everything you have/);
   }));
 
 test("an OpenCode below the floor exits 3 with a message naming both versions", () =>
@@ -86,6 +135,7 @@ test("usage errors exit 2 and write nothing", () =>
       ["install", "--host", "claude", "extra"],
       ["update", "now"],
       ["uninstall", "--host", "nope"],
+      ["install", "--host", "claude", "--scope", "user", "--film", "."],
     ]) {
       const run = await framevise(rig, [...args, "--json"]);
       assert.equal(run.code, 2, `${args.join(" ")}: ${run.stdout}`);
