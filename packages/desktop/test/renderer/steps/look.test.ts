@@ -6,6 +6,7 @@ import { beside } from "../../../src/renderer/features/steps/watch/beside.ts";
 import type { RoomClient } from "../../../src/renderer/shared/engine/index.ts";
 import { type Draft, moveAside, stampOf } from "../../../src/renderer/shared/review/draft.ts";
 import { send } from "../../../src/renderer/shared/review/send.ts";
+import { clock, lasts } from "../../../src/renderer/shared/words.ts";
 
 const answers: SheetAnswer[] = [
   { id: "paper", title: "Cut paper", file: "a.mp4" },
@@ -14,6 +15,18 @@ const answers: SheetAnswer[] = [
 ];
 const sheet = { say: "", answers };
 const draft: Draft = { on: "", note: "", notes: [], earlier: [] };
+
+describe("how long a clip is", () => {
+  test.each([
+    [7.5, "7 seconds", "0:07"],
+    [7.97, "7 seconds", "0:07"],
+    [8, "8 seconds", "0:08"],
+    [1.2, "1 second", "0:01"],
+  ])("%d s is the same in words and on its player", (seconds, words, player) => {
+    expect(lasts(seconds)).toBe(words);
+    expect(clock(seconds)).toBe(player);
+  });
+});
 
 describe("a mix of looks", () => {
   test("is said on the button, on the page and on the video it comes from", () => {

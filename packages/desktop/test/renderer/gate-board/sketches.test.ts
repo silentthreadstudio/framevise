@@ -33,6 +33,7 @@ describe("the files of the sketches", () => {
 
   test("the lengths are said only when every sketch has the one length", () => {
     expect(summary(3, [7, 7.04, 6.98])).toBe("Three sketches, seven seconds each, silent.");
+    expect(summary(2, [7.5, 7.5])).toBe("Two sketches, seven seconds each, silent.");
     expect(summary(3, [5, 7, 7])).toBe("Three sketches, silent.");
     expect(summary(2, [6])).toBe("Two sketches, silent.");
   });

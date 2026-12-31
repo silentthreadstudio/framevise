@@ -694,6 +694,11 @@ describe("what is watched", () => {
     };
     const html = making({ making: { seconds: 26, of: 42 } });
     expect(html).toContain("Your film is being made 26 of 42 seconds ready Go to another film");
+    // All pictures are there, and its player will say 0:42.
+    expect(making({ making: { seconds: 42.3, of: 42.6 } })).not.toContain("one file");
+    expect(making({ making: { seconds: 42.6, of: 42.6 } })).toContain(
+      "42 of 42 seconds ready Now they become one file.",
+    );
     expect(making({})).toContain("Ask, or say what to change");
     expect(making({ making: { seconds: 26, of: 42, left: 890 } })).toContain(
       "ready About 15 minutes left",

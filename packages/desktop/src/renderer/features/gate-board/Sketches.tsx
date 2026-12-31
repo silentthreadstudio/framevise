@@ -89,7 +89,8 @@ const word = (n: number) => WORDS[n] ?? String(n);
 
 /** "Three sketches, six seconds each, silent": the lengths are said when they are all one. */
 export function summary(count: number, lengths: readonly number[]): string {
-  const seconds = lengths.map(Math.round);
+  // As a clock counts them, and a frame or two less is still the whole second.
+  const seconds = lengths.map((long) => Math.floor(long + 0.05));
   const [first] = seconds;
   const same = seconds.length === count && first && seconds.every((s) => s === first);
   const said = `${word(count)} sketches`;

@@ -250,8 +250,9 @@ export function Progress({ of, idle }: { of: RoomWork["making"]; idle: boolean }
       </p>
     );
   }
-  const all = Math.round(of.of);
-  const ready = of.seconds >= of.of ? all : Math.floor(of.seconds);
+  // As its player counts them once it is there: whole seconds, never rounded up.
+  const all = Math.floor(of.of);
+  const ready = Math.floor(Math.min(of.seconds, of.of));
   return (
     <>
       <p className="see-p seconds-ready">
@@ -262,7 +263,7 @@ export function Progress({ of, idle }: { of: RoomWork["making"]; idle: boolean }
       </p>
       <progress value={ready} max={all} aria-label="Seconds ready" />
       {/* All pictures are there: what is left is to pack them. */}
-      {ready === all ? (
+      {of.seconds >= of.of ? (
         <p className="see-quiet">Now they become one file.</p>
       ) : (
         of.left !== undefined && <p className="see-quiet">{leftIn(of.left)}</p>

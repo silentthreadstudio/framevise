@@ -3,7 +3,7 @@ import type { Note } from "@framevise/spec";
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { Button, Icon } from "../../../shared/ui/index.ts";
-import { clock } from "../../../shared/words.ts";
+import { clock, lasts } from "../../../shared/words.ts";
 import { sourceOf } from "../model.ts";
 import { PlayKey } from "../PlayKey.tsx";
 import { Stage } from "../Stage.tsx";
@@ -346,7 +346,7 @@ function Song({ thing, source, file }: { thing: Thing; source: Source; file: Thi
       <div className="open-wave">
         {used && (
           <p style={{ "--from": used[0], "--to": used[1] } as CSSProperties}>
-            <span>The {Math.round(to - from)} seconds we would use</span>
+            <span>The {lasts(to - from)} we would use</span>
           </p>
         )}
         <svg viewBox={`0 0 ${BARS * 4} 100`} preserveAspectRatio="none" aria-hidden="true">

@@ -89,6 +89,15 @@ export function clock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+/**
+ * `7 seconds`: how long a clip is, in words. Never rounded up, so that it says what the clock of its
+ * player says.
+ */
+export function lasts(seconds: number): string {
+  const whole = Math.floor(seconds);
+  return `${whole} ${whole === 1 ? "second" : "seconds"}`;
+}
+
 /** `0:17`, and `0:17.5` where he stands between two seconds. */
 export const second = (seconds: number): string =>
   Math.abs(seconds - Math.round(seconds)) < 0.05 ? clock(Math.round(seconds)) : moment(seconds, 1);

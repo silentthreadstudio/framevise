@@ -7,6 +7,7 @@ import type { LookPart, SheetAnswer, SoundLane } from "@framevise/spec";
 import { type CSSProperties, useRef, useState } from "react";
 import type { Player as Playing } from "../../../shared/player/transport.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
+import { lasts } from "../../../shared/words.ts";
 import { useHeading } from "../Around.tsx";
 import { threadOf } from "../comments.ts";
 import { useStage } from "../compare/use-stage.tsx";
@@ -369,7 +370,7 @@ export function Look(props: PageProps) {
             const one = answers[i] as SheetAnswer;
             const title = `${letterOf(i)}, ${parted(one.title)[0]}`;
             const seconds = item.media?.seconds;
-            const long = seconds === undefined ? "A picture" : `${Math.round(seconds)} seconds`;
+            const long = seconds === undefined ? "A picture" : lasts(seconds);
             const taken = goesInto(answers, pick, mix, i);
             const isNew = !taken && fresh(one);
             const sub = taken ?? long;

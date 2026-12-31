@@ -144,7 +144,7 @@ export function whyThere(
     return `${chosen}framevise could not look for words on this computer, so check that it covers none.`;
   }
   const away = Math.round(film.seconds - seconds(place.free));
-  const steps = `It steps out for ${away} of ${Math.round(film.seconds)} seconds, when words or a face come there.`;
+  const steps = `It steps out for ${away} of ${Math.floor(film.seconds)} seconds, when words or a face come there.`;
   if (asked !== "auto") {
     return place.taken ? `You chose this corner. ${steps}` : "You chose this corner.";
   }
