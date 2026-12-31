@@ -388,6 +388,15 @@ describe("the host's question", () => {
     assert.match(await r.host.bash("cd lio && framevise next", { session: "s2" }), /alone in/);
   });
 
+  test("knows the film from its folder, and not from the name people read", async () => {
+    await r.host.said("a film about a lion");
+    assert.equal(await r.host.bash("framevise new --title 'The brave lion' lio"), "");
+    await r.client.newFilm({ slug: "lio", root: r.folder });
+    await r.show("intent");
+    await r.host.said("yes, him");
+    assert.equal((await r.yes("intent", "yes, him", { pick: "a" })).now.step, "explore");
+  });
+
   test("keeps a helper from the Director's commands and from what is shown, and from nothing else", async () => {
     await r.begin();
     const helper = { who: "helper", agent: "fv-animator" };

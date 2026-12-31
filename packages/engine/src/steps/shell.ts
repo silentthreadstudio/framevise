@@ -104,10 +104,12 @@ export interface Order {
 /** Options of these commands that take a word. */
 const TAKES = new Set([
   "--film",
+  "--title",
   "--after",
   "--pick",
   "--size",
   "--dir",
+  "--pages",
   "--format",
   "--idea",
   "--ideas",
