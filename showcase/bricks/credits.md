@@ -1,5 +1,5 @@
 ---
-checked: no
+checked: yes
 beside: Music: Funkorama, Kevin MacLeod (incompetech.com), CC BY 4.0, edited
 link: https://creativecommons.org/licenses/by/4.0/
 ---

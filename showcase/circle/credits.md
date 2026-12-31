@@ -1,5 +1,5 @@
 ---
-checked: no
+checked: yes
 ---
 
 # One circle
