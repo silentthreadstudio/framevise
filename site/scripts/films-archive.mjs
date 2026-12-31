@@ -48,7 +48,8 @@ async function fetchFilms() {
 function packFilms(out) {
   const files = wanted(false);
   const missing = files.filter((name) => !existsSync(join(FOLDER, name)));
-  if (files.length === 0) throw new Error("films: none is checked yet (src/data/films.ts)");
+  if (files.length === 0)
+    throw new Error("films: none is checked yet (showcase/<film>/credits.md)");
   if (missing.length > 0) throw new Error(`films: missing ${missing.join(", ")}`);
   // Only the checked ones: the release is public.
   tar("-cf", out, "-C", FOLDER, ...files);

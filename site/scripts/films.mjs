@@ -1,6 +1,6 @@
 /**
- * Makes the web copies of the films in `films/`, which git ignores. Reads three folders, named in
- * `.env` (see `.env.example`), and changes nothing in them.
+ * Makes the web copies in `films/`, which git ignores, from the films in `showcase/`. Two more
+ * folders are named in `.env` (see `.env.example`). Changes nothing in any of them.
  *
  *   npm run films            what is missing
  *   npm run films -- --all   everything again
@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
-import { FILMS, WALL } from "../src/data/films.ts";
+import { WALL } from "../src/data/films.ts";
 import { RECIPES } from "../src/data/recipes.ts";
 import { COPIES, SHEETS } from "../src/data/wanted.ts";
 
@@ -26,8 +26,10 @@ const from = (name, file) => {
   if (!folder) throw new Error(`${name} is not set: name the folder in .env, see .env.example`);
   return join(folder, file);
 };
-/** @param {keyof typeof FILMS} id */
-const film = (id) => from("FILMS_FROM", FILMS[id].file);
+/** The finished films stand beside their recipes, and git ignores them. */
+const SHOWCASE = env.FILMS_FROM || join(process.cwd(), "../showcase");
+/** @param {import("../src/data/films.ts").FilmId} id */
+const film = (id) => join(SHOWCASE, id, "film.mp4");
 
 /** @param {string} command @param {(string | number)[]} words */
 function run(command, words) {
@@ -126,8 +128,7 @@ make["home/takes.webp"] = (out) => {
   rmSync(raw);
 };
 
-for (const { id, moves, picture: at, loop } of RECIPES) {
-  const { top } = /** @type {import("../src/data/films.ts").Film} */ (FILMS[id]);
+for (const { id, moves, picture: at, loop, top } of RECIPES) {
   make[`recipes/${id}.mp4`] = (out) =>
     video({ source: film(id), out, filter: `fps=30,${fit(720, 900, top)}`, crf: 27, sound: true });
   make[`recipes/${id}.webp`] = (out) =>
@@ -153,22 +154,30 @@ for (const { id, moves, picture: at, loop } of RECIPES) {
   });
 }
 
-/** What was left from the making of Lío: name, file, first second, seconds, the picture's second. */
-for (const [name, file, start, seconds, at, w] of /** @type {const} */ ([
+/** The making of Lío: name, file (none: the film itself), first second, seconds, the picture's second. */
+for (const [
+  name,
+  file,
+  start,
+  seconds,
+  at,
+  w,
+] of /** @type {[string, string | undefined, number, number, number, number][]} */ ([
   ["jump", "motion-test/motion-test.mp4", 0, 6.65, 3.2, 720],
   ["look-1", "tests/look/look-1.mp4", 0, 6.6, 2.4, 720],
   ["look-2", "tests/look/look-2.mp4", 0, 6.6, 2.4, 720],
   ["look-3", "tests/look/look-3.mp4", 0, 6.6, 2.4, 720],
-  ["reveal", "final/lio.mp4", 28.4, 6, 32.4, 1080],
+  ["reveal", undefined, 28.4, 6, 32.4, 1080],
 ])) {
+  const source = () => (file ? from("LIO_FROM", file) : film("lio"));
   make[`making/${name}.mp4`] = (out) =>
     video({
-      source: from("LIO_FROM", file),
+      source: source(),
       ...{ out, start, seconds, crf: w > 720 ? 26 : 28 },
       filter: `fps=30,${fit(w, w * 1.25)}`,
     });
   make[`making/${name}.webp`] = (out) =>
-    picture({ source: from("LIO_FROM", file), out, at, filter: fit(w, w * 1.25) });
+    picture({ source: source(), out, at, filter: fit(w, w * 1.25) });
 }
 for (const n of [1, 2, 3]) {
   make[`making/song-${n}.m4a`] = (out) =>

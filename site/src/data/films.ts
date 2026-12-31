@@ -1,55 +1,49 @@
-/**
- * The films the site shows. `checked` is the owner's word that the rights of every song, voice, font
- * and picture in it, and its name, are clear: without it a film appears on no page of a production
- * build.
- */
+import { read } from "../../scripts/showcase.mjs";
+
+/** The films the site shows, in this order. Each has its folder in `showcase/`. */
+const IDS = [
+  "lio",
+  "bricks",
+  "orbe",
+  "brota",
+  "circle",
+  "cursor",
+  "sign",
+  "llm",
+  "juno",
+  "panel",
+  "hey",
+  "noes",
+] as const;
+
+export type FilmId = (typeof IDS)[number];
+
 export interface Film {
   name: string;
-  /** The finished film, as it is called in the folder `npm run films` reads. */
-  file: string;
+  /**
+   * The owner's word that the rights of every song, voice, font and picture in it, and its name, are
+   * clear: without it a film appears on no page of a production build.
+   */
   checked: boolean;
-  /** Of an upright film shown in a 4:5 place: where the cut begins, from 0 (top) to 1. */
-  top?: number;
   /** What has to stand beside it. */
   credit?: { text: string; url: string };
 }
 
-export const FILMS = {
-  lio: {
-    name: "Lío",
-    file: "Lio.mp4",
-    checked: false,
-    credit: {
-      text: "Music: No Frills Cumbia, Kevin MacLeod (incompetech.com), CC BY 4.0, edited",
-      url: "https://creativecommons.org/licenses/by/4.0/",
-    },
-  },
-  bricks: {
-    name: "Bricks",
-    file: "Bricks.mp4",
-    checked: false,
-    credit: {
-      text: "Music: Funkorama, Kevin MacLeod (incompetech.com), CC BY 4.0, edited",
-      url: "https://creativecommons.org/licenses/by/4.0/",
-    },
-  },
-  orbe: { name: "Orbe", file: "Orbe.mp4", checked: false },
-  brota: { name: "Brota", file: "Brota.mp4", checked: false },
-  circle: { name: "One circle", file: "One circle.mp4", checked: false },
-  cursor: { name: "The cursor", file: "The cursor.mp4", checked: false },
-  sign: { name: "Sign here", file: "Sign here.mp4", checked: false },
-  llm: { name: "LLM film", file: "LLM film.mp4", checked: false },
-  juno: { name: "Hey Juno", file: "Hey Juno.mp4", checked: false },
-  panel: {
-    name: "The last panel",
-    file: "Blot - The last panel.mp4",
-    checked: false,
-  },
-  hey: { name: "Hey, you", file: "Blot - Hey you.mp4", checked: false, top: 0.5 },
-  noes: { name: "Forty-seven noes", file: "Forty-seven noes.mp4", checked: false },
-} satisfies Record<string, Film>;
+function film(id: FilmId): Film {
+  const page = read(id, "credits");
+  if (!page) throw new Error(`showcase/${id}/credits.md is missing`);
+  const { checked, beside, link } = page.facts;
+  if (checked !== "yes" && checked !== "no") {
+    throw new Error(`showcase/${id}/credits.md: "checked" is yes or no`);
+  }
+  return {
+    name: page.title,
+    checked: checked === "yes",
+    ...(beside && link ? { credit: { text: beside, url: link } } : {}),
+  };
+}
 
-export type FilmId = keyof typeof FILMS;
+export const FILMS = Object.fromEntries(IDS.map((id) => [id, film(id)])) as Record<FilmId, Film>;
 
 /** The films on the wall of the first page, and the second at which each is joined. */
 export const WALL: { id: FilmId; from: number }[] = [
