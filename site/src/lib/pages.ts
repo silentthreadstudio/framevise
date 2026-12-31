@@ -3,9 +3,9 @@ import { RECIPES } from "../data/recipes.ts";
 import { PAGES, SITE } from "../site.ts";
 import { shown } from "./films.ts";
 
-/** Every page that may be found, a draft and a film that is held back not among them. */
+/** Every page that may be found, a film that is held back not among them. */
 export const found = [
-  ...PAGES.filter((page) => !("draft" in page)),
+  ...PAGES,
   ...RECIPES.filter(({ id }) => shown(id)).map(({ id, line }) => ({
     path: `/recipes/${id}`,
     name: `${FILMS[id].name}, a recipe`,

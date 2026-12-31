@@ -1,23 +1,19 @@
 ---
-import Open from "../components/Open.astro";
 import Page from "../layouts/Page.astro";
-import { isDraft, SITE } from "../site.ts";
+import { SITE } from "../site.ts";
 ---
 
 <Page
   title="About framevise"
-  description="framevise is made by Silent Thread, a game studio and dev-tools Lab from Colombia, founded by Esteban Estrada."
+  description="framevise is made by Esteban Estrada, a senior software engineer from Medellín, Colombia, at his studio Silent Thread."
   share="about"
-  noindex={isDraft("/about")}
 >
   <div class="page">
     <h1>Made by<br />Silent Thread<i class="dot"></i></h1>
-    <Open what="Draft: the whole page waits for Esteban's words">
-      The part in the middle is the studio's own public text. The rest is written for him to change.
-    </Open>
-    <p class="big">
-      <a href={SITE.studio.url}>A game studio and dev-tools Lab</a> from Colombia, founded by Esteban
-      Estrada. framevise is one of the Lab's tools.
+    <p class="big">framevise is made by Esteban Estrada, a senior software engineer from Medellín, Colombia.</p>
+    <p class="after">
+      After hours he runs <a href={SITE.studio.url}>Silent Thread</a>, where he makes games and open source tools for
+      AI coding agents. He makes the videos for his own game, Raccoon Heist, with framevise.
     </p>
     <blockquote>
       <p>
@@ -30,10 +26,6 @@ import { isDraft, SITE } from "../site.ts";
       </p>
       <footer>Esteban Estrada, founder</footer>
     </blockquote>
-    <Open what="Open: why framevise">
-      In his words: what he wanted to make when he began it, what the other tools gave him instead, and
-      what a film has to have before he calls it finished.
-    </Open>
     <section>
       <h2>How it is made</h2>
       <p>
@@ -85,8 +77,13 @@ import { isDraft, SITE } from "../site.ts";
     letter-spacing: -0.035em;
     text-wrap: balance;
   }
-  .big a {
-    text-decoration-thickness: 3px;
+  .after {
+    max-width: 29em;
+    margin-bottom: clamp(56px, 6vw, 100px);
+    font-size: clamp(20px, 1.8vw, 29px);
+    line-height: 1.45;
+  }
+  .after a {
     text-decoration-color: var(--dot);
   }
   blockquote {
@@ -118,8 +115,8 @@ import { isDraft, SITE } from "../site.ts";
     }
   }
   @media (min-width: 861px) {
-    blockquote,
-    blockquote + :global(.open) {
+    .after,
+    blockquote {
       margin-left: 41%;
     }
   }

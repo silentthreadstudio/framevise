@@ -24,16 +24,13 @@ export const STEPS = ["Intent", "Explore", "Film Plan", "Look", "Big moment", "F
 
 /**
  * The pages a search engine and an agent may find, with what each is for. The recipes come after
- * them by themselves. A draft is on none of the lists, and its page says noindex.
+ * them by themselves.
  */
 export const PAGES = [
   { path: "/", name: "Home", line: "what framevise is, and films made with this process" },
   { path: "/recipes", name: "Recipes", line: "films that worked, and how each was made" },
   { path: "/how-it-works", name: "How it works", line: "the six steps of one film, Lío" },
   { path: "/install", name: "Install", line: "the command, what it fetches and how to remove it" },
-  { path: "/about", name: "About", line: "who makes framevise", draft: true },
+  { path: "/about", name: "About", line: "who makes framevise" },
   { path: "/privacy", name: "Privacy", line: "what the site and the app know about you" },
-] as const satisfies { path: string; name: string; line: string; draft?: boolean }[];
-
-export const isDraft = (path: string): boolean =>
-  PAGES.some((page) => page.path === path && "draft" in page);
+] as const satisfies { path: string; name: string; line: string }[];
