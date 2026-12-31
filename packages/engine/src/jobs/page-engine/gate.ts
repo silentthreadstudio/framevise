@@ -6,7 +6,7 @@
 import { closeSync, createReadStream, realpathSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, join, relative } from "node:path";
 import { openSource } from "../../film/confine.ts";
 
 /** The name the copy is served under: a browser trusts it as it does https. */
@@ -46,6 +46,8 @@ export type Denied = { missing: string } | { outside: string };
 
 export interface Gate {
   port: number;
+  /** The files of the copy that were given, by their paths in it. */
+  read: ReadonlySet<string>;
   close(): void;
 }
 
@@ -60,6 +62,7 @@ export async function pageGate(
 ): Promise<Gate> {
   // Its folder's real path: the copy itself may be made only once the browser's turn has come.
   const real = join(realpathSync.native(dirname(root)), basename(root));
+  const read = new Set<string>();
   const server = createServer((request, response) => {
     let url: URL;
     try {
@@ -78,7 +81,8 @@ export async function pageGate(
       response.writeHead(200, { "content-type": TYPES[".html"] }).end(stage);
       return;
     }
-    serve(real, url.pathname, request, response, denied);
+    const name = serve(real, url.pathname, request, response, denied);
+    if (name !== undefined) read.add(name);
   });
   server.on("connect", (request, socket) => {
     denied({ outside: (request.url ?? "").replace(/:443$/, "") });
@@ -87,6 +91,7 @@ export async function pageGate(
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return {
     port: (server.address() as AddressInfo).port,
+    read,
     close() {
       server.close();
       server.closeAllConnections();
@@ -94,13 +99,14 @@ export async function pageGate(
   };
 }
 
+/** Answers with a file of the copy, and gives its path in it; nothing when it may not be read. */
 function serve(
   root: string,
   path: string,
   request: IncomingMessage,
   response: ServerResponse,
   denied: (what: Denied) => void,
-): void {
+): string | undefined {
   let name = path.slice(1);
   try {
     name = decodeURIComponent(name);
@@ -111,7 +117,7 @@ function serve(
     // The browser asks for this one by itself.
     if (name !== "favicon.ico") denied({ missing: name });
     response.writeHead(404).end();
-    return;
+    return undefined;
   }
   const { size } = file.stat;
   const [, first, last] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "") ?? [];
@@ -125,7 +131,7 @@ function serve(
     closeSync(file.fd);
     if (first === undefined) response.writeHead(200, { ...headers, "content-length": 0 }).end();
     else response.writeHead(416, { "content-range": `bytes */${size}` }).end();
-    return;
+    return relative(root, file.real);
   }
   if (first !== undefined) headers["content-range"] = `bytes ${from}-${to}/${size}`;
   headers["content-length"] = to - from + 1;
@@ -134,4 +140,5 @@ function serve(
   // A browser that has enough of a clip hangs up: the file is then closed as well.
   response.on("close", () => bytes.destroy());
   bytes.on("error", () => response.destroy()).pipe(response);
+  return relative(root, file.real);
 }

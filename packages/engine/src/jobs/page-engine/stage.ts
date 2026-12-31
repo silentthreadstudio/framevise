@@ -6,6 +6,7 @@
  * gets no way to send anything out.
  */
 import { STAGE_FRAME, TELL } from "./in-page.ts";
+import { MARKER } from "./marks.ts";
 
 /** What the stage films. */
 export interface Staged {
@@ -21,6 +22,8 @@ export interface Staged {
   quality: number;
   /** How long the chip may take for one picture, ms. */
   packingMs: number;
+  /** Each picture that is packed is marked too (`marks.ts`). */
+  marks: boolean;
 }
 
 /** How two pictures differ: `share` of the pixels, and `spots`, places where a person sees it. */
@@ -74,9 +77,12 @@ const SCRIPT = `
 const frame = document.querySelector("iframe");
 const canvas = document.querySelector("canvas");
 const pen = canvas.getContext("2d", { alpha: false });
-let film, page, gone, colours, encoder, failed;
+let film, page, gone, colours, mark, encoder, failed;
 let packed = [];
+let marks = [];
 let count = 0;
+/** The last picture looked at since the page was opened. */
+let looked = -1;
 let painted = [];
 let kept;
 
@@ -95,6 +101,8 @@ const paint = () => new Promise((done, no) => {
   };
   canvas.requestPaint();
 });
+
+${MARKER}
 
 /** The painted picture in a video's colours. */
 const converter = () => {
@@ -148,7 +156,9 @@ const asked = async () => {
 
 const pack = async (picture) => {
   const { w: codedWidth, h: codedHeight, fps } = film;
-  const video = new VideoFrame(colours(), {
+  const bytes = colours();
+  if (film.marks) marks.push(mark(bytes));
+  const video = new VideoFrame(bytes, {
     ...{ format: "NV12", codedWidth, codedHeight, timestamp: Math.round((picture * 1e6) / fps) },
     colorSpace: { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false },
   });
@@ -199,6 +209,9 @@ const unlike = (a, b) => {
 /** Runs a step of the page, which ends too when the page goes to another address. */
 const inPage = (step) => Promise.race([step(page.__fvPage), gone]);
 
+/** Bytes as they can be told. */
+const text = async (parts) => new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64();
+
 /** What went wrong with the chip or the canvas, as a fault. */
 const told = (fault) => (e) => ({ fault, name: String(e?.message ?? e) });
 
@@ -222,6 +235,7 @@ window.__fvStage = {
     if (!config) return { fault: "size" };
     try {
       colours = converter();
+      mark = marker(film.w, film.h);
     } catch (e) {
       return told("packing")(e);
     }
@@ -256,6 +270,7 @@ window.__fvStage = {
     page.performance.setResourceTimingBufferSize(100_000);
     page.performance.clearResourceTimings();
     painted = [];
+    looked = -1;
     return fault;
   },
 
@@ -268,6 +283,29 @@ window.__fvStage = {
       if (fault) return fault;
       if (picture === middle) kept.warm = pixels(canvas);
     }
+  },
+
+  /** The seconds the page has to run before one that counts, as it says itself. */
+  back: () => page.film?.before ?? 0,
+
+  /**
+   * Draws pictures that are not packed, each later than the one before, and gives their marks. A
+   * page that remembers draws the \`back\` pictures before each as well.
+   */
+  async look(pictures, back) {
+    const seen = [];
+    for (const picture of pictures) {
+      const first = Math.max(looked + 1, picture - back);
+      const fault = (await inPage((p) => p.before(first, picture, film.fps, false))) ?? (await shown(picture));
+      if (fault) return fault;
+      looked = picture;
+      try {
+        seen.push(mark(colours()));
+      } catch (e) {
+        return told("packing")(e);
+      }
+    }
+    return { marks: await text(seen) };
   },
 
   /** Draws one picture that is not packed, against the browser's own picture of it, a PNG. */
@@ -299,14 +337,15 @@ window.__fvStage = {
     return late[0];
   },
 
-  /** The packed pictures since this was last asked, all there are once it is the \`last\` time. */
+  /**
+   * The packed pictures and their marks since this was last asked, all there are once it is the \`last\` time.
+   */
   async take(last) {
     if (last) {
       const fault = await packing(encoder.flush()).catch(told("packing"));
       if (fault) return fault;
     }
-    const all = new Uint8Array(await new Blob(packed.splice(0)).arrayBuffer());
-    return { count, video: all.toBase64() };
+    return { count, video: await text(packed.splice(0)), marks: await text(marks.splice(0)) };
   },
 };`;
 
