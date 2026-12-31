@@ -1,8 +1,8 @@
 /** An engine that runs from before framevise was updated is replaced, but never while it works. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { enginePaths, writeRegistry } from "@framevise/engine/client";
 import { PROTOCOL } from "@framevise/spec";
@@ -91,3 +91,35 @@ test("an engine that installs a tool stays until it is there", () => {
   const ready = { id: "ffmpeg", name: "FFmpeg", state: "ready" };
   return besideOld([], [ready, uv], /still runs as it was before.*: uv \(install\)\./);
 });
+
+const HALF = { "content-type": "application/json", "content-length": "100" };
+for (const [how, cut] of [
+  ["before it answers", (_: ServerResponse) => {}],
+  ["in the middle of its answer", (to: ServerResponse) => to.writeHead(200, HALF).write("{")],
+] as const) {
+  test(`an engine that ends ${how} is no fault of the command, which starts one`, () =>
+    withRig(async ({ root, film }) => {
+      const home = join(root, "h");
+      mkdirSync(home);
+      writeRegistry([{ dir: film, definition: toy() }], home);
+      const { socket, lock } = enginePaths(home);
+      const engine = createServer((request, reply) => {
+        if (request.url === "/v0/info") {
+          return reply.end(JSON.stringify({ protocol: PROTOCOL, version: "0.0.0", pid: 1 }));
+        }
+        cut(reply);
+        rmSync(socket, { force: true });
+        rmSync(lock, { force: true });
+        setTimeout(() => {
+          engine.close();
+          engine.closeAllConnections();
+        }, 50);
+      });
+      await new Promise<void>((ready) => {
+        engine.listen(socket, () => ready());
+      });
+      writeFileSync(lock, JSON.stringify({ pid: 1, code: "source old" }));
+      const { code, stderr } = await framevise(["status"], film, home);
+      assert.equal(code, 0, stderr);
+    }));
+}

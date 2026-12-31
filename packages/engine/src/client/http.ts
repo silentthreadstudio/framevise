@@ -45,8 +45,8 @@ export function socketPathFault(socket: string): string | undefined {
 /** The socket errors that mean nothing is listening there. */
 const ABSENT = new Set(["ENOENT", "ECONNREFUSED", "ECONNRESET", "EPIPE", "ENOTSOCK"]);
 
-/** The client request's events; with two @types/node versions installed, ClientRequest loses them. */
-interface RequestEvents {
+/** The events of a request and its answer; with two @types/node versions installed, they lose them. */
+interface FailureEvents {
   once(event: "error", listener: (error: Error & { code?: string }) => void): void;
 }
 
@@ -64,6 +64,12 @@ export function send(
     // Not an absent engine: starting one would not help.
     const fault = socketPathFault(socket);
     if (fault) return reject(new SocketPathError(fault));
+    const failed = (e: Error & { code?: string }) =>
+      reject(
+        e.code && ABSENT.has(e.code)
+          ? new EngineUnavailableError(`no engine answers on ${socket} (${e.code})`)
+          : e,
+      );
     const req = request(
       {
         socketPath: socket,
@@ -74,6 +80,8 @@ export function send(
       (res) => {
         let text = "";
         res.setEncoding("utf8");
+        // An engine that ends in the middle of its answer.
+        (res as unknown as FailureEvents).once("error", failed);
         res.on("data", (chunk: string) => {
           text += chunk;
         });
@@ -89,13 +97,7 @@ export function send(
         });
       },
     );
-    (req as unknown as RequestEvents).once("error", (e) => {
-      reject(
-        e.code && ABSENT.has(e.code)
-          ? new EngineUnavailableError(`no engine answers on ${socket} (${e.code})`)
-          : e,
-      );
-    });
+    (req as unknown as FailureEvents).once("error", failed);
     if (limitMs !== undefined) {
       timer = setTimeout(() => {
         reject(new EngineSilentError(`the engine on ${socket} does not answer`));

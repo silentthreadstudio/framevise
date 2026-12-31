@@ -374,12 +374,16 @@ async function makes(paths: EnginePaths): Promise<string[]> {
     const now = some.filter(({ status }) => status === "queued" || status === "running");
     return now.length > 0 ? [`${name} (${now.map(({ kind }) => kind).join(", ")})`] : [];
   });
-  const { body } = await send(paths.socket, "POST", "/v0/tools", {});
+  // Asked together, so that where the engine goes meanwhile no question is left with nobody to hear it.
+  const [{ body }, films] = await Promise.all([
+    send(paths.socket, "POST", "/v0/tools", {}),
+    Promise.all(all),
+  ]);
   const { tools } = (body ?? {}) as { tools?: unknown };
   const installs = ((Array.isArray(tools) ? tools : []) as { name?: unknown; state?: unknown }[])
     .filter(({ state }) => state === "installing")
     .map(({ name }) => `${name} (install)`);
-  return [...(await Promise.all(all)).flat(), ...installs];
+  return [...films.flat(), ...installs];
 }
 
 /** Asks the engine `pid` to stop, and waits until it has. */
