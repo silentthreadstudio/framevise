@@ -1,0 +1,32 @@
+# Once a month, one pull request for each kind. Security fixes come at once, outside this rhythm.
+# A new version waits a week first: a bad one is mostly found and taken back by then.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "ci" }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: bun
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "build" }
+    groups:
+      packages: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: bun
+    directory: /workers/capture
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "build" }
+    groups:
+      capture: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: uv
+    directory: /workers/audio
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: "build" }
+    groups:
+      audio: { patterns: ["*"], update-types: [minor, patch] }
