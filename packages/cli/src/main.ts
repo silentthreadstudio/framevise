@@ -312,6 +312,7 @@ const OPTIONS: Record<string, string> = {
   "--host": "the agent app: claude or opencode",
   "--scope":
     "folder (one of framevise's own, ~/Framevise), project (this folder, the default) or user (all your projects)",
+  "--opens": "make this the agent app that framevise alone opens; without it, that choice stays",
   "--ways": "write nothing; list the three ways, where each is and what it is set up for",
   "--check": "write nothing; list what differs from a fresh install",
   "--no-permissions": "leave the allow rules for framevise out",
