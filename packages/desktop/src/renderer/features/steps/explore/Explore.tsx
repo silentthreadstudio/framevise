@@ -296,7 +296,7 @@ export function Explore(props: ExploreProps) {
     page = (
       <Question
         asked={question}
-        {...{ things, source, working, helpers, fresh, heading, comments, above, onMark }}
+        {...{ detail, things, source, working, helpers, fresh, heading, comments, above, onMark }}
         sample={title}
         away={detail.work?.away === true}
         selected={writing?.at.find}

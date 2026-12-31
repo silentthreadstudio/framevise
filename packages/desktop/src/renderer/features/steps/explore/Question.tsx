@@ -3,9 +3,10 @@
  * was found for it. A question of the team is never put to him; the rare one that only he can answer
  * is, and it says why it is asked.
  */
-import type { FindMark, RoomHelper } from "@framevise/spec";
+import type { FindMark, RoomFilmResponse, RoomHelper } from "@framevise/spec";
 import type { ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
+import { CrewStage } from "../team/Crew.tsx";
 import { memberOf } from "../team/team.ts";
 import { NOBODY_WORKS } from "../who.ts";
 import { type Asked, LOOSE } from "./questions.ts";
@@ -13,9 +14,12 @@ import { Tile } from "./Tile.tsx";
 import type { Thing } from "./things.ts";
 
 /** Who is on `question`: those whose brief says it, else those whose brief says none. */
-function AtWork({ helpers: all, question }: { helpers: readonly RoomHelper[]; question: string }) {
+function helpersOn(all: readonly RoomHelper[], question: string) {
   const own = all.filter((one) => one.question === question);
-  const helpers = own.length > 0 ? own : all.filter((one) => one.question === undefined);
+  return own.length > 0 ? own : all.filter((one) => one.question === undefined);
+}
+
+function AtWork({ helpers }: { helpers: readonly RoomHelper[] }) {
   if (helpers.length === 0) return null;
   return (
     <ul className="ask-work" aria-label="The team at work">
@@ -28,8 +32,15 @@ function AtWork({ helpers: all, question }: { helpers: readonly RoomHelper[]; qu
   );
 }
 
+/** The film with only those at work who are on this; where nobody is, all of them say what they do. */
+const on = (detail: RoomFilmResponse, helpers: readonly RoomHelper[]): RoomFilmResponse =>
+  detail.work && helpers.length > 0
+    ? { ...detail, work: { ...detail.work, helpers: helpers.toReversed() } }
+    : detail;
+
 export function Question(props: {
   asked: Asked;
+  detail: RoomFilmResponse;
   things: readonly Thing[];
   source: Source;
   sample: string;
@@ -54,6 +65,9 @@ export function Question(props: {
   const n = finds.length;
   const his = asked.why !== undefined;
   const looking = working && key !== LOOSE && !his;
+  /** Nothing to see yet: those who look for it have the place of the finds. */
+  const empty = looking && n === 0;
+  const helpers = helpersOn(props.helpers, question);
   return (
     <main className="spot">
       {props.above}
@@ -68,7 +82,7 @@ export function Question(props: {
           <h1 ref={props.heading} tabIndex={-1} className="topic-team" dir="auto">
             <span className="state-dot" aria-hidden="true" />
             <span>
-              {answer ? "The team found out: " : "The team is finding out: "}
+              {empty || !answer ? "Being looked into: " : "The team found out: "}
               {question}
             </span>
           </h1>
@@ -78,7 +92,7 @@ export function Question(props: {
           </h1>
         )}
         {answer && (
-          <p className="topic-answer" data-large={looking ? "" : undefined} dir="auto">
+          <p className="topic-answer" data-large={looking && !empty ? "" : undefined} dir="auto">
             {answer}
           </p>
         )}
@@ -94,18 +108,23 @@ export function Question(props: {
             )}
           </>
         )}
-        {looking && !answer && n === 0 && (
+        {empty && !answer && (
           <p className="topic-quiet">
             {away
               ? NOBODY_WORKS
               : "Nothing for you to do here yet. What the team finds arrives by itself."}
           </p>
         )}
-        {looking && !away && <AtWork helpers={props.helpers} question={question} />}
+        {looking && !empty && !away && <AtWork helpers={helpers} />}
         {!looking && !his && n === 0 && (
           <p className="topic-quiet">The team found no picture for this one.</p>
         )}
       </header>
+      {empty && !away && (
+        <div className="spot-crew">
+          <CrewStage detail={on(props.detail, helpers)} />
+        </div>
+      )}
       {n > 0 && (
         <ul className="tiles" data-few={n < 3 ? "" : undefined} aria-label={`Found: ${question}`}>
           {finds.map((thing) => (
