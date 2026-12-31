@@ -20,11 +20,19 @@ export const FILMS = {
     file: "Lio.mp4",
     checked: false,
     credit: {
-      text: "Music: No Frills Cumbia, Kevin MacLeod (incompetech.com), CC BY 4.0",
+      text: "Music: No Frills Cumbia, Kevin MacLeod (incompetech.com), CC BY 4.0, edited",
       url: "https://creativecommons.org/licenses/by/4.0/",
     },
   },
-  bricks: { name: "Bricks", file: "Bricks.mp4", checked: false },
+  bricks: {
+    name: "Bricks",
+    file: "Bricks.mp4",
+    checked: false,
+    credit: {
+      text: "Music: Funkorama, Kevin MacLeod (incompetech.com), CC BY 4.0, edited",
+      url: "https://creativecommons.org/licenses/by/4.0/",
+    },
+  },
   orbe: { name: "Orbe", file: "Orbe.mp4", checked: false },
   brota: { name: "Brota", file: "Brota.mp4", checked: false },
   circle: { name: "One circle", file: "One circle.mp4", checked: false },
