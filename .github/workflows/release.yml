@@ -88,5 +88,5 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" "release/${GITHUB_REF_NAME#v}"/*
           --repo "$GITHUB_REPOSITORY" --verify-tag --draft
-          --title "Framevise ${GITHUB_REF_NAME#v}"
-          --notes "Draft. Write the notes, look at the files, then publish."
+          --title "framevise ${GITHUB_REF_NAME#v}"
+          --notes-file release/notes.md

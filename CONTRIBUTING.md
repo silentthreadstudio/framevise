@@ -53,10 +53,15 @@ Every pull request runs the [`ci` workflow](.github/workflows/ci.yml): the quick
 with an Apple chip. It leaves out the audio worker's speaking group, which only the gate on your own Mac runs. It also runs
 `bun scripts/check-private.ts`, which refuses keys, private notes, films, sounds and paths into a home folder.
 
+A version is released by its tag, `v0.1.0`: the [`release` workflow](.github/workflows/release.yml) builds the app, attests
+where it comes from and makes a draft with the changelog's notes. A maintainer tries the draft, then publishes it.
+
 ## Rules
 
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`,
   imperative, lowercase, no trailing period, 72 characters or fewer. One logical change per commit.
+- **Changelog.** A change somebody notices when using framevise gets a line in [CHANGELOG.md](CHANGELOG.md), in words
+  for that person.
 - **Boundaries.** Respect the dependency rules, listed at the top of
   [scripts/check-deps.ts](scripts/check-deps.ts). The gate enforces them.
 - **Tests.** Every change proves its behaviour with a test; every bug fix adds a regression test.

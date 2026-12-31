@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Build, faults, sums } from "../pack/release.ts";
+import { type Build, faults, notes, sums } from "../pack/release.ts";
 
 const good: Build = {
   changes: "",
@@ -47,4 +47,18 @@ test("shasum reads the list of sums", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("takes a version's own part of the changelog as the notes of its release", () => {
+  const log =
+    "# Changelog\n\nAbout.\n\n## 0.2.0\n\nNew.\n\n## 0.1.0 (1 May 2030)\n\nFirst,\nwrapped.\n\n### App\n\n- One,\n  wrapped.\n- Two.\n";
+  expect(notes(log, "0.2.0")).toBe("New.\n");
+  expect(notes(log, "0.1.0")).toBe("First, wrapped.\n\n### App\n\n- One, wrapped.\n- Two.\n");
+  expect(() => notes(log, "0.1")).toThrow("says nothing of 0.1");
+});
+
+test("the changelog has the version that is made next", async () => {
+  const { VERSION } = await import("../../packages/engine/src/client/index.ts");
+  const log = await Bun.file(join(import.meta.dirname, "../../CHANGELOG.md")).text();
+  expect(notes(log, VERSION).length).toBeGreaterThan(100);
 });

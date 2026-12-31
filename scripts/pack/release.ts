@@ -8,6 +8,8 @@
  *   NOTICES                             the licences of what the app holds
  *   SHA256SUMS                          the sums of all of these, which install.sh reads
  *
+ * and beside that folder `notes.md`, what CHANGELOG.md says of this version.
+ *
  * It uploads nothing. It refuses what would not be a build of the commit it stands on: a tree with
  * changes, an app that is older than the commit or says another version, or a tag that does. The
  * version is `VERSION` of the engine's client; the files' names are electron-builder's.
@@ -78,6 +80,15 @@ export function sums(dir: string): string {
   return readdirSync(dir).sort().map(line).join("");
 }
 
+/** The part of the changelog under the title of `version`; throws when there is none. */
+export function notes(changelog: string, version: string): string {
+  const part = changelog.split(/^## /m).find((p) => p.split("\n", 1)[0]?.split(" ")[0] === version);
+  const text = part?.slice(part.indexOf("\n")).trim();
+  if (!text) throw new Error(`CHANGELOG.md says nothing of ${version}`);
+  // GitHub keeps every line break of a release's notes; a changelog's lines are only wrapped.
+  return `${text.replace(/([^\n])\n(?=[^\n#>|-])\s*/g, "$1 ")}\n`;
+}
+
 const run = (program: string, args: string[], cwd = ROOT) =>
   execFileSync(program, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
@@ -132,6 +143,7 @@ async function release(app: string, tag: string | undefined): Promise<string> {
     tag,
   });
   if (found.length > 0) throw new Error(`nothing was made: ${found.join("; ")}`);
+  const news = notes(readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"), VERSION);
 
   const work = mkdtempSync(join(tmpdir(), "fv-release-"));
   const to = join(ROOT, "out/release", VERSION);
@@ -152,6 +164,7 @@ async function release(app: string, tag: string | undefined): Promise<string> {
     writeFileSync(join(fresh, "SHA256SUMS"), sums(fresh));
     rmSync(to, { recursive: true, force: true });
     renameSync(fresh, to);
+    writeFileSync(join(ROOT, "out/release/notes.md"), news);
     return to;
   } finally {
     rmSync(fresh, { recursive: true, force: true });
