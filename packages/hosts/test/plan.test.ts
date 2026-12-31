@@ -314,13 +314,11 @@ describe("the loop rules", () => {
 
   test("Claude's carry the trust caveat exactly when allowRulesWaitOnTrust says so", () => {
     for (const permissions of [false, true]) {
-      for (const scope of ["project", "user"] as const) {
-        const profile = { ...profiles.plain, permissions, scope };
-        const label = `permissions=${permissions} scope=${scope}`;
-        assert.equal(/trust/i.test(claudeRules(profile)), allowRulesWaitOnTrust(profile), label);
-      }
+      const profile = { ...profiles.plain, permissions };
+      assert.equal(/trust/i.test(claudeRules(profile)), allowRulesWaitOnTrust(profile));
     }
     assert.equal(allowRulesWaitOnTrust(profiles.plain), true);
+    assert.equal(allowRulesWaitOnTrust({ permissions: true, scope: "user" }), false);
   });
 
   test("Claude's leave the trust caveat out when permissions are declined", () => {
@@ -329,17 +327,58 @@ describe("the loop rules", () => {
     // Only the caveat goes: the loop rules before it are the same bytes.
     assert.ok(claudeRules(profiles.plain).startsWith(declined));
   });
+});
 
-  test("Claude's leave the trust caveat out at user scope, whose rules apply everywhere", () => {
-    const user = { ...profiles.plain, scope: "user" } as const;
-    assert.doesNotMatch(claudeRules(user), /trust/i);
-    const allow = merges(generate("claude", user)).filter(
-      (m) => m.pointer === "/permissions/allow",
-    );
-    assert.deepEqual(
-      allow.map((m) => m.value),
-      ["Bash(framevise:*)"],
-    );
+describe("an install for the user", () => {
+  const root = "/Users/one/.claude";
+  const user = { ...profiles.plain, scope: "user", root } as const;
+
+  for (const host of HOSTS) {
+    test(`${host}: agents and skills and nothing else, so no setting of the user changes`, () => {
+      const out = generate(host, user, STEPS);
+      const others = out.filter(
+        (w) => w.kind !== "file" || !/^\.(claude|opencode)\/(agents|skills)\/fv-/.test(w.path),
+      );
+      assert.deepEqual(others, []);
+    });
+
+    test(`${host}: every agent brings what the folder's page would tell it`, () => {
+      const pages = generate(host, user, STEPS).flatMap((w) =>
+        w.kind === "file" && w.path.includes("/agents/") ? [w] : [],
+      );
+      assert.ok(pages.length > 1);
+      for (const { path, content } of pages) {
+        assert.match(content, /`framevise picture /, path);
+        assert.doesNotMatch(content, /This folder makes videos|until the owner trusts/, path);
+        const leads = path.endsWith("fv-director.md");
+        assert.equal(content.includes("# Where you are"), leads, path);
+      }
+    });
+  }
+
+  const director = (profile: Profile) =>
+    fileAt(generate("claude", profile, STEPS), ".claude/agents/fv-director.md").content;
+
+  test("Claude's Director brings the hooks a project has in its settings, and nobody else does", () => {
+    for (const stopHook of [false, true]) {
+      const inFolder: Record<string, unknown[]> = {};
+      for (const { pointer, value } of merges(
+        generate("claude", { ...profiles.plain, stopHook }, STEPS),
+      )) {
+        const event = /^\/hooks\/(\w+)$/.exec(pointer)?.[1];
+        if (event) inFolder[event] = [...(inFolder[event] ?? []), value];
+      }
+      const page = director({ ...user, stopHook, model: "opus" });
+      assert.deepEqual(frontOf(page).hooks, inFolder);
+      assert.equal(frontOf(page).model, "opus");
+    }
+    assert.equal(frontOf(director(profiles.plain)).hooks, undefined, "a project has them once");
+    const helper = fileAt(generate("claude", user, STEPS), ".claude/agents/fv-animator.md");
+    assert.equal(frontOf(helper.content).hooks, undefined);
+  });
+
+  test("the Director's links lead to the user's own skills folder", () => {
+    assert.match(director(user), /\]\(\/Users\/one\/\.claude\/skills\/fv-directing\/references\//);
   });
 });
 

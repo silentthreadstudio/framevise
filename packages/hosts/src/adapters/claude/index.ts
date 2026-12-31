@@ -4,9 +4,14 @@
  * `.claude/settings.json` unless the owner declined; and the Stop hook only when the profile opts
  * in (D6). A source with an agent that answers the user also gets that agent as the folder's own and
  * the hooks that ask the engine before a step is skipped.
+ *
+ * For a user there are only the agents and the skills: his settings and rules stay as they are, and
+ * the hooks and the loop rules are in the agents' own pages.
  */
+import { stringify } from "yaml";
 import type { Canon } from "../../canon/parse.ts";
-import type { FileWrite } from "../../files.ts";
+import { travels } from "../../canon/travels.ts";
+import type { FileWrite, JsonValue } from "../../files.ts";
 import { splitMarkdown } from "../../frontmatter.ts";
 import type { Profile } from "../../profile.ts";
 
@@ -30,6 +35,11 @@ const GUARDED = [
   ["Stop", undefined],
   ["SessionEnd", undefined],
 ] as const;
+
+/** What runs at one event, as Claude Code's settings and an agent's frontmatter both write it. */
+interface Hook {
+  [key: string]: JsonValue;
+}
 
 /** The longest `framevise hook listen` may hold, in seconds: a day. */
 const LISTENS_S = 86_400;
@@ -67,20 +77,57 @@ function trustRule(profile: Profile): string {
   );
 }
 
-/** Adds `model: <m>` as the last frontmatter key of a source agent file. */
-function withModel(text: string, model: string): string {
+/** Adds `yaml` as the last frontmatter lines of a source agent file. */
+function withFront(text: string, yaml: string): string {
   const end = text.indexOf("\n---", 4);
-  return `${text.slice(0, end)}\nmodel: ${JSON.stringify(model)}${text.slice(end)}`;
+  return `${text.slice(0, end)}\n${yaml.trimEnd()}${text.slice(end)}`;
+}
+
+/** The hooks of the process, in the shape of the settings: an event, and what runs at it. */
+function hooksOf(profile: Profile, leads: boolean): [string, Hook][] {
+  const command = (words: string) => ({ type: "command", command: `${profile.cli.name} ${words}` });
+  const guards = GUARDED.map(([event, matcher]): [string, Hook] => {
+    const hooks = [command("hook guard")];
+    return [event, matcher === undefined ? { hooks } : { matcher, hooks }];
+  });
+  // Held in the background while the conversation rests: a note from the app wakes it.
+  const listen = { ...command("hook listen"), asyncRewake: true, timeout: LISTENS_S };
+  return [
+    ...(leads ? [...guards, ["Stop", { hooks: [listen] }] satisfies [string, Hook]] : []),
+    // `framevise hook stop` honours `stop_hook_active`, so the hook cannot loop.
+    ...(profile.stopHook
+      ? [["Stop", { hooks: [command("hook stop")] }] satisfies [string, Hook]]
+      : []),
+  ];
+}
+
+/**
+ * The hooks as a part of the page of the agent who answers. Claude Code runs them while he leads the
+ * conversation, for his helpers too, and in no other chat. In a project with an install of its own
+ * the project's agent of the same name comes first, so nothing runs twice there.
+ */
+function hooksInFront(profile: Profile): string {
+  const hooks: Record<string, Hook[]> = {};
+  for (const [event, hook] of hooksOf(profile, true)) {
+    hooks[event] = [...(hooks[event] ?? []), hook];
+  }
+  return stringify({ hooks }, { lineWidth: 0 });
 }
 
 export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
   const out: FileWrite[] = [];
+  const own = profile.scope === "user";
   for (const agent of canon.agents) {
-    const text = withPreload(agent.id, agent.text, agent.skills);
+    let text = withPreload(agent.id, agent.text, agent.skills);
+    if (profile.model) text = withFront(text, `model: ${JSON.stringify(profile.model)}`);
+    if (own) {
+      if (agent.answers) text = withFront(text, hooksInFront(profile));
+      text += travels(agent, canon.loop);
+    }
     out.push({
       kind: "file",
       path: `.claude/agents/${agent.id}.md`,
-      content: profile.model ? withModel(text, profile.model) : text,
+      content: text,
       asset: agent.id,
       version: agent.version,
     });
@@ -96,6 +143,7 @@ export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
       });
     }
   }
+  if (own) return out;
   out.push({
     kind: "file",
     path: ".claude/rules/fv-loop.md",
@@ -115,32 +163,9 @@ export function planClaude(canon: Canon, profile: Profile): FileWrite[] {
   const lead = canon.agents.find((a) => a.answers);
   if (lead) {
     out.push({ kind: "merge", file: SETTINGS, pointer: "/agent", value: lead.id, single: true });
-    for (const [event, matcher] of GUARDED) {
-      const hooks = [{ type: "command", command: `${profile.cli.name} hook guard` }];
-      out.push({
-        kind: "merge",
-        file: SETTINGS,
-        pointer: `/hooks/${event}`,
-        value: matcher === undefined ? { hooks } : { matcher, hooks },
-      });
-    }
-    // Held in the background while the conversation rests: a note from the app wakes it.
-    const listen = { type: "command", command: `${profile.cli.name} hook listen` };
-    out.push({
-      kind: "merge",
-      file: SETTINGS,
-      pointer: "/hooks/Stop",
-      value: { hooks: [{ ...listen, asyncRewake: true, timeout: LISTENS_S }] },
-    });
   }
-  // `framevise hook stop` honours `stop_hook_active`, so the hook cannot loop.
-  if (profile.stopHook) {
-    out.push({
-      kind: "merge",
-      file: SETTINGS,
-      pointer: "/hooks/Stop",
-      value: { hooks: [{ type: "command", command: `${profile.cli.name} hook stop` }] },
-    });
+  for (const [event, value] of hooksOf(profile, lead !== undefined)) {
+    out.push({ kind: "merge", file: SETTINGS, pointer: `/hooks/${event}`, value });
   }
   return out;
 }
