@@ -69,6 +69,7 @@ export function Panel(
     )
     .join();
   const low = useRef(true);
+  const wasAt = useRef(0);
   const mineNow = said.filter(({ kind }) => kind === "mine").length;
   const had = useRef(mineNow);
   const told = useRef(said.at(-1)?.key);
@@ -181,7 +182,10 @@ export function Panel(
         tabIndex={0}
         aria-label="What was said"
         onScroll={({ currentTarget: at }) => {
-          low.current = isLow(at);
+          // Only he goes up. Less room for the talk leaves him at its foot, which then follows.
+          if (isLow(at)) low.current = true;
+          else if (at.scrollTop < wasAt.current) low.current = false;
+          wasAt.current = at.scrollTop;
         }}
       >
         <div className="side-rounds" aria-live="polite">
