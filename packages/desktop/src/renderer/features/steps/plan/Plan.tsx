@@ -389,8 +389,9 @@ export function Plan(
   const drawing = seen?.now.moment && url(seen.now.moment.file);
   const held = !last && !writing ? stays(detail, step) : undefined;
   const picture = drawing ? { src: drawing, alt: `The drawing of ${seen?.now.title}` } : undefined;
-  const namedWeak = tiles.find(({ now }) => doubts(weak, now));
-  const doubt = tile && (namedWeak ?? tiles[0])?.key === tile.key ? weak : undefined;
+  // A doubt that names no part is of the whole film, and stands there; without that place, first.
+  const weakAt = tiles.find(({ now }) => doubts(weak, now)) ?? (wholeThere ? undefined : tiles[0]);
+  const doubt = tile && weakAt?.key === tile.key ? weak : undefined;
 
   const noted = (
     <>
