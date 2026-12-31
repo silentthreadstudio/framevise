@@ -106,6 +106,24 @@ test("--scope folder takes the folder that is named, and remembers it", () =>
     assert.match((refused.json as { message: string }).message, /holds everything you have/);
   }));
 
+test("--opens keeps the program that framevise opens; an install without it leaves that", () =>
+  withRig(async (rig) => {
+    const opens = async () =>
+      ((await framevise(rig, ["install", "--ways", "--json"])).json as Ways).opens;
+    const install = (...more: string[]) =>
+      framevise(rig, ["install", "--scope", "folder", "--json", "--host", ...more]);
+    assert.equal((await install("claude")).code, 0);
+    assert.equal(await opens(), null);
+    assert.equal((await install("claude", "--opens")).code, 0);
+    assert.equal(await opens(), "claude");
+    assert.equal((await install("opencode")).code, 0);
+    assert.equal(await opens(), "claude");
+    // One that is refused changes nothing.
+    hostAt(rig, "opencode", "2.5.0");
+    assert.equal((await install("opencode", "--opens")).code, 3);
+    assert.equal(await opens(), "claude");
+  }));
+
 test("an OpenCode below the floor exits 3 with a message naming both versions", () =>
   withRig(async (rig) => {
     hostAt(rig, "opencode", "2.5.0");

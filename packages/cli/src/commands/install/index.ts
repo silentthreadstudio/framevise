@@ -17,6 +17,9 @@
  * `project`, this folder, is what it is without the flag; `folder`, one of framevise's own, is
  * `~/Framevise` until another is named; `user` writes agents and skills beside the user's own and
  * leaves his settings and the agent that answers him as they are. `--ways` lists the three.
+ *
+ * `--opens` keeps the host as the one that `framevise` alone opens, as `framevise --with` does: for
+ * the app, where he has just chosen it and is not to be asked again at his terminal.
  */
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -120,7 +123,7 @@ export async function refusing(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 const USAGE =
-  "--host claude|opencode [--scope folder|project|user] [--ways] [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
+  "--host claude|opencode [--scope folder|project|user] [--opens] [--ways] [--new] [--check] [--no-permissions|--permissions] [--stop-hook|--no-stop-hook] [--model <model>|--no-model] [--film <dir>] [--json]";
 
 /** The answer a flag pair gives: true, false, or undefined when neither is set; both is a usage error. */
 function pair(values: Input["values"], yes: string, no: string): boolean | undefined {
@@ -196,6 +199,7 @@ const installCommand: Command = {
     new: { type: "boolean" },
     check: { type: "boolean" },
     ways: { type: "boolean" },
+    opens: { type: "boolean" },
     permissions: { type: "boolean" },
     "no-permissions": { type: "boolean" },
     "stop-hook": { type: "boolean" },
@@ -219,6 +223,7 @@ const installCommand: Command = {
       if (place.way === "folder") ownOnly(ctx);
       const body = await install(ctx, { host, scope, answers: given });
       keepPlace(place);
+      if (values.opens === true) choose(engineHome(), { with: host });
       return installed({ ...body, scope: place.way });
     }),
 };
