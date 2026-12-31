@@ -21,7 +21,6 @@ export const DENIABLE_TOOLS = {
   AskUserQuestion: "question",
 } as const;
 export type DeniableTool = keyof typeof DENIABLE_TOOLS;
-export type OpenCodeAction = (typeof DENIABLE_TOOLS)[DeniableTool];
 
 export const isDeniableTool = (tool: string): tool is DeniableTool =>
   Object.hasOwn(DENIABLE_TOOLS, tool);

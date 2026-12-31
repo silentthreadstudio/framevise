@@ -65,19 +65,6 @@ export const signOf = (group: Group): Sign => GROUPS.find(([id]) => id === group
 export const groupName = (group: Group): string =>
   group === "yours" ? "Yours" : (GROUPS.find(([id]) => id === group)?.[1] ?? "");
 
-/** One of it, after "On". */
-export const oneOf: Record<Group, string> = {
-  yours: "your idea",
-  film: "this film",
-  inspiration: "this one",
-  test: "this test",
-  picture: "this picture",
-  song: "this song",
-  voice: "this voice",
-  font: "these letters",
-  fact: "this fact",
-};
-
 const ENDINGS: readonly (readonly [RegExp, RoomFile["kind"]])[] = [
   [/\.(png|jpe?g|webp|gif|svg)$/i, "image"],
   [/\.(mp4|mov|webm)$/i, "video"],

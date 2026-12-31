@@ -280,8 +280,8 @@ button.mark-drop:hover {
 }
 
 /* Which round he sees */
-/* The versions of the big moment, and what he asked for: each a soft line to press. */
-.page :is(.versions-list, .asked-for ul) {
+/* The versions of the big moment: each a soft line to press. */
+.page .versions-list {
   display: grid;
   gap: 6px;
   width: 100%;
@@ -290,16 +290,7 @@ button.mark-drop:hover {
   list-style: none;
 }
 
-.page .asked-for {
-  width: 100%;
-}
-
-.page .asked-for h2 {
-  margin: 0 0 10px;
-  font-size: var(--type-heading);
-}
-
-.page :is(.version-one, .asked-one) {
+.page .version-one {
   display: flex;
   align-items: flex-start;
   gap: 14px;
@@ -329,14 +320,12 @@ button.mark-drop:hover {
   font-size: var(--type-lead);
 }
 
-.version-one small,
-.asked-one small {
+.version-one small {
   color: var(--text-2);
   font-size: var(--type-label);
 }
 
-.version-one em,
-.asked-one em {
+.version-one em {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -360,28 +349,6 @@ button.mark-drop:hover {
 
 .version-one[aria-pressed="true"] em {
   color: var(--deck);
-}
-
-.page .asked-one {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-
-.asked-one small {
-  grid-column: 2 / -1;
-}
-
-.page .asked-time {
-  min-width: 4ch;
-  color: var(--text-2);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-}
-
-.page .asked-one[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--owner);
 }
 
 /* The wait */
@@ -527,32 +494,6 @@ button.mark-drop:hover {
   box-shadow: 0 0 0 3px var(--play-top);
 }
 
-/* What came of a comment has its number and lies under the line; his new ones lie over it. */
-.step-dock .time-came {
-  position: absolute;
-  bottom: -8px;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-left: -14px;
-  border-radius: var(--radius-thumb);
-  background: var(--state-idle);
-  color: var(--deck);
-  font-size: var(--type-label);
-  font-weight: var(--weight-strong);
-}
-
-.step-dock .time-came[data-done] {
-  background: var(--state-done);
-  color: var(--on-done);
-}
-
-.step-dock .time-came[data-now] {
-  box-shadow: 0 0 0 3px var(--play-top);
-}
-
 /* Its words, for the hand on it and for the keyboard. */
 .time-words {
   position: absolute;
@@ -582,15 +523,7 @@ button.mark-drop:hover {
   color: var(--state-note);
 }
 
-.time-came .time-words b {
-  color: var(--text-2);
-}
-
-.time-came[data-done] .time-words b {
-  color: var(--state-done);
-}
-
-:is(.time-came, .time-note):is(:hover, :focus-visible) .time-words {
+.time-note:is(:hover, :focus-visible) .time-words {
   display: block;
 }
 
@@ -599,24 +532,9 @@ button.mark-drop:hover {
   left: auto;
 }
 
-.bar-sel :is(canvas, video) {
-  flex: none;
-  width: 80px;
-  height: 45px;
-  margin-left: 3px;
-  border-radius: var(--radius-thumb);
-  object-fit: contain;
-  background: var(--key);
-}
-
 @media (max-width: 1100px) {
   .page .version-one video {
     width: 64px;
-  }
-
-  .bar-sel :is(canvas, video) {
-    width: 60px;
-    height: 34px;
   }
 
   .timeline-strip {

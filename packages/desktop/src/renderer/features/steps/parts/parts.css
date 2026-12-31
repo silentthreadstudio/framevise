@@ -295,193 +295,6 @@
   box-shadow: 0 0 0 2px var(--dock);
 }
 
-/* The one bar */
-
-.one-bar {
-  position: relative;
-}
-
-.bar-line {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  min-height: 68px;
-  padding: 8px;
-  border-radius: var(--radius-bar);
-  background: var(--raise);
-}
-
-.bar-line[data-writing] {
-  box-shadow: 0 0 0 2px var(--owner);
-}
-
-.bar-sel {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  max-width: 30%;
-  height: 52px;
-  padding-right: 18px;
-  box-shadow: 1px 0 0 var(--lit);
-  white-space: nowrap;
-}
-
-.bar-sel :is(img, .bar-sign) {
-  flex: none;
-  width: 80px;
-  height: 45px;
-  margin-left: 3px;
-  border-radius: var(--radius-thumb);
-  object-fit: contain;
-}
-
-.bar-sign {
-  display: grid;
-  place-items: center;
-  background: var(--key);
-}
-
-.bar-sel b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bar-field {
-  position: relative;
-  display: grid;
-  flex: 1;
-  align-self: stretch;
-  align-items: center;
-  min-width: 0;
-}
-
-.bar-field textarea {
-  grid-area: 1 / 1;
-  width: 100%;
-  max-height: 7.6em;
-  padding: 13px 14px;
-  border: 0;
-  border-radius: var(--radius-key);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--type-lead);
-  line-height: 26px;
-  resize: none;
-  field-sizing: content;
-  caret-color: var(--owner);
-}
-
-.bar-field textarea::placeholder {
-  overflow: hidden;
-  color: var(--text-2);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* The ring of the whole bar says where he writes; empty, the field has one of its own. */
-.bar-field textarea:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-
-.bar-line[data-writing] textarea:focus-visible {
-  outline: none;
-}
-
-.one-said {
-  grid-area: 1 / 1;
-  padding: 0 14px;
-  pointer-events: none;
-}
-
-.one-said p {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0;
-  font-weight: var(--weight-strong);
-}
-
-.bar-note {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  z-index: 4;
-  max-width: 100%;
-  margin: 0;
-  padding: 8px 14px;
-  border-radius: var(--radius-key);
-  background: var(--raise);
-  box-shadow: 0 0 0 1px var(--lit);
-}
-
-.one-bar :is(.bar-act, .bar-main) {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  height: 52px;
-  border-radius: var(--radius-key);
-  font-size: var(--type-body);
-  font-weight: var(--weight-strong);
-  white-space: nowrap;
-}
-
-.one-bar .bar-act {
-  padding: 0 16px;
-  background: var(--key);
-}
-
-.one-bar .bar-act:is(:hover, [aria-expanded="true"]):not(:disabled) {
-  background: var(--lit);
-}
-
-.bar-waiting b {
-  display: grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  border-radius: var(--radius-mark);
-  background: var(--owner);
-  color: var(--deck);
-  font-size: var(--type-label);
-}
-
-.one-bar .bar-main {
-  min-width: 150px;
-  padding: 0 24px;
-  font-size: var(--type-lead);
-}
-
-.one-bar .bar-main[data-tone="go"] {
-  background: linear-gradient(to bottom, var(--go-top), var(--go-bottom));
-  box-shadow: inset 0 1px 0 var(--go-light);
-  color: var(--on-stamp);
-}
-
-.one-bar .bar-main[data-tone="go"]:hover:not(:disabled) {
-  background: linear-gradient(to bottom, var(--go-lit-top), var(--go-lit-bottom));
-}
-
-.one-bar .bar-main[data-tone="write"] {
-  background: var(--owner);
-  color: var(--deck);
-}
-
-.one-bar .bar-main[data-tone="light"] {
-  background: var(--play-top);
-  color: var(--deck);
-}
-
-.one-bar .bar-main:disabled {
-  background: var(--key);
-  box-shadow: none;
-  color: var(--text-2);
-}
-
 /* What floats over the page and the strip */
 
 .float {
@@ -501,8 +314,7 @@
   flex: none;
 }
 
-.menu,
-.waits {
+.menu {
   right: 0;
   bottom: 68px;
 }
@@ -579,31 +391,12 @@
   color: var(--text-3);
 }
 
-.float .icon,
-.one-bar .icon {
+.float .icon {
   width: 18px;
   height: 18px;
 }
 
-.waits {
-  width: min(520px, 80vw);
-  max-height: min(420px, 55vh);
-  overflow-y: auto;
-}
-
-@media (max-width: 1100px) {
-  .bar-sel :is(img, .bar-sign) {
-    width: 60px;
-    height: 34px;
-  }
-
-  .one-bar .bar-main {
-    min-width: 0;
-    padding: 0 18px;
-  }
-}
-
-/* Narrow: the picture over the words, and the field on a row of its own. */
+/* Narrow: the picture over the words. */
 @media (max-width: 620px) {
   .page-see {
     top: 0;
@@ -637,34 +430,6 @@
   .strip-part[data-place] > .strip-blank > span {
     display: none;
   }
-
-  .bar-line {
-    flex-wrap: wrap;
-  }
-
-  .bar-field {
-    order: -1;
-    flex-basis: 100%;
-  }
-
-  .bar-sel {
-    flex: 1 1 0;
-    min-width: 0;
-    max-width: none;
-  }
-}
-
-.float .waits-later {
-  margin-top: 6px;
-  box-shadow: 0 -1px 0 var(--lit);
-}
-
-.waits .your-notes {
-  margin: 0;
-}
-
-.waits .your-notes > header {
-  padding: 6px 8px 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

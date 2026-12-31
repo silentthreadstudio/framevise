@@ -87,10 +87,6 @@
   box-shadow: 0 0 0 2px var(--text);
 }
 
-.page .quote strong {
-  color: var(--text-2);
-}
-
 .see-card .sketch {
   display: block;
   width: 100%;

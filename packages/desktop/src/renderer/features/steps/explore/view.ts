@@ -102,9 +102,6 @@ export function fit(box: Box, w: number, h: number, most = WHOLE): View {
   };
 }
 
-/** Half of what he reads as 100%: from farther the names are left out. */
-export const READS = WHOLE / 2;
-
 /**
  * Where the table begins for one who never moved it: at 100%, so that nothing is smaller than it was
  * drawn, in the middle where the window is wider than the table.

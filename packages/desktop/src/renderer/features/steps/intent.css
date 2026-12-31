@@ -118,20 +118,6 @@
   font-size: var(--type-body);
 }
 
-.quote {
-  display: grid;
-  gap: 2px;
-  margin-bottom: var(--space-5);
-  padding-left: 14px;
-  border-left: 3px solid var(--owner);
-}
-
-.quote strong {
-  color: var(--owner);
-  font-size: var(--type-label);
-  font-weight: var(--weight-strong);
-}
-
 .wave {
   flex: none;
   order: 1;

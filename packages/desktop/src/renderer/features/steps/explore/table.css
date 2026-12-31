@@ -104,7 +104,6 @@ button.side-key {
   margin-top: 28px;
 }
 
-.side-work,
 .side-lines {
   display: grid;
   margin: var(--space-2) 0 0;
@@ -138,49 +137,9 @@ button.side-key {
   fill: currentColor;
 }
 
-.side-work {
-  gap: 12px;
-}
-
-.side-work li {
-  position: relative;
-  padding-left: 18px;
-}
-
-.side-work li::before {
-  position: absolute;
-  top: 6px;
-  left: 0;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--agent);
-  content: var(--nobody, "");
-}
-
-.side-work li[data-nobody] {
-  --nobody: none;
-  padding-left: 0;
-  color: var(--text-2);
-}
-
-.side-work b {
-  display: block;
-  font-weight: var(--weight-strong);
-}
-
-.side-work span {
-  color: var(--text-2);
-  overflow-wrap: anywhere;
-}
-
 .side-soon {
   margin-top: var(--space-5);
   color: var(--text-2);
-}
-
-.table-side .quote {
-  margin: var(--space-5) 0 0;
 }
 
 /* The table */

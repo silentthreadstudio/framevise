@@ -288,12 +288,12 @@
 }
 
 /* What was said before, and the Director's question, under the words. */
-.page .page-words > :is(.quote, .said-block, .ask, .notices) {
+.page .page-words > :is(.said-block, .ask, .notices) {
   width: 100%;
   margin-top: 16px;
 }
 
-.page .page-words > :is(.quote, .said-block):first-of-type {
+.page .page-words > .said-block:first-of-type {
   margin: 0 0 16px;
 }
 
