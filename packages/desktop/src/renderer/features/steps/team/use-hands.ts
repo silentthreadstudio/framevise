@@ -18,13 +18,22 @@ import { still } from "../../../shared/ui/move.ts";
 import * as acts from "./acts.ts";
 import { Album } from "./album.ts";
 import { giftOf, type Hands, handsOf, type Place, shapeOf } from "./hands.ts";
+import type { Small } from "./moves.ts";
 import { CHANGE_MS, type Change, itemsIn, play } from "./play.ts";
 import type { Worker } from "./team.ts";
 
 /** So long nothing else changes once a change is done: many pictures in a row are one of them. */
 const REST_MS = 7_000;
-/** The next blink of somebody comes after between so long and so much longer. */
-const BLINK_MS = [3_200, 5_600] as const;
+/** The next small thing of somebody comes after so long and up to so much longer. */
+const SMALL_MS = [2_600, 4_200] as const;
+/** Two do not move at once: whoever finds another one moving waits so long, or up to twice that. */
+const AGAIN_MS = 700;
+
+/** Most often he looks at his picture or blinks; a stroke comes less often. */
+function smallThing(): Small {
+  const k = Math.random();
+  return k < 0.4 ? "look" : k < 0.7 ? "blink" : "stroke";
+}
 
 /** What went out of their hands is kept so long: it may still lie under the brush. */
 const KEPT_MS = 6_000;
@@ -195,25 +204,28 @@ export function useHands(
   useEffect(() => () => album.keep([]), [album]);
   useEffect(() => () => ends.current(), []);
 
-  // Whoever is at work blinks now and then; that is all while nothing happens.
-  const anybody = seen.places.some((one) => one.works && one.who);
+  // Whoever is at work does a small thing now and then, each at his own times.
+  const busy = seen.places.flatMap(({ key, who, works }) => (who && works ? [key] : [])).join("\n");
   useEffect(() => {
-    if (!awake || !anybody || still()) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const next = () => {
-      timer = setTimeout(
-        () => {
-          const all = itemsIn(stage.current).filter(([, item]) => item.dataset.works !== undefined);
-          const one = all[Math.floor(Math.random() * all.length)];
-          if (one) acts.blinks(one[1]);
-          next();
-        },
-        BLINK_MS[0] + Math.random() * BLINK_MS[1],
-      );
+    if (!awake || !busy) return;
+    const timers = busy.split("\n").map((key, i) => {
+      const own = { timer: undefined as ReturnType<typeof setTimeout> | undefined };
+      const after = (ms: number) => {
+        own.timer = setTimeout(() => {
+          const all = itemsIn(stage.current);
+          const item = all.find(([one]) => one === key)?.[1];
+          const beside = all.map(([, one]) => one);
+          const waits = item && !still() && !acts.lives(item, beside, smallThing());
+          after(waits ? AGAIN_MS * (1 + Math.random()) : SMALL_MS[0] + Math.random() * SMALL_MS[1]);
+        }, ms);
+      };
+      after(SMALL_MS[0] * (0.5 + i * 0.6) + Math.random() * AGAIN_MS);
+      return own;
+    });
+    return () => {
+      for (const { timer } of timers) clearTimeout(timer);
     };
-    next();
-    return () => clearTimeout(timer);
-  }, [awake, anybody]);
+  }, [awake, busy]);
 
   return { hands: seen, stage };
 }

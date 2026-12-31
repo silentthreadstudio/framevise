@@ -1,10 +1,11 @@
 /**
  * What is seen to happen on the page of a step that is being made. Each movement is one thing that
- * the engine told, played once; use-hands.ts says when. Nothing here repeats itself.
+ * the engine told, played once; use-hands.ts says when. Only what somebody at work does by the way
+ * (`lives`) tells nothing.
  */
 import { RASTER, type Shot } from "./album.ts";
 import { likeness } from "./hands.ts";
-import { framesOf, phraseOf } from "./moves.ts";
+import { framesOf, type Phrase, phraseOf, type Small, smallOf } from "./moves.ts";
 import type { Member } from "./team.ts";
 
 const SOFT = "cubic-bezier(0.45, 0, 0.2, 1)";
@@ -139,7 +140,10 @@ function lands(figure: SVGSVGElement, late: number, hard = 1): void {
 
 /** What each does at his craft, once: where he has begun, and there is nothing of it to see yet. */
 export function begins(item: Element, who: Member, late: number): void {
-  const phrase = phraseOf(who);
+  plays(item, who, phraseOf(who), late);
+}
+
+function plays(item: Element, who: Member, phrase: Phrase, late = 0): void {
   for (const track of phrase.tracks) {
     for (const part of figureIn(item)?.getElementsByClassName(track[0]) ?? []) {
       const time = { duration: phrase.seconds * 1_000, delay: late };
@@ -201,23 +205,26 @@ export function looks(item: Element, x: number, late = 0): void {
   }
 }
 
-/** The lids shut and open once: all that he does while nothing happens. */
-export function blinks(item: Element): void {
-  // He does something else just now.
-  if (figureIn(item)?.getAnimations({ subtree: true }).length !== 0) return;
-  const lids = item.querySelectorAll(".crew-lid, .crew-shell");
-  const shut = "scale(1, 0.08)";
-  for (const lid of lids) {
-    lid.animate(
-      [
-        { transform: "none", easing: "ease-in" },
-        { transform: shut, offset: 0.27 },
-        { transform: shut, offset: 0.42, easing: "ease-out" },
-        { transform: "none" },
-      ],
-      { duration: 280 },
-    );
-  }
+/**
+ * Whether a figure moves just now; the brush that paints is moved by hand. A picture that nobody is
+ * known to have made has no figure.
+ */
+const isBusy = (figure: SVGSVGElement | null) =>
+  figure !== null &&
+  (figure.style.transform !== "" ||
+    figure.getAnimations({ subtree: true }).some(({ playState }) => playState === "running"));
+
+/**
+ * One small thing that somebody at work does while nothing new is told. False, and nothing done,
+ * while he or anybody beside him moves.
+ */
+export function lives(item: Element, beside: readonly Element[], what: Small): boolean {
+  const figure = figureIn(item);
+  const who = figure?.dataset.who as Member | undefined;
+  if (!who || beside.some((one) => isBusy(figureIn(one)))) return false;
+  // Whoever has no picture has nothing to look down at.
+  plays(item, who, smallOf(who, what === "look" && !shotIn(item) ? "blink" : what));
+  return true;
 }
 
 /** The one before stays under it until it is there. */

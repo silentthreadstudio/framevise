@@ -474,6 +474,119 @@ export function phraseOf(who: Member, large = true): Phrase {
   return { ...phrase, tracks: [...own, ON_THE_SPOT] };
 }
 
+/** What he does between two pictures, while he is at work: small, and at the place where he stands. */
+export type Small = "blink" | "look" | "stroke";
+
+const BLINK: Phrase = {
+  ...{ seconds: 0.3, rest: 0 },
+  tracks: [
+    ["crew-lid", ...blink(0)],
+    ["crew-shell", ...blink(0)],
+  ],
+};
+
+/** The eyes go down to the picture he stands on, from one side of it to the other. */
+const DOWN: Phrase = {
+  ...{ seconds: 2.4, rest: 0 },
+  tracks: [
+    [
+      "crew-look",
+      [0, "rest"],
+      [0.2, to(-3, 4), LATE],
+      [0.95, to(-3, 4)],
+      [1.2, to(3, 4), LATE],
+      [2.1, to(3, 4)],
+      [2.4, "rest", LATE],
+    ],
+    ["crew-lid", ...blink(1.02)],
+    ["crew-shell", ...blink(1.02)],
+  ],
+};
+
+/** One stroke with what he works with. It leaves nothing behind: nothing new was made. */
+const STROKES: Record<Member, Phrase> = {
+  director: {
+    ...{ seconds: 1.3, rest: 0 },
+    tracks: [
+      ["crew-clap", [0, REST], [0.7, turn(-11), SOFT], [0.85, turn(-11)], [0.94, REST, FALL]],
+      ["crew-lid", ...blink(0.92)],
+    ],
+  },
+  researcher: {
+    ...{ seconds: 2, rest: 0 },
+    tracks: [
+      ["crew-glass", [0, REST], [0.5, to(-6, 3), SOFT], [1.4, to(6, 3), EVEN], [2, REST, SOFT]],
+      ["crew-look", [0, "rest"], [0.2, to(-6, 4), LATE], [1.2, to(6, 4), EVEN], [2, "rest", LATE]],
+    ],
+  },
+  scout: {
+    ...{ seconds: 1.9, rest: 0 },
+    tracks: [
+      ["crew-point", [0, REST], [0.5, turn(-34), SOFT], [1.2, turn(-28), EVEN], [1.9, REST, SOFT]],
+      ["crew-look", [0, "rest"], [0.2, to(-4, 0), LATE], [1.3, to(-4, 0)], [1.6, "rest", LATE]],
+    ],
+  },
+  art: {
+    ...{ seconds: 1.8, rest: 0 },
+    tracks: [
+      [
+        "crew-lean",
+        [0, REST],
+        [0.45, turn(-9), SOFT],
+        [1.05, turn(10), EVEN],
+        [1.25, turn(8), EVEN],
+        [1.8, REST, SOFT],
+      ],
+      ["crew-look", [0, "rest"], [0.25, to(-3, 3), LATE], [1, to(3, 3), EVEN], [1.7, "rest", LATE]],
+    ],
+  },
+  animator: {
+    ...{ seconds: 1.3, rest: 0 },
+    tracks: [
+      ["crew-hop", [0.36, REST], [0.52, to(0, -8), RISE], [0.68, REST, FALL]],
+      [
+        "crew-squash",
+        [0, REST],
+        [0.28, size(1.09, 0.9), SOFT],
+        [0.38, size(0.96, 1.05), LATE],
+        [0.52, REST, EVEN],
+        [0.76, size(1.09, 0.9), LATE],
+        [1, size(0.99, 1.01), SOFT],
+        [1.3, REST, EVEN],
+      ],
+    ],
+  },
+  sound: {
+    ...{ seconds: 1.2, rest: 0 },
+    tracks: [
+      [
+        "crew-cone",
+        ...[0, 0.6].flatMap((t): Pose[] => [
+          [t, REST],
+          [t + 0.06, size(1.14), LATE],
+          [t + 0.2, size(0.98), SOFT],
+          [t + 0.36, REST, EVEN],
+        ]),
+      ],
+    ],
+  },
+  viewer: {
+    ...{ seconds: 2.4, rest: 0 },
+    tracks: [
+      [
+        "crew-look",
+        [0, "rest"],
+        [0.25, to(-7, 3), LATE],
+        [1.8, to(7, 3), EVEN],
+        [2.4, "rest", LATE],
+      ],
+    ],
+  },
+};
+
+export const smallOf = (who: Member, what: Small): Phrase =>
+  what === "blink" ? BLINK : what === "look" ? DOWN : STROKES[who];
+
 /** The poses of one part as the browser takes them: each says how the next one is reached. */
 export function framesOf([, ...poses]: Track, who: Member, seconds: number): Keyframe[] {
   const [x, y] = LOOKS[who];

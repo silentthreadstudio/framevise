@@ -1,7 +1,12 @@
 /** The two short lines at the top right: who works on a film, and never more than is known. */
 import { describe, expect, test } from "bun:test";
 import type { RoomFilmResponse, RoomHelper, RoomWork } from "@framevise/spec";
-import { framesOf, phraseOf } from "../../src/renderer/features/steps/team/moves.ts";
+import {
+  framesOf,
+  phraseOf,
+  type Small,
+  smallOf,
+} from "../../src/renderer/features/steps/team/moves.ts";
 import { TEAM } from "../../src/renderer/features/steps/team/team.ts";
 import { whoLines, whoOf } from "../../src/renderer/features/steps/who.ts";
 
@@ -79,15 +84,21 @@ describe("who works", () => {
 
 describe("how they move", () => {
   test("a phrase begins and ends at rest, in order, by transform and opacity alone", () => {
-    for (const { id } of TEAM) {
-      const { seconds, rest, tracks } = phraseOf(id);
-      expect(rest).toBeGreaterThan(1.5);
+    const small: Small[] = ["blink", "look", "stroke"];
+    const all = TEAM.flatMap(({ id }) =>
+      [phraseOf(id), ...small.map((one) => smallOf(id, one))].map((phrase) => ({ id, phrase })),
+    );
+    for (const { id } of TEAM) expect(phraseOf(id).rest).toBeGreaterThan(1.5);
+    for (const { id, phrase } of all) {
+      const { seconds, tracks } = phrase;
       for (const track of tracks) {
         const frames = framesOf(track, id, seconds);
         const offsets = frames.map(({ offset }) => offset ?? -1);
         expect([id, track[0], offsets]).toEqual([id, track[0], offsets.toSorted((a, b) => a - b)]);
         expect(offsets.at(0)).toBe(0);
         expect(offsets.at(-1)).toBe(1);
+        // The large phrase brings strokes and sounds that go by themselves.
+        if (phrase !== phraseOf(id)) expect(frames.at(-1)?.transform).toBe(frames[0]?.transform);
         const [last] = track.slice(-1) as [[number, unknown]];
         expect(last[0]).toBeLessThanOrEqual(seconds);
         for (const frame of frames) {
