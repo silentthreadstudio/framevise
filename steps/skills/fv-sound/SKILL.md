@@ -27,6 +27,7 @@ Sound sets the seconds. People forgive a plain picture with good sound, and neve
 - Fit the plan to the song: big moments on the first beat of a bar, small ones on any beat, and some on none. If everything hits the beat, it feels like a template.
 - Cut on a bar line. If you make a silence that the song does not have, end it on a hit, stop the tail quickly, and come back on a strong beat.
 - The last hit of the film is the last hit of the song.
+- A song is the recording itself, not one you made to sound like it. What you made carries its own name and says "made here".
 - A free song still has a licence. Read it at the source, save the page, and write the line the post must carry.
 
 ## Silence

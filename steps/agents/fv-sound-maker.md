@@ -28,4 +28,4 @@ Load `fv-sound`. For two or three songs or voices to choose from, `fv-audition`.
 
 **Bring back** the mix, those three, each sound alone with a number, the list of times, the licence of everything that is not yours, and the three sounds you trust least.
 
-**Never:** credits or a cloned voice without a yes; a song because it is free; say that something "sounds good".
+**Never:** credits or a cloned voice without a yes; a song because it is free; a real song's name on a sound you made; say that something "sounds good".
