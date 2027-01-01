@@ -26,9 +26,6 @@ frame by frame. So you can change one second and keep the rest.
 
 ## Start
 
-> **0.1 beta is almost here.** This line works once the first
-> [release](https://github.com/silentthreadstudio/framevise/releases) is out. Watch the repository to hear of it.
-
 ```sh
 curl -fsSL https://github.com/silentthreadstudio/framevise/releases/latest/download/install.sh | sh
 ```
