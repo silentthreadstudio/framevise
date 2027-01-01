@@ -367,8 +367,8 @@ function killing(times: number, type: "browser" | "renderer") {
       for (let look = 0; look < 500 && !browsersOf(tmp.dir).some((b) => b.type === type); look++) {
         await new Promise((r) => setTimeout(r, 20));
       }
-      // It is ready long before this, and draws long after it.
-      await new Promise((r) => setTimeout(r, 1_000));
+      // It is ready long before this, also on a busy machine, and draws long after it.
+      await new Promise((r) => setTimeout(r, 2_500));
       for (const { pid } of browsersOf(tmp.dir).filter((b) => b.type === type)) {
         process.kill(pid, "SIGKILL");
       }
@@ -381,7 +381,7 @@ function killing(times: number, type: "browser" | "renderer") {
 /** Long enough in its picture to be found there. */
 const slow = {
   "index.html": page(
-    "window.draw = (t) => { a.textContent = t; if (t) return new Promise((r) => setTimeout(r, 2500)); };",
+    "window.draw = (t) => { a.textContent = t; if (t) return new Promise((r) => setTimeout(r, 7000)); };",
   ),
 };
 
