@@ -62,8 +62,21 @@ An app from the browser needs your word once. With the install command you skip 
 3. Next to Framevise, click **Open Anyway** and confirm that it is you. If your Mac asks once more, click
    **Open Anyway** again.
 
-The button stays there for about an hour. If it is gone, open Framevise again. You do this once for each version you
-download. [Why your Mac asks](SECURITY.md#who-checked-the-app).
+**If Open Anyway does not open it,** run this in a terminal and open Framevise again. It takes the mark "downloaded from the
+internet" off this one app, so your Mac does not ask about it any more:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Framevise.app
+```
+
+On a Mac that your company manages, ask the people who look after it first.
+
+The **Open Anyway** button stays for about an hour. If it is gone, open Framevise again. You do this once for each version you
+download.
+
+**Why your Mac asks.** Apple reviews apps whose makers pay for its developer programme. framevise is free and open source,
+and is not in it yet. If the project finds enough support, we will send the app to Apple for review, and this step goes
+away. Until then you can read [what was checked and how](SECURITY.md#who-checked-the-app).
 
 ### Check the download
 

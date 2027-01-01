@@ -9,6 +9,7 @@ const HOSTS = [
 ];
 const SENTENCE = "Make a 30 second video about why bread smells so good.";
 const REMOVE = "framevise uninstall --everything";
+const OPEN = "xattr -dr com.apple.quarantine /Applications/Framevise.app";
 const docs = `${SITE.repository}/blob/main`;
 
 /** What the app fetches when its button is pressed: the table of the README. */
@@ -188,13 +189,24 @@ const TOOLS = [
           <li>Open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and go down to <b>Security</b>.</li>
           <li>Click <b>Open Anyway</b> and confirm that it is you. If your Mac asks once more, click it again.</li>
         </ol>
+        <p>If that does not open it, type this in a terminal and open Framevise again:</p>
+        <div class="line">
+          <pre><code>{OPEN.split(" ").map((word) => <><span>{word}</span>{" "}</>)}</code></pre>
+          <Copy text={OPEN} name="the line that opens Framevise" />
+        </div>
         <p class="fine">
-          The button stays there for about an hour. If it is gone, open Framevise again. You do this
+          The <b>Open Anyway</b> button stays for about an hour. If it is gone, open Framevise again. You do this
           once for each version you download.
         </p>
         <p class="fine">
-          The line for the terminal skips this. It compares the app with the sum in the release, and
-          installs nothing if they differ. <a href={`${SITE.repository}/blob/main/docs/SECURITY.md#who-checked-the-app`}>Why your Mac asks</a>.
+          The install line at the top skips all of this. It compares the app with the sum in the release, and
+          installs nothing if they differ.
+        </p>
+        <p class="fine">
+          Apple reviews apps whose makers pay for its developer programme. framevise is free and open
+          source, and is not in it yet. If the project finds enough support, we will send the app to
+          Apple for review, and this step goes away.
+          <a href={`${SITE.repository}/blob/main/docs/SECURITY.md#who-checked-the-app`}>What was checked, and how</a>.
         </p>
       </div>
     </section>
@@ -399,6 +411,9 @@ const TOOLS = [
     margin: 36px 0 32px;
     padding: 24px 24px 24px 26px;
   }
+  .why .line {
+    margin: 18px 0 30px;
+  }
   /* A long line breaks after a slash or a space, and nowhere in a word. */
   .line pre {
     white-space: pre-wrap;
@@ -533,7 +548,8 @@ const TOOLS = [
       font-size: 15px;
       white-space: pre-wrap;
     }
-    .get .line {
+    .get .line,
+    .why .line {
       flex-direction: column;
       align-items: start;
       padding: 20px;

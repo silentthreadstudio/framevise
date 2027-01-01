@@ -9,7 +9,8 @@ What framevise does on your Mac, whom it talks to, and what it does not protect 
 
 ## Who checked the app
 
-Apple checks apps whose makers are in its paid developer programme, and framevise is not in it yet. For you that means:
+Apple checks apps whose makers are in its paid developer programme, and framevise is not in it yet. If the project finds
+enough support, we will send the app to Apple for review. For you that means today:
 
 - **Your Mac asks once** if you downloaded the app with a browser ([how to open it](install.md#open-it-the-first-time)).
   An app from the install command opens without that. Apple has checked neither.
