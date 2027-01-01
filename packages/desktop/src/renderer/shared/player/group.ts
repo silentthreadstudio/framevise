@@ -21,8 +21,13 @@ export interface Clip {
 }
 
 export interface Group extends Player {
-  /** What is on screen now. The moment gone to is kept across a change. */
+  /**
+   * What is on screen now. The moment gone to is kept across a change, and while one of them plays
+   * and stays, it plays on: who comes joins it, who goes leaves it.
+   */
   set(clips: ReadonlyMap<string, Clip>): void;
+  /** It shows the same moment as the others, so that it can take the place of one of them. */
+  stands(id: string): boolean;
   /** The clip that is heard: the others are held to it, never it to them. */
   lead(id: string | undefined): void;
   pause(): void;
@@ -50,9 +55,18 @@ const FAR = 0.15;
 const NEAR = 1 / 30;
 /** Clips that play again and again rest so long on their last picture. */
 export const REST_MS = 450;
+/**
+ * A clip that joins others while they play waits so many seconds ahead of them and leaves as they
+ * pass; where it was not there in time it waits twice as far ahead.
+ */
+const AHEAD = 0.4;
+/** Later than this it has missed them, seconds. */
+const MISSED = 0.1;
 
 interface Member extends Clip {
   transport: Transport;
+  /** The frame of the group at which it joins them, and how far ahead of them that was set. */
+  joins?: { at: number; ahead: number } | undefined;
 }
 
 /** `loops`: at the end they begin again, together. */
@@ -69,7 +83,7 @@ export function createGroup({ loops = false } = {}): Group {
   let looking = false;
   /** Played for a look around a place: where it ends, and where he was before. */
   let round: { to: number; back: number } | undefined;
-  let undo: (() => void)[] = [];
+  const undo = new Map<Transport, () => void>();
   const listeners = new Set<() => void>();
 
   const set = (next: Partial<Position>) => {
@@ -177,6 +191,22 @@ export function createGroup({ loops = false } = {}): Group {
     if (round && now >= round.to) return go(round.back);
     // A clip's first report may be of the picture it stood on.
     if (now >= position.wanted || position.wanted - now > fps) set({ shown: now, wanted: now });
+    for (const m of all()) if (m.joins) join(m, now);
+  };
+
+  /** A place a little ahead of where they play, for one that is to join them there. */
+  const meet = (m: Member, ahead: number) => {
+    const at = clamp(position.wanted + ahead * fps);
+    m.joins = { at, ahead };
+    m.transport.go(of(m, at));
+  };
+  const join = (m: Member, now: number) => {
+    if (!m.joins || now < m.joins.at) return;
+    const { at, ahead } = m.joins;
+    const there = m.transport.current().shown === of(m, at);
+    if (!there || now - at > MISSED * fps) return meet(m, ahead * 2);
+    m.joins = undefined;
+    m.transport.play();
   };
 
   /** Every clip on its picture of one frame, and still. */
@@ -186,6 +216,7 @@ export function createGroup({ loops = false } = {}): Group {
     if (looking) return set({ wanted, shown: wanted, playing: false });
     set({ wanted, playing: false });
     for (const m of all()) {
+      m.joins = undefined;
       m.video.playbackRate = 1;
       m.transport.go(of(m, wanted));
     }
@@ -269,36 +300,61 @@ export function createGroup({ loops = false } = {}): Group {
           );
         });
       if (same) return;
+      const kept = all();
+      const rate = clips.size > 0 ? Math.max(1, ...[...clips.values()].map((c) => c.rate)) : 30;
+      /** The one it is already, whatever it was called. */
+      const was = (clip: Clip) =>
+        kept.find((m) => m.video === clip.video && m.rate === clip.rate);
+      const stays = [...clips.values()].some((clip) => {
+        const old = was(clip);
+        // Another part of the same clip is another moment.
+        return old && !old.joins && old.from === clip.from && old.lasts === clip.lasts;
+      });
+      const goesOn = running && stays && rate === fps;
+      const plays = position.playing && stays;
       const seconds = position.wanted / fps;
-      wake();
-      round = undefined;
-      for (const end of undo) end();
-      starting?.();
-      starting = undefined;
-      running = false;
-      const kept = members;
+      if (!goesOn) {
+        wake();
+        round = undefined;
+        starting?.();
+        starting = undefined;
+        running = false;
+      }
+      for (const end of undo.values()) end();
+      undo.clear();
       members = new Map();
-      undo = [];
-      fps = Math.max(1, ...[...clips.values()].map(({ rate }) => rate));
-      if (clips.size === 0) fps = 30;
+      fps = rate;
       const frames = Math.max(0, ...[...clips.values()].map((c) => Math.round(lasts(c) * fps)));
-      position = { ...position, frames, shown: undefined, playing: false };
-      position.wanted = frames ? clamp(seconds * fps) : Math.round(seconds * fps);
+      if (goesOn) position = { ...position, frames };
+      else {
+        position = { ...position, frames, shown: undefined, playing: false };
+        position.wanted = frames ? clamp(seconds * fps) : Math.round(seconds * fps);
+      }
       for (const [id, clip] of clips) {
-        const old = kept.get(id);
-        const known = old?.video === clip.video && old.rate === clip.rate;
-        const transport = known ? old.transport : createTransport(clip.rate);
-        const member = { ...clip, transport };
+        const old = was(clip);
+        const transport = old?.transport ?? createTransport(clip.rate);
+        const member: Member = { ...clip, transport, joins: goesOn ? old?.joins : undefined };
         members.set(id, member);
         transport.attach(clip.video, clip.frames, clip.rate);
-        undo.push(transport.subscribe(moved));
-        transport.go(of(member, position.wanted));
+        undo.set(transport, transport.subscribe(moved));
+        if (!goesOn) transport.go(of(member, position.wanted));
+        else if (!old) meet(member, AHEAD);
       }
-      for (const [id, old] of kept) {
-        if (members.get(id)?.transport !== old.transport) old.transport.attach(undefined);
-      }
+      for (const { transport } of kept) if (!undo.has(transport)) transport.attach(undefined);
       for (const listener of listeners) listener();
-      moved();
+      if (looking) set({ shown: position.wanted });
+      else moved();
+      if (plays && !goesOn) leave();
+    },
+    stands(id) {
+      const m = members.get(id);
+      if (!m || m.joins) return false;
+      const { shown } = m.transport.current();
+      if (!running) return looking ? shown !== undefined : shown === of(m, position.wanted);
+      const first = leader();
+      if (!first || m.video.paused || m.video.seeking || shown === undefined) return false;
+      const apart = m.video.currentTime - begins(m) - (first.video.currentTime - begins(first));
+      return Math.abs(apart) <= 2 * NEAR;
     },
     lead(id) {
       heard = id;

@@ -147,6 +147,65 @@ test("another clip beside them keeps the second", () => {
   expect(c.did.at(-1)).toBe("at 37");
 });
 
+test("a new version joins the one that plays, and takes its place without a stop", () => {
+  const old = fake(30, 300);
+  const made = fake(30, 300);
+  const group = createGroup();
+  group.set(new Map([["film", old.clip]]));
+  old.show(0);
+  group.toggle();
+  old.show(60);
+  const both = new Map([
+    ["film", old.clip],
+    ["next", made.clip],
+  ]);
+  group.set(both);
+  // It waits a little ahead of where the film is, and the film goes on.
+  made.show(0);
+  expect(made.did.at(-1)).toBe("at 72");
+  expect([old.video.paused, made.video.paused]).toEqual([false, true]);
+  // It was not there in time: it waits further ahead.
+  old.show(72);
+  made.show(72);
+  expect(made.video.paused).toBe(true);
+  expect(made.did.at(-1)).toBe("at 96");
+  made.show(96);
+  old.show(95);
+  expect([made.video.paused, group.stands("next")]).toEqual([true, false]);
+  old.show(96);
+  expect([made.video.paused, group.stands("next")]).toEqual([false, true]);
+  group.set(new Map([["film", made.clip]]));
+  expect([old.video.paused, made.video.paused]).toEqual([true, false]);
+  expect(group.current()).toMatchObject({ playing: true, wanted: 96 });
+  made.show(97);
+  expect(group.current()).toMatchObject({ playing: true, wanted: 97 });
+  expect(old.did.filter((one) => one === "pause")).toHaveLength(1);
+});
+
+test("a new version that comes while the film stands goes to its picture first", () => {
+  const old = fake(30, 300);
+  const made = fake(30, 300);
+  const group = createGroup();
+  group.set(new Map([["film", old.clip]]));
+  group.go(60);
+  old.show(0);
+  old.show(60);
+  group.set(
+    new Map([
+      ["film", old.clip],
+      ["next", made.clip],
+    ]),
+  );
+  made.show(0);
+  expect(group.stands("next")).toBe(false);
+  made.show(60);
+  expect(group.stands("next")).toBe(true);
+  const before = made.did.length;
+  group.set(new Map([["film", made.clip]]));
+  expect(group.current()).toMatchObject({ wanted: 60, shown: 60, playing: false });
+  expect(made.did).toHaveLength(before);
+});
+
 test("while he looks at the frames the place moves and no clip follows, until Play", () => {
   const { a, b, group } = pair();
   group.look(true);
