@@ -7,7 +7,7 @@ const RENDERER = resolve(import.meta.dirname, "../../../src/renderer");
 const STEPS = join(RENDERER, "features/steps");
 const PARTS = join(RENDERER, "shared/ui/parts.css");
 
-const SIZE = String.raw`var\(--type-(?:label|body|heading|title|display|lead|count|say|page-long|page|hero-mid|hero|over-question-long|over-question)\)`;
+const SIZE = String.raw`var\(--type-(?:label|fit|body|heading|title|display|lead|count|say|page-long|page|hero-mid|hero|over-question-long|over-question)\)`;
 const WEIGHT = String.raw`var\(--weight-(?:plain|strong)\)`;
 const CORNER = String.raw`var\(--(?:radius-(?:small|card|float|mark|thumb|key|picture|bar)|round)\)`;
 

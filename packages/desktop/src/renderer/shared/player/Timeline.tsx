@@ -468,7 +468,7 @@ export function Timeline(props: {
                             data-number={i + 1}
                             style={{ "--letters": Math.max(name.length, 1) } as CSSProperties}
                           >
-                            <b>{name}</b>
+                            <b className="fits">{name}</b>
                           </span>
                         </button>
                       </li>

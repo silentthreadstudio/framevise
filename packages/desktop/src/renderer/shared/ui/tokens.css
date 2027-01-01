@@ -184,6 +184,12 @@
   --time-page: 0.24s;
 }
 
+/* A name of `--letters` letters that has to fit its place: a little smaller than the small size where
+   it must, and never under 12 px. */
+.fits {
+  --type-fit: clamp(12px, calc((100cqi - 8px) / (var(--letters) * 0.56)), var(--type-label));
+}
+
 /*
  * The reviews of films that do not go the six steps keep the smaller sizes they were drawn with. No
  * new screen is built on these.
