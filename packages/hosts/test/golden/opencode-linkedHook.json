@@ -57,6 +57,13 @@
   },
   {
     "kind": "file",
+    "path": ".opencode/plugins/fv-plugin.js",
+    "asset": "fv-plugin",
+    "version": "1.0.0",
+    "sha256": "c3490d7b95a6896315986bb7f37e12660b4fe52a672b9c90eabebee73c1d998f"
+  },
+  {
+    "kind": "file",
     "path": ".opencode/skills/fv-3d/SKILL.md",
     "asset": "fv-3d",
     "version": "1.0.0",

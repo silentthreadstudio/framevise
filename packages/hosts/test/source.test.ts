@@ -5,11 +5,11 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { readSource } from "../src/index.ts";
 
-/** A temp source root holding the given files and a loop template, removed after `fn`. */
+/** A temp source root holding the given files, a loop template and a plugin, removed after `fn`. */
 function withRoot(files: Record<string, string | Uint8Array>, fn: (root: string) => void): void {
   const root = mkdtempSync(join(tmpdir(), "fv-source-"));
   try {
-    for (const [path, content] of Object.entries({ "fv-loop.md.hbs": "loop\n", ...files })) {
+    for (const [path, content] of Object.entries({ ...BESIDE, ...files })) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
@@ -20,6 +20,8 @@ function withRoot(files: Record<string, string | Uint8Array>, fn: (root: string)
 }
 
 const SKILL = "skills/fv-x/SKILL.md";
+/** What a source has beside its agents and skills. */
+const BESIDE = { "fv-loop.md.hbs": "loop\n", "opencode/fv-plugin.js": "plugin\n" };
 
 describe("readSource", () => {
   test("reads agents and skills as text, in path order, skipping dot files", () => {
@@ -36,6 +38,7 @@ describe("readSource", () => {
             { path: SKILL, content: "Café, 映画\n" },
           ],
           loopTemplate: "loop\n",
+          plugin: "plugin\n",
         });
       },
     );

@@ -13,6 +13,7 @@ import type {
 /** The agents and skills that framevise ships. */
 export const STEPS = join(import.meta.dirname, "../../../steps");
 
+const PLUGIN = readFileSync(join(STEPS, "opencode/fv-plugin.js"), "utf8");
 const LOOP_TEMPLATE = readFileSync(join(STEPS, "fv-loop.md.hbs"), "utf8");
 
 /** What every profile below shares: a project install with the CLI allowed. */
@@ -56,7 +57,7 @@ export const agentMd = (front: string[], body = "Do the work.\n") =>
 export function source(files: Record<string, string>): Source {
   const all: Record<string, string> = { "skills/fv-test/SKILL.md": SKILL, ...files };
   const list: SourceFile[] = Object.entries(all).map(([path, content]) => ({ path, content }));
-  return { files: list, loopTemplate: LOOP_TEMPLATE };
+  return { files: list, loopTemplate: LOOP_TEMPLATE, plugin: PLUGIN };
 }
 
 /** A source with one agent `fv-a`, built from frontmatter lines past `name` and a sidecar. */

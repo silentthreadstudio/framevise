@@ -3,7 +3,11 @@
  * (`description`, `mode`, `permissions`, hex `color`; never `name`, `tools` or `permission`),
  * skills copied with portable frontmatter only, the loop rules listed in the project
  * `opencode.jsonc` `instructions`, and the CLI allowed by `shell` rules unless the owner declined.
- * An agent that answers the user becomes `default_agent`. No Stop hook.
+ * An agent that answers the user becomes `default_agent`, and with it comes the plugin that asks
+ * the rules, as Claude Code's hooks do. No Stop hook.
+ *
+ * In the user's own folders every conversation would list what is for films alone: there the helpers
+ * are hidden and no skill is offered. The plugin names them to our agents.
  */
 import { z } from "zod";
 import { COLORS, DENIABLE_TOOLS } from "../../canon/capabilities.ts";
@@ -15,6 +19,7 @@ import type { Profile } from "../../profile.ts";
 
 const CONFIG = "opencode.jsonc";
 const LOOP = ".opencode/fv-loop.md";
+const PLUGIN = { path: ".opencode/plugins/fv-plugin.js", version: "1.0.0" };
 
 /** Host tokens in source text and their OpenCode names (Agentry's `rewrites()`). */
 const REWRITES: [RegExp, string][] = [[/AskUserQuestion/g, "question"]];
@@ -64,7 +69,7 @@ function convertAgent(agent: Agent, canon: Canon, profile: Profile): string {
   const front = AgentFrontmatter.parse({
     description: rewrite(agent.description),
     mode: agent.role,
-    ...(agent.hidden ? { hidden: true } : {}),
+    ...(agent.hidden || (profile.scope === "user" && !agent.answers) ? { hidden: true } : {}),
     ...(agent.color ? { color: COLORS[agent.color] } : {}),
     ...(profile.model ? { model: profile.model } : {}),
     ...(permissions.length > 0 ? { permissions } : {}),
@@ -83,15 +88,25 @@ function convertAgent(agent: Agent, canon: Canon, profile: Profile): string {
   );
 }
 
-function convertSkillMd(skill: Skill): string {
+/** The plugin for this install: it has to know whether it stands in the user's own folder. */
+function convertPlugin(source: string, { scope }: Profile): string {
+  const line = "const EVERYWHERE = false;";
+  if (!source.includes(line)) throw new Error(`the OpenCode plugin has no line ${line}`);
+  return scope === "user" ? source.replace(line, "const EVERYWHERE = true;") : source;
+}
+
+function convertSkillMd(skill: Skill, profile: Profile): string {
   const front: Record<string, unknown> = {};
   for (const key of PORTABLE_SKILL_KEYS) {
     if (skill.front[key] !== undefined) front[key] = skill.front[key];
   }
+  if (profile.scope === "user") {
+    front.metadata = { ...(front.metadata as object), "opencode/autoinvoke": "false" };
+  }
   return writeMarkdown(front, rewrite(skill.body));
 }
 
-export function planOpenCode(canon: Canon, profile: Profile): FileWrite[] {
+export function planOpenCode(canon: Canon, profile: Profile, plugin: string): FileWrite[] {
   const out: FileWrite[] = [];
   for (const agent of canon.agents) {
     out.push({
@@ -106,7 +121,7 @@ export function planOpenCode(canon: Canon, profile: Profile): FileWrite[] {
     for (const file of skill.files) {
       const content =
         file.path === "SKILL.md"
-          ? convertSkillMd(skill)
+          ? convertSkillMd(skill, profile)
           : file.path.endsWith(".md")
             ? rewrite(file.content)
             : file.content;
@@ -119,6 +134,13 @@ export function planOpenCode(canon: Canon, profile: Profile): FileWrite[] {
       });
     }
   }
+  const lead = canon.agents.find((a) => a.answers);
+  if (lead) {
+    out.push({
+      ...{ kind: "file", path: PLUGIN.path, content: convertPlugin(plugin, profile) },
+      ...{ asset: "fv-plugin", version: PLUGIN.version },
+    });
+  }
   // The user's own opencode.jsonc stays as it is: `framevise` adds what a start needs to that start.
   if (profile.scope === "user") return out;
   out.push({
@@ -129,7 +151,6 @@ export function planOpenCode(canon: Canon, profile: Profile): FileWrite[] {
     version: canon.loop.version,
   });
   out.push({ kind: "merge", file: CONFIG, pointer: "/instructions", value: LOOP });
-  const lead = canon.agents.find((a) => a.answers);
   if (lead) {
     out.push({
       kind: "merge",

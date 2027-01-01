@@ -1,7 +1,7 @@
 /**
  * The source of the agents and skills, in Claude's format and as text in memory, so that `plan` reads
  * no file: `agents/fv-<name>.md` with optional `fv-<name>.fv.yaml` sidecars, `skills/fv-<name>/`
- * folders, and the loop rules template. What framevise ships is in `steps/`.
+ * folders, the loop rules template and OpenCode's plugin. What framevise ships is in `steps/`.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +16,8 @@ export interface Source {
   files: SourceFile[];
   /** `fv-loop.md.hbs`. */
   loopTemplate: string;
+  /** `opencode/fv-plugin.js`, which OpenCode alone gets. */
+  plugin: string;
 }
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
@@ -53,10 +55,14 @@ function walk(root: string, rel: string, out: SourceFile[]): void {
   }
 }
 
-/** Reads `agents/`, `skills/` and `fv-loop.md.hbs` under `root`. Dot files are skipped. */
+/** Reads `agents/`, `skills/`, `fv-loop.md.hbs` and the plugin under `root`. Dot files are skipped. */
 export function readSource(root: string): Source {
   const files: SourceFile[] = [];
   walk(root, "agents", files);
   walk(root, "skills", files);
-  return { files, loopTemplate: readFileSync(join(root, "fv-loop.md.hbs"), "utf8") };
+  return {
+    files,
+    loopTemplate: readFileSync(join(root, "fv-loop.md.hbs"), "utf8"),
+    plugin: readFileSync(join(root, "opencode/fv-plugin.js"), "utf8"),
+  };
 }

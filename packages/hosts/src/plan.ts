@@ -11,8 +11,6 @@ import { readSource, type Source } from "./canon/source.ts";
 import type { Files, FileWrite } from "./files.ts";
 import { Profile } from "./profile.ts";
 
-const ADAPTERS = { claude: planClaude, opencode: planOpenCode } as const;
-
 /** Where each host keeps the skills, from the project folder. */
 const SKILLS = { claude: ".claude/skills", opencode: ".opencode/skills" } as const;
 
@@ -47,7 +45,9 @@ function order(a: FileWrite, b: FileWrite): number {
 export function plan(host: Host, profile: Profile, source: Source): FileWrite[] {
   const checked = Profile.parse(profile);
   const skills = checked.root === undefined ? SKILLS[host] : join(checked.root, "skills");
-  const writes = ADAPTERS[host](parseSource(source, checked, skills), checked);
+  const canon = parseSource(source, checked, skills);
+  const writes =
+    host === "claude" ? planClaude(canon, checked) : planOpenCode(canon, checked, source.plugin);
   for (const w of writes) check(w);
   // A stable sort keeps the adapter's order among merges into one array (rule order matters).
   return writes.sort(order);

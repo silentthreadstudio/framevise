@@ -14,6 +14,7 @@ import {
 } from "../src/index.ts";
 import { agentMd, agentSource, fileAt, HOSTS, merges, profiles, STEPS, source } from "./helpers.ts";
 
+const PLUGIN = ".opencode/plugins/fv-plugin.js";
 const GOLDEN = join(import.meta.dirname, "golden");
 
 /** The frontmatter of a generated markdown file, parsed. */
@@ -21,13 +22,14 @@ const frontOf = (content: string) => parse(/^---\n([\s\S]*?)\n---\n/.exec(conten
 
 /**
  * Golden files hold the whole plan per host and profile, except that a skill's file is kept as its
- * path, version and hash: its text is the file under `steps/skills/`, reviewed there. Run with
+ * path, version and hash: its text is the file under `steps/skills/`, reviewed there, and the
+ * plugin's under `steps/opencode/`. Run with
  * UPDATE_GOLDEN=1 to rewrite them after a deliberate change, then review the diff.
  */
 function assertGolden(name: string, actual: FileWrite[]): void {
   const file = join(GOLDEN, `${name}.json`);
   const kept = actual.map((w) => {
-    if (w.kind !== "file" || !w.path.includes("/skills/")) return w;
+    if (w.kind !== "file" || !/\/(skills|plugins)\//.test(w.path)) return w;
     const { content, ...rest } = w;
     return { ...rest, sha256: sha256(content) };
   });
@@ -138,7 +140,7 @@ describe("the agents and skills of the six steps", () => {
 
   test("every agent and skill that a page names is installed", () => {
     for (const host of HOSTS) {
-      const ships = new Set(["fv-loop"]);
+      const ships = new Set(["fv-loop", "fv-plugin"]);
       for (const { path } of files(host)) {
         const name = /\/(?:agents|skills)\/(fv-[a-z0-9-]+)/.exec(path)?.[1];
         if (name) ships.add(name);
@@ -166,6 +168,7 @@ describe("the agents and skills of the six steps", () => {
       );
     for (const host of HOSTS) {
       for (const { path, content } of files(host)) {
+        if (path === PLUGIN) continue;
         for (const [, name = ""] of content.matchAll(/`framevise ([a-z]+)/g)) {
           assert.ok(known.includes(name), `${path} names framevise ${name}`);
         }
@@ -365,12 +368,12 @@ describe("an install for the user", () => {
   const user = { ...profiles.plain, scope: "user", root } as const;
 
   for (const host of HOSTS) {
-    test(`${host}: agents and skills and nothing else, so no setting of the user changes`, () => {
-      const out = generate(host, user, STEPS);
-      const others = out.filter(
-        (w) => w.kind !== "file" || !/^\.(claude|opencode)\/(agents|skills)\/fv-/.test(w.path),
-      );
-      assert.deepEqual(others, []);
+    test(`${host}: only files of ours, so no setting of the user changes`, () => {
+      const others = generate(host, user, STEPS).flatMap((w) => {
+        if (w.kind !== "file") return [w.pointer];
+        return /^\.(claude|opencode)\/(agents|skills)\/fv-/.test(w.path) ? [] : [w.path];
+      });
+      assert.deepEqual(others, host === "opencode" ? [PLUGIN] : []);
     });
 
     test(`${host}: every agent brings what the folder's page would tell it`, () => {
@@ -386,6 +389,28 @@ describe("an install for the user", () => {
       }
     });
   }
+
+  test("OpenCode: another conversation is offered no skill and no helper, only the Director", () => {
+    const shown = (profile: Profile) => {
+      const out = generate("opencode", profile, STEPS).flatMap((w) =>
+        w.kind === "file" && /\/agents\/|\/SKILL\.md$/.test(w.path) ? [w] : [],
+      );
+      return out
+        .filter(({ content }) => {
+          const { hidden, metadata } = frontOf(content);
+          return !hidden && metadata?.["opencode/autoinvoke"] !== "false";
+        })
+        .map(({ path }) => path);
+    };
+    assert.deepEqual(shown(user), [".opencode/agents/fv-director.md"]);
+    assert.equal(shown(profiles.plain).length, 37, "a folder for videos lists them all");
+  });
+
+  test("OpenCode's plugin knows whether it stands in the user's own folder", () => {
+    const plugin = (profile: Profile) => fileAt(generate("opencode", profile, STEPS), PLUGIN);
+    assert.match(plugin(user).content, /^const EVERYWHERE = true;$/m);
+    assert.match(plugin(profiles.plain).content, /^const EVERYWHERE = false;$/m);
+  });
 
   const director = (profile: Profile) =>
     fileAt(generate("claude", profile, STEPS), ".claude/agents/fv-director.md").content;
