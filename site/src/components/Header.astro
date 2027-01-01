@@ -6,6 +6,7 @@ const links = [
   { name: "Recipes", href: "/recipes" },
   { name: "How it works", href: "/how-it-works" },
   { name: "Install", href: "/install" },
+  { name: "About", href: "/about" },
 ];
 const here = Astro.url.pathname.replace(/\.html$/, "");
 ---
@@ -84,7 +85,7 @@ const here = Astro.url.pathname.replace(/\.html$/, "");
     }
   }
   /* No room for the word: the mark alone, cut from the same drawing. */
-  @media (max-width: 384px) {
+  @media (max-width: 440px) {
     .name {
       width: 26px;
       overflow: hidden;

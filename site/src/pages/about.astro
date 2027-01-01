@@ -68,6 +68,10 @@ import { SITE } from "../site.ts";
     position: relative;
     overflow: clip;
   }
+  /* The thread hangs from under the header, or it would run through a link. */
+  :global(body > header) {
+    background: var(--well);
+  }
   .big {
     margin: clamp(70px, 8vw, 140px) 0;
     max-width: 19em;
@@ -107,12 +111,6 @@ import { SITE } from "../site.ts";
     margin-top: 24px;
     max-width: 31em;
     color: var(--text-2);
-  }
-  @media (max-width: 1240px) {
-    /* The thread hangs from under the header here, or it would run through a link. */
-    :global(body > header) {
-      background: var(--well);
-    }
   }
   @media (min-width: 861px) {
     .after,
