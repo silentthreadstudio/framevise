@@ -239,21 +239,18 @@ test("the Director's conversation keeps the rules, and hears the user at work an
     o.happens("session.execution.started", "s1");
     await until("work", async () => (await room()).work?.director === "working");
 
-    // OpenCode stopped the Director: the user who looks at the app reads why.
-    const error = { type: "provider.free-limit", message: "Free usage limit reached." };
-    o.happens("session.execution.failed", "s1", { error });
-    await until("the stop", async () =>
-      /^I had to stop\. OpenCode says: Free usage limit/.test(
-        (await room()).work?.told?.text ?? "",
-      ),
-    );
-    o.happens("session.execution.started", "s1");
-    await until("work again", async () => (await room()).work?.director === "working");
-
     // A helper whose own command still runs has not ended.
     await o.rests("h1", [{ kind: "shell", sessionID: "h1", shellID: "x", command: "make" }]);
     await o.rests("h1");
     await until("the end", async () => (await helpers())?.[0]?.[1] !== "working");
+
+    // OpenCode stopped the Director: the user who looks at the app reads why.
+    const error = { type: "provider.free-limit", message: "Free usage limit reached." };
+    o.happens("session.execution.failed", "s1", { error });
+    await until("the stop", async () => (await room()).who?.stopped === error.message);
+    o.happens("session.execution.started", "s1");
+    await until("work again", async () => (await room()).work?.director === "working");
+    assert.equal((await room()).who?.stopped, undefined);
 
     o.happens("session.deleted", "s1");
     await until("the close", async () => (await room()).work?.director === "away");

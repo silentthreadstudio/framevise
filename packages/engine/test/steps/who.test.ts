@@ -81,6 +81,30 @@ test("a helper called back is at work until it stops, and then nobody is, after 
   }
 });
 
+test("a Director whose host stopped him does not work, and the app knows why at once", async () => {
+  const r = await rig("lio");
+  try {
+    await r.begin();
+    const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
+    const seen = async () => {
+      const { who, work } = (await r.app("films/lio")).body as unknown as RoomFilmResponse;
+      return [who?.state, who?.host, who?.stopped, work?.away];
+    };
+    await r.client.host({ ...main, kind: "used" });
+    assert.deepEqual(await seen(), ["working", "claude", undefined, undefined]);
+    const stopped = "API Error:\n  Rate limit reached";
+    await r.client.host({ ...main, kind: "rested", stopped });
+    const now = ["unheard", "claude", "API Error: Rate limit reached", true];
+    assert.deepEqual(await seen(), now);
+    await r.client.hostListen({ session: "s1", maxMs: 50 });
+    assert.deepEqual(await seen(), now, "one that listens was stopped all the same");
+    await r.client.host({ ...main, kind: "used" });
+    assert.deepEqual(await seen(), ["working", "claude", undefined, undefined]);
+  } finally {
+    await r.close();
+  }
+});
+
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** A film whose host tells nothing, as in OpenCode: only commands, files and a wait. */

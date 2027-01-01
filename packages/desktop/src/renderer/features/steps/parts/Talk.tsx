@@ -18,7 +18,7 @@ import { TimeLeft } from "../team/TimeLeft.tsx";
 import { atWork, memberOf } from "../team/team.ts";
 import type { BarState } from "../use-pen.ts";
 import { aroundOf } from "../watch/yours.ts";
-import { GO_ON } from "../who.ts";
+import { goOn, nobodyWorks } from "../who.ts";
 import { CopyKey } from "./CopyKey.tsx";
 import { Folded } from "./Folded.tsx";
 import { PlacesSaid } from "./Places.tsx";
@@ -576,8 +576,18 @@ const nobody = ({ work }: RoomFilmResponse) =>
 /** Who has his messages now, and what they do with them. */
 export function AtIt(props: { detail: RoomFilmResponse; open: number; reads: boolean }) {
   const { detail, open, reads } = props;
-  const { work } = detail;
+  const { work, who: told } = detail;
   const helpers = atWork(work?.helpers);
+  if (told?.stopped && helpers.length === 0 && (open > 0 || told.state === "unheard")) {
+    return (
+      <div className="talk-waits">
+        <p role="status" dir="auto">
+          {nobodyWorks(told)}
+        </p>
+        <CopyKey text="go on" />
+      </div>
+    );
+  }
   const lines: { key: string; who: string | undefined; words: ReactNode }[] = helpers.map(
     ({ agent, task, since }) => ({
       key: `${agent} ${since}`,
@@ -594,7 +604,7 @@ export function AtIt(props: { detail: RoomFilmResponse; open: number; reads: boo
     if (work?.director !== "away") return null;
     return (
       <div className="talk-waits">
-        <p role="status">Nobody reads this now. {GO_ON}, and your team has it.</p>
+        <p role="status">Nobody reads this now. {goOn(told)}, and your team has it.</p>
         <CopyKey text="go on" />
       </div>
     );

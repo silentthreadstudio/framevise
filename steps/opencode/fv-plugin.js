@@ -355,11 +355,16 @@ async function setup(ctx) {
     const messages = await ctx.session.context({ sessionID: lead.id });
     const last = messages.findLast(({ type }) => type === "assistant");
     const words = textOf({ content: last?.content?.filter((part) => part.type === "text") });
-    const text = lead.stopped ?? words;
+    const { stopped } = lead;
+    const text = stopped ? undefined : words;
     const helpers = lead.helpers;
     lead.helpers = undefined;
     lead.rests = true;
-    const told = { ...(text ? { text } : {}), ...(helpers ? { running: helpers } : {}) };
+    const told = {
+      ...(text ? { text } : {}),
+      ...(stopped ? { stopped } : {}),
+      ...(helpers ? { running: helpers } : {}),
+    };
     await ask(event({ lead }, { kind: "rested", ...told }));
     // Not awaited: it holds until there is something.
     if (lead.rests) listens(lead).catch(() => {});
@@ -550,10 +555,6 @@ async function setup(ctx) {
     throw new Error(here(refused));
   });
 
-  /** Why OpenCode stopped the Director, for the user who only looks at the app. */
-  const stopOf = ({ message = "" } = {}) =>
-    `I had to stop. OpenCode says: ${message || "the model gave no answer"}\nWhen that is solved, write to me in OpenCode and I go on.`;
-
   const happened = async ({ type, data }) => {
     const { sessionID } = data;
     if (type === "session.deleted") {
@@ -564,7 +565,9 @@ async function setup(ctx) {
     if (!me) return;
     const { lead, helper } = me;
     if (!helper) {
-      lead.stopped = type === "session.execution.failed" ? stopOf(data.error) : undefined;
+      // Why OpenCode stopped the Director, for the user who only looks at the app.
+      const why = data.error?.message || "the model gave no answer";
+      lead.stopped = type === "session.execution.failed" ? why : undefined;
     }
     if (type === "session.execution.started") {
       if (helper || !lead.rests) return;

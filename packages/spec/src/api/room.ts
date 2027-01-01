@@ -58,6 +58,9 @@ export const RoomApprovals = z.strictObject({
 });
 export type RoomApprovals = z.infer<typeof RoomApprovals>;
 
+/** The most of a host's words on why it stopped, in characters. */
+export const STOPPED_MAX = 300;
+
 /**
  * Who works on a new film that is not finished, or who waits for whom. It is told by the host's hooks
  * where there are any; else by the framevise commands that arrive, the files that change in the film's
@@ -78,6 +81,10 @@ export const RoomWho = z.strictObject({
   task: z.string().min(1).optional(),
   /** Working, where no host tells who: the file of the film that changed last. */
   file: FilePath.optional(),
+  /** The program whose chat leads the film. Absent until one does. */
+  host: z.enum(["claude", "opencode"]).optional(),
+  /** Nobody works, because the host stopped the Director: why, in the host's own words. */
+  stopped: z.string().min(1).max(STOPPED_MAX).optional(),
 });
 export type RoomWho = z.infer<typeof RoomWho>;
 

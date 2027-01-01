@@ -8,7 +8,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { CrewStage } from "../team/Crew.tsx";
 import { memberOf } from "../team/team.ts";
-import { NOBODY_WORKS } from "../who.ts";
+import { nobodyWorks, type Told } from "../who.ts";
 import { type Asked, LOOSE } from "./questions.ts";
 import { ratioOf, Tile } from "./Tile.tsx";
 import type { Thing } from "./things.ts";
@@ -49,6 +49,7 @@ export function Question(props: {
   sample: string;
   working: boolean;
   away: boolean;
+  who?: Told | undefined;
   helpers: readonly RoomHelper[];
   fresh: ReadonlySet<string>;
   /** The find that his words are on. */
@@ -121,7 +122,7 @@ export function Question(props: {
           {empty && !answer && (
             <p className="topic-quiet">
               {away
-                ? NOBODY_WORKS
+                ? nobodyWorks(props.who)
                 : "Nothing for you to do here yet. What the team finds arrives by itself."}
             </p>
           )}

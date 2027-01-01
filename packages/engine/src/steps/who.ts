@@ -6,7 +6,7 @@
  */
 import { type Dirent, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { RoomWho } from "@framevise/spec";
+import { type RoomWho, STOPPED_MAX } from "@framevise/spec";
 import type { Film, Films } from "../api/films.ts";
 import type { Journal } from "../journal/index.ts";
 import { standsStill } from "./clock.ts";
@@ -121,7 +121,20 @@ export function openWho(options: WhoOptions): Who {
     return row?.what === "unheard" ? Date.parse(row.at) : undefined;
   };
 
+  /** What every answer holds: whose chat leads the film, and why it does not go on. */
   const say = (film: Film): Said | undefined => {
+    const said = stands(film);
+    if (!said) return undefined;
+    const led = journal.host(film.slug).findLast(({ row }) => row.what === "leads")?.row;
+    // OpenCode's names of conversations begin so; Claude Code's are plain UUIDs.
+    const who: RoomWho = { ...said.who };
+    if (led) who.host = led.session.startsWith("ses_") ? "opencode" : "claude";
+    const stopped = memory.team.turnOf(film.slug)?.stopped;
+    if (stopped && who.state !== "working") who.stopped = shortly(stopped);
+    return { ...said, who };
+  };
+
+  const stands = (film: Film): Said | undefined => {
     const { slug, steps } = film;
     const { step, state } = steps?.now() ?? {};
     if (!steps || !step) return undefined;
@@ -204,7 +217,8 @@ export function openWho(options: WhoOptions): Who {
       if (host.turn === "on") return working(host.since, LOOK_MS, { agent: DIRECTOR });
       if (jobs) return working(signOf(film, now).began, LOOK_MS);
       if (host.turn === "gone") return is("unheard", host.since);
-      const left = graceMs - (now - over);
+      // Its host stopped it: nothing comes by itself.
+      const left = host.stopped ? 0 : graceMs - (now - over);
       if (left <= 0) return is("unheard", over);
       // Answered while its turn was over already, and nothing took the answer to it.
       return unheard !== undefined && unheard >= host.since
@@ -396,4 +410,10 @@ function newest(dir: string, answers: readonly number[]): { path?: string; at: n
     }
   }
   return last;
+}
+
+/** What a host says, in one line and not too long. */
+function shortly(words: string): string {
+  const line = words.replace(/\s+/g, " ").trim();
+  return line.length > STOPPED_MAX ? `${line.slice(0, STOPPED_MAX - 1)}…` : line;
 }

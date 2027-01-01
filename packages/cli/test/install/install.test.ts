@@ -519,6 +519,7 @@ test("the Director answers in the folder, and uninstall leaves nothing of it", (
       "PreToolUse",
       "SessionEnd",
       "Stop",
+      "StopFailure",
       "SubagentStop",
       "UserPromptSubmit",
     ]);

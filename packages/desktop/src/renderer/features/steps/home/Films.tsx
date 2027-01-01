@@ -8,7 +8,7 @@ import { Icon } from "../../../shared/ui/index.ts";
 import { Telling } from "../../../shared/ui/Telling.tsx";
 import { Figure } from "../team/Figure.tsx";
 import { memberOf } from "../team/team.ts";
-import { NOBODY_WORKS } from "../who.ts";
+import { nobodyWorks } from "../who.ts";
 import { type Face, useFaces } from "./face.ts";
 import { HOSTS, NEXT, readHost } from "./host.ts";
 import { found, type Listed, says, waitsFor } from "./listed.ts";
@@ -93,7 +93,7 @@ function Card(props: {
           <Stands one={one} drawn={Boolean(face?.src)} />
         )}
         {one.why && <span className="film-more">{one.why}</span>}
-        {state === "stopped" && <span className="film-more">{NOBODY_WORKS}</span>}
+        {state === "stopped" && <span className="film-more">{nobodyWorks(one.film?.who)}</span>}
         {lead && (
           <span className="home-key film-open" data-tone={state === "waiting" ? "go" : undefined}>
             Open

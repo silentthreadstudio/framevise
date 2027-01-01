@@ -208,7 +208,8 @@ describe("framevise hook guard", () => {
       const token = readFileSync(paths.token, "utf8");
       const { page } = JSON.parse(readFileSync(paths.lock, "utf8")) as { page: number };
       const at = `http://127.0.0.1:${page}/room/v0/films/snail?token=${token}`;
-      const { work } = RoomFilmResponse.parse(await (await fetch(at)).json());
+      const room = async () => RoomFilmResponse.parse(await (await fetch(at)).json());
+      const { work } = await room();
       assert.deepEqual(
         work?.helpers.map(({ task, state }) => [task, state]),
         [
@@ -217,6 +218,13 @@ describe("framevise hook guard", () => {
         ],
       );
       assert.equal(work?.told?.text, "Two are looking.");
+
+      const done = { ...call("t2", "How snails sleep"), tool_response: { status: "completed" } };
+      await hook("PostToolUse", done);
+      const limit = { error: "rate_limit", last_assistant_message: "You've hit your limit" };
+      await hook("StopFailure", limit);
+      const { who } = await room();
+      assert.deepEqual([who?.state, who?.stopped], ["unheard", "You've hit your limit"]);
     }));
 
   test("hands a note from the app to the Director at work, and wakes one at rest with it", () =>

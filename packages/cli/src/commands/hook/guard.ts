@@ -90,6 +90,13 @@ function fromClaude(input: Json): HostEvent | undefined {
           ? { running: input.background_tasks.flatMap(helperTask) }
           : {}),
       }).data;
+    // Instead of `Stop`, when the model gave an error: a limit, a payment, a server that is down.
+    case "StopFailure":
+      return HostEvent.safeParse({
+        ...{ ...asked, kind: "rested" },
+        stopped:
+          text(input.last_assistant_message) || text(input.error) || "the model gave no answer",
+      }).data;
     case "SessionEnd":
       return HostEvent.safeParse({ ...asked, kind: "rested", running: [], closed: true }).data;
     default:

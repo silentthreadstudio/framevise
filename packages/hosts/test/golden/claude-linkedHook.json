@@ -854,6 +854,19 @@
   {
     "kind": "merge",
     "file": ".claude/settings.json",
+    "pointer": "/hooks/StopFailure",
+    "value": {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "framevise hook guard"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "merge",
+    "file": ".claude/settings.json",
     "pointer": "/hooks/SubagentStop",
     "value": {
       "hooks": [

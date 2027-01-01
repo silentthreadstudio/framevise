@@ -8,7 +8,7 @@ import {
   smallOf,
 } from "../../src/renderer/features/steps/team/moves.ts";
 import { TEAM } from "../../src/renderer/features/steps/team/team.ts";
-import { whoLines, whoOf } from "../../src/renderer/features/steps/who.ts";
+import { nobodyWorks, whoLines, whoOf } from "../../src/renderer/features/steps/who.ts";
 
 const NOW = Date.parse("2026-12-20T20:00:00.000Z");
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -64,6 +64,13 @@ describe("who works", () => {
     expect(whoLines({ ...film, away: true }, undefined, NOW)).toMatchObject({
       ...{ bold: "Nobody works on it now", line: "Write “go on” in Claude Code" },
     });
+    const who = { state: "unheard", since: ago(0), host: "opencode", stopped: "Limit." } as const;
+    expect(whoLines({ ...film, away: true, who }, undefined, NOW)).toMatchObject({
+      ...{ bold: "The Director had to stop", line: "Write “go on” in OpenCode" },
+    });
+    expect(nobodyWorks(who)).toBe(
+      "The Director had to stop. OpenCode says: “Limit.” Once that is solved, write “go on” there.",
+    );
     expect(whoLines(film, undefined, NOW)).toMatchObject({
       ...{ state: "unknown", bold: "The team has it", line: "Makes the looks" },
     });

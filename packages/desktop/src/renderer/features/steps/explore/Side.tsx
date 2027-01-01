@@ -4,7 +4,7 @@ import type { RoomFilmResponse } from "@framevise/spec";
 import type { ReactNode } from "react";
 import { Button, Icon, Line } from "../../../shared/ui/index.ts";
 import { atWork } from "../team/team.ts";
-import { NOBODY_WORKS } from "../who.ts";
+import { nobodyWorks } from "../who.ts";
 import type { Region } from "./regions.ts";
 import type { Thing } from "./things.ts";
 
@@ -143,7 +143,7 @@ export function Side(props: {
           We look for: {table.look}
         </p>
       )}
-      {working && work?.away && <p className="side-soon">{NOBODY_WORKS}</p>}
+      {working && work?.away && <p className="side-soon">{nobodyWorks(detail.who)}</p>}
       {working && !found && !work?.away && (
         <p className="side-soon">The first finds take a few minutes. They stay on this table.</p>
       )}

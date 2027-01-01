@@ -19,7 +19,7 @@ import { isGrowing, STILL_MADE, TeamStage } from "../team/Stage.tsx";
 import { leftIn } from "../team/time.ts";
 import { type Item, isClip, ratioOf, useClips } from "../use-clips.tsx";
 import type { BarState, Pen } from "../use-pen.ts";
-import { GO_ON, LATER } from "../who.ts";
+import { goOn, LATER, type Told } from "../who.ts";
 import { Player, scenesFrom } from "./Player.tsx";
 import { useLanes } from "./use-lanes.ts";
 import { filmItem } from "./Watch.tsx";
@@ -114,7 +114,7 @@ export function BeingMade(props: Props) {
           <h1 ref={heading} tabIndex={-1} className="see-title">
             {idle ? "Nobody works on your film now" : "Your film is being made"}
           </h1>
-          <Progress of={work?.making} idle={idle} />
+          <Progress of={work?.making} idle={idle} who={detail.who} />
           {!seen && !idle && isGrowing(work) && <p className="see-quiet">{STILL_MADE}</p>}
           <p className="see-quiet">
             {seen && `Beside it: ${seen.title.toLowerCase()}. `}
@@ -240,12 +240,13 @@ function Seen(
   );
 }
 
-export function Progress({ of, idle }: { of: RoomWork["making"]; idle: boolean }) {
+export function Progress(props: { of: RoomWork["making"]; idle: boolean; who?: Told | undefined }) {
+  const { of, idle, who } = props;
   if (!of) {
     return (
       <p className="see-p" role="status">
         {idle
-          ? `${GO_ON}. The next round opens here.`
+          ? `${goOn(who)}. The next round opens here.`
           : "The team joins the pieces. The film opens here by itself."}
       </p>
     );

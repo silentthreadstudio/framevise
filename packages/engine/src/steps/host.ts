@@ -597,7 +597,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const led = ledBy(session);
     if (!led?.steps.now().step) return said;
     if (event.kind === "rested") {
-      memory.team.rests(led, session, event.closed === true, pid);
+      memory.team.rests(led, session, event.closed === true, pid, event.stopped);
       changed?.(led.slug);
       return said;
     }

@@ -542,7 +542,10 @@ export function Plan(
           <>
             {title(headOf(0, 0))}
             <p className="part-see" role="status">
-              {readOf({ all: 0, drawn: 0, making, away, writes: pen.write !== undefined })}
+              {readOf({
+                ...{ all: 0, drawn: 0, making, away, who: detail.who },
+                writes: pen.write !== undefined,
+              })}
             </p>
           </>
         ) : tile ? (
@@ -633,7 +636,7 @@ export function Plan(
           <p className="part-quiet" role="status">
             {readOf({
               all: moments.length,
-              ...{ drawn, making, away },
+              ...{ drawn, making, away, who: detail.who },
               writes: pen.write !== undefined,
             })}
           </p>

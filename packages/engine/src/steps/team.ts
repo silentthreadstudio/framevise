@@ -31,6 +31,8 @@ interface Leader {
   turn: "on" | "over";
   /** Since when it is so. */
   since: number;
+  /** Its host ended the turn, and why. */
+  stopped?: string | undefined;
   /** When its host was first missed. */
   gone?: number;
   listener?: { asked: number; end?: (answer: HostListenResponse) => void };
@@ -39,8 +41,8 @@ interface Leader {
 export interface Team {
   /** The conversation goes on with its turn. */
   works(film: Led, session: string, pid?: number): void;
-  /** Its turn is over; `closed`: so is the conversation. */
-  rests(film: Led, session: string, closed: boolean, pid?: number): void;
+  /** Its turn is over; `closed`: so is the conversation; `stopped`: why its host ended the turn. */
+  rests(film: Led, session: string, closed: boolean, pid?: number, stopped?: string): void;
   /**
    * The unread notes, for the conversation that asks now; undefined with none, or while others are on
    * their way. Without `time` they say nothing of it: that is what it asks for already.
@@ -68,7 +70,9 @@ export interface Team {
    * How the Director's turn stands, and since when: `gone` once its host has ended, `over` too when the
    * conversation was closed. Undefined where no host told anything since the engine started.
    */
-  turnOf(slug: string): { turn: "on" | "over" | "gone"; since: number } | undefined;
+  turnOf(
+    slug: string,
+  ): { turn: "on" | "over" | "gone"; since: number; stopped?: string | undefined } | undefined;
   close(): void;
 }
 
@@ -100,6 +104,8 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     before?.listener?.end?.({ status: "over" });
     const still = before?.session === session && before.turn === turn;
     const leader: Leader = { session, turn, pid, since: still ? before.since : Date.now() };
+    // One that listens from now on was stopped all the same.
+    if (still && turn === "over") leader.stopped = before.stopped;
     leaders.set(slug, leader);
     return leader;
   };
@@ -136,7 +142,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     if (!letters) return;
     end({ status: "notes", say: letters.say, notes: letters.notes });
     // It wakes with them.
-    Object.assign(leader, { turn: "on", since: Date.now() });
+    Object.assign(leader, { turn: "on", since: Date.now(), stopped: undefined });
   };
 
   const waitsFor = (slug: string) => [...waiting].some((one) => one.slug === slug);
@@ -184,7 +190,7 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
     works: ({ slug }, session, pid) => {
       take(slug, session, "on", pid);
     },
-    rests: ({ slug }, session, ends, pid) => {
+    rests: ({ slug }, session, ends, pid, stopped) => {
       const leader = leaders.get(slug);
       // Another conversation goes on with the film.
       if (leader && leader.session !== session) return;
@@ -192,8 +198,8 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
         leader?.listener?.end?.({ status: "over" });
         leaders.delete(slug);
         closed.set(slug, leader?.turn === "over" ? leader.since : Date.now());
-      } else if (leader) Object.assign(leader, { turn: "over", since: Date.now() });
-      else take(slug, session, "over", pid);
+      } else if (leader) Object.assign(leader, { turn: "over", since: Date.now(), stopped });
+      else take(slug, session, "over", pid).stopped = stopped;
     },
     handed: (film, notes) => {
       clearTimeout(underway.get(film.slug));
@@ -238,7 +244,9 @@ export function openTeam(arrivesMs = ARRIVES_MS): Team {
         const since = closed.get(slug);
         return since === undefined ? undefined : { turn: "over", since };
       }
-      if (alive(leader.pid)) return { turn: leader.turn, since: leader.since };
+      if (alive(leader.pid)) {
+        return { turn: leader.turn, since: leader.since, stopped: leader.stopped };
+      }
       leader.gone ??= Date.now();
       return { turn: "gone", since: leader.gone };
     },

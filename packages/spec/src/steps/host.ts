@@ -57,6 +57,8 @@ export const HostEvent = z.discriminatedUnion("kind", [
     running: z.array(z.strictObject({ id: z.string(), agent: z.string().optional() })).optional(),
     /** The conversation was closed. */
     closed: z.literal(true).optional(),
+    /** The turn did not end by itself: what the host says stopped it, such as a limit of the model. */
+    stopped: z.string().min(1).optional(),
   }),
 ]);
 export type HostEvent = z.infer<typeof HostEvent>;

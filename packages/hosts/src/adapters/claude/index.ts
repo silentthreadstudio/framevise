@@ -33,6 +33,7 @@ const GUARDED = [
   ["PostToolUseFailure", "Agent|Task"],
   ["SubagentStop", undefined],
   ["Stop", undefined],
+  ["StopFailure", undefined],
   ["SessionEnd", undefined],
 ] as const;
 

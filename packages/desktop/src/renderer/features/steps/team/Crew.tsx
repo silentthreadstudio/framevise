@@ -4,7 +4,7 @@
  */
 import type { RoomFilmResponse } from "@framevise/spec";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { GO_ON, minutes, NOBODY, spanOf, whoIn } from "../who.ts";
+import { minutes, restOf, spanOf, whoIn } from "../who.ts";
 import { Figure } from "./Figure.tsx";
 import { TimeLeft } from "./TimeLeft.tsx";
 import { does, onStep, SHOWN, type Worker, working } from "./team.ts";
@@ -12,7 +12,8 @@ import { useNow } from "./time.ts";
 
 /** Those to draw; where nobody is known to work, the Director at rest and what is known instead. */
 export function crewOf(detail: RoomFilmResponse, now: number) {
-  const { state, since, workers = [] } = whoIn(detail) ?? {};
+  const who = whoIn(detail);
+  const { state, since, workers = [] } = who ?? {};
   if (workers.length > 0) {
     const shown = workers.slice(0, SHOWN);
     return { still: false, all: workers, shown, more: workers.length - shown.length };
@@ -20,9 +21,7 @@ export function crewOf(detail: RoomFilmResponse, now: number) {
   const nobody = state === "unheard" || minutes(since, now) >= 5;
   const rests: Worker = {
     ...{ key: "director", who: "director" },
-    ...(nobody
-      ? { name: NOBODY, task: `${GO_ON}.` }
-      : { name: "The team has it", task: does(detail.stage) }),
+    ...(nobody ? restOf(who) : { name: "The team has it", task: does(detail.stage) }),
   };
   return { still: true, all: [rests], shown: [rests], more: 0 };
 }

@@ -3,7 +3,8 @@
  * tells it (`who`) is believed; for one that does not yet, it is read here from what that engine says
  * of the film.
  */
-import type { RoomFilmResponse, RoomFilmSummary, RoomWork } from "@framevise/spec";
+import type { RoomFilmResponse, RoomFilmSummary, RoomWho, RoomWork } from "@framevise/spec";
+import { HOSTS, readHost } from "./home/host.ts";
 import { does, onStep, type Worker, workersOf, working } from "./team/team.ts";
 
 /** What the engine tells: who works, or who waits for whom, since when. */
@@ -14,14 +15,29 @@ export interface Told {
   agent?: string | undefined;
   task?: string | undefined;
   file?: string | undefined;
+  /** The program whose chat leads the film, and why it stopped the Director. */
+  host?: RoomWho["host"] | undefined;
+  stopped?: string | undefined;
 }
 
 type Film = Pick<RoomFilmSummary, "stage" | "gate" | "away" | "job"> & { who?: Told | undefined };
 
 /** What he reads where nobody works, and what he does then. */
 export const NOBODY = "Nobody works on it now";
-export const GO_ON = "Write “go on” in Claude Code";
-export const NOBODY_WORKS = `${NOBODY}. ${GO_ON}.`;
+export const STOPPED = "The Director had to stop";
+type Hosted = Pick<Told, "host" | "stopped"> | undefined;
+export const hostOf = (who: Hosted) => HOSTS[who?.host ?? readHost()];
+export const goOn = (who: Hosted) => `Write “go on” in ${hostOf(who)}`;
+/** That nobody works, and below it why, where the program said so, and what he does then. */
+export const restOf = (who: Hosted) =>
+  who?.stopped
+    ? {
+        name: STOPPED,
+        task: `${hostOf(who)} says: “${who.stopped}” Once that is solved, write “go on” there.`,
+      }
+    : { name: NOBODY, task: `${goOn(who)}.` };
+/** The same in one line. */
+export const nobodyWorks = (who: Hosted) => `${restOf(who).name}. ${restOf(who).task}`;
 /** Beside that, on the page of what does not come yet. */
 export const LATER = "It comes here once the team goes on.";
 
@@ -103,7 +119,7 @@ export function whoLines(
     return { state: "yours", bold: "Your turn", line: asks(film.stage, detail) };
   }
   if (state === "unheard" || minutes(since, now) >= SOON) {
-    return { state: "unheard", bold: NOBODY, line: GO_ON };
+    return { state: "unheard", bold: who.stopped ? STOPPED : NOBODY, line: goOn(who) };
   }
   return { state: "unknown", bold: "The team has it", line: does(film.stage) };
 }

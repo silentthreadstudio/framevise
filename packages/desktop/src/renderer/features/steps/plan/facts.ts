@@ -7,7 +7,7 @@ import {
   type SheetMoment,
   stamp,
 } from "@framevise/spec";
-import { NOBODY_WORKS } from "../who.ts";
+import { nobodyWorks, type Told } from "../who.ts";
 
 export interface Song {
   /** As the row has it: what is taken by a press. */
@@ -90,11 +90,13 @@ export function readOf(of: {
   /** The team is at it still, and somebody of it works. */
   making: boolean;
   away: boolean;
+  /** Who does not, and why. */
+  who?: Told | undefined;
   /** He may write on a part. */
   writes: boolean;
 }): string {
   const { all, drawn, making, away, writes } = of;
-  if (making && away) return NOBODY_WORKS;
+  if (making && away) return nobodyWorks(of.who);
   if (all === 0) return "The first parts come here in about a minute.";
   if (drawn === all) return "They are drawings, not the video. The video comes later.";
   return `A drawing comes to each part, one after the other.${writes ? " You can write on a part now." : ""}`;

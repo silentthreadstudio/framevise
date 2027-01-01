@@ -658,8 +658,8 @@ describe("what is watched", () => {
   });
 
   test("before there is a look he sees the big moment of his plan", () => {
-    const wait = (step: StepId, more: object = {}, moments = true) => {
-      const detail = watched(step, { say: "" });
+    const wait = (step: StepId, more: object = {}, moments = true, told: object = {}) => {
+      const detail = { ...watched(step, { say: "" }), ...told };
       detail.gates.pop();
       const plan = detail.gates.find(({ gate }) => gate.stage === "plan");
       if (!plan?.submission?.shown) throw new Error("no plan");
@@ -696,6 +696,10 @@ describe("what is watched", () => {
     const bare = wait("looks", { director: "away", away: true }, false);
     expect(read(bare)).toContain("Nobody works on it now. Write “go on” in Claude Code.");
     expect(bare).not.toContain("<img");
+    // The program stopped the Director: why, and what to do.
+    const who = { state: "unheard", since, host: "opencode", stopped: "Limit reached." };
+    const stopped = read(wait("looks", { director: "resting", away: true }, true, { who }));
+    expect(stopped).toContain("OpenCode says: “Limit reached.” Once that is solved,");
   });
 
   test("the film offers the round before, and no word of how it is made", () => {

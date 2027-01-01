@@ -301,6 +301,7 @@ export function Explore(props: ExploreProps) {
         {...{ detail, things, source, working, helpers, fresh, heading, comments, above, onMark }}
         sample={title}
         away={detail.work?.away === true}
+        who={detail.who}
         selected={writing?.at.find}
         onOpen={open}
         onComment={comment}
