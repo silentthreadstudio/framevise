@@ -464,6 +464,33 @@ export const RoomWork = z.strictObject({
       left: z.number().nonnegative().optional(),
     })
     .optional(),
+  /**
+   * The whole film while it is being made: sketches, and the scenes that are ready in their place.
+   * Only in the step `cut`, until the first whole film is shown. A comment on it is a note with `at`
+   * of the step `cut` and a second of it, whose region is in its pixels.
+   */
+  growing: z
+    .strictObject({
+      /** A new one each time a scene came; the ones before it can still be read for a while. */
+      path: FilePath,
+      seconds: z.number().positive(),
+      scenes: z
+        .array(
+          z.strictObject({
+            title: TextLine,
+            from: z.number().nonnegative(),
+            to: z.number().positive(),
+            /** `again`: it was ready, and the user asked for something else in it since. */
+            state: z.enum(["sketch", "making", "ready", "again"]),
+            /** Who makes it now: a `RoomHelper.id`. */
+            who: z.string().min(1).optional(),
+            /** When it became ready last. */
+            at: z.iso.datetime({ offset: true }).optional(),
+          }),
+        )
+        .min(1),
+    })
+    .optional(),
 });
 export type RoomWork = z.infer<typeof RoomWork>;
 
