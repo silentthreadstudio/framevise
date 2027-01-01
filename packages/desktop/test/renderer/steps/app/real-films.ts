@@ -3,7 +3,7 @@
  * by its commands, and the yes of the steps that are not looked at here by the app's own door.
  * Usage: bun real-films.ts <what> <root>
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { connect } from "@framevise/engine/client";
 import type { RoomDecideRequest, RoomNoteRequest, Sheet, StepId } from "@framevise/spec";
@@ -76,6 +76,8 @@ function film(slug: string) {
           note && !came.some((one) => one.note === note) ? [note] : [],
         );
         if (owed.length === 0) throw error;
+        // "Done" is refused of the same file as before: the film is written anew, with an empty box.
+        if (sheet.file) appendFileSync(join(dir, sheet.file), "\0\0\0\x08free");
         const at = step === "cut" ? { at: { time: 8.1 } } : {};
         came.push(...owed.map((note) => ({ note, done: true, what: "It is softer now.", ...at })));
       }
