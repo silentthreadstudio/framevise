@@ -48,7 +48,7 @@ const SHAPE = 0.01;
 /** One narrower than this part of the film is a thing in it. */
 const SMALL = 1 / 4;
 /** These two see and hear what others made, and make no picture. */
-const NO_MAKERS = new Set(["fv-viewer", "fv-sound-maker"]);
+export const NO_MAKERS: ReadonlySet<string> = new Set(["fv-viewer", "fv-sound-maker"]);
 
 /** One call of a tool by a helper, as far as it says which picture it makes. */
 export interface Use {

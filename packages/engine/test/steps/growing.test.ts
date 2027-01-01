@@ -214,14 +214,14 @@ test("a comment on a sketch and on a scene reaches the Director with its place",
     assert.equal(heard.status, "notes");
     assert.match(
       heard.status === "notes" ? heard.say : "",
-      /on scene 3, "Door", 0:04\.3, in the box 180, 200, 360 wide and 300 high, of a picture 720 wide and 720 high: Faster/,
+      /on scene 3, "The door", 0:04\.3, in the box 180, 200, 360 wide and 300 high, of a picture 720 wide and 720 high: Faster/,
     );
     const asked = await grown(r, ({ scenes }) => scenes[2]?.state === "again", "it is asked for");
     assert.deepEqual([asked.scenes[2]?.who, asked.path], [undefined, now.path]);
 
     assert.equal((await note("Rain first", { time: 0.5 })).status, 200);
     const next = JSON.stringify(await r.client.next({ film: r.dir }));
-    assert.match(next, /on scene 1, \\"Rain\\", 0:00\.5: Rain first/);
+    assert.match(next, /on scene 1, \\"The rain\\", 0:00\.5: Rain first/);
     assert.match(next, /Brings: scene 3/, "how the Director names a helper's scene");
     const scenes = (await film(r)).work?.growing?.scenes;
     assert.equal(scenes?.[0]?.state, "sketch", "there is nothing to make again");
@@ -304,7 +304,7 @@ test("a plan that he changed with his yes is the film: its order, seconds and sk
       ],
     );
     assert.equal((await probe(join(r.dir, first.path))).video?.frames, 9 * 30);
-    assert.deepEqual([first.scenes[0]?.title, first.scenes[1]?.title], ["Door", "Rain"]);
+    assert.deepEqual([first.scenes[0]?.title, first.scenes[1]?.title], ["The door", "The rain"]);
 
     // The new ones get their sketches later, from the Director's own sheet.
     const own = JSON.parse(readFileSync(join(r.dir, "show/plan.json"), "utf8"));
@@ -327,7 +327,7 @@ test("a plan that he changed with his yes is the film: its order, seconds and sk
     const notes = [{ text: "Slower", time: 3, at: { step: "cut" } }];
     assert.equal((await r.app("messages", { film: "lio", id: "send-1", notes })).status, 200);
     const next = JSON.stringify(await r.client.next({ film: r.dir }));
-    assert.match(next, /on scene 2, \\"Rain\\", 0:03\.0: Slower/);
+    assert.match(next, /on scene 2, \\"The rain\\", 0:03\.0: Slower/);
 
     // Only a browser draws what a maker's command makes.
     if (!CHROME) return;
@@ -349,8 +349,8 @@ test("a plan that he changed with his yes is the film: its order, seconds and sk
         assert.ok(end.status === "done", JSON.stringify(end));
         return end.lines.join("\n");
       };
-      assert.match(await says(2), /is not taken .* lasts 2 s.* scene 2, "Rain", lasts 1\.5 s/);
-      assert.match(await says(1.5), /in the place of scene 2, "Rain"/);
+      assert.match(await says(2), /is not taken .* lasts 2 s.* scene 2, "The rain", lasts 1\.5 s/);
+      assert.match(await says(1.5), /in the place of scene 2, "The rain"/);
     });
   } finally {
     await r.close();
@@ -476,6 +476,10 @@ describe("the words and states of it", () => {
     // Called for the comment, and a first try of it is there already.
     const mends = [helper("a", 20, [1])];
     assert.deepEqual(of([12, 5, 5], [note(0.5, 9)], mends), ["again a", "ready", "ready"]);
+    // The sound is made for all of them, and that makes no picture again.
+    const sound = { ...helper("s", 20, [1, 2, 3]), agent: "fv-sound-maker" };
+    assert.deepEqual(of([12, 5, 5], [note(0.5, 9)], [sound]), ["ready", "ready", "ready"]);
+    assert.deepEqual(of(none, [], [sound]), ["sketch", "sketch", "sketch"]);
     // At another scene now, it is not at this one.
     assert.deepEqual(of([5, 5, undefined], [note(0.5, 9)], both), ["again", "ready", "making a"]);
   });

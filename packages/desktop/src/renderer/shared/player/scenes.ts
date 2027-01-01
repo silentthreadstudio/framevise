@@ -4,6 +4,8 @@ import { words } from "../words.ts";
 export interface Scene {
   id: string;
   name: string;
+  /** One or two words for its place on the line, where its whole name has no room. */
+  short?: string | undefined;
   /** Seconds from the start of the film. */
   from: number;
   dur: number;

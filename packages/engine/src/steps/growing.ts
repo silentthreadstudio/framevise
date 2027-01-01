@@ -19,11 +19,11 @@ import {
   FilePath,
   type Format,
   inSeconds,
+  type NamedScene,
   type Note,
   type NoteWhere,
   type PageRunners,
   type RoomWork,
-  type SheetScene,
 } from "@framevise/spec";
 import type { Film, Films } from "../api/films.ts";
 import { filmPath } from "../film/confine.ts";
@@ -43,10 +43,11 @@ import { beatSpans } from "../media/assemble.ts";
 import { probe } from "../media/index.ts";
 import { isComment } from "./came.ts";
 import type { HostMemory } from "./host.ts";
+import { NO_MAKERS } from "./pictures.ts";
 import { type Helper, helpersIn, stateOf } from "./work.ts";
 
 /** A scene of it: a moment of the plan as the user left it. */
-export interface GrowingScene extends SheetScene {
+export interface GrowingScene extends NamedScene {
   /** Its sketch, by its path in the film. */
   sketch?: string | undefined;
   /** What the user said yes to before the film was begun, and when. */
@@ -125,7 +126,7 @@ export function growingSize(dir: string): Pick<GrowingInput, "w" | "h" | "fps" |
   };
 }
 
-const fits = (seconds: number, { from, to }: SheetScene) => Math.abs(seconds - (to - from)) <= FITS;
+const fits = (seconds: number, { from, to }: NamedScene) => Math.abs(seconds - (to - from)) <= FITS;
 
 /** What a maker reads of a clip at `path` that is to be a scene; undefined of any other. */
 export function sceneLine(plan: GrowingPlan, path: string, seconds: number): string | undefined {
@@ -143,7 +144,7 @@ export function sceneLine(plan: GrowingPlan, path: string, seconds: number): str
 }
 
 /** The number of the scene at a second of the film, from 1. */
-export const sceneAt = (scenes: readonly SheetScene[], second: number): number =>
+export const sceneAt = (scenes: readonly NamedScene[], second: number): number =>
   Math.max(1, scenes.findLastIndex(({ from }) => from <= second + 1e-6) + 1);
 
 /** `0:08.9`, as the app writes the second a comment is on. */
@@ -195,14 +196,16 @@ type State = NonNullable<RoomWork["growing"]>["scenes"][number];
 
 /**
  * How each scene stands. `ready`: when it became so, by its place. `notes`: the comments on the film
- * that are open; `helpers`: those at work in this step.
+ * that are open; `working`: the helpers at work in this step.
  */
 export function statesOf(
-  scenes: readonly SheetScene[],
+  scenes: readonly NamedScene[],
   ready: readonly (string | undefined)[],
   notes: readonly Note[],
-  helpers: readonly Helper[],
+  working: readonly Helper[],
 ): Pick<State, "state" | "who" | "at">[] {
+  // Who hears or watches every scene makes none of them, whatever his brief names.
+  const helpers = working.filter(({ agent }) => !NO_MAKERS.has(agent));
   const made = helpers.flatMap(({ first, scenes: own = [] }) => {
     const n = own.find((one) => one <= scenes.length && ready[one - 1] === undefined);
     return n === undefined ? [] : [{ n, first }];
@@ -414,8 +417,8 @@ export function openGrowing(options: GrowingOptions): Growing {
       });
       const ready = made.scenes.map(({ at }) => at);
       const states = statesOf(plan.scenes, ready, notes, helpers);
-      const scenes = plan.scenes.map(({ title, from, to }, i) => ({
-        ...{ title, from, to },
+      const scenes = plan.scenes.map(({ title, name, from, to }, i) => ({
+        ...{ title, ...(name ? { name } : {}), from, to },
         ...(states[i] as (typeof states)[number]),
       }));
       return { growing: { path: made.path, seconds: plan.seconds, scenes } };

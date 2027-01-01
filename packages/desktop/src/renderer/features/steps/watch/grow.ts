@@ -36,7 +36,13 @@ export function readyWords({ scenes }: Growing): string {
 
 const idOf = (i: number) => `scene-${i + 1}`;
 export const scenesIn = (scenes: readonly GrowingScene[]): Scene[] =>
-  scenes.map(({ title, from, to }, i) => ({ id: idOf(i), name: title, from, dur: to - from }));
+  scenes.map(({ title, name, from, to }, i) => ({
+    id: idOf(i),
+    name: title,
+    short: name,
+    from,
+    dur: to - from,
+  }));
 
 const isNew = (now: GrowingScene | undefined, was: GrowingScene | undefined) =>
   now?.at !== undefined && now.at !== was?.at;

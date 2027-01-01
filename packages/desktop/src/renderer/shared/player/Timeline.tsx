@@ -463,7 +463,7 @@ export function Timeline(props: {
                           />
                           {/* Its number, for where the name has no room. */}
                           <span dir="auto" data-number={i + 1}>
-                            <b>{scene.name}</b>
+                            <b>{scene.short ?? scene.name}</b>
                           </span>
                         </button>
                       </li>

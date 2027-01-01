@@ -14,9 +14,9 @@ import { FindKind, QUESTION_MAX, RoomTable } from "../steps/finds.ts";
 import { MomentOrder } from "../steps/plan.ts";
 import {
   LookMix,
+  NamedScene,
   NoteAt,
   PlanDraft,
-  SheetScene,
   Shown,
   SoundPart,
   StepId,
@@ -324,7 +324,7 @@ export const RoomSubmission = z.strictObject({
   /** Of a new film's step: its sheet as it was shown. `files` are the copies it names. */
   shown: Shown.optional(),
   /** Of a new film's whole film or big moment: its scenes, from the sheet or else the approved plan. */
-  scenes: z.array(SheetScene).min(1).optional(),
+  scenes: z.array(NamedScene).min(1).optional(),
   /** Of the `takes` on its sheet: for each part the one he took last, in this round or before it. */
   taken: TakenParts.optional(),
 });
@@ -478,6 +478,8 @@ export const RoomWork = z.strictObject({
         .array(
           z.strictObject({
             title: TextLine,
+            /** One or two words for the time line. */
+            name: TextLine.optional(),
             from: z.number().nonnegative(),
             to: z.number().positive(),
             /** `again`: it was ready, and the user asked for something else in it since. */

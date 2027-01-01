@@ -23,6 +23,7 @@ import {
   type MomentOrder,
   momentChanges,
   momentsNow,
+  type NamedScene,
   type Note,
   type NoteAt,
   type PlanDraft,
@@ -34,7 +35,6 @@ import {
   type RowChange,
   rowValues,
   type Sheet,
-  type SheetScene,
   type Shown,
   SoundPart,
   STEP_IDS,
@@ -68,7 +68,7 @@ import { type GrowingPlan, growingSize, onScene, sceneAt } from "./growing.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
-import { ASKED, IDEA, PAGES, readSheet, tableRows, twoWords } from "./sheet.ts";
+import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
 import { asItWas, broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { hardLacks, hardLine, planLacks, type Tried } from "./showpiece.ts";
 import { sizeIn, sizeLine } from "./size.ts";
@@ -126,7 +126,7 @@ export interface StepsFilm {
   /** The whole film while it is made, from the yes to the big moment until one is shown. */
   growing(): GrowingPlan | undefined;
   /** The scenes of what `step` showed. */
-  scenes(step: string, shown: Shown): SheetScene[] | undefined;
+  scenes(step: string, shown: Shown): NamedScene[] | undefined;
   /** The id of the take of it that he took last. */
   taken: Talk["taken"];
   /** The Director has the answers as they stand: their comments are read from now on. */
@@ -1882,9 +1882,10 @@ const howToAnswer = (id: string): string[] => [
 const FITS = 0.5;
 
 /** A moment of the plan as a scene of the film. */
-const asScene = ({ title, at, seconds }: MomentNow): SheetScene => {
+const asScene = ({ title, at, seconds, moment }: MomentNow): NamedScene => {
   const round = (n: number) => Math.round(n * 100) / 100;
-  return { title: twoWords(title), from: round(at), to: round(at + seconds) };
+  const name = moment?.name;
+  return { title, ...(name ? { name } : {}), from: round(at), to: round(at + seconds) };
 };
 
 /** What the Director is told of the files that a shown step still misses. */

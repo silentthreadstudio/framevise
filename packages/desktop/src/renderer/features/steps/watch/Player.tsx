@@ -3,7 +3,7 @@
  * the line of time with the scenes, the sound and his comments. All of it is the player of the old
  * reviews (shared/player), in the measure of the steps.
  */
-import type { SheetScene, SoundLane } from "@framevise/spec";
+import type { NamedScene, SoundLane } from "@framevise/spec";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TimelineState } from "../../../shared/engine/use-timeline.ts";
 import { Controls } from "../../../shared/player/Controls.tsx";
@@ -32,9 +32,9 @@ const NAMES = { notes: "Yours", lanes: "Sound" };
 /** An upright film keeps its height for the picture, and so does a low window. */
 const LOW = "(max-height: 799px)";
 
-export const scenesFrom = (scenes: readonly SheetScene[] | undefined): Scene[] =>
-  (scenes ?? []).map(({ title, from, to }, i) => ({
-    ...{ id: `scene-${i + 1}`, name: title, from, dur: to - from },
+export const scenesFrom = (scenes: readonly NamedScene[] | undefined): Scene[] =>
+  (scenes ?? []).map(({ title, name, from, to }, i) => ({
+    ...{ id: `scene-${i + 1}`, name: title, short: name, from, dur: to - from },
   }));
 
 function soundOf(lanes: TimelineState | undefined): Sound {

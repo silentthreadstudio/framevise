@@ -472,7 +472,7 @@ test("the scenes are the approved plan's while its seconds are the film's", asyn
     await r.through("explore");
     const file = (n: number) => `tried/plan-${n}.png`;
     const moments = [
-      { title: "The old gang meets", seconds: 0.25, see: "Four.", file: file(1) },
+      { title: "The old gang meets", name: "The gang", seconds: 0.25, see: "Four.", file: file(1) },
       { title: "Knife", seconds: 0.25, see: "A knife.", file: file(2) },
       { title: "End", seconds: 0.5, big: true, see: "Dark.", file: file(3) },
     ];
@@ -481,7 +481,7 @@ test("the scenes are the approved plan's while its seconds are the film's", asyn
     await r.through("moment");
     await r.show("cut");
     assert.deepEqual((await film(r)).gates.at(-1)?.submission?.scenes, [
-      { title: "Old gang", from: 0, to: 0.25 },
+      { title: "The old gang meets", name: "The gang", from: 0, to: 0.25 },
       { title: "Knife", from: 0.25, to: 0.5 },
       { title: "End", from: 0.5, to: 1 },
     ]);

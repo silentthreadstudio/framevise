@@ -2,7 +2,7 @@
  * The wait for the next thing to judge, and for the film: while there is nothing of it to see, those
  * who make it have its place; a film he saw before stays there. He can still write to the team.
  */
-import { type RoomWork, type SheetScene, STEP_IDS, type StepId } from "@framevise/spec";
+import { type NamedScene, type RoomWork, STEP_IDS, type StepId } from "@framevise/spec";
 import { type CSSProperties, useMemo, useState } from "react";
 import type { Source } from "../../../shared/review/Files.tsx";
 import { useLoads } from "../../../shared/review/loads.ts";
@@ -166,7 +166,7 @@ function Seen(
     item: Item | undefined;
     of: StepId;
     notes: Parameters<typeof useClips>[0]["notes"];
-    scenes?: readonly SheetScene[] | undefined;
+    scenes?: readonly NamedScene[] | undefined;
     name: string;
     children(heading: ReturnType<typeof useHeading>): React.ReactNode;
   },

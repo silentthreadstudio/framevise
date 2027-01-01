@@ -169,12 +169,15 @@ const inOrder = ({ from, to }: { from?: number | undefined; to?: number | undefi
   from === undefined || to === undefined || to > from;
 const ENDS_LATER = { path: ["to"], message: "has to be later than from" };
 
+/** What a scene is called on the time line, where a longer one has no room. */
+const LineName = TextLine.max(30).refine((name) => name.trim().split(/\s+/).length <= 2, {
+  message: "has at most two words",
+});
+
 /** One scene of the film on its time line, by a name of one or two words. */
 export const SheetScene = z
   .strictObject({
-    title: TextLine.max(30).refine((title) => title.trim().split(/\s+/).length <= 2, {
-      message: "has at most two words",
-    }),
+    title: LineName,
     from: Second,
     to: Second,
     /** The moment of the plan that it is, by its place there from 1: of a clip that tries several. */
@@ -182,6 +185,12 @@ export const SheetScene = z
   })
   .refine(inOrder, ENDS_LATER);
 export type SheetScene = z.infer<typeof SheetScene>;
+
+/** A scene as the app is told of it: of the plan it has the whole title, and the name for the line. */
+export const NamedScene = z
+  .strictObject({ ...SheetScene.shape, title: TextLine, name: LineName.optional() })
+  .refine(inOrder, ENDS_LATER);
+export type NamedScene = z.infer<typeof NamedScene>;
 
 export const SCENES_MAX = 60;
 
@@ -221,6 +230,8 @@ export type NewIn = z.infer<typeof NewIn>;
 /** One moment of the film: what one sees and hears in its seconds, with a quick grey sketch of it. */
 export const SheetMoment = z.strictObject({
   title: TextLine.max(MOMENT_WORDS.title),
+  /** The same in one or two words, for the time line of the film. */
+  name: LineName.optional(),
   seconds: MomentSeconds,
   file: FilePath,
   see: TextLine.max(MOMENT_WORDS.see),
