@@ -1,8 +1,8 @@
 /**
  * Who works on a new film, the one answer for its page and for the list. Where a host tells of its
- * turns and its helpers, that says it. Elsewhere, as in OpenCode, the signs are the framevise commands
- * that arrive, the files that change in the film's folder and a `framevise wait` that runs; what
- * these cannot say is `unknown`.
+ * turns and its helpers, that says it. Elsewhere the signs are the framevise commands that arrive,
+ * the files that change in the film's folder and a `framevise wait` that runs; what these cannot say
+ * is `unknown`.
  */
 import { type Dirent, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";

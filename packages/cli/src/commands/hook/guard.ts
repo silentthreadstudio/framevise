@@ -120,12 +120,13 @@ export function plainlyAFilms(event: HostEvent): boolean {
   if (/^(?:bash|shell|monitor)$/.test(tool)) {
     return /(?:^|[\s;&|(/])(?:framevise|fv)\s+[a-z]/.test(text(input.command));
   }
-  if (/^(?:agent|task|sendmessage)$/.test(tool)) {
-    const agent = text(input.subagent_type).split(":").at(-1) ?? "";
+  if (/^(?:agent|task|sendmessage|subagent)$/.test(tool)) {
+    const agent = (text(input.subagent_type) || text(input.agent)).split(":").at(-1) ?? "";
     return agent.startsWith("fv-") || /^\s*Video:/.test(text(input.prompt) || text(input.message));
   }
   if (!/^(?:write|edit|multiedit|notebookedit|patch|apply_patch)$/.test(tool)) return false;
-  const path = text(input.file_path) || text(input.filePath) || text(input.notebook_path);
+  const path =
+    text(input.file_path) || text(input.filePath) || text(input.notebook_path) || text(input.path);
   if (path === "") return false;
   for (let dir = dirname(resolve(cwd, path)); ; dir = dirname(dir)) {
     if (existsSync(join(dir, "film.json"))) return true;

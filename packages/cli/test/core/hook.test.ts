@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe } from "node:test";
 import { enginePaths } from "@framevise/engine/client";
 import { RoomFilmResponse } from "@framevise/spec";
+import { plainlyAFilms } from "../../src/commands/hook/guard.ts";
 import { answersOnce } from "../../src/commands/hook/host-process.ts";
 import { test } from "../spawning.ts";
 import { framevise, SLUG, withRig } from "./helpers.ts";
@@ -32,6 +33,16 @@ test("listens for a conversation that goes on, not for a run with one answer", (
   assert.equal(answersOnce("claude -p --input-format stream-json --verbose"), false);
   assert.equal(answersOnce("claude --continue"), false);
 });
+
+test("knows a film's work without the engine, by the names of OpenCode's tools too", () =>
+  withRig(async ({ film, root }) => {
+    const may = (tool: string, input: Record<string, unknown>, cwd = root) =>
+      plainlyAFilms({ kind: "may", session: "s1", who: "main", cwd, tool, input });
+    assert.equal(may("subagent", { agent: "fv-scout", prompt: "Look." }), true);
+    assert.equal(may("subagent", { agent: "explore", prompt: "Look." }), false);
+    assert.equal(may("write", { path: "page.html" }, film), true);
+    assert.equal(may("write", { path: "page.html" }), false);
+  }));
 
 describe("framevise hook stop", () => {
   test("lets the stop through when no gate is pending", () =>

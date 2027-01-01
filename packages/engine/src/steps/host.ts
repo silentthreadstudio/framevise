@@ -135,13 +135,16 @@ export function heardIn(journal: Journal, memory: HostMemory, film: string): Sai
 }
 
 const SHELLS = new Set(["bash", "shell", "monitor"]);
-const HELPERS = new Set(["agent", "task", "sendmessage"]);
+const HELPERS = new Set(["agent", "task", "sendmessage", "subagent"]);
 /** Who draws and moves things: their craft has pages that the Director has to name. */
 const DRAWS = new Set(["fv-art-director", "fv-animator"]);
 const WRITERS = new Set(["write", "edit", "multiedit", "notebookedit", "patch", "apply_patch"]);
 
 /** What a host lets an agent send itself later: it comes as a message of the user, with no mark. */
-const LATER = new Set(["croncreate", "schedulewakeup"]);
+const LATER = new Set([
+  ...["croncreate", "schedulewakeup"],
+  ...["automation_create", "automation_update", "opencode_session_prompt"],
+]);
 
 const COMMANDS = [...DIRECTOR, "tools"].map((name) => `framevise ${name}`).join(", ");
 
@@ -381,8 +384,8 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     }
     if (HELPERS.has(tool)) {
       const said = text(input.prompt) || text(input.message);
-      const agent = text(input.subagent_type).split(":").at(-1) || undefined;
-      const to = text(input.to);
+      const agent = agentOf(input) || undefined;
+      const to = toOf(input);
       const maker =
         agent ??
         (led && to
@@ -436,13 +439,13 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const led = ledBy(session);
     const { step } = led?.steps.now() ?? {};
     if (!led || !step) return;
-    const to = text(input.to);
+    const to = toOf(input);
     const rows = journal.host(led.slug);
     const known =
       to === "" ? undefined : helpersIn(rows).findLast((h) => h.id === to || h.name === to);
     if (to !== "" && !known?.id) return;
     const name = text(input.name) || known?.name;
-    const agent = known?.agent ?? (text(input.subagent_type).split(":").at(-1) || "helper");
+    const agent = known?.agent ?? (agentOf(input) || "helper");
     const task = text(input.description) || text(input.summary) || known?.task || "";
     const brief = text(input.prompt) || text(input.message);
     const brought = step === "explore" ? broughtBy(agent, task, brief) : {};
@@ -628,6 +631,13 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** The agent that a call of a helper names, however the host calls it. */
+const agentOf = (input: Record<string, unknown>) =>
+  (text(input.subagent_type) || text(input.agent)).split(":").at(-1) ?? "";
+
+/** The helper that a message goes to again. */
+const toOf = (input: Record<string, unknown>) => text(input.to) || text(input.sessionID);
 
 const joined = (first: string | undefined, then: string) => (first ? `${first}\n${then}` : then);
 

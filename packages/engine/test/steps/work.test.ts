@@ -57,6 +57,35 @@ test("the room shows Explore at work: helpers, last words and newest files", asy
   }
 });
 
+test("a helper of OpenCode is called by its own names, and a message to it is no new one", async () => {
+  const r = await rig();
+  try {
+    await r.begin();
+    await r.through("intent");
+    await r.host.opened("fv-explore");
+    const main = { session: "s1", who: "main" as const, cwd: r.folder };
+    const prompt = "Video: lio\nLook for songs.";
+    const scout = { agent: "fv-scout", description: "Songs of rain", prompt };
+    assert.match(
+      await r.host.may("subagent", { ...scout, agent: "fv-viewer" }),
+      /fv-viewer has no work in Explore/,
+    );
+    assert.equal(await r.host.may("subagent", scout, { call: "t1" }), "");
+    await r.client.host({ ...main, kind: "called", call: "t1", started: "ses_1", ended: false });
+    await r.client.host({ ...main, kind: "ended", who: "helper", helper: "ses_1" });
+    const again = { ...scout, sessionID: "ses_1", description: "Slower ones" };
+    assert.equal(await r.host.may("subagent", again, { call: "t2" }), "");
+    const { helpers } = (await r.app("films/lio")).body.work as RoomWork;
+    assert.deepEqual(
+      helpers.map(({ agent, task, state }) => [agent, task, state]),
+      [["fv-scout", "Slower ones", "working"]],
+    );
+    assert.match(await r.host.may("automation_create", {}), /stays closed while a film is open/);
+  } finally {
+    await r.close();
+  }
+});
+
 test("a helper that tells no end is not at work for ever, and one written to goes on", () => {
   const base = { session: "s1", agent: "fv-scout", task: "Songs", step: "explore" as const };
   const called = (at: string, helper?: string): { row: HostRow } => ({
