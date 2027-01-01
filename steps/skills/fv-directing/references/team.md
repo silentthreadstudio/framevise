@@ -39,14 +39,14 @@ Say what it is for, **never how it should look or move**, and never "like this v
 - **Nobody waits for somebody else's file.** Give each maker a file of their own and all they need to begin. If two would have to change the same file, it is one job for one maker.
 - **Say until when,** by the clock of the step: "Hand back what you have in 8 minutes."
 - **You MUST collect what you want to say: one message to a maker for each round,** not one for each thought. Look at everything that came back first, then write. Only what would make their work useless goes at once.
-- Somebody who made or judged something goes on with it: write to them again (in Claude Code `SendMessage`, not a new `Agent`). A new one starts from nothing.
+- Somebody who made or judged something goes on with it: write to them again (in Claude Code `SendMessage`, not a new `Agent`; in OpenCode `subagent` with the `sessionID` you got). A new one starts from nothing.
 - **For a change, that message says three things:** which seconds changed or have to, what the user said, what to judge. Give those seconds and two before and after, not the film.
 
 ## Which model
 
 You hold the whole video, and that needs the strongest model. A helper has one clear job from your brief: a middle model does it well, faster and for much less.
 
-- **Name a model in every call that lets you,** one step below yours. In Claude Code that is `model: "sonnet"` when you run on Opus. Without it the helper runs on yours.
+- **Name a model in every call that lets you,** one step below yours. In Claude Code that is `model: "sonnet"` when you run on Opus. Without it the helper runs on yours. In OpenCode leave it out unless the user named one.
 - It must be able to see pictures if the job is to make or judge one.
 - Where the call has no place for a model, leave it. The helpers then run on the model of the session.
 - The same thing came back weak twice, and the idea is right? Then a stronger model for that one job may help. It costs more, so ask the user first.

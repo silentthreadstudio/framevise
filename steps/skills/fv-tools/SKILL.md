@@ -27,7 +27,7 @@ Voices in other languages, Blender and Node: do not suggest them.
 - **One at a time.** The next one can come when this one is ready or refused.
 - **A no stands for this film.** Take the last column of the table, and do not come back to it.
 
-Then go on with what does not need it, with `framevise wait` in the background. It ends when the tool is ready, when it failed or when the user said no: go on by yourself from there, without asking again. Ready: make at once what you suggested it for.
+Then go on with what does not need it, with `framevise wait` in the background (in OpenCode without it: the news comes by itself). It ends when the tool is ready, when it failed or when the user said no: go on by yourself from there, without asking again. Ready: make at once what you suggested it for.
 
 ## What costs money
 

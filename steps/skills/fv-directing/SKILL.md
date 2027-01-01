@@ -28,12 +28,12 @@ How one video goes from a sentence to a film, with several people making it and 
 
 ## The program that holds the steps
 
-You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have these commands:
+You do not keep the steps in your head. `framevise` does, and it cannot be talked into anything. You have these commands. In OpenCode `next`, `show`, `yes`, `change` and `answer` are tools too, such as `framevise_next`: use those.
 
 - `framevise new <name> --title "The name" --format 9x16` starts a video. The title is what the user reads in the app, written as a person writes it. The format is the shape the user will show it: `16x9`, `9x16`, `1x1` or `4x5`. Every picture is made in it. With `--after <old name>` it is a new version, beside the old one.
 - `framevise next` says which step you are in, which skill to open, what the user gets, who may work, and what is still closed. **Run it whenever you begin something.**
 - `framevise show <id>` puts the step in front of the user, in the app. It reads the sheet you wrote, and prints a link to give them.
-- `framevise wait` ends when they answer or write in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`,** and again after each message it brought. **If it is stopped by a time limit, it was waiting for a person: start it again at once, every time, without a word about it.** They may come back tomorrow. A yes given there is written down already.
+- `framevise wait` ends when they answer or write in the app, and prints it: yes or a change, what they picked, their words, every note. **Run it in the background right after `show`,** and again after each message it brought. **If it is stopped by a time limit, it was waiting for a person: start it again at once, every time, without a word about it.** They may come back tomorrow. A yes given there is written down already. In OpenCode you never run it: the answer comes to you by itself, and you end your turn.
 - `framevise yes <id> "<their words>"` writes a yes from the chat, **exactly in their words**, and opens the next step. `--pick a` says which answer they took, and is needed wherever there were answers. It refuses words they never wrote, words that already opened another step, and words that are older than what you showed.
 - `framevise change <id> "<their words>"` writes that they want it different. Then your team may work on this step again.
 - `framevise answer <note> "<your words>"` answers a message of theirs in the app. Without a note it says or asks something of your own there.
