@@ -19,6 +19,7 @@ import { type Draft, isWhole, type Mark } from "../../shared/review/draft.ts";
 import { second } from "../../shared/words.ts";
 import { inOrder, placeOf } from "./model.ts";
 import { onNow } from "./plan/order.ts";
+import { cameAfter, growingOf } from "./watch/grow.ts";
 
 /** Any letter, an accent on its way to one, or a sign that a sentence starts with. */
 export const WRITES = /^(?:\p{L}|[¿¡“"'(]|Dead)$/u;
@@ -258,7 +259,9 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
       .flatMap(({ sheet }) => cameOf(sheet).came.map((one) => [one.note, one] as const)),
   );
   // Without scenes of its own a film has those of the plan.
-  const scenes = detail.gates.find(({ gate }) => gate.stage === step)?.submission?.scenes;
+  const growing = step === "cut" ? growingOf(detail) : undefined;
+  const scenes =
+    growing?.scenes ?? detail.gates.find(({ gate }) => gate.stage === step)?.submission?.scenes;
   const sheetOf = (round: number): Sheet => ({
     ...(scenes ? { scenes } : {}),
     ...(shown.find((one) => one.round === round)?.sheet ?? shown.at(-1)?.sheet ?? { say: "" }),
@@ -283,6 +286,13 @@ export function threadOf({ detail, step, draft, flying = [], writing }: ThreadOf
     if (answer) {
       const { done, what, why, at } = answer;
       return { state: done ? "done" : "notdone", what, why, at };
+    }
+    // No whole film is there to say it: the finished scene does.
+    const { time, range } = note.where;
+    const scene = growing && cameAfter(growing, time ?? range?.[0], note.sent);
+    if (scene) {
+      const at = { time: time ?? scene.from };
+      return { state: "done", what: `The new “${scene.title}” is in your film.`, at };
     }
     // Answered with words and no word on whether it was done: the words say it.
     if (note.reply) return { state: "answered", what: note.reply };

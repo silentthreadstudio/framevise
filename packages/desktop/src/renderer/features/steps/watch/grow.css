@@ -1,0 +1,186 @@
+/*
+ * The film while it is being made: how the scene he stands on is, beside the picture, and on the
+ * line of time the sketches, those that are made now, and who is at them.
+ */
+.see-here {
+  --tabs: 162px;
+  --own: min(100cqw - var(--side) * 2 - var(--tabs), (100cqh - 46px) * var(--ratio));
+  position: absolute;
+  z-index: 1;
+  bottom: 22px;
+  left: var(--side);
+  display: grid;
+  gap: 8px;
+  width: calc(max(50cqw - var(--own) / 2, var(--tabs)) - 16px);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-body);
+  line-height: 1.3;
+}
+
+.see-here strong {
+  color: var(--text);
+  font-size: var(--type-title);
+  font-weight: var(--weight-strong);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.see-here:is([data-state="making"], [data-state="again"]) > span {
+  color: var(--state-team);
+}
+
+.see-here[data-state="ready"] > span {
+  color: var(--state-done);
+}
+
+/* A wide picture leaves no room beside it: there they stand over it, after Video and Frames. */
+.see-here:not([data-tall]) {
+  top: 24px;
+  bottom: auto;
+  left: calc(var(--side) + var(--tabs) + 18px);
+  display: flex;
+  align-items: baseline;
+  width: auto;
+  max-width: calc(100cqw - var(--tabs) - 18px);
+  line-height: 40px;
+  white-space: nowrap;
+}
+
+.see-here:not([data-tall]) strong {
+  overflow: hidden;
+  font-size: var(--type-heading);
+  line-height: inherit;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 560px) {
+  .see-here[data-tall] {
+    top: 24px;
+    bottom: auto;
+    left: calc(var(--side) + var(--tabs) + 18px);
+    gap: 0;
+    width: auto;
+    font-size: var(--type-label);
+  }
+
+  .see-here[data-tall] strong {
+    font-size: var(--type-body);
+  }
+}
+
+/* What else stands there has the room. */
+.page-see:is([data-frames], :has(> .see-over > :is(.which, .adding))) > .see-here,
+html[data-full] .see-here {
+  display: none;
+}
+
+/* A finished scene comes over its sketch, from the left. */
+.frame:has(> .screen-video[data-comes]) {
+  isolation: isolate;
+}
+
+.frame:has(> .screen-video[data-comes]) > .screen-video:not([data-comes]) {
+  z-index: -1;
+}
+
+.screen-video[data-comes] {
+  animation: scene-comes 0.5s ease-in-out both;
+}
+
+.screen-edge,
+.scene-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  margin-left: -3px;
+  background: var(--state-team);
+  pointer-events: none;
+}
+
+.screen-edge {
+  animation: scene-edge 0.5s ease-in-out both;
+}
+
+@keyframes scene-comes {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes scene-edge {
+  to {
+    left: 100%;
+  }
+}
+
+/* The line of time: over the scenes is room for those who are at them. */
+.player .tl-scenes[data-grows] {
+  --stand: 34px;
+  height: calc(76px + var(--stand));
+}
+
+.tl-scenes[data-grows] li {
+  top: calc(var(--stand) + 3px);
+}
+
+.scene-by {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  pointer-events: none;
+  translate: -50% 0;
+}
+
+.scene-by .crew {
+  width: 32px;
+}
+
+.player .tl-scenes li:is([data-state="sketch"], [data-state="making"]) button.scene {
+  color: var(--state-idle);
+}
+
+.player .tl-scenes li[data-state="ready"] button.scene {
+  color: var(--text);
+}
+
+.player .tl-scenes li button.scene[aria-current] {
+  color: var(--text);
+}
+
+.player
+  .tl-scenes
+  li:is([data-state="making"], [data-state="again"])
+  button.scene:not([data-about])::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--state-team);
+  content: "";
+  pointer-events: none;
+}
+
+.side-later,
+.box-later {
+  color: var(--text-2);
+  font-size: var(--type-label);
+  line-height: 1.35;
+}
+
+.box-later {
+  padding: 2px 10px;
+}
+
+@container (max-width: 700px) {
+  .player .tl-scenes[data-grows] {
+    height: calc(56px + var(--stand));
+  }
+}

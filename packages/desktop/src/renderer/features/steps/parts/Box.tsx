@@ -48,6 +48,8 @@ export function Box(props: {
   trouble: string | undefined;
   /** What the Director asks; the panel has all of it. */
   question: string | undefined;
+  /** Why there is no yes yet. */
+  later?: string | undefined;
   /** He looks back: nothing to write. */
   back: boolean;
   /** How many comments are only here. */
@@ -124,6 +126,7 @@ export function Box(props: {
           <span dir="auto">{question}</span>
         </button>
       )}
+      {props.later && <p className="box-later">{props.later}</p>}
       <div className="box-row">
         {bar && (
           <button

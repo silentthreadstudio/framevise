@@ -12,6 +12,7 @@ import { KeyList, type KeyOf, playerKeys } from "../../../shared/player/KeyList.
 import type { Pictures } from "../../../shared/player/pictures.ts";
 import type { Scene } from "../../../shared/player/scenes.ts";
 import {
+  type Grown,
   laneOf,
   type Pin,
   type PlaceChip,
@@ -55,6 +56,8 @@ export function Player(props: {
   /** What it plays. */
   name: string;
   scenes: readonly Scene[];
+  /** Of a film that is still being made, how each scene stands. */
+  grown?: ReadonlyMap<string, Grown> | undefined;
   lanes: TimelineState | undefined;
   pictures: Pictures;
   pins?: readonly Pin[];
@@ -131,6 +134,7 @@ export function Player(props: {
         enabled={clips.ready}
         checking={clips.checking}
         {...{ scenes, pictures, sound, pins, stretches }}
+        grown={props.grown}
         rows={sound.lanes ? Math.max(1, sound.lanes.length) : 1}
         folded={folded.lanes || still}
         {...(still ? {} : { onFold: () => fold("lanes") })}

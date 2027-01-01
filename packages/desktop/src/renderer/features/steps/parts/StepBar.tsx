@@ -102,6 +102,8 @@ export interface StepBarProps {
   others?: Main | undefined;
   /** Opens what he can compare, large. */
   door?: Door | undefined;
+  /** Why there is no yes yet, in one quiet line. */
+  later?: string | undefined;
   /** The way to where the answer is given, where it is not given here. */
   onward?: Main | undefined;
   /** He looks back: nothing to write or to answer, and the one way on. */
@@ -466,6 +468,7 @@ function Both(
         <Box
           {...{ bar, detail, step, opener, news, sent, look, suggest, question }}
           keys={keys}
+          later={props.later}
           arrived={fresh}
           trouble={bar?.error}
           back={Boolean(back)}

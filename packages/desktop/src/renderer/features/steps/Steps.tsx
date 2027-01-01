@@ -48,6 +48,8 @@ import { Say } from "./Say.tsx";
 import { useReady } from "./team/ready.ts";
 import { useOnward } from "./use-onward.ts";
 import { type Pen, usePen } from "./use-pen.ts";
+import { Growing } from "./watch/Growing.tsx";
+import { growingOf } from "./watch/grow.ts";
 import { BeingMade, Coming, stays } from "./watch/Waits.tsx";
 import { Watch } from "./watch/Watch.tsx";
 import { nobodyWorks } from "./who.ts";
@@ -88,6 +90,7 @@ export function Steps(props: { gateId: string; connection: Connection; onOpen: O
     detail.data &&
     (step === "intent" ||
       ((step === "explore" || step === "plan") && !asksNow(detail.data, gateId)) ||
+      growingOf(detail.data) !== undefined ||
       misses(detail.data, gateId));
   const every = !open ? undefined : waits ? LOOK_MS : MISSED_MS;
   useEffect(() => {
@@ -189,6 +192,8 @@ export function StepView(props: StepViewProps) {
   const open = detail.stage === step;
   /** The film is not yet shown, or was sent back. */
   const making = step === "cut" && open && (!sheet || row?.gate.status === "decided");
+  /** Meanwhile it plays as far as it is. */
+  const growing = making ? growingOf(detail) : undefined;
   /** The next thing before there is one to see: what he chose last stays. */
   const coming =
     open &&
@@ -255,6 +260,8 @@ export function StepView(props: StepViewProps) {
           {...{ detail, row: here, draft, update, pen, bar: held.bar }}
           back={goOn}
         />
+      ) : growing ? (
+        <Growing key={detail.film} {...paged} {...{ growing, draft, update }} />
       ) : making ? (
         <BeingMade {...paged} />
       ) : table ? (

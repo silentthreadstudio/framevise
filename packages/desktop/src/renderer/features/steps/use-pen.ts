@@ -39,6 +39,7 @@ import { move } from "../../shared/ui/move.ts";
 import { type Flying, nextNumber, numbersIn, roundNow, threadOf } from "./comments.ts";
 import { withNames } from "./compare/sets.ts";
 import { inOrder, isWatched, pickOf, type Standing, standing, stepOf } from "./model.ts";
+import { growingOf } from "./watch/grow.ts";
 
 /** What the things of a step need, to be written on. */
 export interface Pen {
@@ -154,6 +155,9 @@ const DONE_MS = 500;
 /** The round that a step shows; 0 while it shows none. */
 const roundOf = ({ gates }: RoomFilmResponse, at: Standing | undefined): number =>
   gates.find(({ gate }) => gate.gate_id === at?.gateId)?.submission?.shown?.round ?? 0;
+/** There is something of it to watch: a round, or the film as far as it is. */
+const plays = (detail: RoomFilmResponse, at: Standing | undefined) =>
+  roundOf(detail, at) > 0 || growingOf(detail) !== undefined;
 
 /** Words about an earlier version wait like the rest: one press sends all that he wrote. */
 export function withEarlier(draft: Draft, step: StepId): Draft {
@@ -190,7 +194,7 @@ export function usePen(props: {
   /** The version he has asked for. */
   const looked = useRef<string>(undefined);
   const key = now && `${now.gateId} ${now.stamp}`;
-  const same = now?.gateId === was?.gateId && roundOf(held_.current, now) > 0;
+  const same = now?.gateId === was?.gateId && plays(held_.current, now);
   const holds = fresh && looked.current !== key && (words.current || (same && busyHands()));
   if (!holds) held_.current = props.detail;
   // That he is done with what he had in his hands tells nobody: then what waited comes by itself.
@@ -207,10 +211,7 @@ export function usePen(props: {
   const wide = useMatch(WIDE);
   // Once the film is done its page is about the files, until he wants to say something.
   const talks =
-    wide &&
-    isWatched(stepOf(gateId) ?? "intent") &&
-    roundOf(detail, at) > 0 &&
-    at?.turn !== "change";
+    wide && isWatched(stepOf(gateId) ?? "intent") && plays(detail, at) && at?.turn !== "change";
   const open = kept.get(film) ?? talks;
   const setOpen = (next: boolean) => {
     const change = () => {
@@ -326,6 +327,7 @@ export function usePen(props: {
       (own !== undefined && isWhole(own)) ||
       at.turn === "answer" ||
       at.turn === "change" ||
+      growingOf(detail) !== undefined ||
       own?.at.find !== undefined ||
       own?.at.picture !== undefined ||
       own?.at.moment !== undefined;

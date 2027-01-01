@@ -337,6 +337,7 @@ export function Panel(
           </>
         )}
         <Keys keys={keys} />
+        {props.later && <p className="side-later">{props.later}</p>}
         {bar && !back && (
           <p className="side-hint" data-writes={props.writing ? "" : undefined}>
             <span id="side-hint">Enter adds it. Nothing is sent yet.</span>

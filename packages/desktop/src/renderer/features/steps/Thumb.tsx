@@ -5,6 +5,7 @@ import { isWhole } from "../../shared/review/draft.ts";
 import type { Size } from "../../shared/review/model.ts";
 import { reload } from "../../shared/ui/loads.ts";
 import { Picture } from "../../shared/ui/Picture.tsx";
+import { growingOf } from "./watch/grow.ts";
 
 type Seen = Pick<Shown, "sheet" | "media">;
 
@@ -17,6 +18,11 @@ const written = ({ media, ...sheet }: PlanDraft): Seen => ({
 export function shownFor(detail: RoomFilmResponse, { at }: About): Seen | undefined {
   // A moment is also one of the plan that is being written.
   if (at.moment !== undefined && detail.draft) return written(detail.draft);
+  const growing = at.step === "cut" ? growingOf(detail) : undefined;
+  if (growing) {
+    const { path, seconds } = growing;
+    return { sheet: { say: "", file: path }, media: [{ path, seconds }] };
+  }
   return detail.gates.find(({ gate }) => gate.stage === at.step)?.submission?.shown;
 }
 
