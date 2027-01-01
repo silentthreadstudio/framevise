@@ -67,7 +67,9 @@ const pack = (to: string) =>
 /** What the program answers; it must have ended well. */
 async function framevise(args: string[], cwd?: string) {
   const { code, stdout, stderr } = await run(link, [...args, "--json"], cwd);
-  expect(`${code} ${stderr}`).toBe("0 ");
+  // It says so of an engine that takes over two seconds to start.
+  const starting = "framevise is starting. The first time can take a minute.\n";
+  expect(`${code} ${stderr.replace(starting, "")}`).toBe("0 ");
   return JSON.parse(stdout);
 }
 

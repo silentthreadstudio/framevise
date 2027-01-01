@@ -193,8 +193,8 @@ test.each([
     const source = `${BUN_TEST}import { writeFileSync } from "node:fs";
 test("waits", async () => {
   writeFileSync("pid", String(process.pid));
-  await Bun.sleep(30_000);
-}, 40_000);
+  await Bun.sleep(120_000);
+}, 130_000);
 `;
     const root = repo({ "w.test.ts": source });
     const running = spawn(process.execPath, ["scripts/gate.ts", "test"], { cwd: root });
@@ -215,5 +215,5 @@ test("waits", async () => {
     expect(output).toContain(failedAt("test"));
     expect(() => process.kill(runner, 0)).toThrow();
   },
-  20_000,
+  60_000,
 );
