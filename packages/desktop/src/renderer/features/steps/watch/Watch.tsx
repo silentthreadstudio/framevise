@@ -3,13 +3,9 @@
  * bar about the second he stands on. Where there is more to judge than the picture, its words stand
  * at the left; else they are one press away.
  */
-import type { SoundLane } from "@framevise/spec";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import type { Scene } from "../../../shared/player/scenes.ts";
 import type { Pin } from "../../../shared/player/Timeline.tsx";
 import type { Player as Playing } from "../../../shared/player/transport.ts";
-import { useStanding } from "../../../shared/player/use-transport.ts";
-import { begin as writeOn } from "../../../shared/review/draft.ts";
 import { useNumberKeys } from "../../../shared/review/number-keys.ts";
 import { Button, Icon } from "../../../shared/ui/index.ts";
 import { useHeading } from "../Around.tsx";
@@ -28,8 +24,8 @@ import { Page } from "../parts/Page.tsx";
 import { Adding } from "../parts/Places.tsx";
 import { pointOut } from "../parts/point-out.ts";
 import { StepBar } from "../parts/StepBar.tsx";
-import { aboutScene, GENERAL } from "../parts/topic.ts";
-import { spanOf, useTopics } from "../parts/use-topics.ts";
+import { GENERAL } from "../parts/topic.ts";
+import { useTopics } from "../parts/use-topics.ts";
 import { Say } from "../Say.tsx";
 import { talkOf } from "../talk.ts";
 import { useArrival } from "../use-arrival.ts";
@@ -38,6 +34,7 @@ import { Player, scenesFrom } from "./Player.tsx";
 import { Now } from "./Selected.tsx";
 import { TimeLine } from "./TimeLine.tsx";
 import { useLanes } from "./use-lanes.ts";
+import { useLine } from "./use-line.ts";
 import { useTracks } from "./use-tracks.ts";
 import { aroundOf, pinsOf, stretchesOf } from "./yours.ts";
 
@@ -206,37 +203,11 @@ export function Watch(props: PageProps & { from?: number | undefined }) {
     topics,
   };
 
-  /** On a part of the sound: words that are there already are now about it. */
-  const onStretch = (part: SoundLane, range: readonly [number, number]) => {
-    const place = { at: { step }, part, range };
-    if (open) {
-      update((d) =>
-        d.writing ? { ...d, writing: { ...place, key: d.writing.key, text: d.writing.text } } : d,
-      );
-    } else pen.write?.(place);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(".bar-write")?.focus());
-  };
-  // A press on a scene is about all of it, until he has words or goes to another place.
-  const sceneOpen = open?.range && !open.part && open.on ? open : undefined;
-  const aboutId =
-    sceneOpen &&
-    scenes.find(({ from }) => Math.abs(from - (sceneOpen.range?.[0] ?? -1)) < 0.02)?.id;
-  const onScene = (scene: Scene) => {
-    if (!marks || !item || stage.on || pen.adding) return;
-    if (open && (open.text.trim() || open.also || open.region)) return;
-    const { at } = clips.about(item);
-    update((d) => writeOn(d, aboutScene(at, spanOf(scene, clips.group)), true));
-  };
-  const starts = sceneOpen && !sceneOpen.text.trim() ? sceneOpen.range?.[0] : undefined;
-  const left = useStanding(
-    clips.group,
-    ({ playing, wanted }) =>
-      starts !== undefined && (playing || wanted !== Math.ceil(starts * clips.group.rate() - 1e-6)),
-  );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: as he goes away from it
-  useEffect(() => {
-    if (left && item) update((d) => writeOn(d, clips.about(item), true));
-  }, [left]);
+  const { onStretch, onScene, aboutId } = useLine({
+    ...{ step, clips, item, scenes, pen, update, writing: open },
+    marks: Boolean(marks),
+    off: stage.on,
+  });
 
   const onPin = (pin: Pin) => {
     stage.shut();
