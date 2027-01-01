@@ -242,8 +242,9 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   background: var(--raise);
 }
 
-/* A name that has no room goes to a line that is not seen: it is never cut. Then the number shows,
-   which the name covers where it has room. */
+/* A name that is a little too long is set a little smaller. One that has no room even so goes to a
+   line that is not seen: it is never cut. Then the number shows, which the name covers where it has
+   room. */
 .player .tl-scenes button.scene span,
 .player .tl-scenes button.scene:is(:hover, :focus-visible) span {
   inset: auto 0 0;
@@ -259,6 +260,7 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
   background: none;
   color: inherit;
   font-size: var(--type-label);
+  container-type: inline-size;
   font-weight: var(--weight-strong);
   line-height: var(--strip-name);
   text-overflow: clip;
@@ -281,6 +283,7 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
 
 .player .tl-scenes b {
   flex: 1 0 auto;
+  font-size: clamp(12px, calc((100cqi - 8px) / (var(--letters) * 0.56)), var(--type-label));
   background: var(--foot);
 }
 
@@ -299,6 +302,7 @@ html[data-side] .step[data-film] .step-dock:has(> .player) {
 }
 
 .player .tl-scenes button.scene[aria-current] span {
+  container-type: normal;
   right: auto;
   z-index: 2;
   flex-wrap: nowrap;

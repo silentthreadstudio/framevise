@@ -4,7 +4,7 @@
  * picture under the pointer are written to the page directly, so that playing renders nothing.
  */
 import type { RoomTimeline } from "@framevise/spec";
-import type { PointerEvent as Pointed, ReactNode } from "react";
+import type { CSSProperties, PointerEvent as Pointed, ReactNode } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/index.ts";
 import { moment, words } from "../words.ts";
@@ -426,6 +426,7 @@ export function Timeline(props: {
                   .filter((scene) => scene.from < total)
                   .map((scene, i) => {
                     const grown = props.grown?.get(scene.id);
+                    const name = scene.short ?? scene.name;
                     return (
                       <li
                         key={scene.id}
@@ -462,8 +463,12 @@ export function Timeline(props: {
                             stamp={grown?.stamp}
                           />
                           {/* Its number, for where the name has no room. */}
-                          <span dir="auto" data-number={i + 1}>
-                            <b>{scene.short ?? scene.name}</b>
+                          <span
+                            dir="auto"
+                            data-number={i + 1}
+                            style={{ "--letters": Math.max(name.length, 1) } as CSSProperties}
+                          >
+                            <b>{name}</b>
                           </span>
                         </button>
                       </li>
