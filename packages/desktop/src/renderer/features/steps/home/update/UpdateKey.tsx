@@ -140,7 +140,7 @@ function Says({ offer: { stage, done, busy, byHand, failed } }: { offer: Offer }
       <p className="update-say">
         {busy
           ? "The team is working on a film. Updating now would stop them."
-          : "Your films and comments stay as they are."}
+          : "Your films and comments stay as they are. Open your chat again afterwards, so the Director is new too."}
       </p>
     );
   }

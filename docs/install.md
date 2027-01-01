@@ -198,6 +198,8 @@ not opened yet, and brings what you write in the app into the chat, also while t
 plugin does that, `fv-plugin.js`. It acts in chats with the Director and in no other.
 
 - **Your first message** goes into the chat, not behind `framevise`.
+- **Choose a model that sees pictures** for the whole team: it draws, looks at what it drew, and repairs it. We recommend
+  Claude Sonnet or a stronger one as the Director. Smaller models are fine for trying the steps.
 - **With Claude Code in the same place,** OpenCode finds the team twice and uses its own copy. It needs nothing from
   `.claude`, and works the same when it is told not to read that folder.
 
@@ -209,6 +211,9 @@ waits until they are done. Your films, your comments and your tools stay.
 
 The `framevise` command, and the agents and skills in every place you set up, are updated with it. A file you edited
 yourself is kept, and the new version of it is put into `.fv/pending/`.
+
+Claude Code and OpenCode read the agents, the skills and the plugin when they start. Close a chat with the Director that was
+open during the update, and open it again: `claude --continue` or `opencode --continue` goes on where you were.
 
 The app asks GitHub once a day whether there is a new version, and
 [says nothing about you](SECURITY.md#new-versions). To switch that off, open **Tools** and set **Look for new versions** to
