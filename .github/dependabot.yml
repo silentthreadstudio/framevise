@@ -37,3 +37,6 @@ updates:
     commit-message: { prefix: "build" }
     groups:
       site: { patterns: ["*"], update-types: [minor, patch] }
+    # Astro's checker reads the pages with TypeScript 6. Take this away once it can use 7.
+    ignore:
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
