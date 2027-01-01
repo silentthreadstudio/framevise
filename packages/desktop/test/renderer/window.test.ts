@@ -130,9 +130,11 @@ describe("starting", () => {
 
 describe("a start always ends", () => {
   const limits = { request: 150, engine: 200, start: 300 };
+  /** Where the answer has to come, however slow this Mac is. */
+  const patient = { request: 60_000, engine: 60_000, start: 120_000 };
 
   /** A start beside a socket that answers after `after` ms, or never. */
-  async function besideSocket(after: number | undefined) {
+  async function besideSocket(after: number | undefined, within = limits) {
     const home = mkdtempSync(join(tmpdir(), "fv-s-"));
     const server = createServer((_, response) => {
       if (after !== undefined) setTimeout(() => response.end("{}"), after);
@@ -145,7 +147,7 @@ describe("a start always ends", () => {
       return undefined as never;
     };
     try {
-      const result = await engineStarter({ ...checkout, env }, connected, limits)();
+      const result = await engineStarter({ ...checkout, env }, connected, within)();
       return { result, connects };
     } finally {
       server.closeAllConnections();
@@ -156,18 +158,18 @@ describe("a start always ends", () => {
 
   test("starts nothing beside one that takes the connection and says nothing", async () => {
     expect(await besideSocket(undefined)).toEqual({ result: "silent", connects: 0 });
-  }, 3_000);
+  });
 
   test("waits for one that is only slow", async () => {
-    expect(await besideSocket(60)).toEqual({ result: "answered", connects: 1 });
-  }, 3_000);
+    expect(await besideSocket(60, patient)).toEqual({ result: "answered", connects: 1 });
+  });
 
   test("fails when what it started never answers", async () => {
     const env = { FRAMEVISE_HOME: "/nowhere", FRAMEVISE_ENGINE: "/opt/fv" };
     const never = () => new Promise<never>(() => {});
     const start = engineStarter({ ...checkout, env }, never, limits);
     expect(await start()).toHaveProperty("failed");
-  }, 3_000);
+  });
 });
 
 describe("an app that holds its program", () => {

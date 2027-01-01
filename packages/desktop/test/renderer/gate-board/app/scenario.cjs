@@ -2,6 +2,7 @@
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const run = require("../../electron-films.cjs");
+const settle = require("../../settle.cjs");
 
 const ROOT = process.env.ROOT;
 
@@ -17,6 +18,7 @@ module.exports = async ({ electron, app, win }) => {
   );
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const js = (code) => win().webContents.executeJavaScript(code);
+  const { settled, reload } = settle(win);
   const until = async (code, what) => {
     console.log(`STEP until ${what}`);
     const end = Date.now() + 25_000;
@@ -138,7 +140,7 @@ module.exports = async ({ electron, app, win }) => {
     win().webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
   for (const scale of ["Fit to window", "True pixels"]) {
     await click(button(scale));
-    await pause(200);
+    await settled();
     const area = await js(`(() => {
       const layer = document.querySelector('.region-layer');
       layer.scrollIntoView({ block: 'center' });
@@ -186,8 +188,7 @@ module.exports = async ({ electron, app, win }) => {
   const pressAgain = () => js(`(${again}).focus(), (${again}).click()`);
   const said = (text) => `document.body.innerText.includes(${JSON.stringify(text)})`;
   const unshown = async () => {
-    win().webContents.reload();
-    await pause(300);
+    await reload();
     await until(`${said("Did not show:")} && ${again} && ${loaded}`, "said it did not show");
     await expect(`${approve}.disabled`, "Approve is off");
     await expect("!document.querySelector('.check')", "no tick is offered");
@@ -230,8 +231,7 @@ module.exports = async ({ electron, app, win }) => {
 
   // A still with a third of its bytes is not loaded, and the gate can still be sent back.
   await step("cut-still");
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until(`location.hash === '#gate/still-film.styleframes' && ${stills}`, "reloaded");
   await expect(
     "document.querySelector('.earlier').textContent.includes('The horizon is wrong.')",
@@ -241,8 +241,7 @@ module.exports = async ({ electron, app, win }) => {
   await type(".field textarea", "The wide still stops half way down.");
   await until(`${approve}.disabled && !${changes}.disabled`, "cut still: changes only");
   await step("whole-still");
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until(`${stills} && !${approve}.disabled`, "whole again");
 
   // With no engine there is nothing to load from: no button, and it loads by itself afterwards.
@@ -321,8 +320,7 @@ module.exports = async ({ electron, app, win }) => {
   await go("cut-film.research", `document.querySelector('video') && ${loaded}`);
   await until(`!${approve}.disabled`, "a whole video can be approved");
   await step("cut-video");
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until(`document.querySelector('video') && ${loaded}`, "reloaded");
   await type(".field textarea", "The video stops early.");
   await until(`${approve}.disabled && !${changes}.disabled`, "cut video: changes only");
@@ -338,8 +336,7 @@ module.exports = async ({ electron, app, win }) => {
     );
   };
   await once();
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until("document.querySelector('.decided') && document.querySelector('.next-up')", "back");
   await once();
 

@@ -5,7 +5,7 @@
  */
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "odd.ts");
-  const { until, expect, step, go, pause, shot, click, approve, loaded, readout } = h;
+  const { until, expect, step, go, pause, shot, click, approve, loaded, readout, settled } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
   await step("make");
   await step("gates");
@@ -14,13 +14,23 @@ module.exports = async ({ app, win }) => {
   let first;
   let hold = false;
   let held = 0;
+  /** Lets the first one's reading go on, and says when it is over. */
+  let release;
   win().webContents.session.webRequest.onBeforeRequest({ urls: ["http://*/*"] }, (d, done) => {
     if (!hold || d.resourceType !== "xhr" || !d.url.includes("-16x9.mp4")) return done({});
     const revision = new URL(d.url).search;
     first ??= revision;
     if (revision !== first || held > 0) return done({});
     held += 1;
-    setTimeout(() => done({}), 2500);
+    release = () => {
+      const over = new Promise((end) => {
+        win().webContents.session.webRequest.onCompleted({ urls: ["http://*/*"] }, (one) => {
+          if (one.id === d.id) end();
+        });
+      });
+      done({});
+      return over;
+    };
   });
 
   for (const [film, wrong] of [
@@ -33,12 +43,15 @@ module.exports = async ({ app, win }) => {
     await step(`whole:${film}`);
     first = undefined;
     held = 0;
+    release = undefined;
     hold = true;
     await click("document.querySelector('.load-again')");
-    await pause(6000);
+    while (!release) await pause(20);
+    await until(loaded, "the second one's reading is over");
+    await release();
     hold = false;
-    if (held !== 1) throw new Error(`held ${held} reads of ${film}`);
     await until(loaded, "settled");
+    await settled();
     if (wrong) {
       await expect(`${approve}.disabled`, `${film} cannot be approved`);
       await expect(`document.body.innerText.includes('${wrong}')`, `${film} says why`);

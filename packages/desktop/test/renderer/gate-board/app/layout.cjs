@@ -1,10 +1,12 @@
 /** What only a laid out page shows. Each check throws with what it saw. */
 const { join } = require("node:path");
 const run = require("../../electron-films.cjs");
+const settle = require("../../settle.cjs");
 
 module.exports = async ({ app, win }) => {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const js = (code) => win().webContents.executeJavaScript(code);
+  const { settled } = settle(win);
   const until = async (code, what) => {
     console.log(`STEP until ${what}`);
     const end = Date.now() + 20_000;
@@ -22,7 +24,7 @@ module.exports = async ({ app, win }) => {
   const size = async (width) => {
     win().setContentSize(width, 800);
     await until(`innerWidth === ${width}`, `${width} wide`);
-    await pause(150);
+    await settled();
   };
   const go = async (gate, ready) => {
     app.emit("open-url", { preventDefault() {} }, `framevise://gate/${gate}`);
@@ -199,7 +201,7 @@ module.exports = async ({ app, win }) => {
       ]) {
         win().setContentSize(width, height);
         await until(`innerWidth === ${width} && innerHeight === ${height}`, `${width}x${height}`);
-        await pause(150);
+        await settled();
         same(
           await js(`(scrollTo(9999, 0), [scrollX,
             document.documentElement.scrollWidth - document.documentElement.clientWidth])`),
@@ -220,7 +222,7 @@ module.exports = async ({ app, win }) => {
         for (let i = 2; i < count; i++) {
           await js(`document.body.dispatchEvent(
             new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
-          await pause(10);
+          await settled();
         }
         await until(
           `(() => {

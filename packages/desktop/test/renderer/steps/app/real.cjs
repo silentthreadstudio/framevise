@@ -17,7 +17,7 @@ const timeless = (lines) =>
   lines.filter((line) => !/^(Time for |This round of changes has no limit)/.test(line));
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, go, shot, pause } = lib({ app, win });
+  const { js, until, expect, go, shot, pause, settled } = lib({ app, win });
   const make = (what) => run(join(__dirname, "real-films.ts"), what, ROOT);
   const same = (seen, wanted, what) => {
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) {
@@ -27,12 +27,12 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, selectAll, drag, press, allInReach, home } = await hand(win(), pause);
+  const { key, type, selectAll, drag, press, allInReach, home } = await hand(win());
   await home();
   const size = async (width) => {
     win().setContentSize(width, HEIGHTS[width]);
     await until(`innerWidth === ${width}`, `${width} wide`);
-    await pause(250);
+    await settled();
   };
   const picture = (name, width) => shot(name, width, HEIGHTS[width]);
   const both = async (name) => {
@@ -77,6 +77,7 @@ module.exports = async ({ app, win }) => {
     const field = "document.querySelector('.bar-text').value";
     const had = await js(field);
     void js("{ const end = performance.now() + 500; while (performance.now() < end); }");
+    // It is busy by now; on a slow machine perhaps not yet, and then the letters arrive too.
     await pause(100);
     for (let n = 0; n < 120; n++) win().webContents.sendInputEvent({ type: "char", keyCode: "a" });
     await until(`${field} === ${JSON.stringify(had + "a".repeat(120))}`, `120 letters ${where}`);

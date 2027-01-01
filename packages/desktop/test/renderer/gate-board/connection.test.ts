@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createConnection, type EventStream } from "../../../src/renderer/shared/engine/index.ts";
-
-const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+import { until } from "../../until.ts";
 
 describe("the connection to the engine", () => {
   test("finds an engine started later, and finds it again after it stops", async () => {
@@ -18,11 +17,10 @@ describe("the connection to the engine", () => {
     });
     const heard: string[] = [];
     connection.onEvent((event) => heard.push(event.film));
-    await settle();
-    expect(connection.current().status).toBe("offline");
+    await until(() => connection.current().status === "offline");
 
     running = true;
-    await settle();
+    await until(() => streams.length === 1);
     streams[0]?.onopen?.();
     expect(connection.current()).toMatchObject({ status: "online", epoch: 1 });
     const gate = { gate_id: "f.look", stage: "look", status: "pending" };
@@ -34,7 +32,7 @@ describe("the connection to the engine", () => {
     streams[0]?.onerror?.();
     expect(connection.current().status).toBe("offline");
     running = true;
-    await settle();
+    await until(() => streams.length === 2);
     streams.at(-1)?.onopen?.();
     expect(connection.current()).toMatchObject({ status: "online", epoch: 2 });
     connection.close();

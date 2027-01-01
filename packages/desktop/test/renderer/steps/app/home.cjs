@@ -17,7 +17,7 @@ const SIZES = [
 ];
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, shot, pause } = lib({ app, win });
+  const { js, until, expect, shot, settled, reload } = lib({ app, win });
   const same = (seen, wanted, what) => {
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) {
       throw new Error(`${what}: ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`);
@@ -26,7 +26,7 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { type, press, hover, tabTo, key, allInReach, home } = await hand(win(), pause);
+  const { type, press, hover, tabTo, key, allInReach, home } = await hand(win());
   await home();
 
   /** Words that do not fit where they stand: nothing on these pages is cut. */
@@ -39,7 +39,7 @@ module.exports = async ({ app, win }) => {
     for (const [width, height] of SIZES) {
       win().setContentSize(width, height);
       await until(`innerWidth === ${width}`, `${name}, ${width} wide`);
-      await pause(350);
+      await settled();
       const over = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
       same(await js(over), 0, `${name} slides sideways at ${width}`);
       const longer = "document.documentElement.scrollHeight - innerHeight";
@@ -171,12 +171,11 @@ module.exports = async ({ app, win }) => {
   const visit = async (films, unopened) => {
     Object.assign(state, { films, unopened });
     await js("history.replaceState(null, '', '#')");
-    win().webContents.reload();
-    await pause(300);
+    await reload();
     const cards = films.length + (unopened?.length ?? 0) + 1;
     await until(`document.querySelectorAll('.film').length === ${cards}`, `${cards} cards`);
     await until("[...document.images].every((i) => i.complete && i.naturalWidth)", "drawn");
-    await pause(500);
+    await settled();
   };
 
   state.tools = "ffmpeg";
@@ -197,7 +196,7 @@ module.exports = async ({ app, win }) => {
   await everySize("hm-films-three-states");
   // Who asked his computer for less movement sees none.
   const moving = "document.querySelector('.step.home').getAnimations({ subtree: true }).length";
-  if (!(await js(moving))) throw new Error("nobody moves while the team works");
+  await until(moving, "somebody moves while the team works");
   const still = (value) =>
     debug.sendCommand("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-motion", value }],
@@ -238,10 +237,10 @@ module.exports = async ({ app, win }) => {
   const toolsAs = async (what, ready = "document.querySelector('.tool')") => {
     state.tools = what;
     app.emit("open-url", { preventDefault() {} }, "framevise://gate/kite.moment");
-    await pause(300);
+    await settled();
     app.emit("open-url", { preventDefault() {} }, "framevise://gate/tools");
     await until(`document.querySelector('.home[data-home=tools]') && ${ready}`, `tools ${what}`);
-    await pause(500);
+    await settled();
   };
   const row = (id) => `[data-tool=${id}]`;
   await toolsAs("all-there");
@@ -278,7 +277,7 @@ module.exports = async ({ app, win }) => {
   await press(`${row("voices")} .tool-name`);
   await everySize("hm-tools-three-open");
   await hover(`${row("film-tools")} .snippet code`);
-  await pause(300);
+  await settled();
   await expect("!document.querySelector('.full-name, .tool [title]')", "no words float about");
   // One press on a closed row installs, and opens it.
   await press(`${row("film-tools")} .tool-name`);

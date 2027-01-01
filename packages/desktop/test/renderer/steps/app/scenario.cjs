@@ -10,8 +10,8 @@ const hand = require("./hand.cjs");
 const { ROOT } = process.env;
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, go, shot, pause } = lib({ app, win });
-  const user = await hand(win(), pause);
+  const { js, until, expect, go, shot, settled } = lib({ app, win });
+  const user = await hand(win());
   const { key, type, selectAll, press, allInReach } = user;
   const [WIDE, HIGH] = user.size;
   const HEIGHTS = { 480: 900, [WIDE]: HIGH };
@@ -29,7 +29,7 @@ module.exports = async ({ app, win }) => {
   const size = async (width) => {
     win().setContentSize(width, HEIGHTS[width]);
     await until(`innerWidth === ${width}`, `${width} wide`);
-    await pause(200);
+    await settled();
   };
   // A page that breaks goes black and says why only here.
   win().webContents.on("console-message", ({ level, message }) => {
@@ -101,7 +101,7 @@ module.exports = async ({ app, win }) => {
     await shot(`films-${width}`, width, HEIGHTS[width]);
     for (const [film, step] of pages) {
       await opened(film, step);
-      await pause(120);
+      await settled();
       const over = await js(
         "document.documentElement.scrollWidth - document.documentElement.clientWidth",
       );
@@ -286,7 +286,7 @@ module.exports = async ({ app, win }) => {
   // The table of Explore by keyboard: a thing opens and goes back to its place, and a like is sent.
   await opened("looking", "explore");
   await until("document.querySelector('.world .find')", "the table");
-  await pause(600);
+  await settled();
   const place = "document.querySelector('.world').style.transform";
   const lay = await js(place);
   const card = '[data-thing="window"] .card-open';

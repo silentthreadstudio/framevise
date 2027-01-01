@@ -10,10 +10,24 @@ const { ROOT } = process.env;
 
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "bench-films.ts");
-  const { js, until, expect, step, go, pause, shot, click, press, loaded, readout, atFrame } = h;
+  const {
+    js,
+    until,
+    expect,
+    step,
+    go,
+    shot,
+    click,
+    press,
+    loaded,
+    readout,
+    atFrame,
+    settled,
+    reload,
+  } = h;
   const size = async (width, height = 880) => {
     win().setContentSize(width, height);
-    await pause(400);
+    await settled();
     // Narrow or wide, nothing reaches past the page.
     await expect(
       "document.documentElement.scrollWidth <= document.documentElement.clientWidth",
@@ -50,7 +64,7 @@ module.exports = async ({ app, win }) => {
       if (type === "char" && keyCode !== "Space" && keyCode !== "Enter") continue;
       win().webContents.sendInputEvent({ type, keyCode, modifiers });
     }
-    await pause(80);
+    await settled();
   };
   const mouse = async (type, x, y) => {
     win().webContents.sendInputEvent({
@@ -61,7 +75,7 @@ module.exports = async ({ app, win }) => {
       clickCount: 1,
       modifiers: type === "mouseUp" ? [] : ["leftButtonDown"],
     });
-    await pause(60);
+    await settled();
   };
   /** Waits for `code` to hold a number close to `want`. */
   const near = (code, want, within, what) =>
@@ -87,8 +101,7 @@ module.exports = async ({ app, win }) => {
         onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, onScheduleFiberRoot() {},
       };`,
   });
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "again");
 
   const ready = `${readout}?.dataset.frame === '0' && ${loaded}`;
@@ -231,16 +244,17 @@ module.exports = async ({ app, win }) => {
   await click("document.querySelector('[data-scene=b1-late]')");
   await atFrame(0);
   await press(" ");
-  await pause(1000);
+  const shownNow = "Number(document.querySelector('.readout').dataset.frame)";
+  await until(`${shownNow} > 20`, "it plays");
   const before = await js(
     "({ n: window.__commits, at: Number(document.querySelector('.readout').dataset.frame), head: document.querySelector('.head-track').style.transform })",
   );
-  await pause(5000);
+  await until(`${shownNow} > ${before.at + 120}`, "four seconds of it played");
   const after = await js(
     "({ n: window.__commits, at: Number(document.querySelector('.readout').dataset.frame), head: document.querySelector('.head-track').style.transform })",
   );
   console.log(
-    `MEASURE commits in 5 s of play: ${after.n - before.n}; frames ${before.at} to ${after.at}`,
+    `MEASURE commits in 4 s of play: ${after.n - before.n}; frames ${before.at} to ${after.at}`,
   );
   if (!(before.n > 0)) throw new Error("the hook counted nothing");
   if (after.n !== before.n) throw new Error(`${after.n - before.n} renders while playing`);
@@ -374,8 +388,7 @@ module.exports = async ({ app, win }) => {
     "document.querySelector('.timeline[data-folded]') && !document.querySelector('.notes-list')",
     "kept",
   );
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until("document.querySelector('[data-part=bar]')?.dataset.engine === 'online'", "again");
   await go("kite.film", loaded);
   await press("f");

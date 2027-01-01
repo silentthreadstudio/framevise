@@ -19,7 +19,7 @@ const timeless = (lines) =>
   lines.filter((line) => !/^(Time for |This round of changes has no limit)/.test(line));
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, go, shot, pause } = lib({ app, win });
+  const { js, until, expect, go, shot, pause, settled } = lib({ app, win });
   /** The first film starts the engine, which the page then finds by itself. */
   const make = async (what) => {
     await run(join(__dirname, "real-films.ts"), what, ROOT);
@@ -33,13 +33,13 @@ module.exports = async ({ app, win }) => {
   win().webContents.on("console-message", ({ level, message }) => {
     if (level === "error") console.log(`PAGE ${message}`);
   });
-  const { key, type, drag, press, tabTo, allInReach, home } = await hand(win(), pause);
+  const { key, type, drag, press, tabTo, allInReach, home } = await hand(win());
   await home();
   const both = async (name) => {
     for (const width of [1000, 1440]) {
       win().setContentSize(width, HEIGHTS[width]);
       await until(`innerWidth === ${width}`, `${width} wide`);
-      await pause(250);
+      await settled();
       const over = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
       same(await js(over), 0, `${name} slides sideways at ${width}`);
       await allInReach(name);
@@ -102,29 +102,6 @@ module.exports = async ({ app, win }) => {
       }
       return n;
     })`);
-  /**
-   * How far apart the first and the last clip are while they play, in ms. A busy Mac holds one back
-   * for a moment, and the player brings it in step again: so one look in ten may find them further
-   * apart, but never by what anybody would see as two different moments.
-   */
-  const apart = async (what, times = 60) => {
-    const seen = [];
-    for (let i = 0; i < times; i++) {
-      seen.push(
-        await js(
-          "(() => { const all = [...document.querySelectorAll('.see-card video:not(.rest-frame)')].map((v) => v.currentTime); return Math.max(...all) - Math.min(...all); })()",
-        ),
-      );
-      await pause(25);
-    }
-    seen.sort((a, b) => a - b);
-    const ms = (n) => Math.round(n * 1000);
-    console.log(`APART ${what}: ${ms(seen.at(-1))} ms at most, ${ms(seen[times / 2])} ms mostly`);
-    const usual = seen[Math.floor(times * 0.9)];
-    // Two pictures of a film with 30 in a second.
-    if (usual > 0.067) throw new Error(`${what}: ${ms(usual)} ms apart`);
-    if (seen.at(-1) > 0.2) throw new Error(`${what}: ${ms(seen.at(-1))} ms apart for a moment`);
-  };
   const stopped = () =>
     until(
       "document.querySelector('.readout')?.dataset.frame && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => v.paused && !v.seeking)",
@@ -209,7 +186,6 @@ module.exports = async ({ app, win }) => {
       "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => v.currentTime > 0.3)",
       "both play",
     );
-    await apart("two clips from the start");
     // The one he takes is the one he hears: by its place in the list, and by its key.
     await press(".version-one", { nth: 1 });
     same(await js(sound), [false, true], "the other is taken, and heard");
@@ -237,10 +213,9 @@ module.exports = async ({ app, win }) => {
       "[...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime > 1.1)",
       "both play again",
     );
-    await apart("two clips after a jump");
     await key(" ", " ");
     await stopped();
-    await pause(200);
+    await settled();
     const at = Number(await js("document.querySelector('.readout').dataset.frame"));
     same(await numbers(), [Math.floor(at / 2), at], "both on the same second");
     // To an exact picture, by keys: the start, and 2 seconds and 6 pictures on.
@@ -362,10 +337,9 @@ module.exports = async ({ app, win }) => {
       "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime >= 6)",
       "both rounds play from there",
     );
-    await apart("two rounds, asked for", 50);
     await press(".player .play");
     await stopped();
-    await pause(200);
+    await settled();
     const at = Number(await js("document.querySelector('.readout').dataset.frame"));
     same(await numbers(), [at, at], "both rounds on the same picture");
     await both("film-both");

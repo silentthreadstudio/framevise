@@ -3,6 +3,8 @@
  * browser's. A walk presses only what the user could: in view, still, and with nothing over it.
  * FRAMEVISE_SIZE=<width>x<height> is the window that the steps are walked in.
  */
+const settle = require("../../settle.cjs");
+
 const [WIDTH, HEIGHT] = (process.env.FRAMEVISE_SIZE || "1440x900").split("x").map(Number);
 const CODES = {
   ...{ Backspace: 8, Tab: 9, Enter: 13, Escape: 27, End: 35, Home: 36 },
@@ -43,7 +45,8 @@ const pressable = `(e, [x, y] = [0.5, 0.5]) => {
   }
 }`;
 
-module.exports = async (window, pause) => {
+module.exports = async (window) => {
+  const { settled, drawn } = settle(() => window);
   const { debugger: tools } = window.webContents;
   const js = (code) => window.webContents.executeJavaScript(code);
   tools.attach();
@@ -62,12 +65,12 @@ module.exports = async (window, pause) => {
     };
     await tools.sendCommand("Input.dispatchKeyEvent", { ...event, type: "keyDown" });
     await tools.sendCommand("Input.dispatchKeyEvent", { ...event, type: "keyUp", text: undefined });
-    await pause(name.length > 1 ? 30 : 2);
+    if (name.length > 1) await drawn();
   };
   /** Letter by letter, to whatever has the keyboard. */
   const type = async (text) => {
     for (const letter of text) await key(letter, letter);
-    await pause(30);
+    await drawn();
   };
   /** Command and A in a field. */
   const selectAll = async () => {
@@ -75,7 +78,7 @@ module.exports = async (window, pause) => {
     const all = { type: "rawKeyDown", commands: ["selectAll"] };
     await tools.sendCommand("Input.dispatchKeyEvent", { ...event, ...all });
     await tools.sendCommand("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
-    await pause(30);
+    await drawn();
   };
   const mouse = (what, x, y, held = true) =>
     tools.sendCommand("Input.dispatchMouseEvent", {
@@ -92,10 +95,10 @@ module.exports = async (window, pause) => {
       if (e.disabled) return { why: 'cannot be pressed yet' };
       return (${pressable})(e, ${JSON.stringify(at)});
     })()`;
-    const end = Date.now() + 8_000;
+    const end = Date.now() + 25_000;
     let last = await js(code);
     while (Date.now() < end) {
-      await pause(50);
+      await drawn();
       const now = await js(code);
       if (!now.why && now.x === last.x && now.y === last.y) return now;
       last = now;
@@ -120,7 +123,7 @@ module.exports = async (window, pause) => {
     })()`);
     await mouse("mousePressed", x, y);
     await mouse("mouseReleased", x, y);
-    await pause(30);
+    await drawn();
     if (!(await js("window.arrived"))) throw new Error(`${selector} moved away under the mouse`);
   };
   /** Presses at one place of `selector`, moves to another and lets go there; both are its parts. */
@@ -137,7 +140,7 @@ module.exports = async (window, pause) => {
       await mouse("mouseMoved", part("x"), part("y"));
     }
     await mouse("mouseReleased", last.x, last.y);
-    await pause(30);
+    await drawn();
   };
   /** Tabs, or goes back with Shift, until `selector` has the keyboard. */
   const tabTo = async (selector, back = false) => {
@@ -162,13 +165,11 @@ module.exports = async (window, pause) => {
       scrollTo({ left: x, top: y, behavior: 'instant' });
       return bad;
     })()`;
+    await settled();
     let bad = await js(code);
-    // One page goes over into the next under a cover, which takes long on a Mac without a video chip.
-    const covered = "Boolean(document.activeViewTransition)";
-    const end = Date.now() + 10_000;
-    for (let i = 0; bad.length > 0 && i < 10; ) {
-      if (!(await js(covered)) || Date.now() > end) i++;
-      await pause(100);
+    // What only a far limit ends: a page that is still being filled.
+    for (const end = Date.now() + 25_000; bad.length > 0 && Date.now() < end; ) {
+      await settled();
       bad = await js(code);
     }
     if (bad.length === 0) return;
@@ -178,8 +179,8 @@ module.exports = async (window, pause) => {
   /** The window as the steps are walked in it. */
   const home = async () => {
     window.setContentSize(WIDTH, HEIGHT);
-    for (let i = 0; i < 100 && (await js("innerWidth")) !== WIDTH; i++) await pause(50);
-    await pause(200);
+    while ((await js("innerWidth")) !== WIDTH) await drawn();
+    await settled();
   };
   return {
     ...{ key, type, selectAll, press, hover, drag, tabTo, allInReach, home },

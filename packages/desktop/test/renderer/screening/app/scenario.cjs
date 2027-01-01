@@ -7,7 +7,6 @@ const { MEASURE } = process.env;
 
 module.exports = async ({ app, win }) => {
   const {
-    pause,
     js,
     until,
     expect,
@@ -24,6 +23,8 @@ module.exports = async ({ app, win }) => {
     loaded,
     readout,
     atFrame,
+    settled,
+    reload,
   } = require("./lib.cjs")({ app, win });
 
   /** The frame number on the picture that is on screen, read off its strip. */
@@ -156,7 +157,7 @@ module.exports = async ({ app, win }) => {
       if (type === "char" && keyCode !== "Space") continue;
       win().webContents.sendInputEvent({ type, keyCode, modifiers });
     }
-    await pause(80);
+    await settled();
   };
   const focused = () =>
     js(`(() => {
@@ -197,7 +198,7 @@ module.exports = async ({ app, win }) => {
   await press(" ");
   await until(`${readout}.dataset.frame > 170`, "playing");
   await press(" ");
-  await pause(600);
+  await settled();
   await expect("document.querySelector('.screen-video[data-active]').paused", "paused");
   await expect(`${PICTURE} === Number(${readout}.dataset.frame)`, "paused on the frame it says");
   await press("m");
@@ -206,7 +207,7 @@ module.exports = async ({ app, win }) => {
   const before = await js(`${readout}.dataset.frame`);
   await js("document.querySelector('.field textarea').focus()");
   await press("ArrowLeft");
-  await pause(300);
+  await settled();
   await expect(`${readout}.dataset.frame === '${before}'`, "the note kept its arrow");
   await js("document.activeElement.blur()");
   await js(scrub(137));
@@ -216,7 +217,7 @@ module.exports = async ({ app, win }) => {
   // Decided here, the beat gate reaches the journal.
   await click(approve);
   await until("document.querySelector('.decided')", "decided");
-  await pause(300);
+  await settled();
   await expect(`${PICTURE} === 137`, "the picture stays after the decision");
   await expect("!document.querySelector('.screen-wait')", "nothing loads again");
   if (journal("beat-film", "beat").at(-1).verdict !== "approve") throw new Error("no approval");
@@ -259,7 +260,7 @@ module.exports = async ({ app, win }) => {
   await both("rough-cut-picked");
   // Left and opened again, the picked take is the one on screen.
   await js("location.hash = ''");
-  await pause(200);
+  await settled();
   await go("cut-film.animatic", `document.querySelectorAll('.take').length === 2 && ${loaded}`);
   await until(`${onScreen}.includes('paper')`, "opened on the pick");
   // Look at the other, decide: the room goes back to the one decided on.
@@ -291,8 +292,7 @@ module.exports = async ({ app, win }) => {
 
   // Half written, it is not all there; whole, it loads with Load again.
   await step("vertical-cut");
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until(`document.querySelector('.problems') && ${loaded}`, "reloaded");
   await until("document.body.innerText.includes('Not all there')", "said it is not whole");
   await expect(`${approve}.disabled`, "Approve is off");
@@ -318,8 +318,7 @@ module.exports = async ({ app, win }) => {
     const sized = Object.values(d.requestHeaders).includes("bytes=0-0");
     done({ cancel: unsent && !sized && d.resourceType === "xhr" && d.url.includes("-9x16.mp4") });
   });
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until(
     "document.body.innerText.includes('could not be checked in full') && document.querySelector('#why-not .load-again')",
     "said it was not checked",
@@ -355,8 +354,7 @@ module.exports = async ({ app, win }) => {
 
   // A file at another rate and with no sound is not approved.
   await step("vertical-wrong");
-  win().webContents.reload();
-  await pause(300);
+  await reload();
   await until(`document.querySelector('.problems') && ${loaded}`, "reloaded");
   await until("document.body.innerText.includes('runs at 25 fps')", "said the rate");
   await expect(`${approve}.disabled`, "Approve is off");

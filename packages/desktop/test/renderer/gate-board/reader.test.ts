@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { createReader } from "../../../src/renderer/shared/engine/reader.ts";
 import { createRoomClient } from "../../../src/renderer/shared/engine/room.ts";
+import { until } from "../../until.ts";
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -85,7 +86,7 @@ describe("a read that never answers", () => {
     );
     reader.ask();
     reader.ask();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await until(() => shown.length === 2);
     expect(shown).toEqual(["the engine did not answer", []]);
   });
 

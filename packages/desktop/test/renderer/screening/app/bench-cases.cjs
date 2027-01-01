@@ -51,7 +51,7 @@ window.__bare = (e) => {
 
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "bench-films.ts");
-  const { js, until, step, go, pause, shot, click, press, loaded } = h;
+  const { js, until, step, go, shot, click, press, loaded, settled, reload } = h;
   const wrong = [];
   const check = async (code, what) => {
     console.log(`STEP check ${what}`);
@@ -59,7 +59,7 @@ module.exports = async ({ app, win }) => {
   };
   const size = async (width, height = 880) => {
     win().setContentSize(width, height);
-    await pause(500);
+    await settled();
   };
   const picture = async (name, width = 1360, height = 880) => {
     if (!SHOTS) return;
@@ -71,14 +71,13 @@ module.exports = async ({ app, win }) => {
       if (type === "char" && keyCode !== "Space" && keyCode !== "Enter") continue;
       win().webContents.sendInputEvent({ type, keyCode });
     }
-    await pause(150);
+    await settled();
   };
   const shown = "document.querySelector('.screen-video[data-active]')?.dataset.path";
   const online = "document.querySelector('[data-part=bar]')?.dataset.engine === 'online'";
-  const reload = async (moved) => {
+  const again = async (moved) => {
     await js(`localStorage.setItem('test.moved', '${moved}')`);
-    win().webContents.reload();
-    await pause(400);
+    await reload();
     await until(online, "again");
     await js(SEEN);
   };
@@ -93,7 +92,7 @@ module.exports = async ({ app, win }) => {
   await debug.sendCommand("Page.enable");
   await debug.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
   await debug.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: INJECT });
-  await reload(0);
+  await again(0);
   await size(1360);
   const lanes = "document.querySelectorAll('.tl-lane svg').length >= 6";
   await go("kite.film", `${loaded} && ${lanes}`);
@@ -163,7 +162,7 @@ module.exports = async ({ app, win }) => {
   // N is kept for a new note: it folds nothing.
   await js("document.activeElement.blur()");
   await press("n");
-  await pause(200);
+  await settled();
   await check("document.querySelector('.notes-list')", "N folds the list");
   await check(
     "![...document.querySelectorAll('.keys kbd')].some((k) => k.textContent === 'N')",
@@ -179,7 +178,7 @@ module.exports = async ({ app, win }) => {
     "a scene button says no time or has no direction of its own",
   );
   await js("document.querySelector('[data-scene=b2-meeting]').focus({ focusVisible: true })");
-  await pause(200);
+  await settled();
   await check(
     "(() => { const s = document.querySelector('[data-scene=b2-meeting] span'); return s.scrollWidth <= s.clientWidth && window.__seen(s) > 0.95; })()",
     "a cut scene name is not whole on focus",
@@ -192,7 +191,7 @@ module.exports = async ({ app, win }) => {
   await press("f");
   await until(`${shown}.endsWith('-9x16.mp4')`, "upright");
   await click("document.querySelector('.notes-fold')");
-  await pause(400);
+  await settled();
   await check(
     "document.querySelector('.timeline').getBoundingClientRect().right >= document.querySelector('.bench .side').getBoundingClientRect().right - 2",
     "upright and folded, the timeline does not run the full width",
@@ -206,7 +205,7 @@ module.exports = async ({ app, win }) => {
   await click("document.querySelector('.notes-open')");
 
   // A second round: a long box on top leaves the picture its size and says what it holds back.
-  await reload(20);
+  await again(20);
   await go("kite.film", `${loaded} && document.querySelector('.bench-top li')`);
   for (const [format, width, height] of [
     ["16x9", 1360, 880],
@@ -219,7 +218,7 @@ module.exports = async ({ app, win }) => {
     for (let i = 0; i < 4 && !(await js(`${shown}.endsWith('-${format}.mp4')`)); i++) {
       await js("document.activeElement?.blur()");
       await press("f");
-      await pause(300);
+      await settled();
     }
     await js("scrollTo(0, 0)");
     const least = width > 899 ? 200 : 180;
@@ -269,13 +268,13 @@ module.exports = async ({ app, win }) => {
         );
         for (const type of ["mouseDown", "mouseUp"]) {
           win().webContents.sendInputEvent({ type, ...at, button: "left", clickCount: 1 });
-          await pause(150);
+          await settled();
         }
       };
       if (!(await js("!!document.querySelector('.bench-top .more')"))) continue;
       await toggle();
       await js("document.querySelector('.top-lines').scrollTop = 1e6");
-      await pause(150);
+      await settled();
       await toggle();
       await check(
         "document.querySelector('.top-lines').scrollTop === 0",
@@ -293,7 +292,7 @@ module.exports = async ({ app, win }) => {
   }
   await size(1360);
   // A second round too: the box on top takes its share of the window.
-  await reload(20);
+  await again(20);
   await go("kite.film", loaded);
   for (
     let i = 0;
@@ -305,7 +304,7 @@ module.exports = async ({ app, win }) => {
   ) {
     await js("document.activeElement?.blur()");
     await press("f");
-    await pause(300);
+    await settled();
   }
   await until(loaded, "settled");
   await check(
@@ -345,7 +344,7 @@ module.exports = async ({ app, win }) => {
       }
       // What is below the fold of the decision is counted, never only gone.
       await js("document.querySelector('.side').scrollTop = 0; scrollTo(0, 0)");
-      await pause(200);
+      await settled();
       await check(
         `(() => {
           // Clipped by a box of the column: what only the window cuts, the page's own bar says.
@@ -378,7 +377,7 @@ module.exports = async ({ app, win }) => {
   ) {
     await js("document.activeElement?.blur()");
     await press("f");
-    await pause(300);
+    await settled();
   }
   await whole("wide");
   await size(1360);
@@ -392,7 +391,7 @@ module.exports = async ({ app, win }) => {
   ) {
     await js("document.activeElement?.blur()");
     await press("f");
-    await pause(300);
+    await settled();
   }
   await size(1360);
   // Loading it again, by keyboard, brings the picture back and keeps the focus in the player.
@@ -405,7 +404,7 @@ module.exports = async ({ app, win }) => {
     await key("Enter");
     await until("!document.querySelector('.load-failed')", "loaded again");
     // The focus moves a frame after the panel has gone.
-    await pause(300);
+    await settled();
     await check(
       "document.activeElement && document.activeElement !== document.body && document.activeElement.closest('.viewer')",
       "the focus is lost after loading again",
@@ -415,7 +414,7 @@ module.exports = async ({ app, win }) => {
   // A file that was not there and is put back can be loaded from its place.
   const square = join(renders, "kite-1x1.mp4");
   renameSync(square, `${square}.away`);
-  await reload(0);
+  await again(0);
   await go("kite.film", loaded);
   for (
     let i = 0;
@@ -427,7 +426,7 @@ module.exports = async ({ app, win }) => {
   ) {
     await js("document.activeElement?.blur()");
     await press("f");
-    await pause(300);
+    await settled();
   }
   await until("document.querySelector('.screen-frame .missing')", "the file said to be missing");
   await picture("missing-square");
@@ -442,7 +441,7 @@ module.exports = async ({ app, win }) => {
       `${shown}?.endsWith('-1x1.mp4') && !document.querySelector('.missing')`,
       "found again",
     );
-    await pause(300);
+    await settled();
     await check(
       "document.activeElement?.closest('.viewer')",
       "the focus is lost when the missing file is found",
@@ -508,7 +507,7 @@ module.exports = async ({ app, win }) => {
       await size(width, height);
       await until("document.querySelector('.readout').dataset.frame !== ''", "a picture again");
       await js("document.querySelector('.tl-notes').scrollIntoView({ block: 'center' })");
-      await pause(200);
+      await settled();
       for (const time of times) {
         await check(
           `(() => {

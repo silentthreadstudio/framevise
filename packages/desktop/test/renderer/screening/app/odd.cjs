@@ -8,7 +8,7 @@ const { join } = require("node:path");
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win }, "odd.ts");
   const { js, until, expect, step, journal, go, press, pause, both, click, approve } = h;
-  const { loaded, readout } = h;
+  const { loaded, readout, settled } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
   await step("make");
   await step("gates");
@@ -41,11 +41,12 @@ module.exports = async ({ app, win }) => {
       "no step keys",
     );
     // The first seek and the one retry it may make are over.
-    await pause(1200);
+    await until(`!${video}.seeking`, "it stands");
+    await settled();
     const at = await js(`${video}.currentTime`);
     await press("ArrowRight");
     await press("End");
-    await pause(300);
+    await settled();
     await expect(`${video}.currentTime === ${at}`, `${film} keys do not step`);
     // It still plays.
     await press(" ");
@@ -69,11 +70,12 @@ module.exports = async ({ app, win }) => {
     );
     await expect("document.querySelector('.scrubber').disabled", "no scrubbing");
     await expect(`!${approve}.disabled`, `${film} can be approved`);
-    await pause(1200);
+    await until(`!${video}.seeking`, "it stands");
+    await settled();
     const at = await js(`${video}.currentTime`);
     await press("ArrowRight");
     await press("End");
-    await pause(300);
+    await settled();
     await expect(`${video}.currentTime === ${at}`, `${film} keys do not step`);
     await press(" ");
     await until(`!${video}.paused && ${video}.currentTime > ${at} + 0.2`, `${film} plays`);
@@ -93,17 +95,18 @@ module.exports = async ({ app, win }) => {
     );
   });
   await go("rate-held.film", `${video}?.readyState >= 2`);
-  await pause(700);
+  await settled();
   await press("k");
-  await pause(1400);
+  await until(`!${video}.paused && ${video}.currentTime > 1`, "plays");
   await press("k");
-  await pause(600);
-  if (!waiting.length) throw new Error("the file's check was not held");
+  await until(`${video}.paused && !${video}.seeking`, "paused");
+  while (!waiting.length) await pause(20);
   await expect(`${readout}.dataset.frame === ''`, "no number before the file is read");
   hold = false;
   for (const done of waiting.splice(0)) done({});
   await until(`${readout}.dataset.frame !== '' && ${loaded}`, "numbered once read");
-  await pause(1000);
+  await until(`!${video}.seeking`, "on its picture");
+  await settled();
   // The fixture's strip, 16 blocks of 30 pixels at this width.
   const picture = await js(`(() => {
     const c = document.createElement('canvas');
@@ -129,6 +132,7 @@ module.exports = async ({ app, win }) => {
   writeFileSync(json, other);
   await click(approve);
   await until("document.body.innerText.includes('runs at 30 fps')", "read the new film.json");
+  // A slow machine can only pass here: nothing tells that nothing was decided.
   await pause(500);
   let entries = [];
   try {

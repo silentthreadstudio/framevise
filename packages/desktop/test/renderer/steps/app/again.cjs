@@ -23,7 +23,7 @@ const DEAF = `(() => {
 module.exports = async ({ app, win }) => {
   const { js, until, expect, go, shot, pause } = lib({ app, win });
   const make = (what) => run(join(__dirname, "real-films.ts"), what, ROOT);
-  const { type, press, selectAll, key, home } = await hand(win(), pause);
+  const { type, press, selectAll, key, home } = await hand(win());
   const tools = win().webContents.debugger;
   await tools.sendCommand("Page.enable");
   await tools.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: DEAF });

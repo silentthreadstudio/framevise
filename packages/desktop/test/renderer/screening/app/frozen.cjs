@@ -11,14 +11,22 @@ const { BUN, DESKTOP, ROOT } = process.env;
 
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win });
-  const { until, expect, step, click, pause, shot, js } = h;
+  const { until, expect, step, click, pause, shot, js, reload } = h;
   s.shortenMain();
   await step("make");
   await step("gates");
   await until("document.querySelector('.home button.film')", "films");
-  process.kill(s.running(), "SIGTERM");
+  const first = s.running();
+  process.kill(first, "SIGTERM");
   await until(s.stopped, "stopped");
-  await pause(500);
+  const lives = () => {
+    try {
+      return process.kill(first, 0);
+    } catch {
+      return false;
+    }
+  };
+  while (lives()) await pause(20);
 
   const sock = join(ROOT, "home", "engine.sock");
   const real = join(ROOT, "real.pid");
@@ -70,8 +78,7 @@ wait $P
   const pid = s.running();
   process.kill(pid, "SIGSTOP");
   try {
-    win().webContents.reload();
-    await pause(300);
+    await reload();
     await until(`${s.stopped} && ${bar}.dataset.engine === 'silent'`, "ended Connecting");
     await expect(
       `document.querySelector('.not-running h1').textContent === 'framevise is not answering' &&

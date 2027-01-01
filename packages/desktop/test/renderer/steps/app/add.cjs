@@ -12,9 +12,9 @@ const { ROOT } = process.env;
 const HEIGHTS = { 1440: 900, 1000: 720 };
 
 module.exports = async ({ app, win }) => {
-  const { js, until, go, shot, pause } = lib({ app, win });
+  const { js, until, go, shot } = lib({ app, win });
   const make = (what) => run(join(__dirname, "real-films.ts"), what, ROOT);
-  const { key, type, press, selectAll, home } = await hand(win(), pause);
+  const { key, type, press, selectAll, home } = await hand(win());
   const same = (seen, wanted, what) => {
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) {
       throw new Error(`${what}: ${JSON.stringify(seen)}, not ${JSON.stringify(wanted)}`);

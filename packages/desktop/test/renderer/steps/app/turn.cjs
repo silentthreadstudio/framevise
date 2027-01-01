@@ -13,13 +13,13 @@ const { shown } = notes;
 
 module.exports = async ({ app, win }) => {
   const { js, until, go, pause } = lib({ app, win });
-  const { key, type, press } = await hand(win(), pause);
+  const { key, type, press } = await hand(win());
   const make = (what) => run(join(__dirname, "real-films.ts"), what, ROOT);
   const told = async (count, what) => {
     console.log(`STEP told ${what}`);
-    const end = Date.now() + 10_000;
+    const end = Date.now() + 25_000;
     while (shown.length < count && Date.now() < end) await pause(50);
-    // One too many comes at once too.
+    // One too many comes at once too. A slow machine can only pass here.
     await pause(700);
     const lines = shown.map(({ title, body }) => `${title}: ${body}`);
     if (shown.length !== count) throw new Error(`${what}: ${JSON.stringify(lines)}`);

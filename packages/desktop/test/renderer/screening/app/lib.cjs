@@ -2,12 +2,14 @@
 const { mkdirSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const run = require("../../electron-films.cjs");
+const settle = require("../../settle.cjs");
 
 const { ROOT, SHOTS } = process.env;
 
 module.exports = ({ app, win }, films = "films.ts") => {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const js = (code) => win().webContents.executeJavaScript(code);
+  const { settled, drawn, reload } = settle(win);
   /** Said before each step: app.test.ts names the last one when a scenario hangs. */
   const say = (what) => console.log(`STEP ${what.replace(/\s+/g, " ")}`);
   const until = async (code, what) => {
@@ -42,10 +44,10 @@ module.exports = ({ app, win }, films = "films.ts") => {
     say(`picture ${name}`);
     mkdirSync(SHOTS, { recursive: true });
     win().setContentSize(width, height);
-    await pause(500);
+    await settled();
     // A hidden window answers the first capture with what it painted last.
     await win().webContents.capturePage();
-    await pause(200);
+    await drawn();
     const image = await win().webContents.capturePage();
     writeFileSync(join(SHOTS, `${name}.png`), image.toPNG());
   };
@@ -53,7 +55,7 @@ module.exports = ({ app, win }, films = "films.ts") => {
     await shot(`${name}-wide`);
     await shot(`${name}-narrow`, 720, 900);
     win().setContentSize(1280, 860);
-    await pause(200);
+    await settled();
   };
 
   const approve = "document.querySelector('.verdicts .primary')";
@@ -84,6 +86,9 @@ module.exports = ({ app, win }, films = "films.ts") => {
 
   return {
     pause,
+    settled,
+    drawn,
+    reload,
     js,
     until,
     expect,

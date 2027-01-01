@@ -11,7 +11,7 @@ const { BUN, DESKTOP, ROOT } = process.env;
 module.exports = async ({ app, win }) => {
   const { Menu } = require("electron");
   const h = require("./lib.cjs")({ app, win });
-  const { js, until, expect, step, go, pause, shot, click } = h;
+  const { js, until, expect, step, go, shot, click, settled, reload } = h;
   const bar = "document.querySelector('[data-part=bar]')";
   await until(bar, "drawn");
   await step("make");
@@ -26,7 +26,7 @@ module.exports = async ({ app, win }) => {
       (id) => Menu.getApplicationMenu().getMenuItemById(id).enabled,
     );
   const offers = async (all, next, when) => {
-    await pause(200);
+    await settled();
     const [a, n] = offered();
     if (a !== all || n !== next) throw new Error(`${when}: All Films ${a}, Next Waiting ${n}`);
   };
@@ -54,8 +54,7 @@ module.exports = async ({ app, win }) => {
   });
   const reread = async (change, ready) => {
     rewrite = change;
-    win().webContents.reload();
-    await pause(300);
+    await reload();
     await until(`${bar}?.dataset.engine === 'online' && (${ready})`, `reread: ${ready}`);
   };
   await go("beat-film.beat", "document.querySelector('.approvals')");

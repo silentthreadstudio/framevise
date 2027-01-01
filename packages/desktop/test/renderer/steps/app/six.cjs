@@ -25,8 +25,8 @@ const timeless = (lines) =>
   lines.filter((line) => !/^(Time for |This round of changes has no limit)/.test(line));
 
 module.exports = async ({ app, win }) => {
-  const { js, until, expect, go, shot, pause } = lib({ app, win });
-  const { key, type, press, hover, tabTo, allInReach, home, size } = await hand(win(), pause);
+  const { js, until, expect, go, shot, pause, settled } = lib({ app, win });
+  const { key, type, press, hover, tabTo, allInReach, home, size } = await hand(win());
   await home();
   const same = (seen, wanted, what) => {
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) {
@@ -123,7 +123,7 @@ module.exports = async ({ app, win }) => {
       await press('.spots-place[data-spot="ways"]');
     }
     await until(`${at(step)} && document.querySelector('.key-yes')`, `${step} is ready`);
-    await pause(500);
+    await settled();
     await allInReach(step);
     await shot(`six-${step}`, ...size);
   };
@@ -190,7 +190,7 @@ module.exports = async ({ app, win }) => {
   // The helper's own notes are there for who asks.
   await expect("!document.querySelector('.thing-text').checkVisibility()", "notes put away");
   // Nothing takes the mouse while the table turns into the find.
-  await pause(600);
+  await settled();
   await press(".thing-more");
   await until("document.querySelector('.thing-text').checkVisibility()", "the notes");
   await key("Escape");
@@ -242,6 +242,7 @@ module.exports = async ({ app, win }) => {
   // He looks back at Explore; the plan becomes ready, and he is taken there.
   await press(".steps-strip button[title=Explore]");
   await until(at("explore"), "back at Explore");
+  // A slow machine can only pass here: nothing tells that something did not happen.
   await pause(1500);
   await expect(at("explore"), "he stays where he went by himself");
   await expect(
@@ -302,7 +303,7 @@ module.exports = async ({ app, win }) => {
   await key("ArrowLeft", undefined, true);
   await key("ArrowLeft", undefined, true);
   await until("document.querySelector('.strip-part').ariaLabel.includes('The street')", "moved");
-  await pause(400);
+  await settled();
   await shot("six-plan-moved", ...size);
   // While he writes the keys are about his words; once they are added, yes takes both comments along.
   await type("Rain on it.");
@@ -353,7 +354,7 @@ module.exports = async ({ app, win }) => {
   await yes();
   same((await heard())[1], "The user picked b: The blue hour", "the look");
   await until("document.querySelector('.see-kept video')?.readyState >= 2", "his look stays");
-  await pause(300);
+  await settled();
   await shot("six-look-stays", ...size);
   await step();
   await show("moment", { say: "One should look up.", title: "It falls", answers: clips });
@@ -407,7 +408,7 @@ module.exports = async ({ app, win }) => {
     "his answer is in the app",
   );
   await expect("document.querySelector('.see-card video')", "and the film is still there");
-  await pause(400);
+  await settled();
   await shot("six-film-promised", ...size);
   page("film/index.html", "#4a6aa5");
   await clip("film/index.html", "film/film.mp4");
@@ -438,7 +439,7 @@ module.exports = async ({ app, win }) => {
     "document.querySelectorAll('.export-adds .switch[aria-checked=true]').length === 2 && document.querySelector('.worn-still[data-on]')",
     "his film with the watermark",
   );
-  await pause(300);
+  await settled();
   await shot("six-done", ...size);
 
   // The steps in the bar lead back, by the keyboard and by the mouse, in a narrow window too.
@@ -453,7 +454,7 @@ module.exports = async ({ app, win }) => {
     win().setContentSize(width, height);
     await until(`innerWidth === ${width}`, `${width} wide`);
     await hover(".steps-strip button[title=Explore]");
-    await pause(250);
+    await settled();
     await shot(`six-bar-${width}`, width, height);
     if (width !== 480) continue;
     await press(".steps-strip button[title=Explore]");

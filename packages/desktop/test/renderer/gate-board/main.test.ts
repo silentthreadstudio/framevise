@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { enginePaths } from "@framevise/engine/client";
+import { until } from "../../until.ts";
 
 const home = mkdtempSync(join(tmpdir(), "fv-main-"));
 const calls: unknown[][] = [];
@@ -121,7 +122,7 @@ describe("main", () => {
 
     await import("../../../src/main/index.ts");
     // The window is made in the turns after `ready`.
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await until(() => calls.some(([name]) => name === "loadURL"));
 
     const names = calls.map(([name]) => name);
     expect(names.indexOf("privileged")).toBeLessThan(names.indexOf("ready"));

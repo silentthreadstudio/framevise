@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { probe } from "../../../src/renderer/shared/player/mp4.ts";
 import {
   createTransport,
@@ -36,6 +36,8 @@ function fake() {
   } satisfies Video;
   return { video, sought, present: (n: number) => frame?.(0, { mediaTime: n / 30 }) };
 }
+
+afterEach(() => jest.useRealTimers());
 
 test("frame n is sought at the middle of the frame and said only once it is on screen", () => {
   const { video, sought, present } = fake();
@@ -123,7 +125,8 @@ test("an MP4's index says its frames, rate and sound", async () => {
   expect(await file()).toBeUndefined();
 });
 
-test("a seek that is never confirmed does not lose what was asked for meanwhile", async () => {
+test("a seek that is never confirmed does not lose what was asked for meanwhile", () => {
+  jest.useFakeTimers();
   const { video, sought, present } = fake();
   const events = new Map<string, () => void>();
   video.addEventListener = (type: string, listener: () => void) => events.set(type, listener);
@@ -134,9 +137,9 @@ test("a seek that is never confirmed does not lose what was asked for meanwhile"
   transport.go(40);
   // No frame comes, after the seek or after it is asked once more.
   events.get("seeked")?.();
-  await new Promise((done) => setTimeout(done, UNCONFIRMED_MS + 50));
+  jest.advanceTimersByTime(UNCONFIRMED_MS);
   events.get("seeked")?.();
-  await new Promise((done) => setTimeout(done, UNCONFIRMED_MS + 50));
+  jest.advanceTimersByTime(UNCONFIRMED_MS);
   expect(sought.at(-1)).toBe(40.5 / 30);
   expect(transport.current()).toMatchObject({ wanted: 40, shown: undefined });
 });

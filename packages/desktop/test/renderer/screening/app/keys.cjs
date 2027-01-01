@@ -5,7 +5,7 @@
  */
 module.exports = async ({ app, win }) => {
   const h = require("./lib.cjs")({ app, win });
-  const { js, until, step, go, pause, loaded, readout } = h;
+  const { js, until, step, go, loaded, readout, settled } = h;
   await until("document.querySelector('[data-part=bar]')", "drawn");
   await step("make");
   await step("gates");
@@ -143,7 +143,7 @@ module.exports = async ({ app, win }) => {
     nodeId: await nodeOf(".field textarea"),
     forcedPseudoClasses: ["focus", "focus-visible"],
   });
-  await pause(100);
+  await settled();
   const [, written, style, ring] = await field();
   const owner = await colour("owner");
   if (written !== owner || style !== "solid" || ring !== owner) {

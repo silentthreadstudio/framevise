@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { type Clip, createGroup, REST_MS } from "../../../src/renderer/shared/player/group.ts";
 
 /** A clip that shows a picture only when told to, and keeps what the player did with it. */
@@ -60,6 +60,8 @@ function pair() {
   b.show(0);
   return { a, b, group };
 }
+
+afterEach(() => jest.useRealTimers());
 
 test("a second is the same second in every clip, whatever its rate and length", () => {
   const { a, b, group } = pair();
@@ -219,7 +221,8 @@ test("parts of two clips play as one: each from its own second, and only so long
   expect([a.did.at(-1), b.did.at(-1)]).toEqual(["at 179", "at 209"]);
 });
 
-test("clips that play round and round rest at the end and begin again together", async () => {
+test("clips that play round and round rest at the end and begin again together", () => {
+  jest.useFakeTimers();
   const a = fake(30, 90);
   const group = createGroup({ loops: true });
   group.set(new Map([["a", { ...a.clip, lasts: 1 }]]));
@@ -229,13 +232,13 @@ test("clips that play round and round rest at the end and begin again together",
   expect(group.current()).toMatchObject({ playing: true, wanted: 29 });
   a.video.seeking = false;
   a.show(29);
-  await new Promise((done) => setTimeout(done, REST_MS + 60));
+  jest.advanceTimersByTime(REST_MS);
   expect(a.did.at(-1)).toBe("at 0");
   a.show(0);
   expect(a.did.at(-1)).toBe("play");
   // A press on Pause holds them, also while they rest.
   a.show(29);
   group.toggle();
-  await new Promise((done) => setTimeout(done, REST_MS + 60));
+  jest.advanceTimersByTime(REST_MS);
   expect(group.current().playing).toBe(false);
 });

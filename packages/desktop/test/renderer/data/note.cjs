@@ -2,7 +2,8 @@
  * Writes an unsent note on a gate, or reads it back, by `NOTE`. With `HOLD` the app then stays open
  * until that file is there, having made `<HOLD>.held`.
  */
-const { existsSync, writeFileSync } = require("node:fs");
+const { existsSync, readdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
 
 const { NOTE, HOLD } = process.env;
 const WORDS = "Slower before the bell.";
@@ -21,7 +22,10 @@ module.exports = async ({ app, win }) => {
   );
   // Chromium writes the store a while after the page does.
   win().webContents.session.flushStorageData();
-  await h.pause(1500);
+  const store = join(app.getPath("userData"), "Local Storage/leveldb");
+  const kept = () =>
+    readdirSync(store).some((name) => readFileSync(join(store, name)).includes(WORDS));
+  while (!kept()) await h.pause(50);
   if (!HOLD) return;
   console.log("STEP holding the old app open");
   writeFileSync(`${HOLD}.held`, "");

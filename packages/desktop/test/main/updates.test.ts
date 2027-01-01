@@ -33,6 +33,7 @@ import {
   short,
 } from "../../src/main/updates/release.ts";
 import type { UpdateState } from "../../src/preload/bridge.ts";
+import { until } from "../until.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-updates-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -186,6 +187,7 @@ describe("the looking", () => {
 });
 
 describe("an update", () => {
+  /** For what must not happen: a slow Mac only looks at it less. */
   const rest = () => new Promise((resolve) => setTimeout(resolve, 40));
   const offer = (told: UpdateState[]) => told.at(-1)?.offer;
 
@@ -193,7 +195,7 @@ describe("an update", () => {
     const { updates, told, placed } = mac();
     await updates.look();
     await updates.asked("now");
-    await rest();
+    await until(() => placed.length > 0);
     expect(placed).toEqual([{ stage: "/none", from: "0.1.0", to: "0.2.0" }]);
     expect(offer(told)?.stage).toBe("placing");
     expect(told.some((state) => state.offer?.stage === "waiting")).toBe(false);
@@ -205,21 +207,20 @@ describe("an update", () => {
     clock.busy = true;
     expect((await updates.asked("look")).offer?.busy).toBe(true);
     await updates.asked("now");
-    await rest();
-    expect(offer(told)?.stage).toBe("waiting");
+    await until(() => offer(told)?.stage === "waiting");
     expect(placed).toEqual([]);
     clock.busy = false;
-    await rest();
+    await until(() => placed.length > 0);
     expect(placed).toHaveLength(1);
   });
 
   test("that he stops, or the switch ends, comes to nothing and is offered again", async () => {
     for (const end of ["stop", "off"] as const) {
-      const { updates, placed, clock } = mac();
+      const { updates, told, placed, clock } = mac();
       await updates.look();
       clock.busy = true;
       await updates.asked("now");
-      await rest();
+      await until(() => offer(told)?.stage === "waiting");
       await updates.asked(end);
       clock.busy = false;
       await rest();
@@ -238,14 +239,14 @@ describe("an update", () => {
     });
     await updates.look();
     await updates.asked("now");
-    await rest();
+    await until(() => offer(told)?.failed);
     expect(offer(told)).toMatchObject({
       stage: "there",
       failed: "The download broke off. Try again.",
     });
     whole = true;
     await updates.asked("now");
-    await rest();
+    await until(() => placed.length > 0);
     expect(offer(told)?.failed).toBeUndefined();
     expect(placed).toHaveLength(1);
   });
