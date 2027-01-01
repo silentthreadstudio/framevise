@@ -161,6 +161,8 @@ test("--scope user says before the first write what it costs in every other chat
       /^Every chat of Claude Code, in every project, will list the \d+/,
     );
     assert.deepEqual(run.notes, before, "and in the answer, for the app");
+    const open = await install(ctx, { host: "opencode", scope: "user", answers: {} });
+    assert.match(open.notes[0] ?? "", /^Your other chats of OpenCode stay as they are/);
   }));
 
 test("granting permissions again brings the trust note and rule back", () =>
@@ -362,7 +364,7 @@ test("keeps the user's own settings and an equal permission they wrote", () =>
     );
   }));
 
-test("--scope user adds only its own agents and skills, and leaves the user's settings", () =>
+test("--scope user adds only its own files, and leaves the user's settings", () =>
   withRig(async ({ ctx, project, home }) => {
     const mine = {
       ".claude/settings.json": '{ "agent": "mine", "permissions": { "allow": ["Read"] } }',
@@ -381,7 +383,7 @@ test("--scope user adds only its own agents and skills, and leaves the user's se
     for (const path of Object.keys(mine)) assert.equal(after[path], before[path], path);
     const added = Object.keys(after).filter((path) => !(path in before) && !path.endsWith("/"));
     const ours =
-      /^(?:\.claude|\.config\/opencode)\/(?:agents\/fv-[a-z-]+\.md$|skills\/fv-)|^\.fv\//;
+      /^(?:\.claude|\.config\/opencode)\/(?:agents\/fv-[a-z-]+\.md$|plugins\/fv-plugin\.js$|skills\/fv-)|^\.fv\//;
     assert.deepEqual(
       added.filter((path) => !ours.test(path)),
       [],

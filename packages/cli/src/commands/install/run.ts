@@ -89,14 +89,20 @@ const SWITCH: Record<Host, string> = {
   opencode: `choose ${DIRECTOR} in a chat of OpenCode (Shift+Tab, or /agents)`,
 };
 
-/** What an install for the user costs him in his other work, said before it is written. */
+/** What an install for the user changes in his other work, said before it is written. */
 export function inEveryChat(host: Host, source: string): string {
+  if (host === "opencode") {
+    return (
+      `Your other chats of ${NAMES[host]} stay as they are: the Director is one more agent to choose, ` +
+      `and only the chats with him see the skills and the team of ${CLI}. Your settings stay as ` +
+      `they are, and ${host} by itself opens as before`
+    );
+  }
   const skills = readdirSync(join(source, "steps", "skills")).filter((n) => n.startsWith("fv-"));
-  const read = host === "claude" ? " OpenCode reads the skills of Claude Code too." : "";
   return (
     `Every chat of ${NAMES[host]}, in every project, will list the ${skills.length} skills and the ` +
-    `team of ${CLI}, also where no video is made.${read} Your settings stay as they are, and ` +
-    `${host} by itself opens as before`
+    `team of ${CLI}, also where no video is made. OpenCode reads the skills of Claude Code too. ` +
+    `Your settings stay as they are, and ${host} by itself opens as before`
   );
 }
 
