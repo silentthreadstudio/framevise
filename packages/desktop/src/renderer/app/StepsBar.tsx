@@ -7,6 +7,7 @@ import type { RoomFilmResponse, RoomFilmSummary, StepId } from "@framevise/spec"
 import { useEffect, useRef, useState } from "react";
 import { Figure } from "../features/steps/team/Figure.tsx";
 import { SHOWN } from "../features/steps/team/team.ts";
+import { growingOf, readyWords } from "../features/steps/watch/grow.ts";
 import { type Lines, whoLines, whoOf } from "../features/steps/who.ts";
 import type { RoomClient } from "../shared/engine/index.ts";
 import { Button, Icon } from "../shared/ui/index.ts";
@@ -42,8 +43,10 @@ export function StepsBar(props: {
   const crew = who?.workers.slice(0, SHOWN) ?? [];
   /** The team has the step, and it is sure that nobody works on it. */
   const rests = who?.state === "unheard";
+  /** The film is being made, and plays meanwhile: how many of its scenes are ready. */
+  const growing = own && growingOf(own);
   /** It is at work also on what he wrote about a step that still waits for his yes. */
-  const his = film.gate && who?.state !== "working";
+  const his = film.gate && who?.state !== "working" && !growing;
   /** What the number on "All films" counts, in words. */
   const others =
     waiting > 0
@@ -69,7 +72,9 @@ export function StepsBar(props: {
                 ? undefined
                 : rests
                   ? "Stopped"
-                  : "At work";
+                  : growing
+                    ? readyWords(growing)
+                    : "At work";
           const faces = own && client && state !== "later" ? facesOf(own, id as StepId) : [];
           const inside = (
             <>
@@ -109,7 +114,7 @@ export function StepsBar(props: {
                 {
                   {
                     now: ", waits for you",
-                    theirs: ", with the team",
+                    theirs: growing ? `, with the team, ${readyWords(growing)}` : ", with the team",
                     given: ", done",
                     later: ", comes later",
                   }[state]
