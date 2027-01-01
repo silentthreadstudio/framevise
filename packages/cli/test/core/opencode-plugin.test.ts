@@ -92,8 +92,8 @@ async function opencode(file: string, directory: string) {
       void sessions.set(id, { id, location: { directory }, ...more }),
     says: (sessionID: string, text: string, more = {}) =>
       fire("prompt", { sessionID, prompt: { text }, ...more }),
-    happens: (type: string, sessionID: string) => {
-      events.push({ type, data: { sessionID } });
+    happens: (type: string, sessionID: string, more = {}) => {
+      events.push({ type, data: { sessionID, ...more } });
       wake();
     },
     rests: async (sessionID: string, background: Any[] = []) => {
@@ -239,6 +239,17 @@ test("the Director's conversation keeps the rules, and hears the user at work an
     o.happens("session.execution.started", "s1");
     await until("work", async () => (await room()).work?.director === "working");
 
+    // OpenCode stopped the Director: the user who looks at the app reads why.
+    const error = { type: "provider.free-limit", message: "Free usage limit reached." };
+    o.happens("session.execution.failed", "s1", { error });
+    await until("the stop", async () =>
+      /^I had to stop\. OpenCode says: Free usage limit/.test(
+        (await room()).work?.told?.text ?? "",
+      ),
+    );
+    o.happens("session.execution.started", "s1");
+    await until("work again", async () => (await room()).work?.director === "working");
+
     // A helper whose own command still runs has not ended.
     await o.rests("h1", [{ kind: "shell", sessionID: "h1", shellID: "x", command: "make" }]);
     await o.rests("h1");
@@ -262,6 +273,8 @@ test("the Director's own tools are the commands, and nobody is told to wait", ()
     assert.deepEqual(input.properties.step.enum, StepId.options);
     assert.ok(o.tools.size <= 5);
     o.session("s1", { agent: DIRECTOR });
+    const first = await o.uses("s1", DIRECTOR, "framevise_next", {});
+    assert.match(first, /^No video is open here yet\..* run framevise new <short-name>/);
     await begins(o, folder);
     const next = await o.uses("s1", DIRECTOR, "framevise_next", {});
     assert.match(next, /^Video lio\. Step: Intent\./);

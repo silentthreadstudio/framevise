@@ -144,6 +144,14 @@ function here(text) {
     : `${kept}\nWhat the user answers or writes in the app comes to you by itself.`;
 }
 
+/** What a tool of ours answers: without a film, `next` says how one begins. */
+function saidBy(name, text) {
+  const nothing = name === "framevise_next" && /start a film with framevise new/.test(text);
+  return nothing
+    ? "No video is open here yet. To make a new one: load the skill fv-intent, then run framevise new <short-name> alone in the shell. Then call framevise_next again."
+    : here(text);
+}
+
 /** The framevise command that a shell line runs, with the film it names. */
 function orderOf(line) {
   const name = /^\s*(?:\S*\/)?(?:framevise|fv)\s+([a-z]+)/.exec(line)?.[1];
@@ -328,17 +336,26 @@ async function setup(ctx) {
   const listens = async (lead) => {
     if (lead.listener) return;
     const asked = JSON.stringify({ session: lead.id, pid: process.pid });
-    lead.listener = start(["hook", "listen"], lead.cwd, asked);
-    const { out } = await lead.listener.ended;
-    lead.listener = undefined;
+    const one = start(["hook", "listen"], lead.cwd, asked);
+    lead.listener = one;
+    const { out } = await one.ended;
+    if (lead.listener === one) lead.listener = undefined;
     const answer = parsed(out);
     if (answer?.status === "notes") await bring(lead, answer);
+  };
+
+  /** At work again. A listener that came to the engine after this would say that he rests. */
+  const wakes = (lead) => {
+    lead.rests = false;
+    lead.listener?.stop();
+    lead.listener = undefined;
   };
 
   const rests = async (lead) => {
     const messages = await ctx.session.context({ sessionID: lead.id });
     const last = messages.findLast(({ type }) => type === "assistant");
-    const text = textOf({ content: last?.content?.filter((part) => part.type === "text") });
+    const words = textOf({ content: last?.content?.filter((part) => part.type === "text") });
+    const text = lead.stopped ?? words;
     const helpers = lead.helpers;
     lead.helpers = undefined;
     lead.rests = true;
@@ -358,7 +375,7 @@ async function setup(ctx) {
   /** Tells what the user wrote, and reads which film they mean. */
   const says = async (me, text) => {
     const { lead } = me;
-    lead.rests = false;
+    wakes(lead);
     const answer = await ask(event(me, { kind: "said", text }));
     const [first = ""] = (answer.say ?? "").split("\n");
     const slug = /^Video ([\w-]+)\./.exec(first)?.[1];
@@ -380,7 +397,7 @@ async function setup(ctx) {
           const lead = leads.get(sessionID);
           const film = lead?.dir ? ["--film", lead.dir] : [];
           const { out, errors } = await start([...args(given), ...film], lead?.cwd ?? home).ended;
-          return { content: here(`${out}${errors}`.trim()) };
+          return { content: saidBy(name, `${out}${errors}`.trim()) };
         },
       });
     }
@@ -533,6 +550,10 @@ async function setup(ctx) {
     throw new Error(here(refused));
   });
 
+  /** Why OpenCode stopped the Director, for the user who only looks at the app. */
+  const stopOf = ({ message = "" } = {}) =>
+    `I had to stop. OpenCode says: ${message || "the model gave no answer"}\nWhen that is solved, write to me in OpenCode and I go on.`;
+
   const happened = async ({ type, data }) => {
     const { sessionID } = data;
     if (type === "session.deleted") {
@@ -542,9 +563,12 @@ async function setup(ctx) {
     const me = await whose(sessionID);
     if (!me) return;
     const { lead, helper } = me;
+    if (!helper) {
+      lead.stopped = type === "session.execution.failed" ? stopOf(data.error) : undefined;
+    }
     if (type === "session.execution.started") {
       if (helper || !lead.rests) return;
-      lead.rests = false;
+      wakes(lead);
       return inOrder(lead, async () => bring(lead, await ask(event(me, { kind: "used" }))));
     }
     if (!helper) return inOrder(lead, () => rests(lead));
