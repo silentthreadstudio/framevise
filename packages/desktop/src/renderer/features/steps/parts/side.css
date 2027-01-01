@@ -164,7 +164,7 @@ button.box-write > b {
   color: var(--state-done);
 }
 
-.box-line[data-suggest="failed"] {
+.box-line:is([data-suggest="failed"], [data-state="stopped"]) {
   color: var(--state-yours);
 }
 

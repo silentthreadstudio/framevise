@@ -10,7 +10,7 @@ import { Figure } from "../team/Figure.tsx";
 import { memberOf } from "../team/team.ts";
 import { nobodyWorks } from "../who.ts";
 import { type Face, useFaces } from "./face.ts";
-import { HOSTS, NEXT, readHost } from "./host.ts";
+import { HOSTS, type Host, NEXT, readHost } from "./host.ts";
 import { found, type Listed, says, waitsFor } from "./listed.ts";
 import { Snippet } from "./Snippet.tsx";
 
@@ -65,7 +65,7 @@ export function Films(props: {
         ))}
         {!words && (
           <li>
-            <Next />
+            <Next host={shown.map(({ film }) => film?.who?.host).find(Boolean) ?? readHost()} />
           </li>
         )}
       </ul>
@@ -158,8 +158,8 @@ function Picture({ one, face }: { one: Listed; face: Face | undefined }) {
   );
 }
 
-/** A new film starts in the chat; this is what he takes there. */
-function Next() {
+/** A new film starts in the chat, where his others did; this is what he takes there. */
+function Next({ host }: { host: Host }) {
   return (
     <div className="film film-next">
       <div className="film-picture">
@@ -167,7 +167,7 @@ function Next() {
       </div>
       <div className="film-words">
         <b>A new film</b>
-        <span className="film-state">Paste it in {HOSTS[readHost()]}, add your idea</span>
+        <span className="film-state">Paste it in {HOSTS[host]}, add your idea</span>
       </div>
     </div>
   );

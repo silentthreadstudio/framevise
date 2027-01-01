@@ -21,6 +21,7 @@ import type { Door } from "../compare/use-stage.tsx";
 import { askedBy, goesOn, lacksPick, onYes, waiting, yesWords } from "../model.ts";
 import { openOf, picksWait, type Said, talkOf } from "../talk.ts";
 import type { BarState } from "../use-pen.ts";
+import { STOPPED } from "../who.ts";
 import { Box } from "./Box.tsx";
 import type { Action } from "./Menu.tsx";
 import { Panel } from "./Panel.tsx";
@@ -296,7 +297,11 @@ function Both(
     setSeen(cameKey);
   }, [open, came, cameKey]);
   const news = came && seen !== cameKey && !wasSeen(cameKey) ? came : undefined;
-  const sent = sentLine(rounds);
+  const way = sentLine(rounds);
+  const sent =
+    way && way.state !== "sending" && detail.who?.stopped
+      ? { state: "stopped" as const, words: STOPPED }
+      : way;
 
   const row = detail.gates.find(({ gate }) => gate.gate_id === bar?.at.gateId);
   const shown = row?.submission?.shown;

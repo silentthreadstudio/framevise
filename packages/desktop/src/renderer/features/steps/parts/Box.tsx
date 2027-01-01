@@ -40,7 +40,7 @@ export function Box(props: {
   opener: RefObject<HTMLButtonElement | null>;
   /** What came of his comments, not yet looked at. */
   news: string | undefined;
-  sent: { state: State; words: string } | undefined;
+  sent: { state: State | "stopped"; words: string } | undefined;
   /** A new round that waits until he looks. */
   arrived: Arrived | undefined;
   /** A tool that the Director would like to have. */
@@ -93,7 +93,7 @@ export function Box(props: {
         </p>
       ) : (
         sent && (
-          <p className="box-line" data-state={sent.state === "onit" ? "onit" : "sent"}>
+          <p className="box-line" data-state={sent.state === "sending" ? "sent" : sent.state}>
             <span className="state-dot" aria-hidden="true" />
             <strong>{sent.words}</strong>
             <button type="button" className="bare box-see" onClick={props.look}>
