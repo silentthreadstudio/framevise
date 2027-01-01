@@ -269,3 +269,11 @@ test("a note on one sketch of a single Intent stays with that sketch", async () 
   await r.decide("intent", { verdict: "changes" });
   assert.ok(bare((await answered()).lines).includes('Note on the sketch "Middle": Closer'));
 });
+
+test("a raw idea's question never names the film: what the user takes does", async () => {
+  const title = () => JSON.parse(readFileSync(join(r.dir, "film.json"), "utf8")).title;
+  await r.show("intent", { title: "What should it be about?" });
+  await r.decide("intent", { verdict: "approve", pick: "b" });
+  const { answers } = JSON.parse(readFileSync(join(r.dir, "show/intent.json"), "utf8"));
+  assert.equal(title(), answers.find(({ id }: { id: string }) => id === "b").title);
+});

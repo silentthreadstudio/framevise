@@ -52,7 +52,7 @@ describe("the size", () => {
   test("is small where nobody said it, and limits of the film's own go first", async () => {
     await r.through("intent");
     assert.equal(film().size, undefined);
-    assert.equal(await says("Size:"), "Size: small.");
+    assert.match(await says("Size:"), /^Size: small, as nobody said it\. .*"size": "showpiece"/);
     r.put("film.json", JSON.stringify({ ...film(), size: "showpiece", limits: { explore: 7 } }));
     assert.equal(await says("Time"), "Time for Explore: 0 of 7 minutes.");
   });

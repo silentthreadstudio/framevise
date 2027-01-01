@@ -23,6 +23,9 @@ export function sizeLine(step: StepId, size: FilmSize | undefined, asks = ASKS[s
   if (step === "intent" && size === undefined) {
     return `Size: not said yet, and without it the film is small. Propose small or showpiece as a row, with the reason in it: ${SIZE_ROW}`;
   }
+  if (step === "explore" && size === undefined) {
+    return 'Size: small, as nobody said it. Did the user write that they want it big? Then have a helper write "size": "showpiece" into film.json now.';
+  }
   return size === "showpiece" ? `Size: showpiece.${asks ? ` ${asks}` : ""}` : "Size: small.";
 }
 

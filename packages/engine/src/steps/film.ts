@@ -895,8 +895,12 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   /** The film is called as the direction he took, where that one brings a name. */
   const nameByPick = (step: StepId) => {
-    const pick = step === "explore" ? latest(step)?.pick?.id : undefined;
-    const title = lastShown(step)?.shown.sheet.answers?.find(({ id }) => id === pick)?.name;
+    const pick = step === "explore" || step === "intent" ? latest(step)?.pick?.id : undefined;
+    const sheet = lastShown(step)?.shown.sheet;
+    const taken = sheet?.answers?.find(({ id }) => id === pick);
+    // A title that is only the sheet's question is no name: the film is called as what he took.
+    const asked = step === "intent" && /[?？]\s*$/.test(sheet?.title ?? "");
+    const title = taken?.name ?? (asked ? taken?.title : undefined);
     if (title) nameFilm({ title });
   };
 
