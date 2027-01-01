@@ -28,13 +28,14 @@ module.exports = async ({ app, win }) => {
   app.emit("open-url", { preventDefault() {} }, "framevise://gate/warned-film.concept");
   await until(warned, "warned");
 
+  // Only once it can be approved has the app read every file: one changed earlier does not load.
+  await js("document.querySelector('.idea-pick button').click()");
+  await until(`!${approve}.disabled`, "approvable once picked");
   const record = join(ROOT, "films/warned-film/sketches/paper/sketch.json");
   const { stale, ...rest } = JSON.parse(readFileSync(record, "utf8"));
   if (stale !== true) throw new Error("the submitted record had no mark");
   writeFileSync(record, JSON.stringify(rest));
 
-  await js("document.querySelector('.idea-pick button').click()");
-  await until(`!${approve}.disabled`, "approvable once picked");
   await js(`${approve}.click()`);
   // The app sees the file differs and says so itself; the second go reaches the engine.
   await until("/changed since/.test(document.body.innerText)", "refused");
