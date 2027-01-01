@@ -89,6 +89,22 @@ test("a comment on a picture is not done while the picture is the same", async (
   assert.equal((await r.show("intent", { ...sheet, came: [entry(again)] })).shown.round, 3);
 });
 
+test("go on is no yes while a comment waits", async () => {
+  await r.show("intent");
+  const id = await write("No hand, please.", { step: "intent", answer: "a" });
+  await r.host.said("go on");
+  const refused = await refusal(r.yes("intent", "go on", { pick: "a" }));
+  assert.match(refused, new RegExp(`it is no yes.*\\[${id}\\].*No hand, please`, "s"));
+  await r.show("intent", { came: await r.came() });
+  await r.host.said("Go on.");
+  await r.yes("intent", "Go on.", { pick: "a" });
+  // A comment on a step with a yes is answered with the step that is open.
+  const late = await write("Bluer.", { step: "intent", answer: "a" });
+  const words = { film: r.dir, note: late, words: "Yes.", now: true as const };
+  const { lines } = await r.client.stepAnswer(words);
+  assert.match(lines.join("\n"), /run framevise show explore once/);
+});
+
 test("a note to the team does not hold up a first round, and is due with the second", async () => {
   await r.through("intent");
   r.put("finds/egg.json", JSON.stringify({ kind: "fact", title: "Eggs float" }));

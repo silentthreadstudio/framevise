@@ -74,6 +74,9 @@ import { openTalk, type Talk } from "./talk.ts";
 import { brings, holds } from "./words.ts";
 import { isWorkFile, triedClips } from "./work.ts";
 
+/** What the app has the user write where nobody heard a comment of theirs. */
+const GO_ON = /^\W*go on\W*$/i;
+
 /** The fewest moments of a plan, but for what the user takes out. */
 const FEWEST = 3;
 
@@ -1047,6 +1050,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     const { seq, shown } = waiting(step);
     const note = inTheirWords(step, words, seq);
+    const [open] = GO_ON.test(note) ? due(step) : [];
+    if (open) {
+      throw refuse(
+        `With "go on" the user wakes you, as the app tells them to: it is no yes, for a comment of theirs on ${STEP_NAMES[step]} waits. ` +
+          `Have it done and show the step again.\n${comment(open)}`,
+      );
+    }
     checkPick(
       step,
       shown.sheet,
@@ -1685,7 +1695,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
   const answer: StepsFilm["answer"] = async (request) => {
     const said = await talk.answer(request);
     const { note: to, ideas, now: changing, step } = said;
-    const waits = current()?.state === "waiting";
+    const now = current();
+    const waits = now?.state === "waiting";
+    // A comment on a step that has its yes is answered with the next one that is shown.
+    const next = now?.step ?? step;
     return {
       answer: said,
       lines: [
@@ -1697,7 +1710,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
           : []),
         ...(changing
           ? [
-              `Have it changed now. Once every change you promised is in, write show/${step}.json with "came" for each, and run framevise show ${step} once.`,
+              `Have it changed now. Once every change you promised is in, write show/${next}.json with "came" for each, and run framevise show ${next} once.`,
             ]
           : []),
         ...(waits
