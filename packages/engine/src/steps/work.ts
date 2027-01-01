@@ -48,6 +48,8 @@ export interface Helper {
   brings?: FindKind | undefined;
   from?: string | undefined;
   question?: string | undefined;
+  /** The scenes of the film that it makes, by their number in the plan. */
+  scenes?: number[] | undefined;
 }
 
 /** The helpers of a film, in the order they were first called. */

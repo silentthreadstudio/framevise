@@ -68,6 +68,8 @@ export type HostRow =
       from?: string;
       /** The question of Explore that it works on. */
       question?: string;
+      /** The scenes of the film that it makes, by their number in the plan. */
+      scenes?: number[];
       /** The pictures it was called with, whose last holder `from` had ended; `to` is itself. */
       handed?: { path: string; from: string; to: string }[];
       /** It was called because a viewer found a problem. */

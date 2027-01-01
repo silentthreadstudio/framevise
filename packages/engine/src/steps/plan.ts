@@ -104,6 +104,8 @@ export interface Drafts {
   read(): Promise<PlanDraft | undefined>;
   /** The moments of it, without a look at their files. */
   moments(): SheetMoment[];
+  /** Its sound, as the sheet names it. */
+  sound(): string | undefined;
   /** What is wrong with its moments, each in a sentence. */
   faults(): string[];
 }
@@ -154,6 +156,7 @@ export function openDrafts(dir: string): Drafts {
   return {
     faults: () => readIn(written(dir)).flatMap(({ faults }) => faults),
     moments: () => momentsIn(written(dir)),
+    sound: () => FilePath.safeParse(written(dir)?.sound).data,
     read: async () => {
       const raw = written(dir);
       const moments = momentsIn(raw);

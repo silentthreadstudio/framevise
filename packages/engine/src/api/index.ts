@@ -15,11 +15,13 @@ import { SocketPathError, socketPathFault } from "../client/http.ts";
 import { type EnginePaths, enginePaths } from "../client/paths.ts";
 import { registeredDirs } from "../client/registry.ts";
 import { audioTools, VERSION } from "../client/shipped.ts";
+import { GROWING_KIND } from "../jobs/growing.ts";
 import { CHUNKS_DIR } from "../jobs/index.ts";
 import { runtimeSpawn } from "../jobs/proc/index.ts";
 import { endLeft, writtenDown } from "../jobs/proc/left.ts";
 import { type Journal, JournalBusyError, type OpenDb, openJournal } from "../journal/index.ts";
 import { openFinished } from "../steps/finished.ts";
+import { type Growing, openGrowing } from "../steps/growing.ts";
 import { heardIn, openHost, openMemory, workIn } from "../steps/host.ts";
 import { openMaking } from "../steps/making.ts";
 import { openPictures, type Pictures } from "../steps/pictures.ts";
@@ -163,12 +165,16 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
   const making = openMaking();
   let who: Who | undefined;
   let pictures: Pictures | undefined;
+  let growing: Growing | undefined;
   // Every writer goes through this one, so the room hears of every change.
   const journal = publishing(await takeJournal(paths, options.openDb), (event) => {
     events.publish(event);
     if (event.type === "job") {
       making.saw(event.film, event.job);
-      if (event.job.status === "running" || event.job.status === "queued") who?.came(event.film);
+      const { kind, status } = event.job;
+      if (kind !== GROWING_KIND && (status === "running" || status === "queued")) {
+        who?.came(event.film);
+      }
     }
     if (event.type === "gate" && event.gate.stage === "cut") finish(event.film);
     if (event.type === "note" && event.note.to === "team" && !event.note.read) toTeam(event.film);
@@ -177,6 +183,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     }
     who?.look(event.film);
     pictures?.look(event.film);
+    growing?.look(event.film);
   });
   const listeners: Listener[] = [];
   /** The socket, the token and the lock, in the order they are removed. */
@@ -195,6 +202,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
     unwatch();
     who?.close();
     pictures?.close();
+    growing?.close();
     events.close();
     memory.team.close();
     await Promise.all(listeners.map((l) => l.stop()));
@@ -272,6 +280,7 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       changed: (film) => {
         events.publish({ type: "work", film, seq: journal.lastSeq(film) });
         pictures?.look(film);
+        growing?.look(film);
       },
       timeEnds: (film) => toTeam(film, true),
     });
@@ -281,6 +290,13 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       works: (film) => workers.of(film)?.state === "working",
     });
     pictures = watched;
+    const grows = openGrowing({
+      ...{ journal, films, memory, whole: isWhole, log, lookMs: options.lookMs },
+      scheduler: () => work?.scheduler,
+      works: (film) => workers.of(film)?.state === "working",
+      changed: (film) => events.publish({ type: "work", film, seq: journal.lastSeq(film) }),
+    });
+    growing = grows;
     const finished = openFinished({
       home: paths.home,
       journal,
@@ -324,7 +340,11 @@ export async function serve(options: ServeOptions = {}): Promise<Engine> {
       maxBody: PAGE_MAX_BODY,
       log,
       work: (film, away) =>
-        workIn(journal, memory, film, making.of(film.slug), watched.of(film), away),
+        workIn(
+          ...([journal, memory, film, making.of(film.slug)] as const),
+          { ...watched.of(film), ...grows.of(film) },
+          away,
+        ),
       who: workers.of,
       finished,
       ...{ tools, suggests },

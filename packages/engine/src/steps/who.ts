@@ -8,6 +8,7 @@ import { type Dirent, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type RoomWho, STOPPED_MAX } from "@framevise/spec";
 import type { Film, Films } from "../api/films.ts";
+import { GROWING_KIND } from "../jobs/growing.ts";
 import type { Journal } from "../journal/index.ts";
 import { standsStill } from "./clock.ts";
 import type { HostMemory } from "./host.ts";
@@ -151,7 +152,11 @@ export function openWho(options: WhoOptions): Who {
     });
     const jobs = journal
       .jobs(slug)
-      .some(({ status }) => status === "running" || status === "queued");
+      // framevise joins the film that grows by itself.
+      .some(
+        ({ kind, status }) =>
+          kind !== GROWING_KIND && (status === "running" || status === "queued"),
+      );
     const seen = (id?: string) => (id === undefined ? undefined : memory.seen.get(id));
     const rows = journal.host(slug);
     const helpers = helpersIn(rows);

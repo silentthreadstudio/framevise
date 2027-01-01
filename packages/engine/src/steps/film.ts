@@ -19,6 +19,7 @@ import {
   type LookMix,
   lengthOf,
   type Miss,
+  type MomentNow,
   type MomentOrder,
   momentChanges,
   momentsNow,
@@ -55,6 +56,7 @@ import { filmPath } from "../film/confine.ts";
 import { readFilmJson } from "../film/read.ts";
 import { NEW_FORMATS } from "../film/skeleton.ts";
 import { gateId, MAX_WAIT_MS, openGates } from "../gates/index.ts";
+import { GROWING } from "../jobs/growing.ts";
 import type { Journal } from "../journal/index.ts";
 import { pictureAt } from "../media/frame.ts";
 import { openProcess, type Process } from "../process/process.ts";
@@ -62,6 +64,7 @@ import { RefusalError } from "../process/refusal.ts";
 import { cameExample, checkCame, dueIn, isComment, isWords, lastShowOf, WORDS_ID } from "./came.ts";
 import { clockOf, isMark, limitOf, markOf, timeLine, worksSince } from "./clock.ts";
 import { marksIn, openFinds } from "./finds.ts";
+import { type GrowingPlan, growingSize, onScene, sceneAt } from "./growing.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
@@ -120,6 +123,8 @@ export interface StepsFilm {
   asked(): number | undefined;
   /** The talk, the versions of its places, and before and after. */
   talk(): ReturnType<Talk["read"]>;
+  /** The whole film while it is made, from the yes to the big moment until one is shown. */
+  growing(): GrowingPlan | undefined;
   /** The scenes of what `step` showed. */
   scenes(step: string, shown: Shown): SheetScene[] | undefined;
   /** The id of the take of it that he took last. */
@@ -340,7 +345,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
         `Open the skill ${skill} now, before anything else in this step.`,
         `The user gets: ${gets}.`,
         who.length > 0
-          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}${step === "explore" ? "; and the second says what they bring: Brings: song, or Brings: test from <find>" : ""}`
+          ? `Who may work now: ${who.join(", ")}. Every message to them begins with the line: Video: ${slug}${step === "explore" ? "; and the second says what they bring: Brings: song, or Brings: test from <find>" : ""}${growing() ? `; and the second says which scene of the plan they make: Brings: scene 3, or Brings: scenes 3, 4. Each is saved as film/scenes/<its number>.mp4, as long as its moment: the user watches the film grow with it` : ""}`
           : "Who may work now: nobody else. You write it yourself.",
         ...(who.length > 0
           ? [`Files for it are saved in ${dir}: name them with that path in every message.`]
@@ -700,10 +705,14 @@ export function openStepsFilm(options: StepsFilmOptions): {
     ];
   };
 
-  /** The plan's moments as the user left them, and those of them that are hard to make. */
-  const planned = (): { plan: Tried[]; hard: Tried[] } => {
+  /** The plan's moments as the user left them. */
+  const inPlan = (): MomentNow[] => {
     const moments = lastShown("plan")?.shown.sheet.moments ?? [];
-    const all = momentsNow(moments, planAnswer()?.moments ?? asPlanned(moments));
+    return momentsNow(moments, planAnswer()?.moments ?? asPlanned(moments));
+  };
+  /** The same by their number, and those of them that are hard to make. */
+  const planned = (): { plan: Tried[]; hard: Tried[] } => {
+    const all = inPlan();
     const plan = all.map(({ title }, i) => ({ n: i + 1, title }));
     return { plan, hard: plan.filter((_, i) => all[i]?.moment?.hard) };
   };
@@ -1343,6 +1352,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
     }
     const { time, range, region } = where;
     const place = time !== undefined || range !== undefined || region !== undefined;
+    const other = at?.idea ?? at?.take ?? at?.answer;
+    const grows = step === "cut" && other === undefined ? growing() : undefined;
+    const onIt = at?.file === undefined ? place || at?.moment : at.file.startsWith(`${GROWING}/`);
+    if (grows && onIt) return { text, where: onGrowing(grows, { at, ...where }), to: "team" };
     if (at?.file !== undefined) {
       if (!isWorkFile(dir, at.file)) {
         throw refuse(`${at.file} is not there any more. Write the note on the whole step.`);
@@ -1374,6 +1387,39 @@ export function openStepsFilm(options: StepsFilmOptions): {
     onShown(step, shown, { at, ...where });
     const on = { ...at, step, round: shown.round };
     return { text, where: { ...where, at: on }, to: "team" };
+  };
+
+  /** The place of a note on the film that grows, with its scene; refuses one that it does not have. */
+  const onGrowing = (
+    { scenes: all, seconds, sound }: GrowingPlan,
+    { at, ...where }: Omit<RoomNoteRequest, "film" | "text">,
+  ): NewNote["where"] => {
+    const { region, part, also = [] } = where;
+    let { time, range } = where;
+    const named = at?.moment === undefined ? undefined : all[at.moment - 1];
+    if (at?.moment !== undefined && !named) {
+      throw refuse(`The film has ${all.length} scenes, and no scene ${at.moment}.`);
+    }
+    // All of a scene is its seconds.
+    if (named && time === undefined) range ??= [named.from, named.to];
+    const places = [range?.[1] ?? time ?? 0, ...also.map((one) => one.time)];
+    if (Math.max(...places) > seconds + 0.05) {
+      throw refuse("That second lies outside the film.");
+    }
+    const { w, h } = growingSize(dir);
+    if (
+      [region, ...also.map((one) => one.region)].some(
+        (one) => one && (one.x + one.w > w || one.y + one.h > h),
+      )
+    ) {
+      throw refuse("That place lies outside the picture.");
+    }
+    if (part && part !== "picture" && !(part === "sound" && sound)) {
+      throw refuse(`The film has no ${part} by itself before all of it is shown.`);
+    }
+    const second = range?.[0] ?? time;
+    const moment = second === undefined ? {} : { moment: sceneAt(all, second) };
+    return { ...where, ...(range ? { range } : {}), at: { step: "cut", ...moment } };
   };
 
   /** The picture, clip or film in `shown` that `at` is on. */
@@ -1576,6 +1622,13 @@ export function openStepsFilm(options: StepsFilmOptions): {
     if (isWords(kept)) return `The user's words with their answer${id}: ${text}`;
     const sheet = shown?.sheet;
     const { at, time, range, region, part, also = [] } = where;
+    if (at?.step === "cut" && at.moment) {
+      const scene = inPlan()[at.moment - 1];
+      const place = onScene(where, at.moment, scene && asScene(scene).title, () =>
+        growingSize(dir),
+      );
+      return `Note${id} ${place}: ${text.trim()}`;
+    }
     const it = at?.find && `${at.find} (${finds.known(at.find)?.find.title ?? "gone"})`;
     if (it && at?.mark) return MARKED[at.mark](it, at.find ?? "");
     const places: string[] = [];
@@ -1724,18 +1777,58 @@ export function openStepsFilm(options: StepsFilmOptions): {
 
   const scenes: StepsFilm["scenes"] = (step, { sheet, media }) => {
     if (sheet.scenes || step !== "cut") return sheet.scenes;
-    const last = planAnswer();
-    const moments = lastShown("plan")?.shown.sheet.moments;
+    const all = inPlan();
     const seconds = media.find(({ path }) => path === sheet.file)?.seconds;
-    if (last?.verdict !== "approve" || !moments || seconds === undefined) return undefined;
-    const planned = momentsNow(moments, last.moments ?? asPlanned(moments));
-    if (Math.abs(lengthOf(planned) - seconds) > FITS) return undefined;
-    const round = (n: number) => Math.round(n * 100) / 100;
-    return planned.map((one) => ({
-      title: twoWords(one.title),
-      from: round(one.at),
-      to: round(one.at + one.seconds),
-    }));
+    if (planAnswer()?.verdict !== "approve" || all.length === 0 || seconds === undefined) {
+      return undefined;
+    }
+    return Math.abs(lengthOf(all) - seconds) > FITS ? undefined : all.map(asScene);
+  };
+
+  /** The clip with the yes to the big moment, or its stretch for the `n`th moment of the plan. */
+  const triedFor = (n: number, big: boolean): GrowingPlan["scenes"][number]["tried"] => {
+    const gate = gates.get(gateOf("moment"));
+    const shown = lastShown("moment")?.shown;
+    if (gate?.status !== "decided" || !shown) return undefined;
+    const { answers = [], scenes: stretches = [] } = shown.sheet;
+    const path = answers.find(({ id }) => id === gate.decision.pick)?.file;
+    const seconds = shown.media.find((one) => one.path === path)?.seconds;
+    if (!path || seconds === undefined) return undefined;
+    const { at } = gate.decision;
+    // A clip that tries several says which moment stands where.
+    const own = stretches.find(({ moment }) => moment === n);
+    if (own) return { path, from: own.from, seconds: own.to - own.from, at };
+    const several = stretches.some(({ moment }) => moment !== undefined);
+    return big && !several ? { path, from: 0, seconds, at } : undefined;
+  };
+
+  /** The sound of the plan: the one cut to his own order, once that is made. */
+  const planSound = (): string | undefined => {
+    const shown = lastShown("plan")?.shown.sheet.sound;
+    const own = planAnswer()?.moments ? drafts.sound() : undefined;
+    return own && !isUncut(own) ? own : shown;
+  };
+
+  const growing: StepsFilm["growing"] = () => {
+    if (current()?.step !== "cut" || rounds("cut").length > 0) return undefined;
+    const all = inPlan();
+    if (all.length === 0) return undefined;
+    const sound = planSound();
+    const written = drafts.moments();
+    return {
+      seconds: lengthOf(all),
+      ...(sound ? { sound } : {}),
+      scenes: all.map((one, i) => {
+        // One that he added had no sketch when the plan was shown.
+        const sketch = one.moment?.file ?? written.find(({ title }) => title === one.title)?.file;
+        const tried = triedFor(i + 1, one.moment?.big === true);
+        return {
+          ...asScene(one),
+          ...(sketch ? { sketch } : {}),
+          ...(tried ? { tried } : {}),
+        };
+      }),
+    };
   };
 
   const { table, questionOf } = finds;
@@ -1750,7 +1843,7 @@ export function openStepsFilm(options: StepsFilmOptions): {
     steps: {
       ...{ now, show, yes, change, wait, decide, note, letters, read, timeRead },
       timeEnds: () => untoldTime() !== undefined,
-      ...{ message, answer, asked, talk: () => talk.read(), scenes, taken: talk.taken },
+      ...{ message, answer, asked, talk: () => talk.read(), scenes, growing, taken: talk.taken },
       ...{
         heard: heardAnswers,
         toMake,
@@ -1781,6 +1874,12 @@ const howToAnswer = (id: string): string[] => [
 
 /** By how many seconds the plan and the film may differ for its moments to be the film's scenes. */
 const FITS = 0.5;
+
+/** A moment of the plan as a scene of the film. */
+const asScene = ({ title, at, seconds }: MomentNow): SheetScene => {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return { title: twoWords(title), from: round(at), to: round(at + seconds) };
+};
 
 /** What the Director is told of the files that a shown step still misses. */
 const stillToMake = (late: readonly { file: string }[]): string | undefined =>

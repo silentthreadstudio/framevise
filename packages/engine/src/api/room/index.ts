@@ -39,6 +39,7 @@ import {
 } from "@framevise/spec";
 import { printable, registeredDirs, said } from "../../client/registry.ts";
 import { readFilmJson } from "../../film/index.ts";
+import { GROWING_KIND } from "../../jobs/growing.ts";
 import type { Journal } from "../../journal/index.ts";
 import { parseRecord, RefusalError } from "../../process/index.ts";
 import { excusedIn } from "../../process/submitted.ts";
@@ -104,7 +105,8 @@ export function createRoom(options: RoomOptions): Handler {
     for (const dir of registeredDirs(home)) {
       try {
         const film = films.byDir(dir);
-        const jobs = journal.jobs(film.slug);
+        // The film that grows is joined beside the team's work, and is none of it.
+        const jobs = journal.jobs(film.slug).filter(({ kind }) => kind !== GROWING_KIND);
         const job = (status: Job["status"]) => jobs.find((j) => j.status === status);
         const gates = journal.gates(film.slug);
         // A gate whose step is being made again has nothing for the owner yet.

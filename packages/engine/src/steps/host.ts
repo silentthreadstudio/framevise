@@ -25,6 +25,7 @@ import type { Journal } from "../journal/index.ts";
 import { RefusalError } from "../process/refusal.ts";
 import type { Said, StepsFilm } from "./film.ts";
 import { broughtBy, EXAMPLE, readFind } from "./finds.ts";
+import { scenesIn } from "./growing.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { foundIn, handedIn, type Use, useOf } from "./pictures.ts";
 import {
@@ -101,7 +102,7 @@ export function workIn(
   memory: HostMemory,
   film: Film,
   making: RoomWork["making"],
-  pictures: Pick<RoomWork, "pictures" | "found">,
+  pictures: Pick<RoomWork, "pictures" | "found" | "growing">,
   away: boolean,
 ): RoomWork | undefined {
   const step = film.steps?.now().step;
@@ -459,6 +460,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
     const brought = step === "explore" ? broughtBy(agent, task, brief) : {};
     const question =
       step === "explore" ? led.steps.questionOf(`${task}\n${brief}`, brought.from) : undefined;
+    const scenes = step === "cut" ? scenesIn(brief) : [];
     const id = call ?? randomUUID();
     journal.appendHost(led.slug, {
       ...{ session, what: "called", step, at: new Date().toISOString() },
@@ -469,6 +471,7 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       ...(known?.id ? { helper: known.id } : {}),
       ...brought,
       ...(question ? { question } : {}),
+      ...(scenes.length > 0 ? { scenes } : {}),
       ...handedIn(rows, step, { to: known?.first ?? id, agent, brief }, memory.seen),
     });
   };
