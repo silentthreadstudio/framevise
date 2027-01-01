@@ -32,7 +32,7 @@ const cli = await cliScript(dir);
 const exe = chrome();
 const COURIER = "/System/Library/Fonts/Supplemental/Courier New.ttf";
 
-/** What the page at `/` answers in the renderer's Chrome, 800 ms after `then` of its files. */
+/** What the page at `/` answers in the renderer's Chrome, 800 ms after it was read and `after_` ran. */
 async function ask(
   html: string,
   file: (url: string, response: ServerResponse) => void,
@@ -227,7 +227,14 @@ ${TEXTS.map(([id, style, text]) => `<p id="${id}" style="${style}">${text}</p>`)
     const html = `<!doctype html><style>@font-face{font-family:Own;src:url(/own.ttf);
 font-display:optional}</style><p style="font-family:Own,serif">Quick</p>`;
     const font = readFileSync(COURIER);
-    const answer = await ask(html, (_, response) => void setTimeout(() => response.end(font), 500));
+    const late = (_: string, response: ServerResponse) =>
+      void setTimeout(() => response.end(font), 500);
+    // A busy machine takes longer than `ask` waits: the font has to be there, too late to be drawn.
+    const came = `new Promise((go) => {
+      const look = () => ([...document.fonts].every((f) => f.status === "loaded") ? go() : setTimeout(look, 50));
+      look();
+    })`;
+    const answer = await ask(html, late, came);
     const own = answer.said.find((s) => s.named[0] === "Own");
     assert.equal(own?.skipped, true, JSON.stringify(answer.said));
   });

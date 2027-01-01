@@ -72,7 +72,7 @@ module.exports = async ({ app, win }) => {
   // The bar that leads to the decision goes once the decision is in view.
   await size(420);
   const bar = "getComputedStyle(document.querySelector('.dock')).display";
-  same(await js(bar), "flex", "the bar on top of the page");
+  await until(`${bar} === 'flex'`, "the bar on top of the page");
   await js("document.getElementById('decision').scrollIntoView()");
   await until(`${bar} === 'none'`, "the bar gone beside the decision");
   await js("scrollTo(0, 0)");
