@@ -18,6 +18,8 @@ and makes the hardest scene first. Every step waits for your yes.
 
 ### The app
 
+- **The film grows before your eyes:** it plays from the first sketches on, each finished scene takes the place of its
+  sketch, and you comment meanwhile.
 - **Answers:** beside the film stands each of your comments, with what the team did about it.
 - **Comments:** mark a place on the picture, a scene or a part of the sound, collect several and send them together.
 - **Sound in three tracks:** hear voice, music and effects alone or together.
