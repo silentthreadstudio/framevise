@@ -13,6 +13,7 @@ import {
   stepOf,
   Tools,
   UpdateContext,
+  Updating,
   useUpdate,
 } from "../features/steps/index.ts";
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
@@ -75,6 +76,8 @@ export function App({
   const silent = state.status !== "online" && (late || start.held);
   const offline = state.status === "offline" || silent;
   const update = useUpdate(bridge);
+  const { offer } = update.state ?? {};
+  const placing = offer?.stage === "placing" ? offer.version : undefined;
   /** It ran while this window was open, and stopped. */
   const stopped = state.status === "offline" && state.client !== undefined;
   const starting = state.status === "offline" && !silent && isStarting(start.state, stopped);
@@ -153,7 +156,7 @@ export function App({
         />
         <div
           className="screens"
-          inert={offline}
+          inert={offline || placing !== undefined}
           data-older={!home && !stepOf(gateId) ? "" : undefined}
         >
           {gateId === null ? (
@@ -180,8 +183,12 @@ export function App({
             <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
           )}
         </div>
-        {offline && (
-          <NotRunning stopped={stopped} silent={silent} asked={start.state} onStart={start.ask} />
+        {placing !== undefined ? (
+          <Updating version={placing} />
+        ) : (
+          offline && (
+            <NotRunning stopped={stopped} silent={silent} asked={start.state} onStart={start.ask} />
+          )
         )}
       </div>
     </UpdateContext>

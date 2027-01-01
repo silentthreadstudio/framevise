@@ -1,0 +1,212 @@
+/* A new version: the button at the top right, its card, and the page while it takes its place. */
+
+.update {
+  position: relative;
+  flex: none;
+  align-self: center;
+}
+
+.bar button.update-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radius-key);
+  background: var(--key);
+  color: var(--text);
+  font-size: var(--type-body);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+}
+
+.bar button.update-key:is(:hover, [aria-expanded="true"]) {
+  background: var(--lit);
+}
+
+.update-key .at-work {
+  color: var(--state-team);
+}
+
+.update-card {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(408px, calc(100vw - 48px));
+  max-height: calc(100vh - var(--bar-height) - 24px);
+  padding: 26px;
+  overflow-y: auto;
+  border-radius: var(--radius-bar);
+  background: var(--raise);
+  box-shadow:
+    0 0 0 1px var(--lit),
+    0 24px 70px var(--shade-held);
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.update-card:focus {
+  outline: none;
+}
+
+.update-card h2 {
+  margin-bottom: 16px;
+  font-size: var(--type-title);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.update-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.update-card :is(li, .update-say) {
+  border-top: 1px solid var(--key);
+  text-wrap: pretty;
+}
+
+.update-card li {
+  padding: 11px 0;
+  overflow-wrap: anywhere;
+}
+
+.update-say {
+  margin-bottom: 18px;
+  padding-top: 14px;
+  color: var(--text-2);
+}
+
+.update-say[role="alert"] {
+  color: var(--text);
+}
+
+.update-card :is(.snippet, .meter) {
+  margin-bottom: 18px;
+}
+
+.update-card .snippet {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 14px;
+}
+
+.update-card .snippet code {
+  flex: none;
+  align-self: stretch;
+  font-size: var(--type-label);
+}
+
+.update-card .snippet .home-key {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  border-radius: var(--radius-key);
+  background: var(--lit);
+  font-weight: var(--weight-strong);
+}
+
+.update-keys {
+  display: flex;
+  gap: 12px;
+}
+
+.update-keys button {
+  flex: 1 1 auto;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: var(--radius-key);
+  background: var(--lit);
+  font-size: var(--type-body);
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+}
+
+.update-keys button:hover {
+  background: color-mix(in srgb, var(--lit) 82%, var(--text));
+}
+
+.update-keys button[data-go] {
+  flex-grow: 1.7;
+  background: var(--text);
+  color: var(--deck);
+}
+
+.update-keys button[data-go]:hover {
+  background: var(--play-lit-top);
+}
+
+/* The page while it takes its place */
+
+.updating {
+  position: fixed;
+  inset: var(--strip-height) 0 0;
+  z-index: 5;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  /* In the middle of the window, its strip counted in. */
+  padding-bottom: var(--strip-height);
+  background: var(--dock);
+  color: var(--text);
+  text-align: center;
+}
+
+.updating .logo {
+  width: 84px;
+  margin-bottom: 30px;
+}
+
+.updating h1 {
+  margin-bottom: 10px;
+  font-size: 34px;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.updating h1:focus {
+  outline: none;
+}
+
+.updating p {
+  color: var(--text-2);
+  font-size: var(--type-lead);
+}
+
+.updating-line {
+  width: 300px;
+  height: 4px;
+  margin-top: 30px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+/* How long it takes nobody knows: it comes far at once, and never to its end. */
+.updating-line i {
+  display: block;
+  width: 92%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--text);
+  transform-origin: 0;
+  animation: updating 9s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+
+@keyframes updating {
+  from {
+    transform: scaleX(0.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .updating-line i {
+    width: 62%;
+    animation: none;
+  }
+}

@@ -129,10 +129,17 @@ export const UPDATE_CHANNEL = "fv:update";
 export const UPDATED_CHANNEL = "fv:updated";
 
 /**
- * `look` only reads. `on` and `off` turn the looking for new versions on and off, `news` opens the page
- * of the release in his browser. The page names no version and no address.
+ * `look` only reads. `now` brings the new version, once nobody works. `stop` ends that again, or forgets
+ * what went wrong. `on` and `off` turn the looking for new versions on and off, `news` opens the page of
+ * the release in his browser. The page names no version and no address.
  */
-export type UpdateAsk = "look" | "on" | "off" | "news";
+export type UpdateAsk = "look" | "now" | "stop" | "on" | "off" | "news";
+
+/**
+ * How far a new version is. `waiting`: it is here and checked, and the team still works. `placing`: the
+ * app and its engine close, and the new one opens.
+ */
+export type UpdateStage = "there" | "fetching" | "checking" | "waiting" | "placing";
 
 /** Versions are written as they are said: 0.2 for 0.2.0. */
 export interface UpdateState {
@@ -145,6 +152,15 @@ export interface UpdateState {
     version: string;
     /** Up to three lines of plain text. */
     news: string[];
+    stage: UpdateStage;
+    /** Of `fetching`, from 0 to 1. */
+    done?: number;
+    /** Somebody works on a film, or something is being made. */
+    busy?: true;
+    /** The app may not be replaced from here: what he pastes into his terminal instead. */
+    byHand?: string;
+    /** Why it did not come, and what to do: one or two sentences. */
+    failed?: string;
   };
 }
 

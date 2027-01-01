@@ -1,10 +1,11 @@
 /**
  * The top of the pages with no film open: Films and Tools as two tabs, and at the right end what
- * waits for him or is missing on his computer. The first steps have none of it.
+ * waits for him or is missing on his computer, and a new version. The first steps have none of it.
  */
 import type { RoomFilmSummary } from "@framevise/spec";
 import { Icon } from "../../../shared/ui/index.ts";
 import { isHis } from "./listed.ts";
+import { UpdateKey } from "./update/UpdateKey.tsx";
 
 export function Top(props: {
   status: string;
@@ -90,6 +91,7 @@ export function Top(props: {
           {line}
         </button>
       )}
+      {!first && <UpdateKey />}
     </header>
   );
 }

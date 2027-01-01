@@ -4,6 +4,7 @@
  */
 @import "./older.css";
 @import "./first/first.css";
+@import "./update/update.css";
 
 :root:has(.bar[data-home]) {
   --bar-height: calc(var(--strip-height) + 84px);

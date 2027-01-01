@@ -51,7 +51,9 @@ export function createUpdates(options: UpdatesOptions) {
     return {
       has: short(version),
       looks: !readKept(kept).off,
-      ...(found ? { offer: { version: short(found.version), news: found.news } } : {}),
+      ...(found
+        ? { offer: { version: short(found.version), news: found.news, stage: "there" } }
+        : {}),
     };
   };
 
