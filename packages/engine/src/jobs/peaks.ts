@@ -55,6 +55,14 @@ export const PEAKS = {
       "settings (libx264 medium, crf 15) on 8 cores (2026-12-22); declared at 1 GB for longer " +
       "films and larger formats",
   },
+  // Seconds of work that the user waits for: the film he watches while it is made.
+  growing: {
+    memGb: 1,
+    gpu: "light",
+    source:
+      "ffmpeg took 281 MB at its peak for a scene of 12 s of 1080x1920 at 60 a second, made 720x1280 " +
+      "at 30, with x264 (macOS's own count, 2027-01)",
+  },
   "publish-copy": {
     memGb: 1,
     gpu: "none",

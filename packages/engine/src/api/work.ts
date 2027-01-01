@@ -96,6 +96,7 @@ import { assembleRunner } from "../jobs/assemble.ts";
 import { looksRunner } from "../jobs/film-adds.ts";
 import { copyRunner, PHONE_KIND, PUBLISH_KIND, sizesRunner } from "../jobs/film-copy.ts";
 import { drawnWith, FONTS_ASKED, replacedSince } from "../jobs/fonts/record.ts";
+import { growingRunner } from "../jobs/growing.ts";
 import type { Headroom } from "../jobs/headroom.ts";
 import {
   diskOf,
@@ -260,6 +261,7 @@ export function createWork({
       copyRunner(PUBLISH_KIND),
       copyRunner(PHONE_KIND),
       looksRunner(),
+      growingRunner({ log }),
       localVoiceRunner(options.voice),
     ],
     // A machine under the reserve still needs a positive budget; `ensureFits` refuses its renders.
