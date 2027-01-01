@@ -67,21 +67,26 @@ describe("a test's inner limits", () => {
 
   test("leave no engine after a test that runs out of time", async () => {
     const pids = join(tmp, "pids");
-    const out = runFile(
-      "hung",
+    const head =
       `import { spawn } from "node:child_process";\n` +
-        `import { writeFileSync, appendFileSync } from "node:fs";\n` +
-        `import { enginePaths } from ${url("../../src/client/index.ts")};\n` +
-        `import { reach, readLock, withHome } from ${url("../api/helpers.ts")};\n` +
-        `import { test } from ${url("./spawning.ts")};\n` +
-        `const note = (pid) => appendFileSync(${JSON.stringify(pids)}, pid + "\\n");\n` +
-        `test("starts an engine and hangs", { timeout: 20_000 }, () =>\n` +
+      `import { writeFileSync, appendFileSync } from "node:fs";\n` +
+      `import { enginePaths } from ${url("../../src/client/index.ts")};\n` +
+      `import { reach, readLock, withHome } from ${url("../api/helpers.ts")};\n` +
+      `import { test } from ${url("./spawning.ts")};\n` +
+      `const note = (pid) => appendFileSync(${JSON.stringify(pids)}, pid + "\\n");\n`;
+    // A file each: bun may give the end of one test that hangs to the test after it.
+    const hangs = runFile(
+      "hangs",
+      `${head}test("starts an engine and hangs", { timeout: 20_000 }, () =>\n` +
         `  withHome(async ({ home }) => {\n` +
         `    await reach({ home });\n` +
         `    note(readLock(home).pid);\n` +
         `    await new Promise(() => {});\n` +
-        `  }));\n` +
-        `test("its engine ignores SIGTERM", { timeout: 20_000 }, () =>\n` +
+        `  }));\n`,
+    );
+    const ignores = runFile(
+      "ignores",
+      `${head}test("its engine ignores SIGTERM", { timeout: 20_000 }, () =>\n` +
         `  withHome(async ({ home }) => {\n` +
         `    const code = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)';\n` +
         `    const child = spawn(process.execPath, ["-e", code], { stdio: "ignore" });\n` +
@@ -94,7 +99,7 @@ describe("a test's inner limits", () => {
         `  }));\n`,
     );
     const left = readFileSync(pids, "utf8").trim().split("\n").map(Number);
-    assert.equal(left.length, 2, out.slice(-3_000));
+    assert.equal(left.length, 2, `${hangs.slice(-2_000)}\n${ignores.slice(-2_000)}`);
     try {
       for (const pid of left) assert.ok(await gone(pid, 1_000), `the engine ${pid} was left`);
     } finally {

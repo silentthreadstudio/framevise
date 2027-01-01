@@ -346,6 +346,10 @@ module.exports = async ({ app, win }) => {
     // It plays what is around that second and stands; from there he plays both.
     await stopped();
     await press(".rounds button:last-child");
+    await until(
+      "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && !document.querySelector('.player .play').disabled",
+      "both rounds can play",
+    );
     await key(" ", " ");
     await until(
       "document.querySelectorAll('.see-card video:not(.rest-frame)').length === 2 && [...document.querySelectorAll('.see-card video:not(.rest-frame)')].every((v) => !v.paused && !v.seeking && v.currentTime >= 6)",
