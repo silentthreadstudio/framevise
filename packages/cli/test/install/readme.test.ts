@@ -49,6 +49,7 @@ const BY_HAND = [
   "claude",
   "bun run gate   # typecheck, lint, dependency rules, every test",
   "shasum -a 256 ~/Downloads/Framevise-<version>-arm64.dmg",
+  "xattr -dr com.apple.quarantine /Applications/Framevise.app",
   "codesign --verify --deep --strict /Applications/Framevise.app",
 ];
 
