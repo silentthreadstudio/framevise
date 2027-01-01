@@ -28,7 +28,7 @@ import {
   type Options,
   run as start,
 } from "./gate-run.ts";
-import { filesToRepeat } from "./test-twice.ts";
+import { filesToRepeat, stillOpen } from "./test-twice.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const AUDIO = join(ROOT, "workers/audio");
@@ -127,6 +127,8 @@ async function nodeTests(folder: string, script: string, name: string) {
     if (again.length === 0) throw e;
     console.log(`\nOnce more, alone: ${again.join(", ")}\n`);
     await reported("node", `${name}-again`, (report) => test(report, again));
+    const open = stillOpen(report, join(REPORTS, `${name}-again.xml`));
+    if (open.length > 0) throw new Failed(`failed, and did not run again: ${open.join("; ")}`);
     console.log(`::warning::passed only the second time: ${again.join(", ")}`);
   }
 }

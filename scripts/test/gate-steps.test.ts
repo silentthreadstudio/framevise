@@ -111,12 +111,35 @@ test("shaky", () => { if (!existsSync("seen")) { writeFileSync("seen", ""); thro
   test.each([
     ["is broken", 'test("bad", () => { throw new Error("x"); });'],
     ["stands beside a focused one", `${shaky}test.only("o", () => {});`],
+    [
+      "cannot be found again",
+      `if (!existsSync("seen")) { test("gone", () => { throw new Error("x"); }); }\n${shaky}`,
+    ],
     ["is in a file that exits 0", `${shaky}test("bye", () => { process.exit(0); });`],
   ])("still fails where it %s", (_, source) => {
     const found = gate("test:node", nodePackage(source), twice);
 
     expect(found.status).not.toBe(0);
     expect(found.output).toContain(failedAt("test:node"));
+  });
+
+  test("is found in its own file where a helper called `test`", () => {
+    const helped = (source: string) => ({
+      ...nodePackage(""),
+      "packages/p/package.json":
+        '{ "type": "module", "scripts": { "test:node": "node --test \\"test/*.test.mjs\\"" } }',
+      "packages/p/test/helpers/own.mjs":
+        'import { test } from "node:test";\nexport const own = (name, run) => test(name, run);\n',
+      "packages/p/test/b.test.mjs": `import { own } from "./helpers/own.mjs";\n${source}`,
+    });
+    const first = shaky.replace('test("shaky"', 'own("shaky"');
+
+    const found = gate("test:node", helped(first), twice);
+    expect(found.status).toBe(0);
+    expect(found.output).toMatch(/passed only the second time: .*b\.test\.mjs/);
+
+    const broken = 'own("bad", () => { throw new Error("x"); });';
+    expect(gate("test:node", helped(broken), twice).status).not.toBe(0);
   });
 
   test("is not run again without it", () => {
