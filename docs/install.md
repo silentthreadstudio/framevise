@@ -144,15 +144,16 @@ every folder below it.
 
 **Everywhere.** This puts the team beside your own agents and skills, and changes none of your settings. Plain `claude` and
 `opencode` open as before, without the Director. You call him with `framevise`. New videos go to `~/Framevise`, never into
-the project you are in, unless that project is set up itself. The price: every chat, in every project, lists framevise's
-skills and agents, also where you make no video. OpenCode reads the skills of Claude Code too.
+the project you are in, unless that project is set up itself. The price in Claude Code: every chat, in every project, lists
+framevise's skills and agents, also where you make no video. OpenCode reads the skills of Claude Code too. Set up for
+OpenCode itself, only the chats with the Director see them.
 
 What exactly is written, by place and program:
 
-| Place                                 | Claude Code                                                                             | OpenCode                                                                         |
-| ------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **Its own folder** or **One project** | `.claude/agents`, `.claude/skills`, `.claude/rules/fv-loop.md`, `.claude/settings.json` | `.opencode/agents`, `.opencode/skills`, `.opencode/fv-loop.md`, `opencode.jsonc` |
-| **Everywhere**                        | `~/.claude/agents`, `~/.claude/skills`                                                  | `~/.config/opencode/agents`, `~/.config/opencode/skills`                         |
+| Place                                 | Claude Code                                                                             | OpenCode                                                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Its own folder** or **One project** | `.claude/agents`, `.claude/skills`, `.claude/rules/fv-loop.md`, `.claude/settings.json` | `.opencode/agents`, `.opencode/skills`, `.opencode/plugins/fv-plugin.js`, `.opencode/fv-loop.md`, `opencode.jsonc` |
+| **Everywhere**                        | `~/.claude/agents`, `~/.claude/skills`                                                  | `~/.config/opencode/agents`, `~/.config/opencode/skills`, `~/.config/opencode/plugins/fv-plugin.js`                |
 
 framevise's own files begin with `fv-`. In a settings file that is there already it adds its lines and leaves yours. Beside
 them lies a folder `.fv` (for **Everywhere**, in your home folder). It says what was written, so that it can be taken out again.
@@ -192,15 +193,13 @@ An ffmpeg or uv you already have is used. Your own Chrome is not touched.
 
 ## In OpenCode
 
-The team, the steps and the app are the same. Three things differ from Claude Code:
+The team, the steps and the app are the same. framevise is asked before the team uses a tool, stops work on a step you have
+not opened yet, and brings what you write in the app into the chat, also while the Director rests. In OpenCode a small
+plugin does that, `fv-plugin.js`. It acts in chats with the Director and in no other.
 
-- **There is no guard.** In Claude Code, framevise is asked before the team uses a tool, and stops work on a step you have
-  not opened yet. In OpenCode the team is only told to wait. The next step
-  still opens only after your yes, but nothing stops the team from working ahead.
-- **A yes counts only in the app,** not in the chat.
 - **Your first message** goes into the chat, not behind `framevise`.
-
-If you have both, start with Claude Code.
+- **With Claude Code in the same place,** OpenCode finds the team twice and uses its own copy. It needs nothing from
+  `.claude`, and works the same when it is told not to read that folder.
 
 ## Update
 
