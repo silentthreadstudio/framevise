@@ -60,7 +60,7 @@ jobs:
       - run: npm run build
 
   test:
-    name: test (${{ matrix.part }} of 4)
+    name: test (${{ matrix.name }})
     if: ${{ !github.event.repository.private }}
     needs: check
     runs-on: macos-26
@@ -68,7 +68,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        include:
+          - { name: app and engine 1, run: "bun run test --shard=1/4" }
+          - { name: app and engine 2, run: "bun run test --shard=2/4" }
+          - { name: app and engine 3, run: "bun run test --shard=3/4" }
+          - { name: app and engine 4, run: "bun run test --shard=4/4" }
+          - { name: node and sound, run: "bun scripts/gate.ts test:node test:audio", browser: draw }
+          - { name: capture, run: "bun scripts/gate.ts test:capture", browser: capture }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,59 +92,19 @@ jobs:
         run: bun scripts/gate.ts electron
       - name: Fetch the sound tools
         run: uv sync --project workers/audio --frozen
-      - run: bun run test --shard=${{ matrix.part }}/4
-
-  test-others:
-    name: test (node, audio)
-    if: ${{ !github.event.repository.private }}
-    needs: check
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: brew install --quiet ffmpeg
-      - run: bun install --frozen-lockfile
-      - name: Fetch the sound tools
-        run: uv sync --project workers/audio --frozen
       - name: Fetch the browser that draws
+        if: matrix.browser == 'draw'
         run: bun packages/spec/scripts/fetch-browser.ts
-      - run: bun scripts/gate.ts test:node test:audio
-
-  test-capture:
-    name: test (capture)
-    if: ${{ !github.event.repository.private }}
-    needs: check
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: brew install --quiet ffmpeg
-      - run: bun install --frozen-lockfile
       - name: Fetch the browser of the capture tests
+        if: matrix.browser == 'capture'
         run: bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture browser
-      - run: bun scripts/gate.ts test:capture
+      - name: Test
+        run: ${{ matrix.run }}
 
   # One name to ask for before a merge, whatever the parts above are called.
   passed:
     if: always()
-    needs: [check, site, test, test-others, test-capture]
+    needs: [check, site, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
