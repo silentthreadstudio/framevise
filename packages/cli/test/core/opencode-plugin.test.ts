@@ -239,10 +239,23 @@ test("the Director's conversation keeps the rules, and hears the user at work an
     o.happens("session.execution.started", "s1");
     await until("work", async () => (await room()).work?.director === "working");
 
+    // Asked for the same again and again while the helper works, the Director waits for its end.
+    const again = { ...go("fv-art-director"), sessionID: "h1" };
+    assert.equal(await use("subagent", again), "ran");
+    let refused = "";
+    const asked = use("subagent", again).then((said) => {
+      refused = said;
+    });
+    // Another use of a tool goes on meanwhile.
+    assert.equal(await use("read", { path: "a" }), "ran");
+    assert.equal(refused, "", "held");
+
     // A helper whose own command still runs has not ended.
     await o.rests("h1", [{ kind: "shell", sessionID: "h1", shellID: "x", command: "make" }]);
     await o.rests("h1");
     await until("the end", async () => (await helpers())?.[0]?.[1] !== "working");
+    await asked;
+    assert.match(refused, /refused: This helper has the same message/);
 
     // OpenCode stopped the Director: the user who looks at the app reads why.
     const error = { type: "provider.free-limit", message: "Free usage limit reached." };

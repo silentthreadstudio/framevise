@@ -16,6 +16,8 @@ const DIRECTOR = "fv-director";
 const ASK_MS = 15_000;
 /** How long after an engine that went away it is asked again. */
 const AGAIN_MS = 2_000;
+/** How long the Director is held when it asks a helper at work for the same again. */
+const HOLD_MS = 30_000;
 
 /** What the rules ask about; everything else only tells that the Director goes on. */
 const ASKED = new Set([
@@ -242,6 +244,10 @@ async function setup(ctx) {
   const busy = new Set();
   /** What an answer to `may` brought, until the tool has one to put it in; null: it was refused. */
   const held = new Map();
+  /** What a helper was told last, by its conversation. */
+  const sent = new Map();
+  /** Lets each Director go on that was held while its helper works. */
+  const waits = new Set();
 
   const leadOf = (id, cwd) => {
     const lead = leads.get(id) ?? { id, cwd, given: new Set(), told: undefined, order: undefined };
@@ -412,9 +418,25 @@ async function setup(ctx) {
     // What another conversation sends is not the user's.
     if (metadata?.sessionOrigin || !prompt.text.trim()) return;
     const me = await whose(sessionID);
+    letGo();
     if (me && !me.helper) return says(me, prompt.text);
     const { agent, parentID } = await ctx.session.get({ sessionID });
     if (!agent && !parentID) unsaid.set(sessionID, prompt.text);
+  };
+
+  /** Holds until a helper has ended or the user writes in the chat, at most `HOLD_MS`. */
+  const somethingHappens = () =>
+    new Promise((go) => {
+      const timer = setTimeout(go, HOLD_MS);
+      timer.unref();
+      waits.add(() => {
+        clearTimeout(timer);
+        go();
+      });
+    });
+  const letGo = () => {
+    for (const go of waits) go();
+    waits.clear();
   };
 
   /** Why this use of a tool may not be, or undefined. */
@@ -440,6 +462,10 @@ async function setup(ctx) {
       }
       if (answer.say) held.set(call.id, answer);
     }
+    const helper = call.tool === "subagent" && input.sessionID;
+    if (helper && !refused) sent.set(helper, input.prompt);
+    // A small model asks every two seconds whether the work is done. Held, it waits.
+    else if (helper && sent.get(helper) === input.prompt) await somethingHappens();
     if (!refused && mine === "wait") {
       refused =
         "The user's answer and their notes come to you by themselves here. Do not wait: when there is nothing else to do, end your turn.";
@@ -564,6 +590,7 @@ async function setup(ctx) {
     const me = await whose(sessionID);
     if (!me) return;
     const { lead, helper } = me;
+    if (type !== "session.execution.started") letGo();
     if (!helper) {
       // Why OpenCode stopped the Director, for the user who only looks at the app.
       const why = data.error?.message || "the model gave no answer";
@@ -598,6 +625,7 @@ async function setup(ctx) {
 
   return () => {
     ends.abort();
+    letGo();
     for (const lead of leads.values()) {
       stopAnswer(lead);
       lead.listener?.stop();
