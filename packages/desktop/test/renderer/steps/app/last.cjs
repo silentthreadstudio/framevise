@@ -405,6 +405,9 @@ module.exports = async ({ app, win }) => {
     await key("Enter");
     same(await keys(), ["Send 1 comment to the Director"], "one more change, no second yes");
 
+    // A film that is being made. A virtual Mac has no video chip that makes one.
+    const { stdout } = await promisify(execFile)("sysctl", ["-n", "kern.hv_vmm_present"]);
+    if (stdout.trim() === "1") return;
     await make("wait");
     await go(
       "wait.cut",
