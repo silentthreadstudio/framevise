@@ -89,7 +89,7 @@ jobs:
       - run: bun run test --shard=${{ matrix.part }}/4
 
   test-others:
-    name: test (node, audio, capture)
+    name: test (node, audio)
     if: ${{ !github.event.repository.private }}
     needs: check
     runs-on: macos-26
@@ -111,14 +111,34 @@ jobs:
         run: uv sync --project workers/audio --frozen
       - name: Fetch the browser that draws
         run: bun packages/spec/scripts/fetch-browser.ts
+      - run: bun scripts/gate.ts test:node test:audio
+
+  test-capture:
+    name: test (capture)
+    if: ${{ !github.event.repository.private }}
+    needs: check
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: brew install --quiet ffmpeg
+      - run: bun install --frozen-lockfile
       - name: Fetch the browser of the capture tests
         run: bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture browser
-      - run: bun scripts/gate.ts test:node test:audio test:capture
+      - run: bun scripts/gate.ts test:capture
 
   # One name to ask for before a merge, whatever the parts above are called.
   passed:
     if: always()
-    needs: [check, site, test, test-others]
+    needs: [check, site, test, test-others, test-capture]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
