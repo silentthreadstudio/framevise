@@ -89,14 +89,14 @@ if ((how === "gone" || how === "busy") && start === 4) {
     process.exit(1);
   }
   rmSync(allow);
-  await new Promise((done) => setTimeout(done, 20_000));
+  await new Promise((done) => setTimeout(done, 120_000));
   process.exit(1);
 }
 
 const stops = (snapshot || start === 4) && (how === "stuck" || how === "spin" || first);
 if ((how === "stuck" || how === "spin" || how === "once") && stops) {
   writeFileSync(again, "");
-  const browser = spawn("sleep", ["20"], { detached: true, stdio: "ignore" });
+  const browser = spawn("sleep", ["120"], { detached: true, stdio: "ignore" });
   note(browser.pid);
   // Asked to stop, as a cancel does, the CLI closes its browser.
   process.on("SIGTERM", () => {
@@ -112,9 +112,9 @@ if ((how === "stuck" || how === "spin" || how === "once") && stops) {
   }
   up();
   if (how === "spin") {
-    const until = Date.now() + 8_000;
+    const until = Date.now() + 120_000;
     while (Date.now() < until);
-  } else await new Promise((done) => setTimeout(done, 20_000));
+  } else await new Promise((done) => setTimeout(done, 120_000));
   process.exit(1);
 }
 

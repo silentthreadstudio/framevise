@@ -675,7 +675,7 @@ describe("levelAround and quietest", () => {
     for (const format of ["flac", "webm"]) {
       const file = at(`piped.${format}`);
       const args = ["-v", "error", "-i", source, "-f", format, "pipe:1"];
-      writeFileSync(file, execFileSync("ffmpeg", args, { timeout: 30_000 }));
+      writeFileSync(file, execFileSync("ffmpeg", args, { timeout: 50_000 }));
       assert.equal((await probe(file)).duration, 0, format);
       await assert.rejects(quietest(file, { at: 1.2, within: 0.5 }), /states no duration/);
     }

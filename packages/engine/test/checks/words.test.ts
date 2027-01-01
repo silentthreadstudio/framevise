@@ -260,7 +260,7 @@ describe("checkWordCuts", () => {
   test("says a stem states no duration", { timeout: 60_000 }, async () => {
     const args = ["-v", "error", "-i", await take("piped-src.wav"), "-f", "flac", "pipe:1"];
     const stem = at("piped.flac");
-    writeFileSync(stem, execFileSync("ffmpeg", args, { timeout: 30_000 }));
+    writeFileSync(stem, execFileSync("ffmpeg", args, { timeout: 50_000 }));
     const r = await checkWordCuts({ film: clean, words: WORDS, stem });
     assert.deepEqual(failed(r), [
       [stem, null, '"One" at 0.100-0.500 s of the film: states no duration'],

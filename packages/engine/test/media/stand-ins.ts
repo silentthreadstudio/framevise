@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before } from "node:test";
+import { waitMs } from "../helpers/spawning.ts";
 
 export interface StandIn {
   path: string;
@@ -22,10 +23,13 @@ export function standIn(dir: string, body: string): StandIn {
   const path = join(own, "ffmpeg");
   const pids = join(own, "pids");
   // `$last` is where an ffmpeg writes; `$here` is the stand-in's own folder. `up` says this try is
-  // up, and `$UP` is where, for a program that says so itself.
+  // up, and `$UP` is where, for a program that says so itself. `looked 4` waits until four looks
+  // more have learned, and after `looked 0` none learns (see `holdLooks`).
   writeFileSync(
     path,
     `#!/bin/sh\nhere='${own}'\nexport UP='${join(dir, "up")}'\nup() { echo $$ > "$UP"; }\n` +
+      `export ALLOW='${join(dir, "allow")}'; rm -f "$ALLOW"\n` +
+      `looked() { echo $1 > "$ALLOW"; while [ "$(cat "$ALLOW")" != 0 ]; do sleep 0.02; done; }\n` +
       `for last; do :; done\necho $$ >> "$here/pids"\n${body}\n`,
   );
   chmodSync(path, 0o755);
@@ -57,19 +61,20 @@ export function holdLooks(dir: string): void {
   });
 }
 
-/** Says nothing and does nothing. Ends by itself after 20 s, should a test fail to stop it. */
-export const HANGS = "up; sleep 20";
+/** Says nothing and does nothing, for longer than any test here may take. */
+export const HANGS = "up; sleep 120";
 /** Hangs the first time only, having written half of its output. */
 export const HANGS_ONCE = `if [ -e "$here/again" ]; then echo whole > "$last"; echo done; exit 0; fi
-touch "$here/again"; printf half > "$last"; echo begun; up; sleep 20`;
+touch "$here/again"; printf half > "$last"; echo begun; up; sleep 120`;
 /** Hangs with a child blocked on a pipe nothing reads. */
-export const FULL_PIPE = "up; yes | sleep 20";
+export const FULL_PIPE = "up; yes | sleep 120";
 
 /** Fails when any start of `s` left a process in its group. */
 export async function noneLeft(s: StandIn): Promise<void> {
+  const late = performance.now() + waitMs();
   for (const pid of s.pids()) {
     let alive = true;
-    for (let i = 0; alive && i < 200; i++) {
+    while (alive && performance.now() < late) {
       try {
         process.kill(-pid, 0);
         await new Promise((r) => setTimeout(r, 10));

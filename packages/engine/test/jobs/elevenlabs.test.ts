@@ -22,7 +22,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { describe, type TestContext, test } from "node:test";
+import { describe, mock, type TestContext, test } from "node:test";
 import type { Job } from "@framevise/spec";
 import { parseWords } from "../../src/cues/index.ts";
 import { neverSent, REQUESTS_AT_ONCE } from "../../src/jobs/elevenlabs.ts";
@@ -36,6 +36,7 @@ import {
   type Spawn,
 } from "../../src/jobs/index.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
+import { waitMs } from "../helpers/spawning.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { FAKES, IDLE, recording, SPAWNS } from "./helpers.ts";
 
@@ -79,11 +80,76 @@ const spoken: Speak = (text, res) =>
     { "character-cost": "21" },
   );
 
+/** Answers with this charge, once the first `together` takes are all asked for. */
+const costing = (cost: string, together = 1): Speak => {
+  const asked: (() => void)[] = [];
+  let enough = together;
+  return (text, res) => {
+    const body = { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) };
+    asked.push(() => send(res, 200, body, { "character-cost": cost }));
+    if (asked.length < enough) return;
+    enough = 1;
+    for (const answer of asked.splice(0)) answer();
+  };
+};
+
 /** Sends the headers and the whole audio, then leaves the body unfinished. */
 const half = (res: ServerResponse) => {
   res.writeHead(200, { "character-cost": "21" });
   res.write(`{"audio_base64":"${AUDIO.toString("base64")}",`);
 };
+
+/** Something a test waits for, and what says it has come. */
+function signal() {
+  let fire = () => {};
+  const fired = new Promise<void>((done) => {
+    fire = done;
+  });
+  return { fire, fired };
+}
+
+/**
+ * What the engine has had of the server's answers, and its time limit for a request, which here is
+ * over when the test says so.
+ */
+function wire(t: TestContext) {
+  const [headers, part] = [signal(), signal()];
+  const limits: AbortController[] = [];
+  const limit = mock.method(AbortSignal, "timeout", () => {
+    const own = new AbortController();
+    limits.push(own);
+    return own.signal;
+  });
+  const real = globalThis.fetch;
+  const asking = mock.method(globalThis, "fetch", async (...asked: Parameters<typeof fetch>) => {
+    const answer = await real(...asked);
+    setImmediate(headers.fire);
+    const body = answer.body as unknown as AsyncIterable<Uint8Array>;
+    if (!String(asked[0]).includes("text-to-speech") || !body) return answer;
+    async function* parts() {
+      for await (const one of body) {
+        yield one;
+        // It asks for the next, so it has kept this one.
+        part.fire();
+      }
+    }
+    Object.defineProperty(answer, "body", { value: parts() });
+    return answer;
+  });
+  t.after(() => {
+    limit.mock.restore();
+    asking.mock.restore();
+  });
+  return {
+    /** The first answer's headers are here. */
+    headers: headers.fired,
+    /** The engine has read the first part of a speech answer. */
+    part: part.fired,
+    timeOut() {
+      for (const own of limits) own.abort(new DOMException("too late", "TimeoutError"));
+    },
+  };
+}
 
 /** A scheduler with the voice runner pointed at a fake server, and a temporary engine home. */
 async function setup(
@@ -349,10 +415,11 @@ describe("voice-elevenlabs", () => {
   });
 
   test("keeps the audio of a response that breaks off", async (t) => {
+    const { part } = wire(t);
     const s = await setup(t, {
       speak: (_, res) => {
         half(res);
-        setTimeout(() => res.destroy(), 50);
+        void part.then(() => res.destroy());
       },
     });
     const handle = s.speak();
@@ -362,19 +429,10 @@ describe("voice-elevenlabs", () => {
   });
 
   test("keeps the audio of a job cancelled while the response arrives", async (t) => {
-    let started = () => {};
-    const arriving = new Promise<void>((done) => {
-      started = done;
-    });
-    const s = await setup(t, {
-      speak: (_, res) => {
-        half(res);
-        started();
-      },
-    });
+    const { part } = wire(t);
+    const s = await setup(t, { speak: (_, res) => half(res) });
     const handle = s.speak();
-    await arriving;
-    await new Promise((done) => setTimeout(done, 50));
+    await part;
     handle.cancel();
     assert.equal((await handle.done).job.status, "cancelled");
     assert.deepEqual(readFileSync(join(`${s.out}.failed-${handle.id}`, "audio.mp3")), AUDIO);
@@ -405,7 +463,8 @@ describe("voice-elevenlabs", () => {
   });
 
   test("times out a models request that never answers", async (t) => {
-    const s = await setup(t, { models: () => {}, timeoutMs: 200 });
+    const { timeOut } = wire(t);
+    const s = await setup(t, { models: timeOut, timeoutMs: 200 });
     const { job } = await s.speak().done;
     assert.equal(job.status, "failed");
     assert.equal(job.reason, "ElevenLabs timed out after 0.2 s");
@@ -413,12 +472,15 @@ describe("voice-elevenlabs", () => {
   });
 
   test("times out a models body that stops", async (t) => {
+    const { headers, timeOut } = wire(t);
     const s = await setup(t, { models: (res) => res.write("["), timeoutMs: 200 });
+    void headers.then(timeOut);
     assert.equal((await s.speak().done).job.reason, "ElevenLabs timed out after 0.2 s");
   });
 
   test("times out a speech request with no answer, asking once", async (t) => {
-    const s = await setup(t, { speak: () => {}, timeoutMs: 200 });
+    const { timeOut } = wire(t);
+    const s = await setup(t, { speak: timeOut, timeoutMs: 200 });
     const { job } = await s.speak().done;
     assert.equal(job.status, "failed");
     assert.match(
@@ -429,7 +491,9 @@ describe("voice-elevenlabs", () => {
   });
 
   test("keeps the audio of a response that times out", async (t) => {
+    const { part, timeOut } = wire(t);
     const s = await setup(t, { speak: (_, res) => half(res), timeoutMs: 200 });
+    void part.then(timeOut);
     const handle = s.speak();
     const { job } = await handle.done;
     assert.equal(job.status, "failed");
@@ -598,14 +662,6 @@ describe("voice-elevenlabs secrets", () => {
 });
 
 /** A promise and the call that settles it. */
-function signal() {
-  let fire = () => {};
-  const fired = new Promise<void>((done) => {
-    fire = done;
-  });
-  return { fire, fired };
-}
-
 /** What a job's record says it was charged: its credits, and whether they are the estimate. */
 const charge = (job: { credits?: number | undefined; estimated?: boolean | undefined }) => [
   job.credits,
@@ -738,9 +794,9 @@ describe("voice-elevenlabs credits", () => {
     return (_, res) => void send(res, status, {}, headers);
   };
   /** How a speech request ends, and what is counted then: credits, and whether an estimate. */
-  const ends: [string, Speak, number, boolean][] = [
+  const ends: [string, Speak, number, boolean, late?: "asked" | "part"][] = [
     ["a connection dropped before any header", (_, res) => void res.destroy(), 25, true],
-    ["no header in time", () => {}, 25, true],
+    ["no header in time", () => {}, 25, true, "asked"],
     ["a redirect", (_, res) => void res.writeHead(307, { location: "/x" }).end(), 25, true],
     ["a 400 with no charge", answers(400), 0, false],
     ["a 401 with no charge", answers(401), 0, false],
@@ -749,11 +805,18 @@ describe("voice-elevenlabs credits", () => {
     ["a 500 with no charge", answers(500), 25, true],
     ["a 502 with a charge", answers(502, cost("5")), 5, false],
     ["a 200 with no header that breaks off", (_, res) => void res.end("{"), 25, true],
-    ["a 200 charged that stops in its body", (_, res) => half(res), 21, false],
+    ["a 200 charged that stops in its body", (_, res) => half(res), 21, false, "part"],
   ];
-  for (const [name, speak, credits, estimated] of ends) {
+  for (const [name, speak, credits, estimated, late] of ends) {
     test(`counts ${credits} on ${name}`, async (t) => {
-      const s = await setup(t, { speak, timeoutMs: 300 });
+      const { part, timeOut } = wire(t);
+      const s = await setup(t, {
+        speak: (text, res) => {
+          speak(text, res);
+          if (late === "asked") timeOut();
+        },
+      });
+      if (late === "part") void part.then(timeOut);
       const { job } = await s.speak().done;
       assert.equal(job.status, "failed");
       assert.deepEqual(charge(job), [credits, estimated]);
@@ -768,14 +831,15 @@ describe("voice-elevenlabs credits", () => {
     for (const how of ["cancel", "close"] as const) {
       test(`counts ${credits} on a ${how} ${when}`, async (t) => {
         const asked = signal();
+        const { part } = wire(t);
         const s = await setup(t, {
           speak: (text, res) => {
             speak(text, res);
-            setTimeout(asked.fire, 100);
+            asked.fire();
           },
         });
         const handle = s.speak();
-        await asked.fired;
+        await (estimated ? asked.fired : part);
         if (how === "cancel") handle.cancel();
         else await s.scheduler.close();
         const { job } = await handle.done;
@@ -846,7 +910,7 @@ describe("voice-elevenlabs credits", () => {
   ];
   for (const [when, speak, written, refusal] of kills) {
     const estimated = written.endsWith("true");
-    test(`an engine killed ${when} keeps the count`, { timeout: 30_000 }, async (t) => {
+    test(`an engine killed ${when} keeps the count`, { timeout: 60_000 }, async (t) => {
       const asked = signal();
       const s = await setup(t, {
         speak: (text, res) => {
@@ -920,9 +984,9 @@ const refusing =
     },
   });
 
-/** Waits until `ok()` holds, up to `ms`; resolves whether it did. */
-async function until(ok: () => boolean, ms = 5_000): Promise<boolean> {
-  const end = performance.now() + ms;
+/** Waits until `ok()` holds; resolves whether it ever did. */
+async function until(ok: () => boolean): Promise<boolean> {
+  const end = performance.now() + waitMs();
   while (!ok()) {
     if (performance.now() > end) return false;
     await new Promise((done) => setTimeout(done, 10));
@@ -1004,16 +1068,6 @@ describe("voice-elevenlabs when the journal refuses", () => {
 });
 
 describe("voice-elevenlabs a figure far above its estimate", () => {
-  const costing = (cost: string): Speak => {
-    return (text, res) =>
-      send(
-        res,
-        200,
-        { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
-        { "character-cost": cost },
-      );
-  };
-
   test("is kept, and said on the job and at the cap", async (t) => {
     const s = await setup(t, { cap: 1000, speak: costing("1e300") });
     const first = s.speak();
@@ -1077,7 +1131,7 @@ describe("voice-elevenlabs requests at once", () => {
     const answer = (text: string) => held.find((h) => h.text === text)?.answer();
     assert.equal(REQUESTS_AT_ONCE, 2);
     assert.ok(await until(() => held.length === 2));
-    await new Promise((done) => setTimeout(done, 100));
+    assert.ok(await until(() => record(third.id)?.reason !== undefined));
     assert.equal(s.seen.length, 4, "two model lists and two speech requests, no more");
     assert.deepEqual(
       [record(third.id)?.status, record(third.id)?.reason],
@@ -1096,6 +1150,7 @@ describe("voice-elevenlabs requests at once", () => {
     answer("take 4");
     answer("take 5");
     for (const job of [second, fourth, fifth]) assert.equal((await job.done).job.status, "done");
+    assert.equal(posts(s.seen).length, 4, "the cancelled one was never sent");
   });
 
   test("sends the same take asked twice at once only once", async (t) => {
@@ -1238,11 +1293,15 @@ describe("voice-elevenlabs what a refused figure leaves", () => {
   });
 
   test("leaves every waiting take when one that had waited is cancelled", async (t) => {
+    // One that had waited has no answer, so its cancel finds it under way.
+    const held = signal();
     const s = await setup(t, {
-      speak: (text, res) => void setTimeout(() => spoken(text, res), 200),
+      speak: (text, res) => (text === "take 2" ? held.fire() : spoken(text, res)),
     });
-    const jobs = [0, 1, 2, 3, 4, 5].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
-    assert.ok(await until(() => posts(s.seen).length >= 3));
+    const jobs = [0, 1, 2, 3, 4, 5].map((n) =>
+      s.speak({ lines: [`take ${n}`], out: join(s.dir, "film", `take-${n}`) }),
+    );
+    await held.fired;
     jobs[2]?.cancel();
     const ended: string[] = [];
     for (const job of jobs) void job.done.then((r) => ended.push(r.job.status));
@@ -1255,17 +1314,7 @@ describe("voice-elevenlabs the cap when a take's turn comes", () => {
   test("sends no waiting take once the charges have passed the cap", async (t) => {
     const s = await setup(t, {
       cap: 300,
-      speak: (text, res) =>
-        void setTimeout(
-          () =>
-            send(
-              res,
-              200,
-              { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
-              { "character-cost": "500" },
-            ),
-          50,
-        ),
+      speak: costing("500", 2),
     });
     const jobs = [0, 1, 2, 3, 4].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
     const results = (await Promise.all(jobs.map((j) => j.done))).map((r) => r.job);
@@ -1305,22 +1354,8 @@ describe("voice-elevenlabs the cap when a take's turn comes", () => {
 });
 
 describe("voice-elevenlabs what a cap's words say", () => {
-  const costing = (cost: string): Speak => {
-    return (text, res) =>
-      void setTimeout(
-        () =>
-          send(
-            res,
-            200,
-            { audio_base64: AUDIO.toString("base64"), alignment: alignment(text) },
-            { "character-cost": cost },
-          ),
-        50,
-      );
-  };
-
   test("tells what to do about a late refusal with no figure far above", async (t) => {
-    const s = await setup(t, { cap: 75, speak: costing("60") });
+    const s = await setup(t, { cap: 75, speak: costing("60", 2) });
     const jobs = [0, 1, 2].map((n) => s.speak({ out: join(s.dir, "film", `take-${n}`) }));
     const last = (await Promise.all(jobs.map((j) => j.done)))[2]?.job;
     assert.equal(last?.status, "refused");
@@ -1475,7 +1510,7 @@ describe("voice-elevenlabs a film folder that is gone or moved", () => {
     ["deleted", (dir) => rmSync(join(dir, "film"), { recursive: true })],
   ];
   for (const [name, gone] of befores) {
-    test(`sends no waiting take once the film is ${name}`, { timeout: 30_000 }, async (t) => {
+    test(`sends no waiting take once the film is ${name}`, { timeout: 60_000 }, async (t) => {
       const { s, answers, take } = await held(t);
       const jobs = [1, 2, 3].map(take);
       assert.ok(await until(() => answers.length === 2));
@@ -1550,11 +1585,10 @@ describe("voice-elevenlabs a film folder that is gone or moved", () => {
 
   for (const how of ["cancel", "close"] as const) {
     test(`still says where the take is after a ${how}`, async (t) => {
+      const { part } = wire(t);
       const s = await setup(t, { speak: (_, res) => half(res) });
       const handle = s.speak();
-      assert.ok(await until(() => s.journal.jobs(FILM)[0]?.credits === 21));
-      // Long enough for the audio sent with the headers to be read.
-      await new Promise((done) => setTimeout(done, 100));
+      await part;
       move(s.dir);
       if (how === "cancel") handle.cancel();
       else await s.scheduler.close();
@@ -1750,7 +1784,7 @@ describe("voice-elevenlabs rows an engine that died left", () => {
     });
     const events = engine as unknown as { once(event: "exit", listener: () => void): void };
     const exited = new Promise<void>((done) => events.once("exit", done));
-    assert.ok(await until(ready, 20_000));
+    assert.ok(await until(ready));
     engine.kill("SIGKILL");
     await exited;
     const journal = openJournal(file.path);
@@ -1767,7 +1801,7 @@ describe("voice-elevenlabs rows an engine that died left", () => {
     return rows;
   };
 
-  test("says of sent and waiting takes what each may have cost", { timeout: 30_000 }, async (t) => {
+  test("says of sent and waiting takes what each may have cost", { timeout: 60_000 }, async (t) => {
     const { s, answers } = await held(t);
     const rows = await killed(t, s, 3, () => answers.length === 2);
     assert.deepEqual(
@@ -1779,7 +1813,7 @@ describe("voice-elevenlabs rows an engine that died left", () => {
     assert.doesNotMatch(rows[2]?.reason ?? "", /may already be charged/);
   });
 
-  test("says of a take killed before it was sent", { timeout: 30_000 }, async (t) => {
+  test("says of a take killed before it was sent", { timeout: 60_000 }, async (t) => {
     let listing = false;
     const s = await setup(t, {
       models: () => {

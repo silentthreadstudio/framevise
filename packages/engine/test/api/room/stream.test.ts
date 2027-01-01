@@ -80,6 +80,7 @@ for (const { name, listen } of LISTENS) {
       const listener = await listen(TCP, async () => new Response(body));
       try {
         const { socket } = await open(listener.port ?? 0, "/");
+        // Time to take more, if it did: a slow machine takes less in it and can only make this pass.
         await pause(500);
         assert.ok(seen.pulled < 512, `${seen.pulled} chunks of 4096 taken while paused`);
         socket.destroy();

@@ -9,6 +9,7 @@ import { type DrawnPage, drawPage, type PageDrawing } from "../../../src/jobs/pa
 import { type Exec, localExec } from "../../../src/media/exec.ts";
 import { frames } from "../../../src/media/measure.ts";
 import { holdGpu } from "../../helpers/gpu-lock.ts";
+import { type Timers, timersOf } from "../../helpers/timers.ts";
 
 export const VERSION = DEFAULT_PAGE_VERSION;
 const chrome = chromeFor(VERSION);
@@ -84,7 +85,6 @@ export function draw(
         seconds: [1],
         unpaint: "none",
         scratch,
-        limits: { noPictureMs: 20_000 },
       },
       ...given,
     },
@@ -172,7 +172,7 @@ export const FAULTS: [name: string, script: string, says: (second: string) => Re
   ],
   [
     "an address outside",
-    "window.draw = (t) => { if (t > 1.2) new Image().src = 'https://example.com/a.png'; };",
+    "window.draw = (t) => { if (t > 1.2) { new Image().src = 'https://example.com/a.png'; return new Promise(() => {}); } };",
     (at) =>
       new RegExp(
         `^the page asks for something at example\\.com at second ${at}, and a page reaches nothing outside its film`,
@@ -202,26 +202,57 @@ window.draw = (t) => { if (t > 1.2) g.getExtension("WEBGL_lose_context").loseCon
   ]),
 ];
 
-/** The same, where nothing comes back: the limit ends it. */
-export const HANGS: typeof FAULTS = [
+/** How long the engine gives its browser to start, a page to be ready and each picture. */
+const STEP_MS = 60_000;
+
+/**
+ * Runs `run` with the engine's limit a short one from step `from` on, where its page hangs: the
+ * steps before have all the time they need on this Mac. `run` is given the timers of that limit,
+ * which tell how far the engine has come. An engine's steps are its browser's start, the page's
+ * opening, its run-up, and then each picture.
+ */
+export async function hangingFrom<T>(from: number, run: (steps: Timers) => Promise<T>): Promise<T> {
+  const steps = timersOf(STEP_MS, (nth) => nth >= from, 2_000);
+  try {
+    return await run(steps);
+  } finally {
+    steps.stop();
+  }
+}
+
+/** The same, with no step that hangs: none is given up for its time. */
+export const stepping = <T>(run: (steps: Timers) => Promise<T>) =>
+  hangingFrom(Number.POSITIVE_INFINITY, run);
+
+/** The step that draws the first second asked for. */
+export const FIRST_PICTURE = 4;
+
+/**
+ * The same, where nothing comes back: the limit ends it, at this step of a drawing of 0.5 and 1.5 s
+ * and of a film of ten pictures a second, whose middle is drawn first.
+ */
+export const HANGS: [...(typeof FAULTS)[number], step: { draw: number; film: number }][] = [
   [
     "a loop that never ends",
     "window.draw = (t) => { while (t > 1.2); };",
     (at) =>
       new RegExp(
-        `^the page stood still for 2 s at second ${at}: look for a loop that never ends, or a window\\.draw that never settles$`,
+        `^the page stood still for 60 s at second ${at}: look for a loop that never ends, or a window\\.draw that never settles$`,
       ),
+    { draw: 5, film: 24 },
   ],
   [
     "a draw that never ends",
     "window.draw = (t) => t > 1.2 ? new Promise(() => {}) : 0;",
-    (at) => new RegExp(`^the page stood still for 2 s at second ${at}: `),
+    (at) => new RegExp(`^the page stood still for 60 s at second ${at}: `),
+    { draw: 5, film: 24 },
   ],
   [
     "a ready that never comes",
     "window.ready = new Promise(() => {}); window.draw = () => {};",
     () =>
-      /^the page stood still for 2 s before its first picture: .*window\.ready that never settles$/,
+      /^the page stood still for 60 s before its first picture: .*window\.ready that never settles$/,
+    { draw: 2, film: 2 },
   ],
 ];
 

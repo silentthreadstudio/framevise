@@ -11,7 +11,6 @@ import { createScheduler, localVoiceRunner, VOICE_KIND } from "../../src/jobs/in
 import { openJournal } from "../../src/journal/index.ts";
 import { scratch } from "../media/fixtures.ts";
 import { holdLooks } from "../media/stand-ins.ts";
-import { BUSY_MS } from "./children/stuck-voice.ts";
 import { gone, IDLE } from "./helpers.ts";
 
 const STUCK = join(import.meta.dirname, "children", "stuck-voice.ts");
@@ -35,7 +34,7 @@ holdLooks(tmp);
 async function voice(how: string) {
   const film = folder("fv-voice-film-");
   writeFileSync(join(tmp, "settings.json"), "{}");
-  for (const file of ["pids", "hung", "up"]) rmSync(join(tmp, file), { force: true });
+  for (const file of ["pids", "hung", "up", "allow"]) rmSync(join(tmp, file), { force: true });
   const runner = localVoiceRunner({
     quietMs: QUIET,
     command: (argv) => [process.execPath, STUCK, tmp, how, ...argv.slice(argv.indexOf("--in") - 1)],
@@ -49,7 +48,6 @@ async function voice(how: string) {
     headroom: IDLE,
     log: (m) => logs.push(m),
   });
-  const started = performance.now();
   try {
     const input = {
       dir: film,
@@ -63,7 +61,7 @@ async function voice(how: string) {
     const pids = readFileSync(join(tmp, "pids"), "utf8").trim().split("\n").map(Number);
     for (const pid of pids) assert.equal(await gone(pid), true, `${pid} is still there`);
     const left = readdirSync(join(film, "voice"));
-    return { job, logs, pids, left, film, ms: performance.now() - started };
+    return { job, logs, pids, left, film };
   } finally {
     await scheduler.close();
     journal.close();
@@ -109,8 +107,7 @@ describe("a local voice worker that stops moving", () => {
     assert.equal(ended.job.status, "done", ended.job.reason);
     assert.equal(stops(ended.logs), 0);
     assert.equal(ended.pids.length, 4);
-    // Both tasks took more than the limit.
-    assert.ok(ended.ms > 2 * BUSY_MS && BUSY_MS > 2 * QUIET, `${ended.ms}`);
+    // Each task let 24 looks see it, and twelve with no move between are a hang.
     assert.ok(existsSync(join(ended.film, "voice/kokoro-1/take.wav")));
   });
 });

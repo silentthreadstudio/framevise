@@ -28,6 +28,7 @@ import {
   MOST_FILES,
 } from "../../src/jobs/fonts/serve.ts";
 import { hyperframesRunner } from "../../src/jobs/hyperframes.ts";
+import { waitMs } from "../helpers/spawning.ts";
 
 const woff2 = (fill = 0) => {
   const bytes = Buffer.alloc(64, fill);
@@ -205,7 +206,7 @@ describe("the fonts kept with a film", () => {
         });
         socket.on("error", () => {});
         socket.on("close", () => go(got.split("\r\n")[0] ?? ""));
-        socket.setTimeout(3000, () => socket.destroy());
+        socket.setTimeout(waitMs(), () => socket.destroy());
       });
     try {
       for (const path of ["//", "/x/[", "/nope/[", "/", "*", "http://[/", "/x/a%zz"]) {

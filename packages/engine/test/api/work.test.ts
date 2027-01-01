@@ -40,7 +40,7 @@ import { stageGraph } from "../../src/film/stages.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { readManifest } from "../../src/manifest/index.ts";
 import { RefusalError } from "../../src/process/index.ts";
-import { cpuTimer, watchLoop } from "../helpers/busy.ts";
+import { hashedInOneGo, lookedUpInOneGo } from "../helpers/busy.ts";
 import { test } from "../helpers/deadline.ts";
 import { holdGpu } from "../helpers/gpu-lock.ts";
 import { settled, waitMs } from "../helpers/spawning.ts";
@@ -1658,13 +1658,14 @@ describe("any change to what draws a frame is drawn again", () => {
     const { film, draw } = windowed("");
     const doer = work();
     writeFileSync(join(root, "hold"), "");
-    const first = await doer.render(film, request(film, "styleframes", { maxMs: 300 }));
+    const first = await doer.render(film, request(film, "styleframes", { maxMs: 1 }));
     assert.equal(first.status, "pending");
     await until(() => renders().length === 1);
     draw("<html>2</html>", art.small);
     rmSync(join(root, "hold"));
-    await until(() => journal.jobs("windowed")[0]?.status === "done");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Once it has looked at the page again, nothing more is read of what was drawn.
+    const stamp = join(film.dir, ".fv/frames/film/9x16.inputs");
+    await until(() => existsSync(stamp) && readFileSync(stamp, "utf8") === "rendering");
     draw("<html>1</html>", art.text);
     const second = await doer.render(film, request(film, "styleframes"));
     assert.equal(second.status, "done", JSON.stringify(second));
@@ -2912,17 +2913,17 @@ describe("frames are kept until something in the composition's own folder change
     const names = Array.from({ length: 100_000 }, (_, i) => `n${i}.png`);
     put(film.dir, "a.js", names.join(" "));
     put(film.dir, "vertical.html", '<script src="a.js"></script>');
-    const loop = watchLoop();
+    const lookedUp = lookedUpInOneGo();
     try {
       // Refused for disk, after the names are looked up and the film is hashed.
       await assert.rejects(
         work({ freeDiskGb: () => 9 }).render(film, request(film, "film")),
         refused("budget", /free disk/),
       );
-      const held = loop.longest();
-      assert.ok(held < 1000, `the engine was held for ${Math.round(held)} ms`);
+      const most = lookedUp.most();
+      assert.ok(most > 0 && most < 10_000, `${most} files looked up in one go`);
     } finally {
-      loop.stop();
+      lookedUp.stop();
     }
   });
 
@@ -2949,20 +2950,18 @@ describe("frames are kept until something in the composition's own folder change
     });
   }
 
-  test("a page with a 2 MB inline picture is read in under 5 seconds", async () => {
+  test("a page with a 16 MB inline picture is read in one pass", async () => {
     const { film } = windowed("");
-    const picture = "iVBORw0KGgoAAA+/".repeat(2 ** 17);
+    const picture = "iVBORw0KGgoAAA+/".repeat(2 ** 20);
     put(film.dir, "vertical.html", `<img src="data:image/png;base64,${picture}">`);
     put(film.dir, "a.js", `const raw = "${picture.replaceAll("/", ".")}";`);
     put(film.dir, "b.html", '<script src="a.js"></script>');
     put(film.dir, "c.html", `<img src="data:image/png;base64,${picture}"><a href="b.html">b</a>`);
     put(film.dir, "vertical.html", `<img src="data:,${picture}"><a href="c.html">c</a>`);
     const again = runs(film, "film");
-    const used = cpuTimer();
+    // One that went back to the picture's start at each piece of it would not end.
     assert.equal(await again(), 1);
     assert.equal(await again(), 1);
-    const took = used();
-    assert.ok(took < 5000, `two requests took ${Math.round(took)} ms`);
   });
 
   test("the critic's checks.json, written during and after a render, redraws nothing", async () => {
@@ -2987,8 +2986,7 @@ describe("frames are kept until something in the composition's own folder change
     const { film } = windowed("");
     writeFileSync(join(film.dir, "capture.mov"), "");
     truncateSync(join(film.dir, "capture.mov"), 500_000_000);
-    let ticks = 0;
-    const timer = setInterval(() => ticks++, 5);
+    const hashed = hashedInOneGo();
     try {
       // Refused for disk, after the film is hashed: nothing but the hashing runs meanwhile.
       await assert.rejects(
@@ -2996,9 +2994,10 @@ describe("frames are kept until something in the composition's own folder change
         refused("budget", /free disk/),
       );
     } finally {
-      clearInterval(timer);
+      hashed.stop();
     }
-    assert.ok(ticks > 5, `the timer ran ${ticks} times`);
+    const most = hashed.most();
+    assert.ok(most > 0 && most < 250_000_000, `${most} bytes in one go`);
   });
 
   test("an engine killed halfway keeps no frame of what was edited since", async () => {

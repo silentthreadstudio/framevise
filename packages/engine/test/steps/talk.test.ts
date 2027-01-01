@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { RoomFilmResponse, StepWaitResponse } from "@framevise/spec";
 import { enginePaths } from "../../src/client/paths.ts";
+import { once } from "../helpers/clock.ts";
 import { png, refusal, rig } from "./rig.ts";
 
 type Json = Record<string, unknown>;
@@ -140,12 +141,15 @@ test("a message that a closed conversation never got comes with the next wait", 
 test("a message is not lost on a wait that was ended", async () => {
   const r = await atLooks();
   try {
-    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    // At rest he is heard of only while a wait holds.
+    const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
+    await r.client.host({ ...main, kind: "rested", running: [] });
+    const director = async () => (await film(r)).work?.director;
     const ask = ["-d", JSON.stringify({ film: r.dir }), "http://localhost/v0/steps/wait"];
     const ended = spawn("curl", ["-s", "--unix-socket", enginePaths(r.home).socket, ...ask]);
-    await pause(300);
+    await once(director, (now) => now === "resting", "the wait holds");
     ended.kill("SIGKILL");
-    await pause(300);
+    await once(director, (now) => now === "away", "the wait ends");
     await sent(r, { text: "Is it too dark?" });
     assert.match(notesOf(await waits(r)), /Is it too dark\?/);
   } finally {
@@ -403,11 +407,9 @@ test("a film shows its parts of sound, its scenes and its takes", async () => {
     assert.equal(shown.sheet.sounds?.voice, "shown/cut/1/voice.wav");
     assert.deepEqual((await film(r)).gates.at(-1)?.submission?.scenes, scenes);
     const path = `timeline/lio/${shown.sheet.file}`;
-    let lanes: { part: string }[] | undefined;
-    for (let i = 0; i < 100 && !lanes; i++) {
-      lanes = (await r.app(path)).body.lanes as typeof lanes;
-      if (!lanes) await new Promise((done) => setTimeout(done, 50));
-    }
+    type Lanes = { part: string }[] | undefined;
+    const read = async () => (await r.app(path)).body.lanes as Lanes;
+    const lanes = await once(read, (now) => now !== undefined, "the lanes are read");
     assert.deepEqual(
       lanes?.map(({ part }) => part),
       ["voice", "music"],

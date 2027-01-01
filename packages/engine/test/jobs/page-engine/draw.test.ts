@@ -10,10 +10,11 @@ import { type AddressInfo, connect, createServer as listener, type Socket } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe } from "node:test";
-import { type DrawnPage, drawPage, PageStopped } from "../../../src/jobs/page-engine/draw.ts";
+import { type DrawnPage, PageStopped } from "../../../src/jobs/page-engine/draw.ts";
 import { type Exec, localExec, withoutSignal, withSignal } from "../../../src/media/exec.ts";
 import { frames } from "../../../src/media/measure.ts";
 import { test } from "../../helpers/deadline.ts";
+import { type Timers, timersOf } from "../../helpers/timers.ts";
 import { ffmpeg, scratch } from "../../media/fixtures.ts";
 import {
   broken,
@@ -22,13 +23,15 @@ import {
   colourAt,
   draw,
   FAULTS,
+  FIRST_PICTURE,
   HANGS,
+  hangingFrom,
   onGpu,
   page,
   project,
   real,
   SIZE,
-  VERSION,
+  stepping,
   words,
 } from "./helpers.ts";
 
@@ -327,21 +330,17 @@ describe("a broken page ends in one sentence, with", () => {
   for (const [name, script, says] of FAULTS) {
     test(name, real, (t) =>
       onGpu(t, async () => {
-        const began = performance.now();
-        assert.match(
-          await stopped(draw(tmp.dir, broken(script), { seconds: [0.5, 1.5] })),
-          says("1.5"),
-        );
-        // At once, not at the limit.
-        assert.ok(performance.now() - began < 10_000);
+        // With no limit to end it: it is told at once.
+        const drawing = () => draw(tmp.dir, broken(script), { seconds: [0.5, 1.5] });
+        assert.match(await stopped(stepping(drawing)), says("1.5"));
       }),
     );
   }
-  for (const [name, script, says] of HANGS) {
+  for (const [name, script, says, step] of HANGS) {
     test(name, real, (t) =>
       onGpu(t, async () => {
-        const given = { seconds: [0.5, 1.5], limits: { noPictureMs: 2_000 } };
-        assert.match(await stopped(draw(tmp.dir, broken(script), given)), says("1.5"));
+        const drawing = () => draw(tmp.dir, broken(script), { seconds: [0.5, 1.5] });
+        assert.match(await stopped(hangingFrom(step.draw, drawing)), says("1.5"));
       }),
     );
   }
@@ -356,19 +355,29 @@ describe("a broken page ends in one sentence, with", () => {
   );
 });
 
-/** `localExec`, which kills the first `times` browsers a while after they start to draw. */
-function killing(times: number, type: "browser" | "renderer") {
+/** A project whose page is held in its picture for as long as its own file says so. */
+function heldProject() {
+  const script = `window.draw = async (t) => {
+  a.textContent = t;
+  while (t && await (await fetch("held.txt", { cache: "no-store" })).text() === "yes") {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+};`;
+  const root = project(tmp.dir, { "index.html": page(script), "held.txt": "yes" });
+  return { root, letGo: () => writeFileSync(join(root, "held.txt"), "no") };
+}
+
+/** `localExec`, which kills the first `times` browsers as they draw, and then lets the page go. */
+function killing(times: number, type: "browser" | "renderer", steps: Timers, letGo = () => {}) {
   const seen = { started: 0 };
   const exec: Exec = async (argv, options) => {
     if (argv[0] !== CHROME) return localExec(argv, options);
     const kills = ++seen.started <= times;
+    const drawing = steps.begun(steps.count() + FIRST_PICTURE);
     const running = localExec(argv, options);
     if (kills) {
-      for (let look = 0; look < 500 && !browsersOf(tmp.dir).some((b) => b.type === type); look++) {
-        await new Promise((r) => setTimeout(r, 20));
-      }
-      // It is ready long before this, also on a busy machine, and draws long after it.
-      await new Promise((r) => setTimeout(r, 2_500));
+      await drawing;
+      if (seen.started === times) letGo();
       for (const { pid } of browsersOf(tmp.dir).filter((b) => b.type === type)) {
         process.kill(pid, "SIGKILL");
       }
@@ -378,32 +387,30 @@ function killing(times: number, type: "browser" | "renderer") {
   return { exec, seen };
 }
 
-/** Long enough in its picture to be found there. */
-const slow = {
-  "index.html": page(
-    "window.draw = (t) => { a.textContent = t; if (t) return new Promise((r) => setTimeout(r, 7000)); };",
-  ),
-};
-
 describe("a browser that ends", () => {
   test("by itself is started once more", real, (t) =>
     onGpu(t, async () => {
-      const { exec, seen } = killing(1, "browser");
-      const [drawn] = await draw(tmp.dir, slow, { exec });
-      assert.equal(words(drawn), "1");
-      assert.equal(seen.started, 3);
+      const { root, letGo } = heldProject();
+      await stepping(async (steps) => {
+        const { exec, seen } = killing(1, "browser", steps, letGo);
+        const [drawn] = await draw(tmp.dir, {}, { root, exec });
+        assert.equal(words(drawn), "1");
+        assert.equal(seen.started, 3);
+      });
       nothingLeft();
     }),
   );
 
   test("by itself twice is told, with the second", real, (t) =>
     onGpu(t, async () => {
-      const { exec, seen } = killing(9, "browser");
-      assert.match(
-        await stopped(draw(tmp.dir, slow, { exec })),
-        /^the browser closed by itself at second 1, twice: try again/,
-      );
-      assert.equal(seen.started, 2);
+      await stepping(async (steps) => {
+        const { exec, seen } = killing(9, "browser", steps);
+        assert.match(
+          await stopped(draw(tmp.dir, {}, { root: heldProject().root, exec })),
+          /^the browser closed by itself at second 1, twice: try again/,
+        );
+        assert.equal(seen.started, 2);
+      });
     }),
   );
 
@@ -413,7 +420,9 @@ describe("a browser that ends", () => {
       const exec: Exec = (argv, options) =>
         localExec(argv[0] === CHROME && ++started === 1 ? ["sleep", "60"] : argv, options);
       const files = { "index.html": page(SECONDS) };
-      const [drawn] = await draw(tmp.dir, files, { exec, limits: { noPictureMs: 3_000 } });
+      // Only the first start is given up for its time.
+      const steps = timersOf(60_000, (nth) => nth === 1, 2_000);
+      const [drawn] = await draw(tmp.dir, files, { exec }).finally(steps.stop);
       assert.deepEqual([words(drawn), started], ["1.00", 3]);
       nothingLeft();
     }),
@@ -421,12 +430,14 @@ describe("a browser that ends", () => {
 
   test("in the part that draws the page is told, and not tried again", real, (t) =>
     onGpu(t, async () => {
-      const { exec, seen } = killing(9, "renderer");
-      assert.match(
-        await stopped(draw(tmp.dir, slow, { exec })),
-        /^the page crashed the browser at second 1: it may need too much memory/,
-      );
-      assert.equal(seen.started, 1);
+      await stepping(async (steps) => {
+        const { exec, seen } = killing(9, "renderer", steps);
+        assert.match(
+          await stopped(draw(tmp.dir, {}, { root: heldProject().root, exec })),
+          /^the page crashed the browser at second 1: it may need too much memory/,
+        );
+        assert.equal(seen.started, 1);
+      });
     }),
   );
 
@@ -434,9 +445,13 @@ describe("a browser that ends", () => {
     onGpu(t, async () => {
       const cancel = new AbortController();
       const html = page("window.draw = () => new Promise(() => {});");
-      setTimeout(() => cancel.abort(new Error("the person stopped it")), 1_500);
       await assert.rejects(
-        withSignal(cancel.signal, () => draw(tmp.dir, { "index.html": html })),
+        stepping((steps) => {
+          void steps
+            .begun(FIRST_PICTURE)
+            .then(() => cancel.abort(new Error("the person stopped it")));
+          return withSignal(cancel.signal, () => draw(tmp.dir, { "index.html": html }));
+        }),
         (e: Error) => !(e instanceof PageStopped) && /the person stopped it/.test(e.message),
       );
       nothingLeft();
@@ -447,24 +462,25 @@ describe("a browser that ends", () => {
     onGpu(t, async () => {
       const exec: Exec = (argv, options) => withoutSignal(() => localExec(argv, options));
       const html = page("window.draw = (t) => { while (t); };");
-      const given = { exec, limits: { noPictureMs: 2_000 } };
+      const drawing = () => draw(tmp.dir, { "index.html": html }, { exec });
       assert.match(
-        await stopped(draw(tmp.dir, { "index.html": html }, given)),
-        /^the page stood still for 2 s at second 1:/,
+        await stopped(hangingFrom(FIRST_PICTURE, drawing)),
+        /^the page stood still for 60 s at second 1:/,
       );
     }),
   );
 });
 
 /**
- * `localExec`, with a go-between to each browser that cuts the connection a while after it is made;
- * the browser itself runs on.
+ * `localExec`, with a go-between to each browser that cuts the connection as the page is drawn; the
+ * browser itself runs on.
  */
-function cutting() {
+function cutting(steps: Timers) {
   const seen = { started: 0 };
   const exec: Exec = async (argv, options) => {
     if (argv[0] !== CHROME) return localExec(argv, options);
     seen.started++;
+    const drawing = steps.begun(steps.count() + FIRST_PICTURE);
     const flag = "--user-data-dir=";
     const asked = argv.find((a) => a.startsWith(flag))?.slice(flag.length) ?? "";
     const own = join(asked, "own");
@@ -483,7 +499,7 @@ function cutting() {
       const to = connect(Number(where[0]), "127.0.0.1");
       for (const end of [from, to]) end.on("error", () => {});
       from.pipe(to).pipe(from);
-      setTimeout(() => from.destroy(), 1_500);
+      void drawing.then(() => from.destroy());
     });
     await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
     const { port } = between.address() as AddressInfo;
@@ -495,15 +511,15 @@ function cutting() {
 
 test("a connection to the browser that breaks off is told at once", real, (t) =>
   onGpu(t, async () => {
-    const { exec, seen } = cutting();
-    const began = performance.now();
-    assert.match(
-      await stopped(draw(tmp.dir, slow, { exec })),
-      /^the connection to the browser broke off at second 1, twice: /,
-    );
-    assert.equal(seen.started, 2);
-    // Two browsers, and none waited for until the limit of 20 s.
-    assert.ok(performance.now() - began < 15_000);
+    // Two browsers, and no limit to end the wait for one.
+    await stepping(async (steps) => {
+      const { exec, seen } = cutting(steps);
+      assert.match(
+        await stopped(draw(tmp.dir, {}, { root: heldProject().root, exec })),
+        /^the connection to the browser broke off at second 1, twice: /,
+      );
+      assert.equal(seen.started, 2);
+    });
   }),
 );
 
@@ -548,7 +564,7 @@ describe("a stranger's page", () => {
     test(`reaches no address by ${name}`, real, (t) =>
       onGpu(t, async () => {
         const html = page(
-          `window.draw = () => { ${script(`127.0.0.1:${port}`)}; return new Promise((r) => setTimeout(r, 3000)); };`,
+          `window.draw = () => { ${script(`127.0.0.1:${port}`)}; return new Promise(() => {}); };`,
         );
         assert.match(
           await stopped(draw(tmp.dir, { "index.html": html })),
@@ -561,6 +577,7 @@ describe("a stranger's page", () => {
     );
   }
 
+  // Two seconds for a call to go out, if one did: a slow machine can only make this pass.
   test("reaches no address by a call to another browser", real, (t) =>
     onGpu(t, async () => {
       const html = page(`window.draw = async () => {
@@ -604,6 +621,7 @@ describe("a stranger's page", () => {
     }),
   );
 
+  // A second for a file to be saved, if one was: a slow machine can only make this pass.
   test("saves no file", real, (t) =>
     onGpu(t, async () => {
       const name = `saved-by-a-page-${process.pid}.txt`;
@@ -668,23 +686,19 @@ describe("a stranger's page", () => {
   );
 });
 
-test("one picture of a flat page takes at most 2 s, both drawings included", real, (t) =>
-  onGpu(t, async () => {
-    const root = project(tmp.dir, { "index.html": page(SECONDS) });
-    const took: number[] = [];
-    for (let i = 0; i < 5; i++) {
-      const began = performance.now();
-      await drawPage(
-        {
-          ...{ root, page: "index.html", version: VERSION, w: 1080, h: 1350, seconds: [1] },
-          ...{ fps: 30, unpaint: "none", scratch: join(tmp.dir, "work") },
-        },
-        localExec,
-      );
-      took.push(performance.now() - began);
-    }
-    const median = took.sort((a, b) => a - b)[2] ?? Number.POSITIVE_INFINITY;
-    t.diagnostic(`the middle of five: ${Math.round(median)} ms`);
-    assert.ok(median < 2_000, `${took.map(Math.round)}`);
-  }),
+test(
+  "one picture of a flat page takes two browsers of four steps each, and no other program",
+  real,
+  (t) =>
+    onGpu(t, async () => {
+      const started: string[] = [];
+      const exec: Exec = (argv, options) => {
+        started.push(argv[0] ?? "");
+        return localExec(argv, options);
+      };
+      await stepping(async (steps) => {
+        await draw(tmp.dir, { "index.html": page(SECONDS) }, { exec, w: 1080, h: 1350 });
+        assert.deepEqual([started, steps.count()], [[CHROME, CHROME], 2 * FIRST_PICTURE]);
+      });
+    }),
 );

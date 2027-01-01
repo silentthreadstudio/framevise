@@ -1,7 +1,8 @@
 /** The process port on each adapter this runtime loads: `Bun.spawn` and its Node twin. */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { gone, SLEEPER, SPAWNS } from "./helpers.ts";
+import { waitMs } from "../helpers/spawning.ts";
+import { gone, HELD_MS, SLEEPER, SPAWNS } from "./helpers.ts";
 
 for (const { name, spawn } of SPAWNS) {
   describe(`process port on ${name}`, () => {
@@ -24,7 +25,7 @@ for (const { name, spawn } of SPAWNS) {
       const started = new Promise<void>((r) => {
         ready = r;
       });
-      const proc = spawn([process.execPath, SLEEPER, "10000"], {
+      const proc = spawn([process.execPath, SLEEPER, String(HELD_MS)], {
         onLine: (line) => {
           lines.push(line);
           ready();
@@ -51,12 +52,11 @@ for (const { name, spawn } of SPAWNS) {
 
     test("settles when the process exits, killing a leftover child that still holds its pipes", async () => {
       const lines: string[] = [];
-      const t0 = performance.now();
-      const proc = spawn(["sh", "-c", "sleep 4 & echo $!; echo leader-done"], {
+      // The child outlasts the test's own limit: to wait for it is to fail.
+      const proc = spawn(["sh", "-c", "sleep 90 & echo $!; echo leader-done"], {
         onLine: (line) => lines.push(line),
       });
       const exit = await proc.exited;
-      assert.ok(performance.now() - t0 < 2_000, "exited waited for the leftover child");
       assert.equal(exit.code, 0);
       assert.equal(lines[1], "leader-done");
       assert.ok(await gone(Number(lines[0])), "the leftover child outlived its leader");
@@ -74,7 +74,7 @@ for (const { name, spawn } of SPAWNS) {
 
     test("kill answers false, without throwing, when the OS refuses the signal (EPERM)", async () => {
       const realKill = process.kill;
-      const proc = spawn([process.execPath, SLEEPER, "10000"]);
+      const proc = spawn([process.execPath, SLEEPER, String(HELD_MS)]);
       try {
         process.kill = ((target: number, signal?: string | number) => {
           if (target === -proc.pid) {
@@ -96,7 +96,7 @@ for (const { name, spawn } of SPAWNS) {
       const proc = spawn(["/bin/sh", "-c", "exit 0"]);
       // Block the event loop so the runtime cannot reap the exited leader: its group then holds
       // only a zombie, and macOS answers EPERM. Capped, so a slow machine fails instead of hanging.
-      const until = Date.now() + 5_000;
+      const until = Date.now() + waitMs();
       let answer = "alive";
       while (answer === "alive" && Date.now() < until) {
         try {
@@ -116,7 +116,7 @@ for (const { name, spawn } of SPAWNS) {
       const started = new Promise<void>((r) => {
         ready = r;
       });
-      const proc = spawn([process.execPath, SLEEPER, "10000", "grandchild"], {
+      const proc = spawn([process.execPath, SLEEPER, String(HELD_MS), "grandchild"], {
         onLine: (line) => {
           lines.push(line);
           if (line.startsWith("grandchild ")) ready();

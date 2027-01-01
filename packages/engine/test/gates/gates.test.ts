@@ -5,12 +5,22 @@
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, test } from "node:test";
-import { MAX_WAIT_MS, splitGateId } from "../../src/gates/index.ts";
+import { describe, mock, test } from "node:test";
+import { splitGateId } from "../../src/gates/index.ts";
 import { openProcess, RefusalError } from "../../src/process/index.ts";
 import { FILM, toy, withFilm } from "../process/toy.ts";
 
 const RESEARCH = `${FILM}.research`;
+
+/** Runs `fn` with a clock that only it moves: no wait ends by the time it takes. */
+async function clockHeld(fn: () => Promise<void>): Promise<void> {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-03-01T20:00:00Z") });
+  try {
+    await fn();
+  } finally {
+    mock.timers.reset();
+  }
+}
 
 describe("gates", () => {
   test("a decision written before a restart comes back from the next wait, exactly once", () =>
@@ -56,11 +66,18 @@ describe("gates", () => {
       const p = rig.process();
       p.submit("research");
       p.openGate("research");
-      const started = Date.now();
-      const answer = await p.wait(RESEARCH, 50);
-      assert.equal(answer.status, "pending");
-      assert.ok(Date.now() - started < MAX_WAIT_MS);
-      assert.ok(answer.status === "pending" && !Number.isNaN(Date.parse(answer.polled_at)));
+      await clockHeld(async () => {
+        let ended = false;
+        const waiting = p.wait(RESEARCH, 50).finally(() => {
+          ended = true;
+        });
+        mock.timers.tick(49);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(ended, false, "it ended before its time");
+        mock.timers.tick(1);
+        const polled_at = new Date().toISOString();
+        assert.deepEqual(await waiting, { status: "pending", polled_at });
+      });
     }));
 
   test("returns the film's notes that are not closed with the decision", () =>
@@ -98,15 +115,16 @@ describe("gates", () => {
       const p = rig.process("lab");
       p.submit("research");
       p.openGate("research");
-      const started = Date.now();
-      const waiting = p.wait(RESEARCH, 5000);
-      p.submit("concept");
-      await assert.rejects(waiting, (e) => {
-        assert.ok(e instanceof RefusalError);
-        assert.deepEqual(e.body.expected, { gate: "research", status: "skipped" });
-        return true;
+      // Its time never comes to an end, so only the skip can have woken it.
+      await clockHeld(async () => {
+        const waiting = p.wait(RESEARCH, 5000);
+        p.submit("concept");
+        await assert.rejects(waiting, (e) => {
+          assert.ok(e instanceof RefusalError);
+          assert.deepEqual(e.body.expected, { gate: "research", status: "skipped" });
+          return true;
+        });
       });
-      assert.ok(Date.now() - started < 1000, "the skip woke the wait");
       await assert.rejects(p.wait(RESEARCH, 10), RefusalError);
     }));
 

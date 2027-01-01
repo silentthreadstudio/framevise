@@ -38,7 +38,7 @@ function framevise(sandbox: Sandbox, ...args: string[]) {
 }
 
 const until = async (ready: () => boolean) => {
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + 60_000;
   while (!ready()) {
     if (Date.now() > deadline) throw new Error("timed out");
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -52,7 +52,7 @@ test("a decision made while the engine and the host are dead comes back once", {
   const fake = join(fakes, "claude");
   writeFileSync(
     fake,
-    '#!/bin/sh\n[ "$1" = --version ] && { echo "2.1.353 (Claude Code)"; exit 0; }\nexec sleep 60\n',
+    '#!/bin/sh\n[ "$1" = --version ] && { echo "2.1.353 (Claude Code)"; exit 0; }\nexec sleep 120\n',
   );
   chmodSync(fake, 0o755);
   const sandbox = createSandbox({ host: "claude", hostBin: fake });
@@ -79,7 +79,7 @@ test("a decision made while the engine and the host are dead comes back once", {
     assert.equal((await framevise(sandbox, "submit", "research")).code, 0);
     assert.equal((await framevise(sandbox, "gate", "open", "research")).code, 0);
     between = await relay(sandbox.engineHome);
-    const holding = framevise(sandbox, "gate", "wait", "rt.research", "--max", "30");
+    const holding = framevise(sandbox, "gate", "wait", "rt.research");
     await between.held(holding);
 
     const killed = killAll(sandbox);

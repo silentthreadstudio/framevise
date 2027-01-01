@@ -1,6 +1,6 @@
 /**
- * The sign that a `gate wait` is held, for the tests that act on a held one: a fixed sleep lets a
- * slow start reach the engine after the test has moved on.
+ * The sign that a request (a `gate wait`, unless another is named) is held, for the tests that act
+ * on a held one: a fixed sleep lets a slow start reach the engine after the test has moved on.
  */
 import { renameSync } from "node:fs";
 import { createServer, request } from "node:http";
@@ -14,12 +14,12 @@ interface UpstreamEvents {
 
 /**
  * Takes the socket of the engine running in `engineHome` and passes every request on to it, so the
- * test sees a `gate wait` arrive. `held(wait)` resolves once the engine has that request and has
+ * test sees the one for `route` arrive. `held(wait)` resolves once the engine has that request and has
  * answered one sent after it, and rejects if `wait`, the command making it, ends first. `remove`
  * stops listening and puts the engine's own socket back where it was; a request it is already
  * passing on is left to finish.
  */
-export async function relay(engineHome: string) {
+export async function relay(engineHome: string, route = "/v0/gate/wait") {
   const paths = enginePaths(engineHome);
   const real = join(engineHome, "real.sock");
   renameSync(paths.socket, real);
@@ -36,7 +36,7 @@ export async function relay(engineHome: string) {
     const events = upstream as unknown as UpstreamEvents;
     // The engine died: the caller's connection is cut, as on the engine's own socket.
     events.once("error", () => res.destroy());
-    if (path === "/v0/gate/wait") {
+    if (path === route) {
       events.once("finish", () =>
         clientOn({ ...paths, socket: real })
           .info()

@@ -23,6 +23,7 @@ import { readSubmission } from "../../src/api/room/submission.ts";
 import { differences, lockOf, moved, pageLines } from "../../src/film/lock.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { RefusalError } from "../../src/process/index.ts";
+import { hashedInOneGo } from "../helpers/busy.ts";
 import { test } from "../helpers/deadline.ts";
 import { importedDefinition } from "../process/earlier.ts";
 
@@ -805,24 +806,14 @@ describe("a large file in a scene's folder", () => {
     const own = openSync(join(r.dir, "beats/b1/clip.mp4"), "w");
     ftruncateSync(own, 512 * 2 ** 20);
     closeSync(own);
-    let last = performance.now();
-    let longest = 0;
-    const beat = () => {
-      const now = performance.now();
-      longest = Math.max(longest, now - last);
-      last = now;
-    };
-    const ticks = setInterval(beat, 5);
-    const began = performance.now();
+    const hashed = hashedInOneGo();
     try {
       assert.match(await r.submit("look"), /beats\/b1\/clip\.mp4 is new/);
-      beat();
     } finally {
-      clearInterval(ticks);
+      hashed.stop();
     }
-    const whole = performance.now() - began;
-    // Hashed in one go, the longest silence is the whole submit.
-    assert.ok(longest < whole / 2, `held ${Math.round(longest)} of ${Math.round(whole)} ms`);
+    const most = hashed.most();
+    assert.ok(most > 0 && most < 256 * 2 ** 20, `${most} bytes of the clip in one go`);
   });
 
   test("changed between the hash and the submit is not judged", async () => {

@@ -218,9 +218,8 @@ for (const { name, listen } of LISTENS) {
       const listener = await listen({ unix: join(dir, "t.sock"), maxBody: MAX }, hold);
       const held = send(join(dir, "t.sock"), "GET", "/slow").catch((e) => e);
       await holding;
-      const t0 = Date.now();
+      // Nothing lets the request go before stop has ended: a stop that waited for it would hang here.
       await listener.stop();
-      assert.ok(Date.now() - t0 < 2_000, "stop waited for the held request");
       assert.ok((await held) instanceof Error);
       release();
       rmSync(dir, { recursive: true, force: true });

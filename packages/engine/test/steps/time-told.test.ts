@@ -5,12 +5,14 @@ import { type Engine, serve } from "../../src/api/index.ts";
 import { clientOn, type EngineClient } from "../../src/client/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { type Clock, stillClock } from "../helpers/clock.ts";
 import { test } from "../helpers/spawning.ts";
 import { rig } from "./rig.ts";
 
 const GRACE_MS = 200;
 let r: Awaited<ReturnType<typeof rig>>;
 let engine: Engine;
+let clock: Clock;
 let client: EngineClient;
 
 /** The engine starts again, and Explore, which may take 15 minutes, was opened `minutes` ago. */
@@ -29,6 +31,7 @@ const openedAgo = async (minutes?: number) => {
   await client.info().catch(() => {});
 };
 beforeEach(async () => {
+  clock = stillClock();
   r = await rig();
   engine = r.engine;
   await r.begin();
@@ -36,6 +39,7 @@ beforeEach(async () => {
   await r.host.opened("fv-explore");
 });
 afterEach(async () => {
+  clock.stop();
   await engine.stop();
   await r.close();
 });
@@ -45,11 +49,10 @@ const main = () => ({ session: "s1", who: "main" as const, cwd: r.folder, reads:
 const may = (tool: string, input: object, more = {}) =>
   client.host({ ...main(), kind: "may", tool, input: { ...input }, ...more });
 const arrived = (notes: string[] = []) => client.host({ ...main(), kind: "handed", notes });
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** The first of its calls wakes the clock, which stood still while the engine was away. */
 const works = async () => {
   await client.host({ ...main(), kind: "used" });
-  await pause(100);
+  await clock.pass(100);
 };
 const ENDS =
   "Video lio. Step: Explore.\nTime for Explore: 11 of 15 minutes. Begin nothing new: put together what is ready, and show it in time.";
@@ -62,7 +65,7 @@ test("at two thirds it comes with his next call, not to a helper, and once, also
   await openedAgo(11);
   // The clock runs from his first call on, which may bring it already: it is not told as arrived.
   const first = await client.host({ ...main(), kind: "used" });
-  if (!first.say) await pause(100);
+  if (!first.say) await clock.pass(100);
   const helper = { ...main(), who: "helper" as const, helper: "h1" };
   assert.deepEqual(await client.host({ ...helper, kind: "may", tool: "Read", input: {} }), {});
   const { say, notes, deny } = first.say ? first : await may("Read", {});
@@ -90,18 +93,18 @@ test("it wakes a Director at rest while a helper works, and leaves one alone whe
   const rests = (running: { id: string }[]) =>
     client.host({ ...main(), kind: "rested", text: "I wait.", running });
   await rests([{ id: "h1" }]);
-  const woken = await client.hostListen({ session: "s1", maxMs: 20_000 });
+  const woken = await clock.until(client.hostListen({ session: "s1", maxMs: 20_000 }));
   assert.ok(woken.status === "notes", JSON.stringify(woken));
   assert.match(woken.say, /Time for Explore: 16 of 15 minutes\. The time is over: show what/);
   await arrived(woken.notes);
-  const next = await client.hostListen({ session: "s1", maxMs: 500 });
+  const next = await clock.until(client.hostListen({ session: "s1", maxMs: 500 }));
   assert.equal(next.status, "pending", "once");
 });
 
 test("a Director who asked the user something and rests is not woken", async () => {
   await openedAgo(16);
   await client.host({ ...main(), kind: "rested", text: "Who tells it?", running: [] });
-  const heard = await client.hostListen({ session: "s1", maxMs: 5 * GRACE_MS });
+  const heard = await clock.until(client.hostListen({ session: "s1", maxMs: 5 * GRACE_MS }));
   assert.equal(heard.status, "pending");
   await works();
   assert.match((await may("Read", {})).say ?? "", /The time is over/, "it comes when he goes on");
@@ -119,16 +122,16 @@ test("who asks with next has it, and neither next nor show says it twice", async
 test("without a host that brings notes, wait --notes ends with it, and it holds no show back", async () => {
   await openedAgo(16);
   await client.next({ film: r.dir, role: "fv-scout" });
-  await pause(100);
-  const said = await client.stepWait({ film: r.dir, notes: true, maxMs: 5_000 });
+  await clock.pass(100);
+  const said = await clock.until(client.stepWait({ film: r.dir, notes: true, maxMs: 5_000 }));
   assert.ok(said.status === "notes", JSON.stringify(said));
   assert.match(said.say, /16 of 15 minutes\. The time is over/);
-  const again = await client.stepWait({ film: r.dir, notes: true, maxMs: 300 });
+  const again = await clock.until(client.stepWait({ film: r.dir, notes: true, maxMs: 300 }));
   assert.equal(again.status, "pending");
 
   await openedAgo(12);
   await client.next({ film: r.dir, role: "fv-scout" });
-  await pause(100);
+  await clock.pass(100);
   r.sheet("explore");
   await client.stepShow({ film: r.dir, step: "explore" });
 });

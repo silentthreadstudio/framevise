@@ -229,12 +229,12 @@ describe("engine client", () => {
 
   test("fails at once when the engine it started exits before answering", () =>
     withHome(async ({ home }) => {
-      const t0 = Date.now();
       await assert.rejects(
         connect({
           home,
           engine: [process.execPath, "-e", "process.exit(7)"],
-          startTimeoutMs: startMs(),
+          // Far over the test's own limit: only the exit can end it.
+          startTimeoutMs: 10 * 60_000,
         }),
         (e) => {
           assert.ok(e instanceof EngineUnavailableError, `got ${e}`);
@@ -242,7 +242,6 @@ describe("engine client", () => {
           return true;
         },
       );
-      assert.ok(Date.now() - t0 < 10_000, `took ${Date.now() - t0} ms`);
       assert.equal(existsSync(enginePaths(home).starting), false);
     }));
 

@@ -79,15 +79,19 @@ describe("an engine that takes long to answer", () => {
   const CLIENT = new URL("../../src/client/index.ts", import.meta.url).href;
   const MAIN = join(import.meta.dirname, "..", "..", "src", "main.ts");
 
-  /** An engine that answers seconds after it was started, and how often it was. */
+  /** An engine that answers once it is let `go`, and how often it was started. */
   function slow(root: string) {
     const file = join(root, "started");
     const program = join(root, "slow.sh");
-    const line = `echo one >> '${file}'; sleep 3; exec '${process.execPath}' '${MAIN}' serve`;
+    const gone = join(root, "go");
+    // It ends with the test's folder, should nobody let it go.
+    const held = `until [ -e '${gone}' ]; do [ -d '${root}' ] || exit 1; sleep 0.05; done`;
+    const line = `echo one >> '${file}'; ${held}; exec '${process.execPath}' '${MAIN}' serve`;
     writeFileSync(program, `#!/bin/sh\n${line}\n`, { mode: 0o755 });
+    const go = () => writeFileSync(gone, "");
     const times = () =>
       existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").length : 0;
-    return { engine: [program], times };
+    return { engine: [program], times, go };
   }
 
   /** Another program that connects, as a command beside the app is one. */
@@ -111,11 +115,17 @@ describe("an engine that takes long to answer", () => {
 
   test("is started once by a command and the app together", () =>
     withHome(async ({ root, home }) => {
-      const { engine, times } = slow(root);
+      const { engine, times, go } = slow(root);
       let told = 0;
       const [pid, app] = await Promise.all([
         command(home, engine).ended,
-        reach({ home, engine, onOther: () => {}, onSlow: () => told++ }),
+        reach({
+          ...{ home, engine, onOther: () => {} },
+          onSlow: () => {
+            told++;
+            go();
+          },
+        }),
       ]);
       assert.equal(pid, `${(await app.info()).pid}`);
       assert.equal(times(), 1);
@@ -124,34 +134,35 @@ describe("an engine that takes long to answer", () => {
 
   test("is not started again after a client that gave up on it", () =>
     withHome(async ({ root, home }) => {
-      const { engine, times } = slow(root);
+      const { engine, times, go } = slow(root);
       await assert.rejects(connect({ home, engine, startTimeoutMs: 300 }), EngineUnavailableError);
-      await reach({ home, engine });
+      // Let go only once it was waited for.
+      await reach({ home, engine, onSlow: go });
       assert.equal(times(), 1);
     }));
 
   test("is not started again after a command that was stopped", () =>
     withHome(async ({ root, home }) => {
-      const { engine, times } = slow(root);
+      const { engine, times, go } = slow(root);
       const { child, ended } = command(home, engine);
       await until(() => times() === 1, "the command started the engine");
       child.kill("SIGKILL");
       await ended;
-      await reach({ home, engine });
+      await reach({ home, engine, onSlow: go });
       assert.equal(times(), 1);
     }));
 
   test("is started at once where the one that began it is gone", () =>
     withHome(async ({ root, home }) => {
-      const { engine, times } = slow(root);
+      const { engine, times, go } = slow(root);
       const dead = spawn(process.execPath, ["-e", "0"]);
       await new Promise<void>((resolve) => {
         (dead as unknown as ChildEvents).once("exit", () => resolve());
       });
       writeFileSync(enginePaths(home).starting, `${dead.pid}`);
-      const began = Date.now();
+      go();
+      // One that waited for the dead one would wait for longer than `reach` may take.
       await reach({ home, engine });
       assert.equal(times(), 1);
-      assert.ok(Date.now() - began < 20_000);
     }));
 });

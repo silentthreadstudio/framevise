@@ -1,17 +1,10 @@
 /** `framevise check`, run as the binary: what it prints and exits with. */
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  truncateSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { framevise, withRig } from "../core/helpers.ts";
+import { relay } from "../relay.ts";
 
 type Json = Record<string, unknown>;
 
@@ -103,16 +96,24 @@ test("check says to run it again when the engine is lost mid-run", { timeout: 12
   withRig(async ({ film, home }) => {
     bare(film);
     // Something that keeps check busy: a file of the film it must hash. It is sparse, so it takes
-    // no disk, and withRig removes it with the film whether the test passes or fails.
+    // no disk, and withRig removes it with the film whether the test passes or fails. Hashing it
+    // takes seconds, and the kill follows at once on the engine having the request.
     const footage = join(film, "footage.mov");
     writeFileSync(footage, "");
-    truncateSync(footage, 4 * 2 ** 30);
+    truncateSync(footage, 7 * 2 ** 30);
     assert.ok(statSync(footage).blocks * 512 < 2 ** 20, "the file is not sparse here");
-    const lost = framevise(["check", "--json"], film, home);
+    assert.equal((await framevise(["status"], film, home)).code, 0);
     const lock = join(home, "engine.lock");
-    while (!existsSync(lock)) await sleep(50);
-    await sleep(1500);
-    process.kill((JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid, "SIGKILL");
+    const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
+    const between = await relay(home, "/v0/check");
+    const lost = framevise(["check", "--json"], film, home);
+    try {
+      await between.held(lost);
+      process.kill(pid, "SIGKILL");
+      await lost;
+    } finally {
+      between.remove();
+    }
     const r = await lost;
     assert.equal(r.code, 5, r.stdout);
     assert.match(String((r.json as Json).message), /run framevise check again/);

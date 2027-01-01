@@ -2,8 +2,8 @@
  * Stands in for the audio worker when it stops moving or is slow: `<dir> <how> <speak|align>
  * --in job.json --out result.json`. Like `uv`, it says nothing itself and works in a child, here
  * in a group of its own. `how` is `<task>:stuck` or `<task>:once` (every time, or the first time,
- * that task leaves half of what it makes and sleeps), or `busy`: each task says nothing for
- * `BUSY_MS` while it takes processor time, as loading a model does. Else it answers as
+ * that task leaves half of what it makes and sleeps), or `busy`: each task takes processor
+ * time, as loading a model does, and lets four looks see it, six times over, saying nothing. Else it answers as
  * `helpers/voice-worker.ts` does. A child that is up writes its pid to `<dir>/up` (see
  * `holdLooks`), and every pid is noted in `<dir>/pids`. It ends by itself should a test fail to
  * stop it.
@@ -14,7 +14,6 @@ import { join } from "node:path";
 
 type Events = { once(event: "exit", listener: (code: number | null) => void): void };
 
-export const BUSY_MS = 6_000;
 const WORKER = join(import.meta.dirname, "..", "..", "helpers", "voice-worker.ts");
 
 const note = (dir: string) => appendFileSync(join(dir, "pids"), `${process.pid}\n`);
@@ -24,10 +23,17 @@ function work(dir: string, how: string, args: string[]): void {
   const [task = "", , job = "", , result = ""] = args;
   note(dir);
   if (how === "busy") {
+    const allow = join(dir, "allow");
+    const pause = new Int32Array(new SharedArrayBuffer(4));
+    writeFileSync(allow, "0");
     up(dir);
-    const until = performance.now() + BUSY_MS;
-    while (performance.now() < until) {
+    for (let n = 0; n < 6; n++) {
       // A model being loaded: busy, and silent.
+      const from = process.cpuUsage();
+      let took = process.cpuUsage(from);
+      while (took.user + took.system < 300_000) took = process.cpuUsage(from);
+      writeFileSync(allow, "4");
+      while (readFileSync(allow, "utf8").trim() !== "0") Atomics.wait(pause, 0, 0, 20);
     }
   } else {
     const [at, times] = how.split(":");
@@ -40,7 +46,7 @@ function work(dir: string, how: string, args: string[]): void {
       writeFileSync(join(outDir, `.${file}.0123.part`), "half");
       writeFileSync(result, '{"id":');
       up(dir);
-      setTimeout(() => {}, 20_000);
+      setTimeout(() => {}, 120_000);
       return;
     }
     // As the worker does, it writes over nothing.

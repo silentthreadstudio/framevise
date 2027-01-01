@@ -143,6 +143,7 @@ for (const { name, listen } of LISTENS) {
         // A client that asks for the whole file and stops reading, then leaves mid-file.
         const { socket, head } = await open(room.port, room.url(media("big.mp4")));
         assert.match(head, /^HTTP\/1\.1 200/);
+        // Time to read on, if it did: a slow machine reads less in it and can only make this pass.
         await pause(1_000);
         const grown = (process.memoryUsage().rss - before) / 2 ** 20;
         assert.ok(grown < 200, `memory grew ${grown.toFixed(0)} MB`);

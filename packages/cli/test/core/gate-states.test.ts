@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe } from "node:test";
 import { connect, writeRegistry } from "@framevise/engine/client";
+import { relay } from "../relay.ts";
 import { test } from "../spawning.ts";
 import { framevise, type Rig, type Run, SLUG, toy, withRig } from "./helpers.ts";
 
@@ -153,15 +154,17 @@ describe("who is told what in each state of a gate", () => {
       const { home, film } = rig;
       const client = await connect({ home });
       await REACH["waiting on the owner"]?.(rig, client);
-      const started = Date.now();
+      const between = await relay(home);
       const waiting = framevise(["gate", "wait", RESEARCH, "--json"], film, home);
-      // Held well past the start of the process, so the wait is in the engine's hands.
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      try {
+        await between.held(waiting);
+      } finally {
+        between.remove(); // a held wait stays connected
+      }
       writeFileSync(join(film, "research", "subject.md"), "another subject");
       await assert.rejects(client.gateDecide({ gate_id: RESEARCH, verdict: "approve" }));
-      const answer = await waiting;
-      assert.match(line(answer), new RegExp(`^3 .*${AGAIN.source}`));
-      assert.ok(Date.now() - started < 20_000, "the wait ran to its end");
+      // One that ran to its end would say "pending".
+      assert.match(line(await waiting), new RegExp(`^3 .*${AGAIN.source}`));
       // And the step, sent again, waits on the owner as before.
       await client.submit({ film, step: "research" });
       await client.gateOpen({ film, stage: "research" });

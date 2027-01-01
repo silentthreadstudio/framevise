@@ -12,6 +12,7 @@ import { runChecks } from "../../src/checks/run.ts";
 import { TEXT_MAX_BYTES } from "../../src/film/fingerprint.ts";
 import { readFilm } from "../../src/film/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
+import { apart } from "../helpers/apart.ts";
 import { scratch } from "../media/fixtures.ts";
 
 const tmp = scratch("fv-continuity-");
@@ -334,10 +335,12 @@ describe("pageNames", () => {
   });
 
   test("reads a large hostile page in linear time", () => {
-    const started = Date.now();
-    for (const part of ["<a ", "<!--", "</", '<a b="', "<", "<script>", "<a b= "]) {
-      pageNames(part.repeat(2 ** 20 / part.length));
-    }
-    assert.ok(Date.now() - started < 5000);
+    const parts = ["<a ", "<!--", "</", '<a b="', "<", "<script>", "<a b= "];
+    // So large that one which goes back at each tag does not end.
+    const from = join(import.meta.dirname, "../../src/checks/continuity.ts");
+    const code = `const { pageNames } = await import(${JSON.stringify(from)});
+      for (const part of JSON.parse(process.env.INPUT)) pageNames(part.repeat(2 ** 23 / part.length));
+      process.stdout.write("read");`;
+    assert.equal(apart(code, parts), "read");
   });
 });

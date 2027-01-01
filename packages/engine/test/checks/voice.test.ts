@@ -227,7 +227,7 @@ describe("checkVoiceCuts", () => {
   }, async () => {
     const args = ["-v", "error", "-i", await voice("piped-src.wav"), "-f", "flac", "pipe:1"];
     const stem = at("piped.flac");
-    writeFileSync(stem, execFileSync("ffmpeg", args, { timeout: 30_000 }));
+    writeFileSync(stem, execFileSync("ffmpeg", args, { timeout: 50_000 }));
     const r = await checkVoiceCuts({ film: beatFilm({ a: 0.8, b: 2.2 }), stem });
     assert.deepEqual(
       r.findings.map((f) => [f.ok, f.message]),

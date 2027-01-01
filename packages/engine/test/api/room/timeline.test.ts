@@ -12,10 +12,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { type Job, type RoomTimeline, RoomTimelineResponse } from "@framevise/spec";
 import { createTimeline, KEPT_MAX } from "../../../src/api/room/timeline.ts";
 import { type Exec, localExec } from "../../../src/media/exec.ts";
+import { once } from "../../helpers/clock.ts";
+import { test } from "../../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../../media/fixtures.ts";
 import { LISTENS, type Room, until, withRoom } from "./helpers.ts";
 
@@ -398,13 +400,11 @@ for (const { name, listen } of LISTENS) {
         assert.equal(first.status, 200);
         assert.equal(first.json(), "making");
         assert.equal(first.headers["cache-control"], "no-store");
-        let answer: unknown = "making";
-        const deadline = Date.now() + 30_000;
-        const whole = () => answer !== "making" && Boolean((answer as RoomTimeline).pictures);
-        while (!whole() && Date.now() < deadline) {
-          await new Promise((r) => setTimeout(r, 50));
-          answer = (await room.ask({ path: at })).json();
-        }
+        const answer = await once(
+          async () => (await room.ask({ path: at })).json() as RoomTimelineResponse,
+          (now) => now !== "making" && "pictures" in now && now.pictures !== undefined,
+          "the lanes and the sheet of pictures",
+        );
         const made = RoomTimelineResponse.parse(answer) as RoomTimeline;
         assert.deepEqual(names(made), ["sound"]);
         const sheet = made.pictures?.url ?? "";
