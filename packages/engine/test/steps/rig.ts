@@ -77,10 +77,12 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), data);
   };
-  /** A clip of one second, with sound or without. */
+  /** A clip of one second, with sound or without, and each time another red. */
+  let red = 0xff0000;
   const clip = (path: string, sound = true, size = 64) => {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
-    const input = ["-f", "lavfi", "-i", `color=c=red:s=${size}x${size}:r=30:d=1`];
+    red = red > 0x200000 ? red - 0x080000 : 0xff0000;
+    const input = ["-f", "lavfi", "-i", `color=c=0x${red.toString(16)}:s=${size}x${size}:r=30:d=1`];
     const tone = sound ? ["-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"] : [];
     execFileSync("ffmpeg", ["-v", "error", "-y", ...input, ...tone, join(dir, path)]);
   };
@@ -129,8 +131,10 @@ export async function rig(name = "lio", options: ServeOptions = {}) {
       cut: { file: "film/film.mp4" },
     };
     const made: Json = { say: "What it says.", ...sheets[step], ...over };
+    // What answers a comment was made again.
+    const shade = over.came ? 90 : 128;
     for (const { file } of (made.answers ?? []) as { file?: string }[]) {
-      if (file?.endsWith(".png")) put(file, png());
+      if (file?.endsWith(".png")) put(file, png(shade));
       if (file?.endsWith(".mp4")) clip(file);
     }
     for (const { file } of (made.moments ?? []) as { file: string }[]) put(file, png());

@@ -62,14 +62,20 @@ export const cameExample = (id: string) =>
   `{ "note": "${id}", "done": true, "what": "What you did, in a few words" }`;
 
 /**
- * Refuses a sheet that names a comment nobody wrote, or leaves one of `due` without its entry.
- * `told` says a comment with its place.
+ * Refuses a sheet that names a comment nobody wrote, leaves one of `due` without its entry, or says
+ * of one that it is done where what it is about is `asItWas`: a helper may say so without having
+ * made anything. `told` says a comment with its place.
  */
 export function checkCame(
   { came = [] }: Sheet,
   notes: readonly Note[],
   due: readonly Note[],
-  { name, path, told }: { name: string; path: string; told(note: Note): string },
+  {
+    name,
+    path,
+    told,
+    asItWas,
+  }: { name: string; path: string; told(note: Note): string; asItWas(note: Note): boolean },
 ): void {
   const known = new Set(notes.map(({ id }) => id));
   const misses = came
@@ -78,6 +84,13 @@ export function checkCame(
   const answered = new Set(came.map(({ note }) => note));
   const open = due.filter(({ id }) => !answered.has(id));
   misses.push(...open.map((note) => ({ message: told(note) })));
+  for (const { note: id, done } of came) {
+    const note = done ? notes.findLast((one) => one.id === id) : undefined;
+    if (!note || !asItWas(note)) continue;
+    misses.push({
+      message: `In "came", "${id}" is said to be done, and what it is about is the same file as before, byte for byte. Look at it. Have it made again and look once more; or, if it should stay, write "done": false and say why.`,
+    });
+  }
   const [first] = open;
   if (misses.length === 0) return;
   throw new RefusalError({

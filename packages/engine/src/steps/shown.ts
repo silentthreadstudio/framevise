@@ -19,6 +19,7 @@ import {
   type IdeaWritten,
   inSeconds,
   type Miss,
+  type Note,
   type Sheet,
   type Shown,
   type ShownMedia,
@@ -477,6 +478,30 @@ export function sameShown(dir: string, step: StepId, last: Shown, sheet: Sheet):
     const now = bytes(all.findLast((one) => one.path === path)?.file ?? path);
     return now !== undefined && bytes(path)?.equals(now);
   });
+}
+
+type Seen = { file?: string | undefined };
+/** What a comment is about, where that is one thing with a file of its own. */
+function seenAt(sheet: Sheet, { at, time, range }: Note["where"]): Seen | undefined {
+  if (at?.picture) return sheet.pictures?.[at.picture - 1];
+  if (at?.moment) return sheet.moments?.[at.moment - 1];
+  if (at?.answer) return sheet.answers?.find(({ id }) => id === at.answer);
+  if (time !== undefined || range !== undefined) return { file: sheet.file };
+  return undefined;
+}
+
+/**
+ * Whether `sheet` shows what a comment is about just as he saw it in `last`: the same words, and a
+ * file with the same bytes. What came into its place on screen since he wrote is no longer that.
+ */
+export function asItWas(dir: string, last: Shown, sheet: Sheet, { where, sent }: Note): boolean {
+  const { file: then, ...was } = seenAt(last.sheet, where) ?? {};
+  const { file: now, ...is } = seenAt(sheet, where) ?? {};
+  if (!then || !now || !sent || !isDeepStrictEqual(was, is)) return false;
+  const [old, made] = [then, now].map((file) => filmPath(dir, file)) as [string, string];
+  const copy = statSync(old, { throwIfNoEntry: false });
+  if (!copy?.isFile() || !statSync(made, { throwIfNoEntry: false })?.isFile()) return false;
+  return copy.ctimeMs <= Date.parse(sent) && readFileSync(old).equals(readFileSync(made));
 }
 
 /** Whether `file` is there and is another than its copy, which was made before it. */

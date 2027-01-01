@@ -66,7 +66,7 @@ import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
 import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
-import { broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
+import { asItWas, broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { hardLacks, hardLine, planLacks, type Tried } from "./showpiece.ts";
 import { sizeIn, sizeLine } from "./size.ts";
 import { isToolMark, type Suggests } from "./suggest.ts";
@@ -628,6 +628,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
         name: STEP_NAMES[step],
         path: `show/${step}.json`,
         told: comment,
+        asItWas: (note) => {
+          const last = note.where.at?.step === step ? lastShown(step)?.shown : undefined;
+          return last !== undefined && asItWas(dir, last, sheet, note);
+        },
       });
       const answered = sheet.came ?? sheet.asked;
       if (step === "cut" && current()?.state === "changes" && answered === undefined) {
