@@ -71,7 +71,7 @@ function mac(fresh: string) {
     const words = '"$0" "$1" "$2" --with=this & sleep 0.3';
     execFileSync("/bin/sh", ["-c", words, swap, app, stage], { env, stdio: "ignore" });
     for (let i = 0; i < 400; i++) {
-      await Bun.sleep(50);
+      await new Promise((next) => setTimeout(next, 50));
       const all = execFileSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" });
       if (!all.includes(`${swap} ${app}`)) return;
     }
