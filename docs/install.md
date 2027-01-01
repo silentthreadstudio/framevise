@@ -203,10 +203,21 @@ plugin does that, `fv-plugin.js`. It acts in chats with the Director and in no o
 
 ## Update
 
-Quit Framevise and run the install command again. It replaces the app and keeps your films, your tools and what
+When there is a new version, **Update to** and its number stand at the top right of the app. Press it, then **Update now**.
+You can go on while it downloads. Then Framevise closes, and the new version opens by itself. If your team is working, it
+waits until they are done. Your films, your comments and your tools stay.
+
+The `framevise` command, and the agents and skills in every place you set up, are updated with it. A file you edited
+yourself is kept, and the new version of it is put into `.fv/pending/`.
+
+The app asks GitHub once a day whether there is a new version, and
+[says nothing about you](SECURITY.md#new-versions). To switch that off, open **Tools** and set **Look for new versions** to
+Off.
+
+**By hand.** Quit Framevise and run the install command again. It replaces the app and keeps your films, your tools and what
 framevise remembers. An engine that is making something finishes that first. The next start is the new version.
 
-The agents and skills are not updated with it. Do that for each place you set up:
+The agents and skills are not updated that way. Do that for each place you set up:
 
 | Place              | Update it                                   |
 | ------------------ | ------------------------------------------- |
@@ -214,8 +225,7 @@ The agents and skills are not updated with it. Do that for each place you set up
 | **One project**    | In the project's folder: `framevise update` |
 | **Everywhere**     | `framevise update --scope user`             |
 
-A file you edited yourself is kept, and the new version of it is put into `.fv/pending/`, unless you say yes to
-replacing it.
+Here too a file you edited is kept, unless you say yes to replacing it.
 
 ## Remove
 

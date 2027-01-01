@@ -38,8 +38,14 @@ import { SITE } from "../site.ts";
         provider you chose there, under its rules.
       </p>
       <p>
+        Once a day the app asks GitHub whether there is a new version. GitHub then sees the address of
+        your computer, and the app says nothing else about you. To switch it off, open Tools and set
+        &ldquo;Look for new versions&rdquo; to Off. An update is fetched from GitHub only when you press
+        its button.
+      </p>
+      <p>
         The install command and the tools are fetched from their makers, who then see the address of
-        your computer. <a href={`${SITE.repository}/blob/main/docs/security.md`}>The whole list</a>.
+        your computer. <a href={`${SITE.repository}/blob/main/docs/SECURITY.md`}>The whole list</a>.
       </p>
     </section>
     <section>
@@ -82,7 +88,7 @@ import { SITE } from "../site.ts";
       grid-template-columns: 26% minmax(0, 1fr);
     }
     section h2 {
-      grid-row: 1 / span 4;
+      grid-row: 1 / span 5;
     }
     section p {
       grid-column: 2;

@@ -2,7 +2,8 @@
 
 What framevise does on your Mac, whom it talks to, and what it does not protect you from.
 
-- framevise has no account, sends no usage data and does not look for updates.
+- framevise has no account and sends no usage data. Once a day the app asks GitHub for the newest version, and you can
+  [switch that off](#new-versions).
 - Your films, notes and approvals stay on your Mac. The agents run in your own Claude Code or OpenCode, which sends
   what they read and write to the model provider you chose there.
 - A film is code. Only open films you trust.
@@ -21,11 +22,13 @@ enough support, we will send the app to Apple for review. For you that means tod
   codesign --verify --deep --strict /Applications/Framevise.app
   ```
 
-- **Updates do not come by themselves.** You run the install command again.
+- **An update waits for you.** The app says that there is one and brings it when you press the button
+  ([what it does then](#new-versions)).
 
 Every release lists the SHA-256 sums of its files in `SHA256SUMS`. The install command compares the app with that list.
-You can do [the same by hand](install.md#check-the-download). A sum shows that a file arrived whole. It does not show who
-made it. If you want to rely on neither, [build the app yourself](install.md#run-from-source).
+The app does so too before an update. You can do [the same by hand](install.md#check-the-download). A sum shows that a file
+arrived whole. It does not show who made it. If you want to rely on neither,
+[build the app yourself](install.md#run-from-source).
 
 ## What runs on your Mac
 
@@ -35,8 +38,8 @@ starts the engine. It answers links that begin with `framevise://gate/`, may sho
 a film to the place you choose when you export one.
 
 To find your programs, the app starts your login shell and asks it for its PATH. It does so when it starts the engine, and
-in the first steps and under **Tools** each time it looks again. Your shell runs your profile then, as in a new terminal
-window. The app reads the PATH and nothing else of it.
+in the first steps, under **Tools** each time it looks again, and after an update. Your shell runs your profile then, as in
+a new terminal window. The app reads the PATH and nothing else of it.
 
 **The engine** is a second program, the same one as the `framevise` command. It keeps the record of your films and makes
 their pictures, clips and sound. It goes on after you close the app, until you shut down or restart the Mac.
@@ -66,6 +69,36 @@ Each of these happens when you press its button, and not before:
 - **The button under the tools** fetches the [tools](#the-tools) you do not have, one after the other: Headless Chrome,
   ffmpeg, uv and the film tools, and the voices if you ticked them.
 
+### New versions
+
+**The question.** About ten seconds after it opens, and then at most once a day, the app asks
+`api.github.com/repos/silentthreadstudio/framevise/releases/latest` which version is the newest. GitHub sees the address of
+your computer and the word `framevise`. The app sends nothing else about you: no cookie, no number of yours, not your version
+of framevise, your system or your language.
+
+**To switch it off,** open **Tools** and set **Look for new versions** to Off. The app then asks nothing. It never asks when it
+runs from source, came from Homebrew or lies outside an Applications folder.
+
+**The update.** Nothing is downloaded before you press **Update now**. Then the app:
+
+1. Fetches `SHA256SUMS` and the app from that release on GitHub, into a hidden folder beside Framevise.
+2. Checks the sum, the signature, that it is Framevise, and that its version is the one offered and newer than yours. It starts
+   the new programs once, without a window.
+3. Waits until nobody works on a film and nothing is being made.
+4. Closes itself and its engine, and lets the old and the new app change places in one step. The new one opens.
+5. Removes the old app once the new one has opened. If it does not open within a minute, the old one goes back and opens.
+
+If a check fails, or the power does, there is an app in its place at every moment: the old one before the step in 4, the new
+one after it.
+
+Then the new version runs `framevise update` in each place you set framevise up in, as
+[by hand](install.md#update). A file you edited is kept.
+
+The sum and the app come from the same release. The checks show that the app arrived whole. They do not help if somebody else
+can publish releases in our name. The signature does not show who built it either.
+
+### What the app does not do
+
 The line that opens the Director and the sentence for a first film are for you to copy. The app starts no agent and writes
 nothing into your terminal.
 
@@ -77,7 +110,7 @@ nothing into your terminal.
 | `~/.claude` or `~/.config/opencode`, and `~/.fv` | Only if you set it up everywhere: the agents and skills, and what was installed. Your settings there are not changed                |
 | Each film's folder                               | The film: its pages, pictures, sound, clips and the finished files                                                                  |
 | `~/Library/Application Support/framevise`        | The engine's own folder: its record, its log, the list of your films and folders, and the tools it fetched                          |
-| `~/Library/Application Support/Framevise App`    | The app's settings, where your films' folder is, and notes you have not sent                                                        |
+| `~/Library/Application Support/Framevise App`    | The app's settings, where your films' folder is, notes you have not sent, and when it last asked for a new version                  |
 | `~/.local/bin`                                   | The link `framevise`, and sometimes the short name `fv`                                                                             |
 
 The record holds each step that was shown, your decisions and your notes. In Claude Code it also holds what you write in a
@@ -91,9 +124,13 @@ framevise needs no password and edits no shell profile. The agents can read and 
 | When                                                                                                                | To whom                                                                                                                                                                                                      |
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | You run the install command                                                                                         | GitHub                                                                                                                                                                                                       |
+| Once a day while the app is open, unless you [switch it off](#new-versions)                                         | GitHub's API, for the newest version                                                                                                                                                                         |
+| You press **Update now**                                                                                            | GitHub, for the app and its sum                                                                                                                                                                              |
 | You press the button for the tools in the first steps, or **Install** on one, or run `framevise tools install <id>` | Its makers, as the table below says                                                                                                                                                                          |
 | In Explore the team puts a web page on the table without a picture of it                                            | That page, to fetch the picture it names for itself. If it names one, also the first page of that site and wherever the picture lies. Without cookies or a sign-in, over https, and only to public addresses |
 | You draw a film that uses HyperFrames, the renderer of earlier films                                                | npm for HyperFrames, and Google Fonts for letters the film does not have. framevise switches its usage reports off                                                                                           |
+
+**What is new**, after an update, opens the release's page in your browser.
 
 The pages of a new film are drawn without the internet: the browser gets the files of the film, and every other address is
 refused. The agents search the web and download songs, pictures and fonts with the means of Claude Code or OpenCode, under
