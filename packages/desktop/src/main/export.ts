@@ -221,6 +221,8 @@ export function createExporter(options: ExportOptions) {
       }
       return states.get(film) ?? null;
     },
+    /** Whether a file is being made or written. */
+    busy: () => running.size > 0,
     /** The app ends: what is half written is taken away. */
     close() {
       for (const { stop, file } of running.values()) {

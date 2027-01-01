@@ -1,6 +1,7 @@
 /** What the app remembers about new versions, in a small file among its own data. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Placing } from "./place.ts";
 import type { Release } from "./release.ts";
 
 export interface Kept {
@@ -10,6 +11,8 @@ export interface Kept {
   asked?: number;
   /** The newest release it told of. */
   found?: Release;
+  /** The app quit to be replaced, and what came of that is not known yet. */
+  placing?: Placing;
 }
 
 /** Only this app writes it. What cannot be read counts as nothing remembered. */

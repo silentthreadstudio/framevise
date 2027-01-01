@@ -3,6 +3,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Trouble } from "../../src/main/updates/bring.ts";
+import { somebodyWorks } from "../../src/main/updates/busy.ts";
 import {
   createUpdates,
   DAY_MS,
@@ -12,6 +14,7 @@ import {
 import { updatesItself } from "../../src/main/updates/own.ts";
 import {
   GITHUB,
+  INSTALL,
   isNewer,
   newsIn,
   readRelease,
@@ -44,7 +47,8 @@ const mac = (more: Partial<UpdatesOptions> & { answer?: () => Response } = {}) =
   const asked: string[] = [];
   const told: UpdateState[] = [];
   const browsed: string[] = [];
-  const clock = { now: 1_000 * DAY_MS, online: true };
+  const clock = { now: 1_000 * DAY_MS, online: true, busy: false };
+  const placed: unknown[] = [];
   const options: UpdatesOptions = {
     ...{ version: "0.1.0", source: GITHUB, kept: join(root, `${++count}`, "updates.json") },
     fetch: async (url) => {
@@ -52,12 +56,20 @@ const mac = (more: Partial<UpdatesOptions> & { answer?: () => Response } = {}) =
       return answer();
     },
     online: () => clock.online,
+    replaceable: () => true,
+    busy: async () => clock.busy,
+    bring: async () => ({ stage: "/none" }),
+    place: async (placing) => {
+      placed.push(placing);
+      await new Promise(() => {});
+    },
+    idleMs: 5,
     tell: (state) => void told.push(state),
     browse: (url) => void browsed.push(url),
     now: () => clock.now,
     ...rest,
   };
-  return { updates: createUpdates(options), options, asked, told, browsed, clock };
+  return { updates: createUpdates(options), options, asked, told, browsed, clock, placed };
 };
 
 describe("a release", () => {
@@ -159,6 +171,92 @@ describe("the looking", () => {
     expect(asked).toHaveLength(1);
     expect((await updates.asked("on")).offer?.version).toBe("0.2");
   });
+});
+
+describe("an update", () => {
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const offer = (told: UpdateState[]) => told.at(-1)?.offer;
+
+  test("goes through at once while nobody works", async () => {
+    const { updates, told, placed } = mac();
+    await updates.look();
+    await updates.asked("now");
+    await rest();
+    expect(placed).toEqual([{ stage: "/none", from: "0.1.0", to: "0.2.0" }]);
+    expect(offer(told)?.stage).toBe("placing");
+    expect(told.some((state) => state.offer?.stage === "waiting")).toBe(false);
+  });
+
+  test("waits for the team, says so, and then goes on by itself", async () => {
+    const { updates, told, placed, clock } = mac();
+    await updates.look();
+    clock.busy = true;
+    expect((await updates.asked("look")).offer?.busy).toBe(true);
+    await updates.asked("now");
+    await rest();
+    expect(offer(told)?.stage).toBe("waiting");
+    expect(placed).toEqual([]);
+    clock.busy = false;
+    await rest();
+    expect(placed).toHaveLength(1);
+  });
+
+  test("that he stops, or the switch ends, comes to nothing and is offered again", async () => {
+    for (const end of ["stop", "off"] as const) {
+      const { updates, placed, clock } = mac();
+      await updates.look();
+      clock.busy = true;
+      await updates.asked("now");
+      await rest();
+      await updates.asked(end);
+      clock.busy = false;
+      await rest();
+      expect(placed).toEqual([]);
+      expect((await updates.asked("on")).offer).toMatchObject({ stage: "there" });
+    }
+  });
+
+  test("that goes wrong says why until he goes on, and can be tried again", async () => {
+    let whole = false;
+    const { updates, told, placed } = mac({
+      bring: async () => {
+        if (!whole) throw new Trouble("The download broke off. Try again.");
+        return { stage: "/none" };
+      },
+    });
+    await updates.look();
+    await updates.asked("now");
+    await rest();
+    expect(offer(told)).toMatchObject({
+      stage: "there",
+      failed: "The download broke off. Try again.",
+    });
+    whole = true;
+    await updates.asked("now");
+    await rest();
+    expect(offer(told)?.failed).toBeUndefined();
+    expect(placed).toHaveLength(1);
+  });
+
+  test("is not begun where the app cannot be replaced: he is given the line", async () => {
+    const { updates, placed } = mac({ replaceable: () => false });
+    await updates.look();
+    const { offer } = await updates.asked("now");
+    expect(offer?.byHand).toBe(INSTALL);
+    await rest();
+    expect(placed).toEqual([]);
+  });
+});
+
+test("somebody works while a helper does, or the engine makes something", async () => {
+  const room = { origin: "http://127.0.0.1:1", token: "t" };
+  const films = (state?: string) =>
+    (async () => Response.json({ films: [{}, ...(state ? [{ who: { state } }] : [])] })) as never;
+  const none = async () => [];
+  expect(await somebodyWorks("/h", room, films("working"), none)).toBe(true);
+  expect(await somebodyWorks("/h", room, films("yours"), none)).toBe(false);
+  expect(await somebodyWorks("/h", room, films(), async () => ["a film (render)"])).toBe(true);
+  expect(await somebodyWorks("/h", null, films("working"), none)).toBe(false);
 });
 
 test("the page opens the release's own page, and says nothing but one of a few words", async () => {

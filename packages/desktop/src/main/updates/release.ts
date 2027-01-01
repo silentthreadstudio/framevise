@@ -27,6 +27,9 @@ export const GITHUB: Source = {
     (/^(api\.)?github\.com$/.test(hostname) || hostname.endsWith(".githubusercontent.com")),
 };
 
+/** What he pastes into his terminal where the app cannot be replaced from here. */
+export const INSTALL = `curl -fsSL https://github.com/${REPOSITORY}/releases/latest/download/install.sh | sh`;
+
 /** The same three below one address on this Mac. */
 const local = (base: string): Source => ({
   latest: `${base}/latest`,
