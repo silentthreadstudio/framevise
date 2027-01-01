@@ -198,8 +198,10 @@ not opened yet, and brings what you write in the app into the chat, also while t
 plugin does that, `fv-plugin.js`. It acts in chats with the Director and in no other.
 
 - **Your first message** goes into the chat, not behind `framevise`.
-- **Choose a model that sees pictures** for the whole team: it draws, looks at what it drew, and repairs it. We recommend
-  Claude Sonnet or a stronger one as the Director. Smaller models are fine for trying the steps.
+- **Use the model family you like.** We made whole films with Claude, DeepSeek and Qwen. It does not have to be the biggest
+  model. Two things count: it sees pictures, because the team looks at what it drew and repairs it, and it reasons well,
+  because the Director plans the film and judges the work. Claude Sonnet and DeepSeek V4.1 are good Directors, and so is
+  a model with similar abilities.
 - **With Claude Code in the same place,** OpenCode finds the team twice and uses its own copy. It needs nothing from
   `.claude`, and works the same when it is told not to read that folder.
 
