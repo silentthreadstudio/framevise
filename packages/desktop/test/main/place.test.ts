@@ -127,7 +127,7 @@ describe("the next start", () => {
     if (arrival.is !== "new") throw new Error(arrival.is);
     arrival.opened();
     expect(existsSync(join(one.stage, "opened"))).toBe(true);
-    expect(readKept(one.kept)).toEqual({ asked: 7 });
+    expect(readKept(one.kept)).toEqual({ asked: 7, owes: true });
   });
 
   test("of the new app takes the old one away where the power was lost before the helper did", () => {

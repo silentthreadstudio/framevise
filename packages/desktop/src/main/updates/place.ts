@@ -99,7 +99,7 @@ function atWork(stage: string): boolean {
 /** What a start finds of the update before it. */
 export type Arrival =
   /** This is the new app. `opened` is to be called once its page is there, before anything else runs. */
-  | { is: "new"; from: string; opened(): void }
+  | { is: "new"; opened(): void }
   /** This is the old app, and why it still is. */
   | { is: "old"; why: string }
   /** The helper is about to put the new app here: this one must not stay. */
@@ -121,13 +121,13 @@ export function arrive(options: {
   const { stage, from, to } = placing;
   if (version === to) {
     const opened = () => {
-      keep(kept, { placing: undefined });
+      keep(kept, { placing: undefined, owes: true });
       // The stage is gone where the power was lost after the helper's last step.
       if (!existsSync(stage)) return;
       if (working(stage)) writeFileSync(join(stage, "opened"), "");
       else unstage(stage);
     };
-    return { is: "new", from, opened };
+    return { is: "new", opened };
   }
   const how = read(join(stage, "failed"));
   if (version === from && how === undefined && working(stage)) return { is: "early" };

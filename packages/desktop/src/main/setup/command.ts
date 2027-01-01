@@ -96,3 +96,12 @@ export function linkCommand(program: string, home: string): string | undefined {
       : `The link could not be made in ${folder} (${code ?? error}). Try again.`;
   }
 }
+
+/**
+ * After an update: a link of ours that leads nowhere or to another copy of the app leads to this one
+ * from now on. Where he has none, or something of his own, that stays so.
+ */
+export function followCommand(program: string, home: string): void {
+  const there = lstatSync(linkIn(home), { throwIfNoEntry: false });
+  if (there) linkCommand(program, home);
+}

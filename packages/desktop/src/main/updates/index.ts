@@ -45,6 +45,10 @@ export interface UpdatesOptions {
   tell(state: UpdateState): void;
   /** Opens a page in his browser. */
   browse(url: string): void;
+  /** This is the first start of a version that was brought. */
+  fresh?: boolean;
+  /** Brings the agents and skills along, and tells which places it could not. */
+  bringAlong(): Promise<string[]>;
   /** Why the update before did not come, for the card. */
   failed?: string;
   now?: () => number;
@@ -69,6 +73,7 @@ export function createUpdates(options: UpdatesOptions) {
   let going: Going | undefined;
   let { failed } = options;
   let busy = false;
+  let left: string[] = [];
 
   /** What is offered: kept, so that it is there at once when the app opens again. */
   const offered = () => {
@@ -85,7 +90,12 @@ export function createUpdates(options: UpdatesOptions) {
       ...(options.replaceable() ? {} : { byHand: INSTALL }),
       ...(failed === undefined ? {} : { failed }),
     };
-    return { has: short(version), looks: !readKept(kept).off, ...(offer ? { offer } : {}) };
+    return {
+      ...{ has: short(version), looks: !readKept(kept).off },
+      ...(options.fresh ? { now: true } : {}),
+      ...(left.length > 0 ? { left } : {}),
+      ...(offer ? { offer } : {}),
+    };
   };
   const tell = () => options.tell(state());
 
@@ -161,8 +171,17 @@ export function createUpdates(options: UpdatesOptions) {
     going = undefined;
   };
 
+  /** After an update, and at each start after that until every place has come along. */
+  const settle = async () => {
+    if (!readKept(kept).owes) return;
+    left = await options.bringAlong();
+    if (left.length === 0) keep(kept, { owes: undefined });
+    tell();
+  };
+
   return {
     look,
+    settle,
     /** Looks by itself from now on. */
     begin() {
       timers.push(setTimeout(look, FIRST_MS), setInterval(look, CLOCK_MS));

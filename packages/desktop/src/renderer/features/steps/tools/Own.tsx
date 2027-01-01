@@ -136,7 +136,7 @@ export function Own() {
 function Versions() {
   const { state, ask } = useContext(UpdateContext);
   if (!state) return null;
-  const { has, looks } = state;
+  const { has, looks, left = [] } = state;
   const name = "Look for new versions";
   return (
     <li className="tool" data-own="versions" data-tone={looks ? "done" : "idle"}>
@@ -148,6 +148,12 @@ function Versions() {
         <p className="tool-state">{looks ? "On" : "Off"}</p>
         <Switch name={name} on={looks} onSwitch={(on) => void ask(on ? "on" : "off")} />
       </div>
+      {left.length > 0 && (
+        <p className="tool-note" role="alert">
+          The agents and skills in {left.join(" and ")} are not those of {has} yet. To see why, run
+          framevise update there in your terminal.
+        </p>
+      )}
     </li>
   );
 }

@@ -8,6 +8,7 @@ import { app, type BrowserWindow, net, session, shell } from "electron";
 import { UPDATED_CHANNEL } from "../../preload/bridge.ts";
 import { SCHEME } from "../native/deep-link.ts";
 import { readRoom } from "../room/handover.ts";
+import { bringAlong } from "./after.ts";
 import { type Bring, bring, replaceable, Trouble } from "./bring.ts";
 import { somebodyWorks } from "./busy.ts";
 import { createUpdates, type Updates } from "./index.ts";
@@ -41,13 +42,15 @@ export function openUpdates(options: {
   win: BrowserWindow;
   /** The app, `…/Framevise.app`. */
   bundle: string;
+  /** The program in it. */
+  program: string;
   arrival: Arrival;
   /** Whether the app itself writes something, an export for instance. */
   writes(): boolean;
   /** Starts the engine again, where the update did not come to its end. */
   start(): Promise<unknown>;
 }): Updates {
-  const { win, bundle, arrival, writes, start } = options;
+  const { win, bundle, program, arrival, writes, start } = options;
   const kept = keptUpdates();
   const version = app.getVersion();
   const get = asker(SOURCE);
@@ -81,6 +84,8 @@ export function openUpdates(options: {
   const updates = createUpdates({
     ...{ version, kept, place, source: SOURCE, fetch: get },
     ...(arrival.is === "old" ? { failed: arrival.why } : {}),
+    fresh: arrival.is === "new",
+    bringAlong: () => bringAlong({ program }),
     online: () => net.isOnline(),
     replaceable: () => replaceable(bundle),
     busy: async () => writes() || somebodyWorks(engineHome(), readRoom(enginePaths())),

@@ -13,6 +13,8 @@ export interface Kept {
   found?: Release;
   /** The app quit to be replaced, and what came of that is not known yet. */
   placing?: Placing;
+  /** The agents and skills are still to be brought along, in one place at least. */
+  owes?: boolean;
 }
 
 /** Only this app writes it. What cannot be read counts as nothing remembered. */

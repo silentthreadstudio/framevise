@@ -147,6 +147,10 @@ export interface UpdateState {
   has: string;
   /** Whether it looks for new ones. */
   looks: boolean;
+  /** It was brought just now, and this is its first start. */
+  now?: true;
+  /** The places whose agents and skills could not be brought along, as he would say them. */
+  left?: string[];
   /** A newer one is there. */
   offer?: {
     version: string;

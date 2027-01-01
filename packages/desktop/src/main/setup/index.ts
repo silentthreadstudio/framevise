@@ -4,18 +4,13 @@
  * counts is the one his own terminal has, so his login shell is asked for it.
  */
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
 import { unfit } from "@framevise/engine/client";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import type { SetupAsk, SetupState, SetupWay } from "../../preload/bridge.ts";
-import { loginShellPath } from "../room/login-path.ts";
 import { linkCommand, lookAtCommand } from "./command.ts";
 import { hostsIn, keep, prepare, readKept, setUpFor, suggested } from "./folder.ts";
-import { said, typed } from "./paths.ts";
+import { hisPaths, said, typed } from "./paths.ts";
 import { askWays, type Ways } from "./ways.ts";
-
-/** What a new window of his terminal starts from, before his own settings. */
-const BARE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 export interface SetupOptions {
   /** The program inside the app; undefined from a checkout, which has no command to link. */
@@ -36,18 +31,12 @@ export type Setup = (ask: SetupAsk) => Promise<SetupState>;
 
 export function createSetup(options: SetupOptions): Setup {
   const { program, runs, kept, choose, show, home = homedir(), env = process.env } = options;
-  const { loginPath = loginShellPath } = options;
+  const { loginPath } = options;
   /** Picked and not set up yet: it is kept only once it is set up. */
   const picked: { folder?: string; project?: string } = {};
   let failed: SetupState["failed"];
 
-  /** His terminal's, and beside it where the chats install themselves. */
-  const paths = async () => {
-    const terminal = (await loginPath({ ...env, PATH: BARE_PATH })) ?? BARE_PATH;
-    const more = [".local/bin", ".claude/local", ".opencode/bin"].map((dir) => join(home, dir));
-    const wide = [terminal, ...more, "/opt/homebrew/bin", "/usr/local/bin"].join(delimiter);
-    return { terminal, wide };
-  };
+  const paths = () => hisPaths(env, home, loginPath);
 
   /** What there is: his own choice first, then what was set up from a terminal. */
   const places = (ways: Ways | undefined) => {

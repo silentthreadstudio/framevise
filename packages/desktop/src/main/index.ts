@@ -122,11 +122,11 @@ function start() {
   const sources = { appPath: app.getAppPath(), resources: process.resourcesPath };
   const start = engineStarter(sources);
   // Only an app that holds its program starts it unasked; from a checkout the button does.
-  const itself = !check && ownProgram(sources) !== undefined;
+  const program = ownProgram(sources);
+  const itself = !check && program !== undefined;
   const bundle = bundleOf(process.execPath);
   const updating =
-    itself &&
-    updatesItself({ program: ownProgram(sources), inApplications: app.isInApplicationsFolder() });
+    itself && updatesItself({ program, inApplications: app.isInApplicationsFolder() });
   const arrival: Arrival = updating
     ? arrive({ version: app.getVersion(), bundle, kept: keptUpdates() })
     : { is: "usual" };
@@ -161,7 +161,7 @@ function start() {
   ipcMain.handle(EXPORT_CHANNEL, exportHandler(win.webContents, exporter.asked));
   app.on("will-quit", exporter.close);
   const setup = createSetup({
-    program: ownProgram(sources),
+    program,
     runs: commandFor(engineFor(sources)),
     kept: join(app.getPath("userData"), "films-folder.json"),
     choose: async (from) => {
@@ -176,9 +176,10 @@ function start() {
   });
   ipcMain.handle(SETUP_CHANNEL, setupHandler(win.webContents, setup));
   const updates = updating
-    ? openUpdates({ win, bundle, arrival, writes: exporter.busy, start })
+    ? openUpdates({ win, bundle, program, arrival, writes: exporter.busy, start })
     : undefined;
   const aboutUpdates = updatesHandler(win.webContents, updates);
+  void opened.then(updates?.settle);
   ipcMain.handle(UPDATE_CHANNEL, (event, ask) => {
     seen.resolve();
     return aboutUpdates(event, ask);

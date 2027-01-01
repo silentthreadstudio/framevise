@@ -1,8 +1,18 @@
 /** New versions, main's part: what of GitHub's answer is used, when it is asked and what is said. */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bringAlong } from "../../src/main/updates/after.ts";
 import { Trouble } from "../../src/main/updates/bring.ts";
 import { somebodyWorks } from "../../src/main/updates/busy.ts";
 import {
@@ -11,6 +21,7 @@ import {
   type UpdatesOptions,
   updatesHandler,
 } from "../../src/main/updates/index.ts";
+import { keep } from "../../src/main/updates/kept.ts";
 import { updatesItself } from "../../src/main/updates/own.ts";
 import {
   GITHUB,
@@ -63,6 +74,7 @@ const mac = (more: Partial<UpdatesOptions> & { answer?: () => Response } = {}) =
       placed.push(placing);
       await new Promise(() => {});
     },
+    bringAlong: async () => [],
     idleMs: 5,
     tell: (state) => void told.push(state),
     browse: (url) => void browsed.push(url),
@@ -246,6 +258,63 @@ describe("an update", () => {
     await rest();
     expect(placed).toEqual([]);
   });
+});
+
+describe("after an update", () => {
+  /** Says where it is set up as the command does, and writes down how it was called. */
+  const program = (path: string, home: string) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    const dirs = `{"claude":"${home}/.claude","opencode":"${home}/.config/opencode"}`;
+    const ways = `{"ways":[{"scope":"folder","dir":"${home}/Framevise","hosts":["claude"]},
+      {"scope":"project","set_up":[{"dir":"${home}/a site"},{"dir":"${home}/old"}]},
+      {"scope":"user","hosts":["claude"],"dirs":${dirs},"says":${dirs}}],"opens":null}`;
+    const body = `if [ "$1" = install ]; then cat <<'W'\n${ways}\nW\nelse
+      echo "$*" >> "${home}/called"; case "$*" in */old\\ *) exit 3;; esac; fi`;
+    writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return path;
+  };
+  const IN_APP = "Contents/Resources/framevise/bin/framevise";
+
+  test("the command and every place come along, and one that does not is named", async () => {
+    const home = join(root, "after");
+    const now = program(join(home, "Applications/Framevise.app", IN_APP), home);
+    const before = program(join(home, "Before.app", IN_APP), home);
+    const link = join(home, ".local/bin/framevise");
+    mkdirSync(join(link, ".."), { recursive: true });
+    symlinkSync(before, link);
+    const along = () =>
+      bringAlong({ program: now, home, env: {}, loginPath: async () => "/usr/bin:/bin" });
+    expect(await along()).toEqual(["~/old"]);
+    expect(readlinkSync(link)).toBe(now);
+    expect(readFileSync(join(home, "called"), "utf8").trim().split("\n")).toEqual([
+      "update --scope folder --json",
+      `update --scope project --film ${home}/a site --json`,
+      `update --scope project --film ${home}/old --json`,
+      "update --scope user --json",
+    ]);
+    // He took the command away: it stays away.
+    rmSync(link);
+    await along();
+    expect(existsSync(link)).toBe(false);
+  });
+
+  test("it is said on the first start, and tried at each until every place has come", async () => {
+    let left = ["~/old"];
+    const { options } = mac({ version: "0.2.0", fresh: true, bringAlong: async () => left });
+    keep(options.kept, { owes: true });
+    const first = createUpdates(options);
+    await first.settle();
+    expect(await first.asked("look")).toEqual({ ...SECOND, now: true, left: ["~/old"] });
+    left = [];
+    const { fresh: _, ...usual } = options;
+    const next = createUpdates(usual);
+    await next.settle();
+    expect(await next.asked("look")).toEqual(SECOND);
+    left = ["asked once more"];
+    await next.settle();
+    expect(await next.asked("look")).toEqual(SECOND);
+  });
+  const SECOND = { has: "0.2", looks: true };
 });
 
 test("somebody works while a helper does, or the engine makes something", async () => {

@@ -7,15 +7,18 @@ import { UpdateContext } from "../../../src/renderer/features/steps/home/update/
 
 type Offer = NonNullable<UpdateState["offer"]>;
 
-const top = (offer: Partial<Offer> | undefined, more: { first?: boolean } = {}) => {
+const top = (
+  offer: Partial<Offer> | undefined,
+  { first, ...more }: Partial<UpdateState> & { first?: boolean } = {},
+) => {
   const state: UpdateState = {
-    ...{ has: "0.1", looks: true },
+    ...{ has: "0.1", looks: true, ...more },
     ...(offer ? { offer: { version: "0.2", news: ["<b>One</b>"], stage: "there", ...offer } } : {}),
   };
   return renderToStaticMarkup(
     <UpdateContext value={{ state, ask: async () => {} }}>
       <Top
-        {...{ status: "online", said: undefined, films: [], gateId: null, missing: 0, ...more }}
+        {...{ status: "online", said: undefined, films: [], gateId: null, missing: 0, first }}
         onFilms={() => {}}
         onOpen={() => {}}
       />
@@ -36,6 +39,12 @@ describe("a new version", () => {
     expect(top({ stage: "fetching", done: 0.428 })).toContain("Getting 0.2, 42\u00a0%");
     expect(top({ stage: "checking" })).toContain("Checking 0.2");
     expect(top({ stage: "waiting" })).toContain("0.2 waits for the team");
+  });
+
+  test("that was brought is said until the next start", () => {
+    const html = top(undefined, { now: true });
+    expect(html).toContain("You have 0.1 now");
+    expect(html).toContain("What is new</button>");
   });
 
   test("that did not come says why by itself, and its notes are never HTML", () => {

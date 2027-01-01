@@ -25,8 +25,17 @@ const SAYS: Record<Offer["stage"], (offer: Offer) => string> = {
 
 export function UpdateKey() {
   const { state, ask } = useContext(UpdateContext);
-  if (!state?.offer) return null;
-  return <Offered offer={state.offer} ask={ask} />;
+  if (state?.offer) return <Offered offer={state.offer} ask={ask} />;
+  if (!state?.now) return null;
+  return (
+    <p className="update-now" role="status">
+      <Icon name="done" />
+      You have {state.has} now
+      <button type="button" className="bare" onClick={() => void ask("news")}>
+        What is new
+      </button>
+    </p>
+  );
 }
 
 function Offered({ offer, ask }: { offer: Offer; ask: Update["ask"] }) {
