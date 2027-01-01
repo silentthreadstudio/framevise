@@ -65,10 +65,14 @@ const TOOLS = {
       {
         words: { type: "string", description: "What you say to them" },
         note: { type: "string", description: "The id of the message you answer" },
+        now: { type: "boolean", description: "They wished for something, and it is made now" },
       },
       ["words"],
     ),
-    args: (input) => ["answer", ...(input.note ? [input.note] : []), input.words],
+    args: (input) => [
+      ...["answer", ...(input.note ? [input.note] : []), input.words],
+      ...(input.now ? ["--now"] : []),
+    ],
   },
 };
 
@@ -126,6 +130,7 @@ async function ask(event) {
 /** What the engine says of a wait in the background, which nobody starts here. */
 const WAITS = [
   /(?:\b(?:Now run|Run|Then run|Answer first\. Then run) )framevise wait(?: --notes)? in the background[^.:]*(?::[^.]*)?\.\s*/g,
+  /Here it does not come by itself: keep framevise wait --notes running[^.]*\.\s*/g,
   /Is no framevise wait running\? Start it again in the background:[^.]*\.\s*/g,
   /A framevise wait that runs goes on\.\s*/g,
   /framevise wait, in the background, ends when[^.]*\.\s*/g,
@@ -136,7 +141,7 @@ function here(text) {
   const kept = WAITS.reduce((left, wait) => left.replace(wait, ""), text).trim();
   return kept === text.trim()
     ? text
-    : `${kept}\nThe user's answer comes to you by itself. Until then, end your turn.`;
+    : `${kept}\nWhat the user answers or writes in the app comes to you by itself.`;
 }
 
 /** The framevise command that a shell line runs, with the film it names. */
@@ -194,6 +199,13 @@ ${stepNow(lead)}
 - When a tool is refused, do what the refusal says. Do not send the same call again.
 - Start a helper with subagent. To go on with one, call subagent again with its sessionID.
 - The user's answer, their notes and the work of helpers come to you by themselves. When there is nothing to do until then, end your turn. Never run framevise wait.`;
+
+/** A fault in here must never stop a conversation: then it goes on as if this file were not there. */
+const safely = (run) => async (event) => {
+  try {
+    await run(event);
+  } catch {}
+};
 
 const listed = (title, items) =>
   `# ${title}\n${items.map(({ id, description }) => `- ${id}: ${description}`).join("\n")}`;
@@ -374,16 +386,17 @@ async function setup(ctx) {
     }
   });
 
-  await ctx.session.hook("prompt", async ({ sessionID, prompt, metadata }) => {
+  const prompted = async ({ sessionID, prompt, metadata }) => {
     // What another conversation sends is not the user's.
     if (metadata?.sessionOrigin || !prompt.text.trim()) return;
     const me = await whose(sessionID);
     if (me && !me.helper) return says(me, prompt.text);
     const { agent, parentID } = await ctx.session.get({ sessionID });
     if (!agent && !parentID) unsaid.set(sessionID, prompt.text);
-  });
+  };
 
-  await ctx.tool.hook("execute.before", async (call) => {
+  /** Why this use of a tool may not be, or undefined. */
+  const refusal = async (call) => {
     const me = await whose(call.sessionID, call.agent);
     if (!me) return;
     const { lead } = me;
@@ -409,10 +422,8 @@ async function setup(ctx) {
       refused =
         "The user's answer and their notes come to you by themselves here. Do not wait: when there is nothing else to do, end your turn.";
     }
-    if (!refused) return;
-    held.set(call.id, null);
-    throw new Error(here(refused));
-  });
+    return refused;
+  };
 
   /** What the engine is told of a tool that has run; undefined for a helper's. */
   const ran = (call) => {
@@ -432,7 +443,7 @@ async function setup(ctx) {
     return { kind: "used" };
   };
 
-  await ctx.tool.hook("execute.after", async (call) => {
+  const answered = async (call) => {
     const brought = held.get(call.id);
     held.delete(call.id);
     if (brought === null) return;
@@ -471,9 +482,9 @@ async function setup(ctx) {
       } else call.error.message += `\n${text}`;
     }
     if (notes.length > 0) inOrder(lead, () => handed(lead, notes));
-  });
+  };
 
-  await ctx.session.hook("experimental.idle", async ({ sessionID, background }) => {
+  const idles = async ({ sessionID, background }) => {
     const me = await whose(sessionID);
     if (!me) return;
     const own = background.filter((one) => one.sessionID === sessionID);
@@ -485,7 +496,7 @@ async function setup(ctx) {
         one.kind === "subagent" ? [{ id: one.childSessionID, agent: one.agent }] : [],
       );
     }
-  });
+  };
 
   /** What everyone else must not see goes, and the Director reads which step is open. */
   const shape = async (request) => {
@@ -508,7 +519,19 @@ async function setup(ctx) {
     }
     if (texts.length > 0) request.system.push({ type: "text", text: texts.join("\n\n") });
   };
-  for (const name of ["context", "compaction", "generate"]) await ctx.session.hook(name, shape);
+
+  await ctx.session.hook("prompt", safely(prompted));
+  await ctx.session.hook("experimental.idle", safely(idles));
+  for (const name of ["context", "compaction", "generate"]) {
+    await ctx.session.hook(name, safely(shape));
+  }
+  await ctx.tool.hook("execute.after", safely(answered));
+  await ctx.tool.hook("execute.before", async (call) => {
+    const refused = await refusal(call).catch(() => undefined);
+    if (!refused) return;
+    held.set(call.id, null);
+    throw new Error(here(refused));
+  });
 
   const happened = async ({ type, data }) => {
     const { sessionID } = data;

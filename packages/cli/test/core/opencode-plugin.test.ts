@@ -193,7 +193,7 @@ test("the Director's conversation keeps the rules, and hears the user at work an
     assert.match((await o.asks("s1", DIRECTOR)).system[0] ?? "", /No film is open/);
 
     const made = await begins(o, folder);
-    assert.doesNotMatch(made, /refused/);
+    assert.doesNotMatch(made, /refused|framevise wait/);
     const { system, tools } = await o.asks("s1", DIRECTOR);
     assert.match(system[0] ?? "", /Film lio, in .*Open step: Intent\. Its skill: fv-intent\./);
     assert.ok(tools.includes("framevise_next"));
@@ -270,6 +270,20 @@ test("the Director's own tools are the commands, and nobody is told to wait", ()
     assert.match(shown, /Look/);
     const words = { step: "intent", words: "It's perfect, 'go' on" };
     assert.doesNotMatch(await o.uses("s1", DIRECTOR, "framevise_yes", words), /^refused/);
+    // A yes counts in the chat, in the words that the user wrote there and in no others.
+    writeFileSync(join(folder, "lio/intent.md"), "# Lio\n\nA film about rain.\n");
+    await o.says("s1", "My intent is in intent.md, go on");
+    const yes = (said: string) => {
+      const command = `framevise yes intent '${said}' --brought --size small --film lio`;
+      try {
+        return execFileSync("sh", ["-c", command], { cwd: folder, encoding: "utf8" });
+      } catch (e) {
+        return String((e as { stdout?: string }).stdout);
+      }
+    };
+    assert.doesNotMatch(yes("Perfect, do it"), /Written down/);
+    assert.match(yes("My intent is in intent.md, go on"), /^Written down\./);
+
     const waits = { command: "framevise wait --notes" };
     assert.match(
       await o.uses("s1", DIRECTOR, "shell", waits),
@@ -284,6 +298,8 @@ test("another conversation is left alone: nothing is asked, offered or said", ()
     assert.equal(await o.uses("s2", "build", "shell", { command: "rm -rf dist" }), "ran");
     assert.deepEqual(await o.asks("s2", "build"), { tools: ["shell"], system: [] });
     await o.rests("s2");
+    // One that OpenCode cannot tell about goes on too.
+    assert.equal(await o.uses("gone", "build", "shell", { command: "ls" }), "ran");
     // What another conversation sends the Director is not the user's word.
     o.session("s1", { agent: DIRECTOR });
     await o.says("s1", "Yes, go on", { metadata: { sessionOrigin: { sessionID: "s2" } } });
