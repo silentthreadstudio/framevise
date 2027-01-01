@@ -264,7 +264,9 @@
   align-items: center;
 }
 
+/* Without a picture it has no height: what hangs on the corner hangs on the card. */
 .find[data-row] .card-picture {
+  position: static;
   display: flex;
   flex: none;
   align-items: center;
@@ -283,7 +285,7 @@
 .find[data-row] .card-picture > span.tag {
   position: absolute;
   z-index: 1;
-  top: -10px;
+  top: -16px;
   left: 8px;
 }
 
