@@ -49,6 +49,8 @@ export function Frames(props: FramesProps) {
   const host = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const fan = useRef<FanView>(undefined);
+  /** Those of the clip before, while they stand open: they go as the new ones are there. */
+  const before = useRef<FanView>(undefined);
   /** The place he went to himself with the pointer: the others stay where they stand. */
   const own = useRef<number>(undefined);
   const at = useRef({ focus: 0, at: 0, fine: false });
@@ -91,7 +93,12 @@ export function Frames(props: FramesProps) {
   useEffect(() => {
     const stage = host.current;
     const says = label.current;
-    if (!begun || plain || !stage || !says || frames < 2) return;
+    const leave = () => {
+      const old = before.current;
+      before.current = undefined;
+      old?.close();
+    };
+    if (!begun || plain || !stage || !says || frames < 2) return leave();
     const picture = () =>
       stage.parentElement?.querySelector<HTMLElement>(".see-one[data-on] .frame") ?? stage;
     const colour = (name: string) => {
@@ -128,10 +135,12 @@ export function Frames(props: FramesProps) {
       },
       onCover: (covers) => {
         const page = stage.parentElement;
+        if (covers) leave();
         if (!page) return;
         if (covers) page.dataset.frames = "";
         else delete page.dataset.frames;
       },
+      stands: before.current !== undefined,
       colours: { face: colour("--play-top"), picked: colour("--owner") },
       round: Number.parseFloat(getComputedStyle(picture()).borderTopLeftRadius) || 0,
     });
@@ -139,9 +148,12 @@ export function Frames(props: FramesProps) {
     give();
     return () => {
       fan.current = undefined;
-      made?.close();
+      leave();
+      if (latest.current.open) before.current = made;
+      else made?.close();
     };
   }, [begun, plain, url, frames, rate, bytes]);
+  useEffect(() => () => before.current?.close(), []);
 
   // The clip waits while he looks at its frames.
   const opens = open && frames > 1;

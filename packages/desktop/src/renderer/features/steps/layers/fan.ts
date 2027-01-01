@@ -46,6 +46,8 @@ export interface FanOf {
   label: HTMLElement;
   /** They cover the picture from here on, or have gone back into it. */
   onCover(covers: boolean): void;
+  /** Those of the clip before stand open still: these take their place as they stand. */
+  stands?: boolean;
   colours: { face: readonly [number, number, number]; picked: readonly [number, number, number] };
   round: number;
 }
@@ -78,6 +80,8 @@ const FOOT = 20;
 const AGAIN = 0.6;
 /** The picture under them is waited for no longer than this. */
 const LANDS_MS = 700;
+/** Those that take the place of others wait so long for their pictures. */
+const STANDS_MS = 1_500;
 /**
  * When he goes from one to the next this quickly there is no time to turn: the next one takes the
  * place in front as it is, so that one of them always stands clearly before the others.
@@ -121,11 +125,14 @@ export function createFan(of: FanOf): FanView | undefined {
   let running = 0;
   let last = 0;
   let covers = false;
+  /** They were on screen once. */
+  let covered = false;
   let shutSince = 0;
   let turnedAt = 0;
   let gone = false;
   let stage = { w: 0, h: 0 };
   let picture = of.rect();
+  const made = performance.now();
 
   const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
   const whole = () => picture.h * dpr();
@@ -212,6 +219,10 @@ export function createFan(of: FanOf): FanView | undefined {
   const draw = (time: number) => {
     running = 0;
     if (gone || !state) return;
+    // Without a picture on them they would be seen empty where others stand.
+    if (of.stands && !covered && state.open && !small && performance.now() - made < STANDS_MS) {
+      return wake();
+    }
     const seconds = last ? within((time - last) / 1000, 0.001, 0.034) : 1 / 60;
     last = time;
     const { focus, picked } = state;
@@ -321,6 +332,7 @@ export function createFan(of: FanOf): FanView | undefined {
     want(state);
     if (!covers) {
       covers = true;
+      covered = true;
       of.onCover(true);
     }
     if (!state.open && !moves) {
@@ -383,7 +395,7 @@ export function createFan(of: FanOf): FanView | undefined {
       if (begins) {
         if (!next.open) return;
         measure();
-        open.now = 0;
+        open.now = of.stands && !covered ? 1 : 0;
         open.speed = 0;
         at.now = among(next.at);
         at.speed = 0;
