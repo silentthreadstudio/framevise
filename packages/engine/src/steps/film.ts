@@ -1819,8 +1819,10 @@ export function openStepsFilm(options: StepsFilmOptions): {
       seconds: lengthOf(all),
       ...(sound ? { sound } : {}),
       scenes: all.map((one, i) => {
-        // One that he added had no sketch when the plan was shown.
-        const sketch = one.moment?.file ?? written.find(({ title }) => title === one.title)?.file;
+        // One that he added had no sketch when the plan was shown. Its place tells two of one title
+        // apart, as those are that he said nothing of.
+        const own = [written[i], ...written].find((it) => it?.title === one.title);
+        const sketch = one.moment?.file ?? own?.file;
         const tried = triedFor(i + 1, one.moment?.big === true);
         return {
           ...asScene(one),

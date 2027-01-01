@@ -13,6 +13,7 @@ import type { Helper } from "../../src/steps/work.ts";
 import { once } from "../helpers/clock.ts";
 import { test } from "../helpers/deadline.ts";
 import { decode } from "../helpers/decode.ts";
+import { CHROME, onGpu, page } from "../jobs/page-engine/helpers.ts";
 import { ffmpeg } from "../media/fixtures.ts";
 import { png, refusal, rig } from "./rig.ts";
 
@@ -36,8 +37,15 @@ async function scene(r: Rig, n: number, color: string, seconds = SECONDS[n - 1] 
   renameSync(`${at}.part.mp4`, at);
 }
 
+interface Ways {
+  /** The moments in his own order, given with his yes to the plan. */
+  order?: object[];
+  /** The stretches of the clip he says yes to, and how to make that clip. */
+  tried?: { scenes: object[]; clip: string[] };
+}
+
 /** A film of six moments with the yes to its big moment. */
-async function atCut(): Promise<Rig> {
+async function atCut({ order, tried }: Ways = {}): Promise<Rig> {
   const r = await rig("lio", LOOK);
   await r.begin();
   for (const step of ["intent", "explore"] as const) await r.through(step);
@@ -56,10 +64,16 @@ async function atCut(): Promise<Rig> {
   for (const [i, shade] of SHADES.entries()) r.put(`tried/plan-${i + 1}.png`, png(shade));
   await ffmpeg(["-f", "lavfi", "-i", `sine=d=${WHOLE}`, join(r.dir, "tried/song.wav")]);
   await r.client.stepShow({ film: r.dir, step: "plan" });
-  await r.decide("plan", { verdict: "approve" });
+  const yes = await r.decide("plan", { verdict: "approve", ...(order ? { moments: order } : {}) });
+  assert.equal(yes.status, 200, JSON.stringify(yes.body));
   await r.through("looks");
   assert.equal((await film(r)).work?.growing, undefined, "not before the yes to the big moment");
-  await r.through("moment");
+  if (tried) {
+    r.sheet("moment", { scenes: tried.scenes });
+    await ffmpeg([...tried.clip, join(r.dir, "tests/moment-a.mp4")]);
+    await r.client.stepShow({ film: r.dir, step: "moment" });
+    await r.decide("moment", { verdict: "approve", pick: "a" });
+  } else await r.through("moment");
   return r;
 }
 
@@ -263,6 +277,124 @@ test("the mix takes the place of the plan's song once it is as long as the film"
   } finally {
     await r.close();
   }
+});
+
+test("a plan that he changed with his yes is the film: its order, seconds and sketches", async (t) => {
+  // The door goes first, the rain is shorter, three are new, two of them without a word.
+  const order = [
+    { of: 3, moved: true },
+    { of: 1, seconds: 1.5 },
+    { seconds: 2 },
+    { see: "A bird flies by.", seconds: 1 },
+    { seconds: 1 },
+    { of: 6 },
+  ];
+  const r = await atCut({ order });
+  try {
+    const first = await grown(r, () => true, "the film in his order");
+    assert.deepEqual(
+      first.scenes.map(({ from, to }) => [from, to]),
+      [
+        [0, 2.5],
+        [2.5, 4],
+        [4, 6],
+        [6, 7],
+        [7, 8],
+        [8, 9],
+      ],
+    );
+    assert.equal((await probe(join(r.dir, first.path))).video?.frames, 9 * 30);
+    assert.deepEqual([first.scenes[0]?.title, first.scenes[1]?.title], ["Door", "Rain"]);
+
+    // The new ones get their sketches later, from the Director's own sheet.
+    const own = JSON.parse(readFileSync(join(r.dir, "show/plan.json"), "utf8"));
+    const shades = [100, 20, 50, 160, 200];
+    for (const at of [2, 3, 4]) r.put(own.moments[at].file, png(shades[at]));
+    const drawn = await grown(r, ({ path }) => path !== first.path, "the new sketches");
+    await once(
+      async () => middles(r, await grown(r, () => true, "the film")),
+      (seen) => shades.every((shade, i) => near(seen[i], [shade, shade, shade])),
+      `each sketch in its place: ${shades}`,
+    );
+
+    await scene(r, 1, "0x0000ff", 2);
+    await scene(r, 2, "0x00ff00", 1.5);
+    const grew = await grown(r, ({ scenes }) => scenes[1]?.state === "ready", "scene 2");
+    assert.notEqual(grew.path, drawn.path);
+    assert.equal(grew.scenes[0]?.state, "sketch", "it has the length of the old first one");
+    assert.ok(near((await middles(r, grew))[1], [0, 255, 0]));
+
+    const notes = [{ text: "Slower", time: 3, at: { step: "cut" } }];
+    assert.equal((await r.app("messages", { film: "lio", id: "send-1", notes })).status, 200);
+    const next = JSON.stringify(await r.client.next({ film: r.dir }));
+    assert.match(next, /on scene 2, \\"Rain\\", 0:03\.0: Slower/);
+
+    // Only a browser draws what a maker's command makes.
+    if (!CHROME) return;
+    await onGpu(t, async () => {
+      r.put("tests/a/index.html", page("window.draw = (t) => { a.textContent = t.toFixed(2); };"));
+      const makes = { film: r.dir, folder: r.dir, page: "tests/a/index.html", draft: true };
+      const says = async (to: number) => {
+        const { job } = await r.client.makeClip({
+          ...makes,
+          out: "film/scenes/2.mp4",
+          from: 0,
+          to,
+        });
+        const end = await once(
+          () => r.client.makeWait({ film: r.dir, job }),
+          ({ status }) => status !== "pending",
+          "the clip",
+        );
+        assert.ok(end.status === "done", JSON.stringify(end));
+        return end.lines.join("\n");
+      };
+      assert.match(await says(2), /is not taken .* lasts 2 s.* scene 2, "Rain", lasts 1\.5 s/);
+      assert.match(await says(1.5), /in the place of scene 2, "Rain"/);
+    });
+  } finally {
+    await r.close();
+  }
+});
+
+test("a clip that tried several moments gives each scene its own stretch", async () => {
+  const flat = (color: string, seconds: number) => [
+    ...["-f", "lavfi", "-i", `color=c=${color}:s=128x128:r=30:d=${seconds}`],
+  ];
+  // Red for a second, green for two, blue for one.
+  const clip = [
+    ...[...flat("red", 1), ...flat("0x00ff00", 2), ...flat("blue", 1)],
+    ...["-filter_complex", "[0:v][1:v][2:v]concat=n=3"],
+  ];
+  const stretches = (...moments: number[]) => [
+    { title: "One", from: 0, to: 1, moment: moments[0] },
+    { title: "Two", from: 1, to: 3, moment: moments[1] },
+    { title: "Three", from: 3, to: 4, moment: moments[2] },
+  ];
+  const grey = (i: number) => Array(3).fill(SHADES[i]);
+  const shows = async (moments: number[], want: number[][], ready: number[]) => {
+    const r = await atCut({ tried: { scenes: stretches(...moments), clip } });
+    try {
+      const now = await grown(r, () => true, "the film");
+      assert.deepEqual(
+        now.scenes.flatMap(({ state }, i) => (state === "ready" ? [i + 1] : [])),
+        ready,
+      );
+      for (const [i, seen] of (await middles(r, now)).entries()) {
+        assert.ok(near(seen, want[i]), `scene ${i + 1}: ${seen}, not ${want[i]}`);
+      }
+    } finally {
+      await r.close();
+    }
+  };
+  // The fourth lasts half a second longer than its stretch; the big one was not tried.
+  const taken = [grey(0), [255, 0, 0], grey(2), grey(3), [0, 255, 0], grey(5)];
+  await shows([2, 5, 4], taken, [2, 5]);
+  await shows(
+    [1, 4, 3],
+    SHADES.map((_, i) => grey(i)),
+    [],
+  );
 });
 
 test("it ends with the first whole film on screen, and is thrown away with the yes", async () => {
