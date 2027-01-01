@@ -130,16 +130,15 @@ describe("framevise loop", () => {
       assert.equal((await run("gate", "open", "research")).code, 0);
 
       const between = await relay(home);
-      let started: number;
       let answered = false;
       let waiting: ReturnType<typeof run>;
       try {
-        started = Date.now();
-        waiting = run("gate", "wait", RESEARCH, "--max", "30").finally(() => {
+        waiting = run("gate", "wait", RESEARCH).finally(() => {
           answered = true;
         });
         await between.held(waiting);
-        // Held, and still held a second on: the engine does not give up on it early.
+        // Held, and still held a second on: the engine does not give up on it early. Nothing comes
+        // later to wait for, and a slow machine can only make this pass.
         await new Promise((resolve) => setTimeout(resolve, 1_000));
         assert.equal(answered, false, "the wait holds while the gate is pending");
       } finally {
@@ -149,9 +148,9 @@ describe("framevise loop", () => {
       const decide = await run("gate", "decide", RESEARCH, "changes", "--note", "redo the hook");
       assert.equal(decide.code, 0, decide.stdout);
       const wait = await waiting;
-      assert.ok(Date.now() - started < 15_000, "woken by the decision, not by --max");
       assert.equal(wait.code, 0, wait.stdout);
       assert.equal(wait.stdout.trim().split("\n").length, 1, "one JSON line");
+      // Woken by the decision: a wait that ran to its end would say "pending".
       const decided = wait.json as {
         status: string;
         decision: { verdict: string; note?: string };

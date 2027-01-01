@@ -3,10 +3,10 @@
  * process-group kill.
  */
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { claude, exec, exportOpencodeSessions, loadedSkill } from "./drivers.ts";
 import { createSandbox, type Host, type Sandbox, stopEngine, TOKEN } from "./sandbox.ts";
 
@@ -125,16 +125,26 @@ test(
 );
 
 test("a run past its timeout is killed with its whole process group", {
-  timeout: 30_000,
+  timeout: 60_000,
 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "fv-rt-exec-"));
+  const until = async (ready: () => boolean) => {
+    const late = performance.now() + 50_000;
+    while (!ready() && performance.now() < late) await new Promise((next) => setImmediate(next));
+  };
+  // The run's clock stands still until the shell has written the pid.
+  mock.timers.enable({ apis: ["setTimeout"] });
   try {
     const pidFile = join(dir, "child.pid");
-    const run = await exec("/bin/sh", ["-c", `sleep 30 & echo $! > ${pidFile}; wait`], {
+    const running = exec("/bin/sh", ["-c", `sleep 120 & echo $! > ${pidFile}; wait`], {
       cwd: dir,
       env: process.env,
-      timeoutMs: 5_000, // the shell has written the pid by then, on a busy machine too
+      timeoutMs: 5_000,
     });
+    const written = () => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n");
+    await until(written);
+    mock.timers.tick(5_000);
+    const run = await running;
     assert.equal(run.timedOut, true);
     const child = Number(readFileSync(pidFile, "utf8"));
     // The killed orphan answers signal 0 until launchd reaps it, which lags under load.
@@ -146,12 +156,10 @@ test("a run past its timeout is killed with its whole process group", {
         return false;
       }
     };
-    const deadline = Date.now() + 5_000;
-    while (alive() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await until(() => !alive());
     assert.throws(() => process.kill(child, 0), "the background child is gone too");
   } finally {
+    mock.timers.reset();
     rmSync(dir, { recursive: true, force: true });
   }
 });

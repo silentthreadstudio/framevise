@@ -28,7 +28,7 @@ test("stopEngine stops the home's engine and nothing else", { timeout: 60_000 },
       writeFileSync(enginePaths(other).lock, JSON.stringify({ pid: number }));
     let stranger: ChildProcess | undefined;
     try {
-      stranger = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+      stranger = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], {
         env: { ...process.env, FRAMEVISE_HOME: other },
         stdio: "ignore",
       });
@@ -36,10 +36,13 @@ test("stopEngine stops the home's engine and nothing else", { timeout: 60_000 },
       await stopEngine(other);
       names(pid);
       await stopEngine(other);
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      // An engine told to stop would leave this command to start another one.
+      assert.equal((await framevise(["status", "--json"], film, home)).code, 0);
 
       assert.equal(stranger.signalCode, null, "a program that is no engine was signalled");
       assert.equal(running(pid), true, "the engine of another home was signalled");
+      const lock = JSON.parse(readFileSync(enginePaths(home).lock, "utf8")) as { pid: number };
+      assert.equal(lock.pid, pid, "the engine of another home was replaced");
 
       await stopEngine(home);
 

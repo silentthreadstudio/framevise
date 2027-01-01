@@ -58,9 +58,16 @@ export async function withRig(fn: (rig: Rig) => Promise<void>): Promise<void> {
 
 /**
  * Runs `framevise <args>` on this runtime in `cwd` with `FRAMEVISE_HOME=home`, with `input` on its
- * stdin, which is then closed (closed at once when there is no input).
+ * stdin, which is then closed (closed at once when there is no input). `hears` is called with what
+ * it writes to stderr, as it does.
  */
-export function framevise(args: string[], cwd: string, home: string, input = ""): Promise<Run> {
+export function framevise(
+  args: string[],
+  cwd: string,
+  home: string,
+  input = "",
+  hears?: (text: string) => void,
+): Promise<Run> {
   const env: NodeJS.ProcessEnv = { ...process.env, FRAMEVISE_HOME: home };
   delete env.FRAMEVISE_ENGINE;
   return new Promise((resolve) => {
@@ -79,6 +86,7 @@ export function framevise(args: string[], cwd: string, home: string, input = "")
         resolve({ code, stdout, stderr, json });
       },
     );
+    if (hears) child.stderr?.on("data", hears);
     child.stdin?.end(input);
   });
 }
@@ -87,7 +95,7 @@ export function framevise(args: string[], cwd: string, home: string, input = "")
 export const STARTING = "framevise is starting. The first time can take a minute.\n";
 
 /**
- * Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 5 s). The
+ * Stops the engine on `home` with SIGTERM and waits for it to remove its lock (SIGKILL at 30 s). The
  * number in the lock is signalled only while it is an engine of `home`: it may be stale.
  */
 export async function stopEngine(home: string): Promise<void> {
@@ -96,7 +104,7 @@ export async function stopEngine(home: string): Promise<void> {
   const { pid } = JSON.parse(readFileSync(lock, "utf8")) as { pid: number };
   if (!isEngineOf(pid, home)) return;
   signal(pid, "SIGTERM");
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + 30_000;
   while (existsSync(lock) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

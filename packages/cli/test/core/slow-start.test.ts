@@ -8,13 +8,18 @@ import { framevise, STARTING, withRig } from "./helpers.ts";
 test("a command says once that framevise is starting, and a hook does not", () =>
   withRig(async ({ film, home }) => {
     const { starting } = enginePaths(home);
-    // Another program that is starting the engine, and takes its time.
+    // Another program that is starting the engine. It takes until the command has said so and the
+    // hook, which waits longer than it takes a command to say it, has given up.
     writeFileSync(starting, `${process.pid}`);
-    setTimeout(() => rmSync(starting), 4_000);
-    const [status, hook] = await Promise.all([
-      framevise(["status", "--json"], film, home),
-      framevise(["hook", "stop"], film, home, "{}"),
-    ]);
+    let said = () => {};
+    const spoken = new Promise<void>((resolve) => {
+      said = resolve;
+    });
+    const waiting = framevise(["status", "--json"], film, home, "", said);
+    const hook = await framevise(["hook", "stop"], film, home, "{}");
+    await Promise.race([spoken, waiting]);
+    rmSync(starting);
+    const status = await waiting;
     assert.equal(status.code, 0);
     assert.equal(status.stderr, STARTING);
     assert.equal(hook.stderr, "");

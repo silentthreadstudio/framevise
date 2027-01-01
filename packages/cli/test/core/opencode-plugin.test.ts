@@ -170,7 +170,8 @@ async function app(home: string, path: string, body?: Any): Promise<Any> {
 }
 
 async function until(what: string, holds: () => boolean | Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 200; i++) {
+  // Far over what anything here takes, and just under the test's own limit.
+  for (let i = 0; i < 1_000; i++) {
     if (await holds()) return;
     await new Promise((go) => setTimeout(go, 50));
   }
