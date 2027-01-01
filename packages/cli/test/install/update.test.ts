@@ -12,7 +12,7 @@ import {
 import { join } from "node:path";
 import { sha256 } from "@framevise/hosts";
 import { InstallProfile, InstallRecord } from "@framevise/spec";
-import { check, install, update } from "../../src/commands/install/run.ts";
+import { check, install, uninstall, update } from "../../src/commands/install/run.ts";
 import { Refusal } from "../../src/commands/install/scope.ts";
 import { test } from "../spawning.ts";
 import { type Rig, read, readJson, script, snapshot, withRig } from "./helpers.ts";
@@ -316,4 +316,37 @@ test("update drops the old trust caveat where the allow rules do not wait on tru
     assert.deepEqual(drift(), { ok: true, drift: [] });
     const own = readJson(join(project, ".claude/settings.json")) as Settings;
     assert.equal(own.permissions, undefined);
+  }));
+
+test("an OpenCode set up before the plugin gets it, and uninstall leaves only the user's files", () =>
+  withRig(async (rig) => {
+    const config = join(rig.home, ".config/opencode");
+    mkdirSync(join(config, "plugins"), { recursive: true });
+    writeFileSync(join(config, "plugins/own.js"), "export default {};\n");
+    writeFileSync(join(config, "opencode.jsonc"), '// mine\n{ "theme": "x" }\n');
+    for (const [scope, folder, at] of [
+      ["project", rig.project, join(rig.project, ".opencode")],
+      ["user", rig.home, config],
+    ] as const) {
+      const before = snapshot(folder);
+      await install(rig.ctx, { host: "opencode", scope, answers: {} });
+      const plugin = join(at, "plugins/fv-plugin.js");
+      rmSync(plugin);
+      const file = join(folder, ".fv/install.json");
+      const record = InstallRecord.parse(readJson(file));
+      const host = record.hosts.opencode;
+      assert.ok(host);
+      host.files = host.files.filter((f) => !f.path.endsWith("fv-plugin.js"));
+      writeFileSync(file, JSON.stringify(record));
+      assert.equal(existsSync(join(folder, ".claude")), false);
+
+      const { changes } = await update(rig.ctx, scope);
+      assert.deepEqual(
+        changes.map((c) => c.action),
+        ["write"],
+      );
+      assert.ok(existsSync(plugin));
+      await uninstall(rig.ctx, scope);
+      assert.deepEqual(snapshot(folder), before);
+    }
   }));
