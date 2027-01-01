@@ -50,6 +50,7 @@ import type { JobHandle, Scheduler } from "../jobs/scheduler.ts";
 import type { Journal } from "../journal/index.ts";
 import { probe } from "../media/measure.ts";
 import { RefusalError } from "../process/index.ts";
+import { sceneLine } from "../steps/growing.ts";
 import { heard } from "../steps/heard.ts";
 import type { Making } from "../steps/making.ts";
 import type { Film } from "./films.ts";
@@ -234,8 +235,8 @@ export function createMakers({
       open(film, "clip", path);
       const whole: PageFilmInput = { ...input, project: film.dir, composition: page };
       const handle = scheduler.submit({ film: film.slug, kind, input: whole });
-      // Of the whole film, not of a piece of it or a draft to look at.
-      const all = path.startsWith("film/") && from === 0 && !draft;
+      // Of the whole film, not of a piece of it, a scene or a draft to look at.
+      const all = /^film\/(?!scenes\/)/.test(path) && from === 0 && !draft;
       if (all && film.steps?.now().step === "cut") making?.begins(film.slug, handle.id, to);
       return follow(film, handle, async (output) => {
         const { notes, fps, again, unseen } = output as PageFilmOutput;
@@ -245,12 +246,15 @@ export function createMakers({
           ? await heard(file, duration)
           : { silent: false, lines: [] };
         const wide = video ? { w: video.w, h: video.h } : {};
+        const grows = film.steps?.growing();
+        const scene = grows && sceneLine(grows, path, duration);
         return {
           made: { path, ...wide, seconds: duration },
           lines: [
             `${path}: ${short(duration)} s, second ${short(from)} to ${short(to)} of ${page}, ` +
               `${video?.w} x ${video?.h} at ${fps} pictures a second` +
               `${draft ? ", a draft" : ""}${audio ? "" : ", without sound"}.`,
+            ...(scene ? [scene] : []),
             ...(unseen ? [UNSEEN] : filmedAgain(again, to - from)),
             ...(silent ? [`Its sound is silent from start to end: look at ${sound}.`] : []),
             ...lines.map((line) => `Sound: ${line}`),

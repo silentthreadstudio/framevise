@@ -7,8 +7,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
-import type { ClipRequest, MakeStarted } from "@framevise/spec";
+import type { ClipRequest, MakeStarted, RoomFilmResponse } from "@framevise/spec";
 import { frames, probe } from "../../src/media/index.ts";
+import { once } from "../helpers/clock.ts";
 import { test } from "../helpers/deadline.ts";
 import { onChip, onGpu, page, real } from "../jobs/page-engine/helpers.ts";
 import { refusal, rig } from "../steps/rig.ts";
@@ -320,3 +321,22 @@ test("the big moment and the film are shown with what was measured, or refused",
   const said = (await show("cut")).notes.join("\n");
   assert.match(said, /film\.mp4: silent from second 1 to 4/);
 });
+
+test("a clip of a scene says whether the film that grows takes it, and why not", real, (t) =>
+  onGpu(t, async () => {
+    write();
+    await toLooks();
+    await r.through("looks");
+    await r.through("moment");
+    const scene = { page: "tests/a/index.html", out: "film/scenes/1.mp4", from: 0, draft: true };
+    const short = await ended(await clip({ ...scene, to: 1 }));
+    assert.ok(short.status === "done", JSON.stringify(short));
+    assert.match(short.lines.join("\n"), /is not taken .* lasts 1 s.* scene 1, "Rain", lasts 2 s/);
+    const grown = async () =>
+      ((await r.app("films/lio")).body as unknown as RoomFilmResponse).work?.growing;
+    const fits = await ended(await clip({ ...scene, to: 2 }));
+    assert.ok(fits.status === "done", JSON.stringify(fits));
+    assert.match(fits.lines.join("\n"), /in the place of scene 1, "Rain"/);
+    await once(grown, (now) => now?.scenes[0]?.state === "ready", "the scene in the film");
+  }),
+);
