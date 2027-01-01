@@ -195,14 +195,29 @@ describe("a cut name", () => {
     }
   });
 
-  test("costs the same whatever one long name is made of", () => {
-    // The fastest of ten short batches: a pause from a busy machine spoils a batch, not all ten.
-    const cuts = (name: string) => {
-      const start = performance.now();
-      for (let i = 0; i < 20; i++) shortName(name);
-      return performance.now() - start;
-    };
-    const grew: string[] = [];
+  /** `name`, and how many of its characters have been read: all of them for any use not listed. */
+  function counted(name: string): { name: string; read: () => number } {
+    let read = 0;
+    const spied = new Proxy(Object(name) as string & object, {
+      get(_, key) {
+        if (key === "length") return name.length;
+        const own = (name as unknown as Record<PropertyKey, unknown>)[key];
+        if (typeof own !== "function") {
+          read += name.length;
+          return own;
+        }
+        return (...args: unknown[]) => {
+          const got = own.apply(name, args);
+          if (key === "charCodeAt" || key === "codePointAt") read += 1;
+          else read += key === "slice" ? got.length : name.length;
+          return got;
+        };
+      },
+    });
+    return { name: spied, read: () => read };
+  }
+
+  test("reads as much of one long name as of another, whatever it is made of", () => {
     for (const [what, one] of [
       ["plain letters", "n"],
       ["flags", "\u{1F1E8}\u{1F1F4}"],
@@ -210,16 +225,15 @@ describe("a cut name", () => {
       ["joined emoji", "\u{1F468}\u200d"],
     ] as const) {
       // Both are longer than any stretch a cut reads, a thousand flags being the longest.
-      const [short, longer] = [10_000, 440_000].map((size) => one.repeat(size / one.length));
-      let [atShort, atLonger] = [Infinity, Infinity];
-      for (let round = 0; round < 10; round++) {
-        atShort = Math.min(atShort, cuts(short as string));
-        atLonger = Math.min(atLonger, cuts(longer as string));
-      }
-      // 44 times the name. A sound cut gives about 1; one that reads the whole name, far past 10.
-      if (atLonger > 10 * atShort) grew.push(`${what}: ${atShort} ms, then ${atLonger} ms`);
+      const [short, longer] = [10_000, 440_000].map((size) => {
+        const whole = one.repeat(size / one.length);
+        const spied = counted(whole);
+        assert.equal(shortName(spied.name), shortName(whole), what);
+        return spied.read();
+      });
+      assert.ok(short, what);
+      assert.equal(longer, short, what);
     }
-    assert.deepEqual(grew, []);
   });
 
   test("stays short when one character is longer than the cut", () => {
