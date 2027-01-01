@@ -232,13 +232,16 @@ function faults(raw: Json, issue: Issue): Miss[] {
       const meant = near(key, known);
       return meant
         ? write(`${at} is no "${key}".`, line(meant, holder?.[key]))
-        : { message: `${at} is no "${key}": take it out. It may hold ${known.join(", ")}.` };
+        : inside && (FIELDS as readonly string[]).includes(key)
+          ? { message: `${at} is no "${key}": write it beside "${path[0]}", not inside it.` }
+          : { message: `${at} is no "${key}": take it out. It may hold ${known.join(", ")}.` };
     });
   }
   const field = path.at(-1) ?? "";
   const value = holder?.[field];
   const said = value === undefined ? `"${field}" is missing.` : `"${field}" ${issue.message}.`;
-  const right = better(field, value, inside);
+  const scene = path[0] === "scenes" && field === "title" && typeof value === "string";
+  const right = scene ? twoWords(value) : better(field, value, inside);
   const most = issue.code === "too_big" ? Number(issue.maximum) : undefined;
   const short = most && typeof right === "string" ? cutShort(right, most) : right;
   return [write(`${at.replace(/[Tt]here$/, "")}${said}`, line(field, short))];
@@ -283,6 +286,18 @@ export function near(key: string, known: readonly string[]): string | undefined 
     return other === plain || other === `${plain}s` || `${other}s` === plain;
   });
 }
+
+/** A moment's title as the name of a scene: its first two words, without the article. */
+export const twoWords = (title: string): string => {
+  const name = title
+    .trim()
+    .replace(/^(?:the|an?)\s+(?=\S)/i, "")
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ")
+    .slice(0, 30);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+};
 
 /** The value put right where that can be told, else one to start from. */
 function better(field: string, value: unknown, inside: boolean): unknown {

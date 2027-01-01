@@ -65,7 +65,7 @@ import { marksIn, openFinds } from "./finds.ts";
 import { SERIES, STEPS } from "./order.ts";
 import { applyOrder, madeBefore, openDrafts, sketched, writePage } from "./plan.ts";
 import type { PictureOf } from "./preview.ts";
-import { ASKED, IDEA, PAGES, readSheet, tableRows } from "./sheet.ts";
+import { ASKED, IDEA, PAGES, readSheet, tableRows, twoWords } from "./sheet.ts";
 import { asItWas, broughtSheet, copyShown, madeSince, missingOf, sameShown } from "./shown.ts";
 import { hardLacks, hardLine, planLacks, type Tried } from "./showpiece.ts";
 import { sizeIn, sizeLine } from "./size.ts";
@@ -1781,18 +1781,6 @@ const howToAnswer = (id: string): string[] => [
 
 /** By how many seconds the plan and the film may differ for its moments to be the film's scenes. */
 const FITS = 0.5;
-
-/** A moment's title as the name of a scene: its first two words, without the article. */
-const twoWords = (title: string): string => {
-  const name = title
-    .trim()
-    .replace(/^(?:the|an?)\s+(?=\S)/i, "")
-    .split(/\s+/)
-    .slice(0, 2)
-    .join(" ")
-    .slice(0, 30);
-  return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
-};
 
 /** What the Director is told of the files that a shown step still misses. */
 const stillToMake = (late: readonly { file: string }[]): string | undefined =>

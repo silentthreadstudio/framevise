@@ -145,6 +145,16 @@ describe("a sheet that cannot be shown", () => {
       'Write: "from": \\["a","b","c","d"\\]',
     ],
     [
+      "a scene's name that is too long",
+      '{ "say": "x", "scenes": [{ "title": "The coffee forest", "from": 0, "to": 2 }] }',
+      'Write: "title": "Coffee forest"',
+    ],
+    [
+      "the scenes inside an answer",
+      '{ "say": "x", "answers": [{ "id": "a", "title": "A", "scenes": [] }] }',
+      'there is no "scenes": write it beside "answers", not inside it',
+    ],
+    [
       "one reading",
       '{"say":"x","answers":[{"id":"a","title":"t","line":"l"}]}',
       "two or three ways",
