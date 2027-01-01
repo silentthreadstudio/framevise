@@ -192,7 +192,7 @@
 
 .updating h1 {
   margin-bottom: 10px;
-  font-size: 34px;
+  font-size: var(--type-count);
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
@@ -211,7 +211,7 @@
   height: 4px;
   margin-top: 30px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: var(--line);
 }
 
@@ -220,7 +220,7 @@
   display: block;
   width: 92%;
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   background: var(--text);
   transform-origin: 0;
   animation: updating 9s cubic-bezier(0.1, 0.7, 0.3, 1) both;
