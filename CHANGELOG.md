@@ -3,6 +3,15 @@
 What changed for you in each version of framevise. The versions follow [Semantic Versioning](https://semver.org), and
 the notes of a [release](https://github.com/silentthreadstudio/framevise/releases) are its part of this page.
 
+## Unreleased
+
+- **The film grows before your eyes:** it plays from the first sketches on, each finished scene takes the place of its
+  sketch, and you comment meanwhile.
+- **Time that is left goes into quality:** a scene that is still weak after the repairs is made better once more, and
+  the team looks at the whole scene again before it says "done".
+- **Short scene names:** each scene has a name that fits on the time line, and its whole title stands by the picture.
+- **The film is named after your idea,** and keeps the size you asked for.
+
 ## 0.1.0
 
 The first public version, a beta: a video director for Claude Code and OpenCode.
@@ -18,8 +27,6 @@ and makes the hardest scene first. Every step waits for your yes.
 
 ### The app
 
-- **The film grows before your eyes:** it plays from the first sketches on, each finished scene takes the place of its
-  sketch, and you comment meanwhile.
 - **Answers:** beside the film stands each of your comments, with what the team did about it.
 - **Comments:** mark a place on the picture, a scene or a part of the sound, collect several and send them together.
 - **Sound in three tracks:** hear voice, music and effects alone or together.
