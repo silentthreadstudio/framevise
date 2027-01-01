@@ -60,6 +60,8 @@ export interface RoomClient {
     revision?: string,
     range?: readonly [number, number],
   ): Promise<Uint8Array>;
+  /** How long a file is that no list names, in bytes. */
+  size(film: string, path: string, revision?: string): Promise<number>;
   /**
    * The lanes and small pictures of a video of the film: `making` until there are lanes, and with
    * neither `pictures` nor `why` the pictures are on their way; ask again for both. The sheet's
@@ -156,6 +158,15 @@ export function createRoomClient(
       const init = range && { headers: { range: `bytes=${range[0]}-${range[1] - 1}` } };
       const url = mediaUrl(film, path, revision);
       return new Uint8Array(await read(url, (response) => response.arrayBuffer(), init));
+    },
+    size: async (film, path, revision) => {
+      // The first byte of it is answered with the length of all of them.
+      const init = { headers: { range: "bytes=0-0" } };
+      const url = mediaUrl(film, path, revision);
+      const all = await read(url, async ({ headers }) => headers.get("content-range"), init);
+      const size = Number(/\/(\d+)$/.exec(all ?? "")?.[1]);
+      if (!(size > 0)) throw new Error("the engine did not say how long the file is");
+      return size;
     },
     text: async (film, path, revision) => {
       const url = mediaUrl(film, path, revision);

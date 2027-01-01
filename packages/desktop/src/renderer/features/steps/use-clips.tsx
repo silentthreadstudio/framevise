@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { type Clip, createGroup, type Group } from "../../shared/player/group.ts";
 import { command } from "../../shared/player/keys.ts";
@@ -62,6 +63,9 @@ export const ratioOf = (item: Item | undefined) => {
   return w / h;
 };
 
+/** The name of the version that is to take the place of the clip on screen. */
+const NEXT = "next";
+
 /** What stands between the key of a comment and the number of a further place of it. */
 const MORE = "~";
 /** The comment that a place on the picture or the line of time belongs to. */
@@ -108,6 +112,8 @@ export interface Clips {
   rest(item: Item | undefined): string | undefined;
   /** The clip that plays for it, once it can. */
   clipOf(item: Item): Clip | undefined;
+  /** What was to take the place of a clip is under it, on the same picture as the clip is. */
+  arrived: boolean;
   /** Plays a stretch of seconds, and is then back where he was. */
   around(from: number, to: number): void;
   /** He is about to mark the picture: the clip shows the second that is written. */
@@ -120,6 +126,13 @@ export function useClips(props: {
   step: StepId;
   round: number;
   items: readonly Item[];
+  /**
+   * The first of them, made anew: it is loaded under that one, and goes along with it. Once it is
+   * given as that item itself, it is seen and heard without a stop.
+   */
+  next?: Item | undefined;
+  /** It comes over the one on screen now, before his eyes. */
+  comes?: boolean;
   source: Source;
   pen: Pen;
   /** His notes on this step that the engine has, of every round. */
@@ -166,23 +179,31 @@ export function useClips(props: {
     });
   }, []);
   const factsOf = ({ path }: Item) => seen.get(`${revision} ${path}`)?.facts;
+  const { next } = props;
   const settled = (item: Item) => Boolean(factsOf(item) || loads.get(item.path));
   const broken = ({ path }: Item) => ["failed", "unshown"].includes(loads.get(path) ?? "");
   const checking = clips.some((item) => !settled(item));
   const playable = checking ? [] : clips.filter((item) => !broken(item));
-  const ready = new Map<string, Clip>(
-    playable.flatMap((item): [string, Clip][] => {
-      const video = elements.get(item.path);
-      const facts = factsOf(item);
-      const rate = facts?.rate ?? 30;
-      const frames = facts?.frames ?? Math.round((item.media?.seconds ?? 0) * rate);
-      return video && frames > 0 ? [[item.key, { video, rate, frames }]] : [];
-    }),
-  );
+  const asClip = (item: Item): Clip | undefined => {
+    const video = elements.get(item.path);
+    const facts = factsOf(item);
+    const rate = facts?.rate ?? 30;
+    const frames = facts?.frames ?? Math.round((item.media?.seconds ?? 0) * rate);
+    return video && frames > 0 ? { video, rate, frames } : undefined;
+  };
+  const ready = new Map<string, Clip>();
+  for (const item of playable) {
+    const clip = asClip(item);
+    if (clip) ready.set(item.key, clip);
+  }
+  const under = next && ready.size > 0 && settled(next) && !broken(next) && asClip(next);
+  if (under) ready.set(NEXT, under);
   // It compares what it is given with what it has: the same clips are no change.
   useEffect(() => group.set(ready));
   useEffect(() => () => group.set(new Map()), [group]);
   const rate = Math.max(1, ...[...ready.values()].map((clip) => clip.rate));
+  const stands = () => group.stands(NEXT);
+  const arrived = useSyncExternalStore(group.subscribe, stands, stands);
   const numbered = ready.size > 0 && playable.every((item) => factsOf(item)?.exact);
 
   const [asked, setAsked] = useState<string>();
@@ -248,10 +269,10 @@ export function useClips(props: {
   // Those that wait have the numbers of his list; those the team has are counted on after them.
   const numbered_ = new Map(pen.numbers);
   const numberOf = { get: (key: string) => numbered_.get(ownKey(key)) };
-  let next = Math.max(0, ...pen.numbers.values());
+  let last = Math.max(0, ...pen.numbers.values());
   for (const { mark } of order) {
     const key = ownKey(mark.key);
-    if (!numbered_.has(key)) numbered_.set(key, ++next);
+    if (!numbered_.has(key)) numbered_.set(key, ++last);
   }
   /** Those whose second is on screen, as one word, so that playing draws nothing anew. */
   const near = useStanding(group, ({ wanted }) =>
@@ -439,19 +460,24 @@ export function useClips(props: {
       >
         {clip ? (
           <>
-            <Screen
-              key={client.mediaUrl(slug, path, revision)}
-              client={client}
-              film={slug}
-              file={file}
-              label={item.answer ? `Clip: ${title}` : `The film, ${title}`}
-              revision={revision}
-              active={inView(item)}
-              muted={heard?.key !== key || apart === key}
-              report={report}
-              onSeen={onSeen}
-              onElement={onElement}
-            />
+            {(item === items[0] && next ? [next, item] : [item]).map((one) => (
+              <Screen
+                key={client.mediaUrl(slug, one.path, revision)}
+                client={client}
+                film={slug}
+                file={fileOf(one.files, one.path)}
+                label={item.answer ? `Clip: ${title}` : `The film, ${title}`}
+                revision={revision}
+                active={inView(item)}
+                under={one !== item}
+                comes={one !== item && props.comes === true}
+                muted={one !== item || heard?.key !== key || apart === key}
+                report={report}
+                onSeen={onSeen}
+                onElement={onElement}
+              />
+            ))}
+            {props.comes && next && item === items[0] && <span className="screen-edge" />}
             <FileNotice load={loads.get(path)} />
             {rest(item) && props.telling && (
               <span className="rest-frame">
@@ -506,6 +532,7 @@ export function useClips(props: {
       group.around(Math.max(0, frameOf(from)), frameOf(to));
     },
     clipOf: ({ key }) => ready.get(key),
+    arrived,
     moving: clips.length > 0,
     ready: ready.size > 0,
     onHear: ({ key }) => {

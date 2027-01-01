@@ -23,11 +23,34 @@ async function fromSheet(data: Blob, draw: (sheet: ImageBitmap) => void) {
   }
 }
 
+/** So long the new pictures of a scene take to come over the old ones. */
+export const COMES_MS = 500;
+
+/** The pictures that are there give way to what is drawn next, from the left, behind a bright edge. */
+function comesOver(canvas: HTMLCanvasElement) {
+  const before = canvas.cloneNode() as HTMLCanvasElement;
+  before.getContext("2d")?.drawImage(canvas, 0, 0);
+  const edge = document.createElement("i");
+  edge.className = "scene-edge";
+  canvas.before(before);
+  canvas.after(edge);
+  const time = { duration: COMES_MS, easing: "ease-in-out" };
+  const comes = canvas.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }], time);
+  edge.animate([{ left: "0%" }, { left: "100%" }], { ...time, fill: "forwards" });
+  const done = () => {
+    before.width = 0;
+    before.remove();
+    edge.remove();
+  };
+  comes.finished.then(done, done);
+}
+
 export const SceneStrip = memo(function SceneStrip({
   sheet,
   from,
   dur,
   once = false,
+  stamp,
 }: {
   sheet: Sheet | undefined;
   /** Seconds of the video. */
@@ -35,14 +58,32 @@ export const SceneStrip = memo(function SceneStrip({
   dur: number;
   /** All of one film of one piece, with no gap between its pictures. */
   once?: boolean;
+  /** The pictures of another one come over those that are there. */
+  stamp?: string | undefined;
 }) {
   const strip = useRef<HTMLCanvasElement>(null);
+  const latest = useRef(stamp);
+  latest.current = stamp;
+  /** What is drawn there now. */
+  const drawn = useRef<{ sheet: Sheet; stamp: string | undefined }>(undefined);
   useEffect(() => {
     const canvas = strip.current;
-    if (!canvas || !sheet) return;
+    if (!canvas) return;
+    const empty = () => {
+      canvas.width = 0;
+      canvas.parentElement?.removeAttribute("data-drawn");
+      drawn.current = undefined;
+    };
+    if (!sheet) return empty();
     let gone = false;
     const paint = (bitmap: ImageBitmap) => {
       if (gone) return;
+      const was = drawn.current;
+      if (was?.sheet !== sheet) {
+        const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (was && was.stamp !== latest.current && canvas.width > 0 && !calm) comesOver(canvas);
+        drawn.current = { sheet, stamp: latest.current };
+      }
       const { clientWidth: width, clientHeight: height } = canvas;
       const sharp = devicePixelRatio;
       canvas.width = Math.round(width * sharp);
@@ -71,12 +112,18 @@ export const SceneStrip = memo(function SceneStrip({
     const size = new ResizeObserver(draw);
     size.observe(canvas);
     return () => {
+      // What is drawn stays until the next is: nothing flashes between two sheets.
       gone = true;
       size.disconnect();
-      canvas.width = 0;
-      canvas.parentElement?.removeAttribute("data-drawn");
     };
   }, [sheet, from, dur, once]);
+  useEffect(() => {
+    const canvas = strip.current;
+    return () => {
+      // Its memory goes with it.
+      if (canvas) canvas.width = 0;
+    };
+  }, []);
   return <canvas ref={strip} className="scene-pictures" />;
 });
 

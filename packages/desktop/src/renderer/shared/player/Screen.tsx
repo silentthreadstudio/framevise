@@ -23,6 +23,10 @@ export interface ScreenProps {
   label: string;
   revision: string;
   active: boolean;
+  /** Another one lies over it, which it is to take the place of: nobody is told of it yet. */
+  under?: boolean;
+  /** It comes over the other one now. */
+  comes?: boolean;
   muted: boolean;
   report: Report;
   onSeen(path: string, revision: string, seen: Seen): void;
@@ -67,6 +71,7 @@ export function Screen(props: ScreenProps) {
       ref={element}
       className="screen-video"
       data-active={props.active ? "" : undefined}
+      data-comes={props.comes ? "" : undefined}
       data-path={file.path}
       preload="auto"
       playsInline
@@ -74,7 +79,7 @@ export function Screen(props: ScreenProps) {
       crossOrigin="anonymous"
       src={url}
       aria-label={props.label}
-      aria-hidden={props.active ? undefined : true}
+      aria-hidden={props.active && !props.under ? undefined : true}
       hidden={broken}
       // A video whose picture cannot be decoded may still load its sound.
       onLoadedData={(event) => {

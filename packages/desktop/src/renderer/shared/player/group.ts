@@ -303,8 +303,7 @@ export function createGroup({ loops = false } = {}): Group {
       const kept = all();
       const rate = clips.size > 0 ? Math.max(1, ...[...clips.values()].map((c) => c.rate)) : 30;
       /** The one it is already, whatever it was called. */
-      const was = (clip: Clip) =>
-        kept.find((m) => m.video === clip.video && m.rate === clip.rate);
+      const was = (clip: Clip) => kept.find((m) => m.video === clip.video && m.rate === clip.rate);
       const stays = [...clips.values()].some((clip) => {
         const old = was(clip);
         // Another part of the same clip is another moment.

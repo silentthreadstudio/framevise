@@ -4,7 +4,7 @@
  * picture under the pointer are written to the page directly, so that playing renders nothing.
  */
 import type { RoomTimeline } from "@framevise/spec";
-import type { PointerEvent as Pointed } from "react";
+import type { PointerEvent as Pointed, ReactNode } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../ui/index.ts";
 import { moment, words } from "../words.ts";
@@ -73,6 +73,17 @@ export interface PlaceChip {
   onPress(): void;
 }
 
+/** How a scene of a film stands that is still being made. */
+export interface Grown {
+  state: string;
+  /** The same in words, for who listens. */
+  says: string;
+  /** Another one each time the scene was made: its new pictures then come over the old ones. */
+  stamp: string;
+  /** Who is at it: he stands over the scene. */
+  by?: ReactNode;
+}
+
 export function Timeline(props: {
   transport: Player;
   /**
@@ -88,6 +99,8 @@ export function Timeline(props: {
   enabled: boolean;
   checking: boolean;
   scenes: readonly Scene[];
+  /** Of a film that is still being made, how each scene stands. */
+  grown?: ReadonlyMap<string, Grown> | undefined;
   /** The small pictures of the video on screen. */
   pictures: Pictures;
   sound: Sound;
@@ -394,7 +407,7 @@ export function Timeline(props: {
         </div>
       </div>
       {of !== "clips" && (
-        <div className="tl-row tl-scenes" data-of={of}>
+        <div className="tl-row tl-scenes" data-of={of} data-grows={props.grown ? "" : undefined}>
           <span className="tl-name">
             <span>
               {of === "film" ? "Pictures" : "Scenes"}
@@ -411,42 +424,51 @@ export function Timeline(props: {
               <ul aria-label="Scenes">
                 {scenes
                   .filter((scene) => scene.from < total)
-                  .map((scene, i) => (
-                    <li
-                      key={scene.id}
-                      style={{ left: percent(scene.from), width: percent(scene.dur) }}
-                    >
-                      <button
-                        type="button"
-                        className="scene"
-                        data-scene={scene.id}
-                        data-about={props.about === scene.id ? "" : undefined}
-                        // By the keyboard, what the pointer would show.
-                        onFocus={(event) => {
-                          if (event.target.matches(":focus-visible")) show(firstFrame(scene, rate));
-                        }}
-                        onBlur={hide}
-                        // Its box of the whole name opens towards the middle.
-                        data-late={scene.from > total / 2 ? "" : undefined}
-                        aria-label={`${scene.name}, at ${moment(scene.from + offset, 0)}`}
-                        onClick={(event) => {
-                          // A drag that ended on a scene has already gone where it was left.
-                          if (event.detail > 0 && press.current?.dragged) return;
-                          transport.go(firstFrame(scene, rate));
-                          if (!props.onScene) return;
-                          props.onScene(scene);
-                          // Pressed by hand, it leaves the keyboard to the player: Space plays.
-                          if (event.detail > 0) event.currentTarget.blur();
-                        }}
+                  .map((scene, i) => {
+                    const grown = props.grown?.get(scene.id);
+                    return (
+                      <li
+                        key={scene.id}
+                        data-state={grown?.state}
+                        style={{ left: percent(scene.from), width: percent(scene.dur) }}
                       >
-                        <SceneStrip sheet={sheet} from={scene.from} dur={scene.dur} />
-                        {/* Its number, for where the name has no room. */}
-                        <span dir="auto" data-number={i + 1}>
-                          <b>{scene.name}</b>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                        {grown?.by && <span className="scene-by">{grown.by}</span>}
+                        <button
+                          type="button"
+                          className="scene"
+                          data-scene={scene.id}
+                          data-about={props.about === scene.id ? "" : undefined}
+                          // By the keyboard, what the pointer would show.
+                          onFocus={(event) => {
+                            if (event.target.matches(":focus-visible"))
+                              show(firstFrame(scene, rate));
+                          }}
+                          onBlur={hide}
+                          // Its box of the whole name opens towards the middle.
+                          data-late={scene.from > total / 2 ? "" : undefined}
+                          aria-label={`${scene.name}, at ${moment(scene.from + offset, 0)}${grown ? `. ${grown.says}` : ""}`}
+                          onClick={(event) => {
+                            // A drag that ended on a scene has already gone where it was left.
+                            if (event.detail > 0 && press.current?.dragged) return;
+                            transport.go(firstFrame(scene, rate));
+                            if (!props.onScene) return;
+                            props.onScene(scene);
+                            // Pressed by hand, it leaves the keyboard to the player: Space plays.
+                            if (event.detail > 0) event.currentTarget.blur();
+                          }}
+                        >
+                          <SceneStrip
+                            {...{ sheet, from: scene.from, dur: scene.dur }}
+                            stamp={grown?.stamp}
+                          />
+                          {/* Its number, for where the name has no room. */}
+                          <span dir="auto" data-number={i + 1}>
+                            <b>{scene.name}</b>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
               </ul>
             ) : of === "film" && total > 0 ? (
               <div className="film-strip">
