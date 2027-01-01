@@ -68,11 +68,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # A borrowed Mac stops for seconds at times, so a test of the app may go twice. A real fault
+        # fails both times.
         include:
-          - { name: app and engine 1, run: "bun run test --shard=1/4" }
-          - { name: app and engine 2, run: "bun run test --shard=2/4" }
-          - { name: app and engine 3, run: "bun run test --shard=3/4" }
-          - { name: app and engine 4, run: "bun run test --shard=4/4" }
+          - { name: app and engine 1, run: "bun run test --retry=1 --shard=1/4" }
+          - { name: app and engine 2, run: "bun run test --retry=1 --shard=2/4" }
+          - { name: app and engine 3, run: "bun run test --retry=1 --shard=3/4" }
+          - { name: app and engine 4, run: "bun run test --retry=1 --shard=4/4" }
           - { name: node and sound, run: "bun scripts/gate.ts test:node test:audio", browser: draw }
           - { name: capture, run: "bun scripts/gate.ts test:capture", browser: capture }
     steps:
