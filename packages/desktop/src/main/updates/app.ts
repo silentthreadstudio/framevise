@@ -88,7 +88,7 @@ export function openUpdates(options: {
     bringAlong: () => bringAlong({ program }),
     online: () => net.isOnline(),
     replaceable: () => replaceable(bundle),
-    busy: async () => writes() || somebodyWorks(engineHome(), readRoom(enginePaths())),
+    busy: async () => writes() || somebodyWorks(readRoom(enginePaths())),
     bring: (how) =>
       bring({
         ...how,

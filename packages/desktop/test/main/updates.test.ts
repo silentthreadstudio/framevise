@@ -317,15 +317,22 @@ describe("after an update", () => {
   const SECOND = { has: "0.2", looks: true };
 });
 
-test("somebody works while a helper does, or the engine makes something", async () => {
+test("somebody works while a helper does, something is made or a tool is installed", async () => {
   const room = { origin: "http://127.0.0.1:1", token: "t" };
-  const films = (state?: string) =>
-    (async () => Response.json({ films: [{}, ...(state ? [{ who: { state } }] : [])] })) as never;
-  const none = async () => [];
-  expect(await somebodyWorks("/h", room, films("working"), none)).toBe(true);
-  expect(await somebodyWorks("/h", room, films("yours"), none)).toBe(false);
-  expect(await somebodyWorks("/h", room, films(), async () => ["a film (render)"])).toBe(true);
-  expect(await somebodyWorks("/h", null, films("working"), none)).toBe(false);
+  const asked: string[] = [];
+  const works = (films: unknown[], tools: unknown[] = []) =>
+    somebodyWorks(room, async (url, { method }) => {
+      const { pathname } = new URL(url);
+      asked.push(`${method ?? "GET"} ${pathname}`);
+      return Response.json(pathname.endsWith("films") ? { films } : { tools });
+    });
+  expect(await works([{ job: null }, { job: null, who: { state: "working" } }])).toBe(true);
+  expect(await works([{ job: { status: "queued" } }])).toBe(true);
+  expect(await works([], [{ state: "installing" }])).toBe(true);
+  expect(await works([{ job: null, who: { state: "yours" } }], [{ state: "ready" }])).toBe(false);
+  // A command to the engine would count as work on the film, and the update would wait for itself.
+  expect(new Set(asked)).toEqual(new Set(["GET /room/v0/films", "GET /room/v0/tools"]));
+  expect(await somebodyWorks(null)).toBe(false);
 });
 
 test("the page opens the release's own page, and says nothing but one of a few words", async () => {
