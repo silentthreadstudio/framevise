@@ -12,6 +12,8 @@ import {
   Steps,
   stepOf,
   Tools,
+  UpdateContext,
+  useUpdate,
 } from "../features/steps/index.ts";
 import { type Connection, useConnection, useResource } from "../shared/engine/index.ts";
 import { stepTitle, words } from "../shared/words.ts";
@@ -38,7 +40,14 @@ export function App({
   connection: Connection;
   bridge: Pick<
     FrameviseBridge,
-    "onCommand" | "setMenu" | "startEngine" | "export" | "onExport" | "setup"
+    | "onCommand"
+    | "setMenu"
+    | "startEngine"
+    | "export"
+    | "onExport"
+    | "setup"
+    | "update"
+    | "onUpdate"
   >;
 }) {
   const gateId = useSyncExternalStore(route.subscribe, route.current, route.current);
@@ -65,6 +74,7 @@ export function App({
   const late = useSilent(state.status);
   const silent = state.status !== "online" && (late || start.held);
   const offline = state.status === "offline" || silent;
+  const update = useUpdate(bridge);
   /** It ran while this window was open, and stopped. */
   const stopped = state.status === "offline" && state.client !== undefined;
   const starting = state.status === "offline" && !silent && isStarting(start.state, stopped);
@@ -127,52 +137,54 @@ export function App({
   );
 
   return (
-    <div className="shell">
-      <Strip name={home ? undefined : (name ?? words(slug ?? ""))} />
-      <Bar
-        status={silent ? "silent" : starting ? "starting" : state.status}
-        films={films}
-        gateId={gateId}
-        detail={detail}
-        client={state.status === "looking" ? undefined : state.client}
-        onFilms={() => onOpen(null)}
-        onOpen={onOpen}
-        first={first && !offline}
-        missing={tools === undefined || toolsUnknown ? undefined : missingNeeded(tools)}
-      />
-      <div
-        className="screens"
-        inert={offline}
-        data-older={!home && !stepOf(gateId) ? "" : undefined}
-      >
-        {gateId === null ? (
-          <SetupContext value={bridge}>
-            <Home connection={connection} onOpen={onOpen} />
-          </SetupContext>
-        ) : gateId === TOOLS ? (
-          <SetupContext value={bridge}>
-            <Tools connection={connection} onOpen={onOpen} />
-          </SetupContext>
-        ) : stepOf(gateId) ? (
-          <ExportContext value={bridge}>
-            <Steps key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
-          </ExportContext>
-        ) : screened ? (
-          <ScreeningRoom
-            key={gateId}
-            gateId={gateId}
-            gate={screened}
-            connection={connection}
-            onOpen={onOpen}
-          />
-        ) : (
-          <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
+    <UpdateContext value={update}>
+      <div className="shell">
+        <Strip name={home ? undefined : (name ?? words(slug ?? ""))} />
+        <Bar
+          status={silent ? "silent" : starting ? "starting" : state.status}
+          films={films}
+          gateId={gateId}
+          detail={detail}
+          client={state.status === "looking" ? undefined : state.client}
+          onFilms={() => onOpen(null)}
+          onOpen={onOpen}
+          first={first && !offline}
+          missing={tools === undefined || toolsUnknown ? undefined : missingNeeded(tools)}
+        />
+        <div
+          className="screens"
+          inert={offline}
+          data-older={!home && !stepOf(gateId) ? "" : undefined}
+        >
+          {gateId === null ? (
+            <SetupContext value={bridge}>
+              <Home connection={connection} onOpen={onOpen} />
+            </SetupContext>
+          ) : gateId === TOOLS ? (
+            <SetupContext value={bridge}>
+              <Tools connection={connection} onOpen={onOpen} />
+            </SetupContext>
+          ) : stepOf(gateId) ? (
+            <ExportContext value={bridge}>
+              <Steps key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
+            </ExportContext>
+          ) : screened ? (
+            <ScreeningRoom
+              key={gateId}
+              gateId={gateId}
+              gate={screened}
+              connection={connection}
+              onOpen={onOpen}
+            />
+          ) : (
+            <GateBoard key={gateId} gateId={gateId} connection={connection} onOpen={onOpen} />
+          )}
+        </div>
+        {offline && (
+          <NotRunning stopped={stopped} silent={silent} asked={start.state} onStart={start.ask} />
         )}
       </div>
-      {offline && (
-        <NotRunning stopped={stopped} silent={silent} asked={start.state} onStart={start.ask} />
-      )}
-    </div>
+    </UpdateContext>
   );
 }
 

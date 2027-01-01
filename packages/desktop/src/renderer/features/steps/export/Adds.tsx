@@ -5,7 +5,7 @@
 import type { ExportAdds, MarkLook, WatermarkDesign } from "@framevise/spec";
 import { type CSSProperties, type ReactNode, useRef } from "react";
 import { useStanding } from "../../../shared/player/use-transport.ts";
-import { Icon } from "../../../shared/ui/index.ts";
+import { Icon, Switch } from "../../../shared/ui/index.ts";
 import { reload } from "../../../shared/ui/loads.ts";
 import { Picture } from "../../../shared/ui/Picture.tsx";
 import type { Done } from "./use-done.ts";
@@ -118,29 +118,6 @@ function Where(props: {
   if (mark && !mark.corner) return <small>No room for it in this film</small>;
   const design = DESIGN[chosen.watermark as WatermarkDesign];
   return <small>{mark?.corner ? `${design}, ${CORNER[mark.corner].toLowerCase()}` : design}</small>;
-}
-
-function Switch({
-  name,
-  on,
-  onSwitch,
-}: {
-  name: string;
-  on: boolean;
-  onSwitch(on: boolean): void;
-}) {
-  return (
-    <button
-      type="button"
-      className="bare adds-switch"
-      role="switch"
-      aria-label={name}
-      aria-checked={on}
-      onClick={() => onSwitch(!on)}
-    >
-      <span />
-    </button>
-  );
 }
 
 /** How far into the outro the name stands whole; at its very end all is dark. */

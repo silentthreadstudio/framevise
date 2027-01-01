@@ -7,4 +7,5 @@ export { Notice } from "./Notice.tsx";
 export { Paper } from "./Paper.tsx";
 export { Card, Choose, Line, Play, Tag } from "./parts.tsx";
 export { Segmented } from "./Segmented.tsx";
+export { Switch } from "./Switch.tsx";
 export { Well } from "./Well.tsx";

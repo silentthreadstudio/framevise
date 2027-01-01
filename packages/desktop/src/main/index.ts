@@ -15,6 +15,7 @@ import {
   SETUP_CHANNEL,
   START_CHANNEL,
   TURN_CHANNEL,
+  UPDATE_CHANNEL,
 } from "../preload/bridge.ts";
 import { takeOwnData } from "./app-data.ts";
 import { createExporter, exportHandler } from "./export.ts";
@@ -35,6 +36,9 @@ import {
 } from "./room-protocol.ts";
 import { createSetup, setupHandler } from "./setup/index.ts";
 import { moveApp } from "./setup/move.ts";
+import { openUpdates } from "./updates/app.ts";
+import { updatesHandler } from "./updates/index.ts";
+import { updatesItself } from "./updates/own.ts";
 import { menuStateHandler, menuTemplate } from "./window/menu.ts";
 import { keepButtonsInTheStrip, TITLE_BAR, zoom } from "./window/title-bar.ts";
 
@@ -154,6 +158,9 @@ function start() {
     show: (folder) => shell.showItemInFolder(folder),
   });
   ipcMain.handle(SETUP_CHANNEL, setupHandler(win.webContents, setup));
+  const own = { program: ownProgram(sources), inApplications: app.isInApplicationsFolder() };
+  const updates = itself && updatesItself(own) ? openUpdates(win) : undefined;
+  ipcMain.handle(UPDATE_CHANNEL, updatesHandler(win.webContents, updates));
   // The page says that the app starts by itself, and offers no button that could not work.
   const how = itself ? "?start=itself" : engineFor(sources) ? "" : "?start=none";
   ipcMain.handle(START_CHANNEL, startHandler(win.webContents, start));

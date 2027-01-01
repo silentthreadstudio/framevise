@@ -124,6 +124,30 @@ export interface SetupState {
   failed?: { act: SetupAsk["act"]; why: string };
 }
 
+/** The page asks main on this channel about a new version; main tells what changes on the other. */
+export const UPDATE_CHANNEL = "fv:update";
+export const UPDATED_CHANNEL = "fv:updated";
+
+/**
+ * `look` only reads. `on` and `off` turn the looking for new versions on and off, `news` opens the page
+ * of the release in his browser. The page names no version and no address.
+ */
+export type UpdateAsk = "look" | "on" | "off" | "news";
+
+/** Versions are written as they are said: 0.2 for 0.2.0. */
+export interface UpdateState {
+  /** The version that runs. */
+  has: string;
+  /** Whether it looks for new ones. */
+  looks: boolean;
+  /** A newer one is there. */
+  offer?: {
+    version: string;
+    /** Up to three lines of plain text. */
+    news: string[];
+  };
+}
+
 /** The page of an app that lies on its disk image asks main on this channel to move it. */
 export const MOVE_CHANNEL = "fv:move";
 
@@ -156,6 +180,10 @@ export interface FrameviseBridge {
   onExport(listener: (state: ExportState) => void): () => void;
   /** Does one of the first steps, and answers how all of them stand. */
   setup(ask: SetupAsk): Promise<SetupState>;
+  /** What there is about new versions; null where this app does not bring them itself. */
+  update(ask: UpdateAsk): Promise<UpdateState | null>;
+  /** Calls `listener` whenever that changes; returns the unsubscribe. */
+  onUpdate(listener: (state: UpdateState) => void): () => void;
   /** Moves the app to Applications and opens it there. It answers only when that did not work. */
   move(): Promise<{ failed: string }>;
   /** Starts the engine as the command does, unless one already answers. */

@@ -26,6 +26,8 @@ function harness(hash = "") {
     setup: () => new Promise<never>(() => {}),
     export: async () => null,
     onExport: () => () => {},
+    update: async () => null,
+    onUpdate: () => () => {},
   };
   return { page, bridge, send: (gateId: string) => listener(gateId) };
 }

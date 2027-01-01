@@ -115,48 +115,6 @@
   opacity: 0.35;
 }
 
-/* The switch: yellow is on, as everything that is chosen. */
-.export-adds button.adds-switch {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 52px;
-  height: 44px;
-  border-radius: var(--radius-float);
-}
-
-.adds-switch > span {
-  position: relative;
-  width: 50px;
-  height: 30px;
-  border-radius: var(--radius-float);
-  background: var(--lit);
-  transition: background 0.18s;
-}
-
-.adds-switch > span::after {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--text-2);
-  content: "";
-  transition:
-    translate 0.18s ease-out,
-    background 0.18s;
-}
-
-.adds-switch[aria-checked="true"] > span {
-  background: var(--owner);
-}
-
-.adds-switch[aria-checked="true"] > span::after {
-  background: var(--deck);
-  translate: 20px 0;
-}
-
 .export-adds:disabled :is(.adds-row, .adds-designs) {
   opacity: 0.5;
 }
@@ -432,9 +390,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .adds-picture > video,
-  .adds-switch > span,
-  .adds-switch > span::after {
+  .adds-picture > video {
     transition: none;
   }
 }

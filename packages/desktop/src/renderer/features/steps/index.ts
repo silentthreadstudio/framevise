@@ -3,6 +3,7 @@ export { ExportContext } from "./export/use-export.ts";
 export { Move } from "./home/first/Move.tsx";
 export { SetupContext } from "./home/first/use-setup.ts";
 export { Home } from "./home/Home.tsx";
+export { UpdateContext, useUpdate } from "./home/update/use-update.ts";
 export { stepOf } from "./model.ts";
 export { Steps, StepView } from "./Steps.tsx";
 export { missingNeeded } from "./tools/model.ts";

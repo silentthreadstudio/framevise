@@ -1,14 +1,16 @@
 /**
  * What the first steps did, for later: the command and where framevise is, each a row like a tool.
- * They are done here again when one of them is gone, after an app was moved for instance.
+ * They are done here again when one of them is gone, after an app was moved for instance. Under them
+ * stands the switch for new versions.
  */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import type { SetupHost, SetupWay } from "../../../../preload/bridge.ts";
-import { Icon } from "../../../shared/ui/index.ts";
+import { Icon, Switch } from "../../../shared/ui/index.ts";
 import { placeOf } from "../home/first/model.ts";
 import { useSetup } from "../home/first/use-setup.ts";
 import { HOSTS, readHost } from "../home/host.ts";
 import { Snippet } from "../home/Snippet.tsx";
+import { UpdateContext } from "../home/update/use-update.ts";
 
 const NAMES: Record<SetupWay, string> = {
   folder: "Films folder",
@@ -124,8 +126,29 @@ export function Own() {
                 : "To undo it, run framevise uninstall --scope user in your terminal."}
           </p>
         </Line>
+        <Versions />
       </ul>
     </section>
+  );
+}
+
+/** Whether the app asks for new versions; none where it does not bring them itself. */
+function Versions() {
+  const { state, ask } = useContext(UpdateContext);
+  if (!state) return null;
+  const { has, looks } = state;
+  const name = "Look for new versions";
+  return (
+    <li className="tool" data-own="versions" data-tone={looks ? "done" : "idle"}>
+      <div className="tool-head">
+        <h3>{name}</h3>
+        <p className="tool-for">
+          You have {has}. The app asks GitHub once a day, and says nothing about you.
+        </p>
+        <p className="tool-state">{looks ? "On" : "Off"}</p>
+        <Switch name={name} on={looks} onSwitch={(on) => void ask(on ? "on" : "off")} />
+      </div>
+    </li>
   );
 }
 

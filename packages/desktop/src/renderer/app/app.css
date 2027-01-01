@@ -3,6 +3,7 @@
 @import "../shared/ui/base.css";
 @import "../shared/ui/button.css";
 @import "../shared/ui/segmented.css";
+@import "../shared/ui/switch.css";
 @import "../shared/ui/notice.css";
 @import "../shared/ui/field.css";
 @import "../shared/ui/well.css";

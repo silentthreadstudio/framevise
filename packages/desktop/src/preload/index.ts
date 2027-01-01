@@ -16,6 +16,9 @@ import {
   SETUP_CHANNEL,
   START_CHANNEL,
   TURN_CHANNEL,
+  UPDATE_CHANNEL,
+  UPDATED_CHANNEL,
+  type UpdateState,
 } from "./bridge.ts";
 
 /** Hands the page one value per message, never the message's event. */
@@ -36,6 +39,8 @@ const bridge: FrameviseBridge = {
   export: ({ film, act, as }) => ipcRenderer.invoke(EXPORT_CHANNEL, { film, act, as }),
   onExport: (listener) => listen<ExportState>(EXPORTED_CHANNEL, listener),
   setup: (ask) => ipcRenderer.invoke(SETUP_CHANNEL, ask),
+  update: (ask) => ipcRenderer.invoke(UPDATE_CHANNEL, ask),
+  onUpdate: (listener) => listen<UpdateState>(UPDATED_CHANNEL, listener),
   move: () => ipcRenderer.invoke(MOVE_CHANNEL),
   startEngine: () => ipcRenderer.invoke(START_CHANNEL),
   room: () => ipcRenderer.invoke(ROOM_CHANNEL),

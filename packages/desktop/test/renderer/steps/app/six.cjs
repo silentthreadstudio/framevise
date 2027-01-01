@@ -435,7 +435,7 @@ module.exports = async ({ app, win }) => {
   }
   // The first time both are on, and nothing has to be chosen.
   await until(
-    "document.querySelectorAll('.adds-switch[aria-checked=true]').length === 2 && document.querySelector('.worn-still[data-on]')",
+    "document.querySelectorAll('.export-adds .switch[aria-checked=true]').length === 2 && document.querySelector('.worn-still[data-on]')",
     "his film with the watermark",
   );
   await pause(300);
