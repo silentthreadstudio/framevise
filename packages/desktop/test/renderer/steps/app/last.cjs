@@ -392,8 +392,9 @@ module.exports = async ({ app, win }) => {
     await make("wait");
     await go(
       "wait.cut",
-      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('progress')?.value > 0 && document.querySelector('.crew-stage .crew')",
+      "document.querySelector('.step')?.dataset.film === 'wait' && document.querySelector('.player .play:not(:disabled)')",
     );
+    await until("document.body.innerText.includes('0 of 3 ready')", "its sketches play meanwhile");
     await both("film-wait");
     if (process.env.SHOTS) {
       // Known only once the speed was steady for a while.
