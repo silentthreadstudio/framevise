@@ -151,6 +151,7 @@
   background: var(--lit);
   font-size: var(--type-body);
   font-weight: var(--weight-strong);
+  text-align: center;
   white-space: nowrap;
 }
 
