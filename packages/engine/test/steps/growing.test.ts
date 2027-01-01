@@ -234,6 +234,37 @@ test("a comment on a sketch and on a scene reaches the Director with its place",
   }
 });
 
+test("the mix takes the place of the plan's song once it is as long as the film", async () => {
+  const r = await atCut();
+  try {
+    const first = await grown(r, () => true, "the film of sketches");
+    const mix = (seconds: number) =>
+      ffmpeg([
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000",
+        "-t",
+        `${seconds}`,
+        `${r.dir}/film/mix.wav`,
+      ]);
+    mkdirSync(join(r.dir, "film"), { recursive: true });
+    await mix(WHOLE - 3);
+    // The scene comes after the short mix: the film with it was made with both there to see.
+    await scene(r, 1, "0x00ff00");
+    const second = await grown(r, (now) => now.scenes[0]?.state === "ready", "scene 1");
+    const loudest = async ({ path }: Grown) =>
+      (await decode(join(r.dir, path))).reduce((most, one) => Math.max(most, Math.abs(one)), 0);
+    assert.ok((await loudest(second)) > 0.05, "the song is still heard");
+    await mix(WHOLE);
+    const third = await grown(r, ({ path }) => path !== second.path, "the film with its mix");
+    assert.notEqual(third.path, first.path);
+    assert.ok((await loudest(third)) < 0.001, "the mix is silent here");
+  } finally {
+    await r.close();
+  }
+});
+
 test("it ends with the first whole film on screen, and is thrown away with the yes", async () => {
   const r = await atCut();
   try {
