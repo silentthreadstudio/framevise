@@ -62,7 +62,7 @@ What is on screen stays. When everything you promised is in, show the step again
 
 ## What you write to your team
 
-Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore the second line of a brief says what it brings: `Brings: song`. To the art director and the animator, a line also names the skills the job needs: `Open: fv-svg and its page on letters` ([which for what](references/team.md)). An agent whose step is not open does not start.
+Every brief, and every message to your team, begins with the line `Video: <name>`. In Explore and for the film the second line of a brief says what it brings: `Brings: song`, `Brings: scenes 3, 4`. To the art director and the animator, a line also names the skills the job needs: `Open: fv-svg and its page on letters` ([which for what](references/team.md)). An agent whose step is not open does not start.
 
 When you call somebody to mend what a viewer found, a line says it in the viewer's own words, one sentence of at most 90 letters, for the user reads it in the app: `Found: I did not see who opened the window.`
 

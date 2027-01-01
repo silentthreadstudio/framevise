@@ -10,6 +10,8 @@
 
 **The easy moves:** each has a cause in what came before. Do not invent new things here. If a move between two pieces is hard, it is not an easy move: test it alone.
 
+**A scene is filmed alone before its neighbours are there.** So its first and last picture, place, speed and light are taken from `film/parts.md` and not from the scene beside it. One long camera move over several moments stays one piece of one maker, who films it moment by moment, each with its own seconds.
+
 **Sound** runs over the joins. Put it on the film's clock, not in pieces: once on the seconds of `film/parts.md`, and once more when the parts are joined. Set each hit from the picture where things touch. Sounds that were approved without a song need room when the song arrives: turn the song down, or thin it out while they play, before making them louder.
 
 **Look at** one picture before, the join, and one after, at full size. Then a strip of one second around it, every second or third picture.

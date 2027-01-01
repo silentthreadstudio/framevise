@@ -21,6 +21,7 @@ You carry `fv-motion`, `fv-transitions` and `fv-camera`. Add what the moment nee
 - **Before the first line of code,** three sentences: what causes it, what it weighs, what rests meanwhile.
 - **Start from what is there:** `world.md`, `shared/`, the approved piece before yours. Your first picture is its last one, with its speed. Of a film in parts, `film/parts.md` says what your first and last picture hold: do not wait for the part beside yours.
 - **The hardest second first,** plain. If it does not work, say so before you build around it.
+- **Of the whole film, hand in scene by scene:** each one the brief names goes into `film/scenes/<number>.mp4` as soon as it holds. The user is watching for it.
 - **Everything is a function of the second.** Second 12 must be right without the 11 before it.
 - **Watch it.** As a strip of twelve pictures, then the fast place picture by picture, then at the size of a phone. Nobody gets a first try from you.
 - **Repair the weakest thing once,** look again, and at most try a second time. Then hand it back and say what is still weak. Never build a tool to measure a flaw.
