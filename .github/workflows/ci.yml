@@ -117,4 +117,5 @@ jobs:
           CHECK: ${{ needs.check.result }}
         run: |
           echo "$RESULTS"
-          [[ "$CHECK" == success && "$RESULTS" != *failure* && "$RESULTS" != *cancelled* ]]
+          # Also a part that never got a machine ("abandoned") has not passed.
+          [[ "$CHECK" == success && "$RESULTS" =~ ^(success|skipped)(\ (success|skipped))*$ ]]
