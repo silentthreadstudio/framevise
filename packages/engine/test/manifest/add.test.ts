@@ -368,25 +368,30 @@ describe("adding a file", () => {
 
   /**
    * Runs `fn` on a leftover whose note is replaced by a named pipe, with the note it held. A read
-   * that waited on the pipe would hold this process for good, so another one lets it go in time.
+   * that waited on the pipe would hold this process for good, so another one lets it go just before the
+   * runner's limit, and `freed` says so.
    */
   async function withPipedNote(
     root: string,
     film: string,
-    fn: (pipe: string, held: string) => Promise<void>,
+    fn: (pipe: string, held: string, freed: () => boolean) => Promise<void>,
   ): Promise<void> {
     leftover(root, film, 1);
     const pipe = join(root, "home/staged", `${basename(LEFT(1))}.json`);
     const held = readFileSync(pipe, "utf8");
     rmSync(pipe);
     execFileSync("mkfifo", [pipe]);
-    const rescue = spawn(
-      process.execPath,
-      ["-e", 'setTimeout(() => require("fs").openSync(process.env.PIPE, "w"), 8000)'],
-      { env: { ...process.env, PIPE: pipe }, stdio: "ignore" },
-    );
+    const mark = join(root, "freed");
+    const free = `setTimeout(() => {
+      require("fs").writeFileSync(process.env.MARK, "");
+      require("fs").openSync(process.env.PIPE, "w");
+    }, 50_000)`;
+    const rescue = spawn(process.execPath, ["-e", free], {
+      env: { ...process.env, PIPE: pipe, MARK: mark },
+      stdio: "ignore",
+    });
     try {
-      await fn(pipe, held);
+      await fn(pipe, held, () => existsSync(mark));
     } finally {
       rescue.kill("SIGKILL");
     }
@@ -394,10 +399,9 @@ describe("adding a file", () => {
 
   test("does not wait on a named pipe no one writes to", darwin, () =>
     withRig(({ root, film, source, add }) =>
-      withPipedNote(root, film, async () => {
-        const from = Date.now();
+      withPipedNote(root, film, async (_pipe, _held, freed) => {
         await add({ file: source("a.wav"), id: "a" });
-        assert.ok(Date.now() - from < 6000, "the add waited on the pipe");
+        assert.equal(freed(), false, "the add waited on the pipe");
         assert.ok(existsSync(join(film, LEFT(1))));
       }),
     ),

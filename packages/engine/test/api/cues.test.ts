@@ -403,33 +403,37 @@ describe("a scene's times.js", () => {
       });
     }));
 
-  test("builds a long list of showings and cues in little more than the film takes to read", () =>
+  test("builds a long list of showings and cues without copying it for each item", () =>
     withHome(async (h) => {
       const spec = twoFormats();
       spec.world.text = { title: { en: "Hi" } };
       const showing = { id: "title", on: { t: 0 }, off: { t: 1 } };
-      authored(
-        h.film,
-        {
-          cues: { ticks: Array.from({ length: 10_000 }, () => ({ t: 0 })) },
-          text: Array.from({ length: 40_000 }, () => showing),
-        },
-        spec,
-      );
-      const time = (run: () => unknown) => {
-        const began = performance.now();
-        run();
-        return performance.now() - began;
+      /** How many items of lists the build of `n` cues and `n` showings goes through. */
+      const gone = (n: number) => {
+        authored(
+          h.film,
+          {
+            cues: { ticks: Array.from({ length: n }, () => ({ t: 0 })) },
+            text: Array.from({ length: n }, () => showing),
+          },
+          spec,
+        );
+        const real = Array.prototype[Symbol.iterator];
+        let items = 0;
+        Array.prototype[Symbol.iterator] = function (this: unknown[]) {
+          items += this.length;
+          return real.call(this);
+        } as typeof real;
+        try {
+          buildCueFile(h.film);
+        } finally {
+          Array.prototype[Symbol.iterator] = real;
+        }
+        return items;
       };
-      // In turn, so a busy moment falls on both; the fastest of five: it only ever adds time.
-      const taken = [0, 1, 2, 3, 4].map(() => ({
-        read: time(() => readFilm(h.film)),
-        built: time(() => buildCueFile(h.film)),
-      }));
-      const read = Math.min(...taken.map((t) => t.read));
-      const built = Math.min(...taken.map((t) => t.built));
-      // Reading grows with the film, as building does. Copying the lists took tens of readings.
-      assert.ok(built < 12 * read, `${built} ms to build, ${read} ms to read`);
+      const [one, two] = [gone(1_000), gone(2_000)];
+      // Twice the list is twice the items. A list copied for each item takes the square of its length.
+      assert.ok(one > 1_000 && two < 2.5 * one, `${one} items of 1,000, ${two} of 2,000`);
     }));
 
   test("is left alone while its bytes stay, so its scene is not drawn again", () =>

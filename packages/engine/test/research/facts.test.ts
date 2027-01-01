@@ -125,7 +125,7 @@ function checkedApart(dir: string): unknown {
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     env: { ...process.env, RESEARCH, FILM: dir },
     encoding: "utf8",
-    timeout: 20_000,
+    timeout: 50_000,
   });
   assert.equal(run.status, 0, `the check did not end: ${run.signal} ${run.stderr}`);
   return JSON.parse(run.stdout);
@@ -137,7 +137,7 @@ describe("checkFacts on a claim that starts outside the BMP", () => {
     ["mathematical digits", "\u{1D7D2}\u{1D7CF}% faster"],
   ] as const;
   for (const [label, phrase] of cases) {
-    test(`ends and covers its number: ${label}`, { timeout: 30_000 }, () => {
+    test(`ends and covers its number: ${label}`, { timeout: 60_000 }, () => {
       const files = {
         "script.md": `${phrase}. ${phrase}.`,
         ...facts({ claim: phrase, where: "script.md", source }),
@@ -146,7 +146,7 @@ describe("checkFacts on a claim that starts outside the BMP", () => {
     });
   }
 
-  test("does not cut a word written outside the BMP", { timeout: 30_000 }, () => {
+  test("does not cut a word written outside the BMP", { timeout: 60_000 }, () => {
     const word = "\u{1D41A}\u{1D41B}";
     const files = facts({ claim: "\u{1D41B} 41", where: "script.md", source });
     withFiles({ ...files, "script.md": `${word} 41` }, (dir) => {

@@ -31,10 +31,20 @@ import { localExec, run } from "../../src/media/exec.ts";
 import { frames, probe } from "../../src/media/measure.ts";
 import { test } from "../helpers/deadline.ts";
 import { onEnd } from "../helpers/limits.ts";
+import { until as untilSo } from "../helpers/spawning.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
-import { FAKES, IDLE, jobHistory, SPAWNS } from "./helpers.ts";
-import { browsersOf, CHROME, onChip, onGpu, page, SIZE, VERSION } from "./page-engine/helpers.ts";
+import { FAKES, HELD_MS, IDLE, jobHistory, recording, SPAWNS } from "./helpers.ts";
+import {
+  browsersOf,
+  CHROME,
+  onChip,
+  onGpu,
+  page,
+  SIZE,
+  stepping,
+  VERSION,
+} from "./page-engine/helpers.ts";
 
 const tmp = scratch("fv-page-film-job-");
 after(tmp.cleanup);
@@ -112,17 +122,12 @@ function nothingLeft(): void {
 }
 
 const SECONDS = "window.draw = (t) => { a.textContent = t.toFixed(2); };";
-/** Long enough that it is found at work: a second of film takes two at least. */
-const SLOW =
-  "window.draw = (t) => { a.textContent = t; return new Promise((r) => setTimeout(r, 70)); };";
+/** Draws its first pictures, and holds from second 1.5 on: the middle of 60 is before that. */
+const HOLDS =
+  "window.draw = (t) => { a.textContent = t; if (t >= 1.5) return new Promise(() => {}); };";
 
-/** Waits, for 60 s at most, until `there` is so. */
-async function until(there: () => boolean): Promise<void> {
-  for (let look = 0; !there(); look++) {
-    assert.ok(look < 3000, "it did not come about");
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
+/** Waits until `there` is so. */
+const until = (there: () => boolean) => untilSo(there, "what the test waits for");
 
 /** The adapter's spawn, which notes the programs it starts by their names. */
 function noting(started: (program: string, argv: readonly string[]) => void): Spawn {
@@ -163,21 +168,26 @@ describe("a scene filmed as a job", () => {
 
   test("is copied out of the film, and its time begins, only when its turn has come", onChip, (t) =>
     onGpu(t, async () => {
-      const s = setup(page("window.draw = () => {};"), { limits: { noPictureMs: 2_000 } });
+      const rec = recording(SPAWNS[0]?.spawn as Spawn);
+      const s = setup(page("window.draw = () => {};"), {}, rec.spawn);
       const ahead = s.scheduler.submit({
         film: "other",
         kind: "fake.heavy",
-        input: { label: "ahead", ms: 4_000 },
+        input: { label: "ahead", ms: HELD_MS },
       });
-      const { done } = s.film({ to: 3 });
-      await until(() => existsSync(work) && readdirSync(work).length > 0);
-      // Long enough for a copy, and well before its turn.
-      await new Promise((r) => setTimeout(r, 1_000));
-      const waiting = () => readdirSync(join(work, readdirSync(work)[0] as string));
-      assert.ok(!waiting().includes("project"), `${waiting()}`);
-      assert.equal((await ahead.done).job.status, "done");
-      const { job } = await done;
-      assert.equal(job.status, "done", job.reason);
+      await stepping(async (steps) => {
+        const { done } = s.film({ to: 3 });
+        await until(() => existsSync(work) && readdirSync(work).length > 0);
+        // Time for a copy, if it made one: a slow Mac can only make this pass.
+        await new Promise((r) => setTimeout(r, 1_000));
+        const waiting = () => readdirSync(join(work, readdirSync(work)[0] as string));
+        assert.ok(!waiting().includes("project"), `${waiting()}`);
+        assert.equal(steps.count(), 0, "its time began before its turn");
+        await rec.finish("ahead#1");
+        assert.equal((await ahead.done).job.status, "done");
+        const { job } = await done;
+        assert.equal(job.status, "done", job.reason);
+      });
       nothingLeft();
     }),
   );
@@ -260,20 +270,17 @@ describe("a scene filmed as a job", () => {
   test("stops while there is still some room on the disk", onChip, (t) =>
     onGpu(t, async () => {
       let free = 100;
-      const s = setup(page(SLOW), { freeDiskGb: () => free, watchMs: 50 });
-      const { done } = s.film({ to: 300 });
+      const s = setup(page(HOLDS), { freeDiskGb: () => free, watchMs: 50 });
+      const { done } = s.film({ to: 60 });
       await until(() => s.progress() > 0);
       free = 1.26;
-      const since = performance.now();
-      const { job } = await done;
+      // Its page holds: it is never drawn to its end.
+      const { job } = await stepping(() => done);
       assert.equal(job.status, "failed");
       assert.match(
         job.reason ?? "",
         /^this render stopped with 1\.2 GB of free disk left on .*: free some space and render again$/,
       );
-      // Drawn to its end, it would take 20 s more.
-      const ms = performance.now() - since;
-      assert.ok(ms < 10_000, `it was drawn on for ${ms} ms`);
       assert.deepEqual(beside(s.dir), []);
       nothingLeft();
     }),
@@ -355,28 +362,43 @@ describe("a clip: one page from second to second, with its sound", () => {
 });
 
 describe("a scene whose browser or chip gives up", () => {
+  /** Holds from second 1 on, for as long as the file beside it says so. */
+  const HELD = page(
+    "window.draw = (t) => { a.textContent = t; if (held && t >= 1) return new Promise(() => {}); };",
+    { body: '<script src="held.js"></script>' },
+  );
   /** Films the scene, and kills this process of its first `times` browsers while they draw. */
-  const killed = async (type: string, times: number) => {
-    const s = setup(page(SLOW));
-    const { done } = s.film({ to: 40 });
-    let over = false;
-    void done.then(() => {
-      over = true;
-    });
-    const seen = new Set<number>();
-    for (let time = 0; time < times && !over; time++) {
-      const at = () => browsersOf(tmp.dir).filter((b) => b.type === type && !seen.has(b.pid));
-      await until(() => over || (at().length > 0 && s.progress() > 0));
-      // The second one is killed as soon as it draws: the progress of the first is still told.
-      if (time > 0) await new Promise((r) => setTimeout(r, 1_500));
-      // Chrome may keep a second one of a kind in store.
-      for (const { pid } of at()) {
-        seen.add(pid);
-        process.kill(pid, "SIGKILL");
+  const killed = (type: string, times: number) =>
+    stepping(async (steps) => {
+      const s = setup(HELD);
+      const project = join(s.dir, "beats/night");
+      writeFileSync(join(project, "held.js"), "const held = true;");
+      const { done } = s.film({ to: 40 });
+      const seen = new Set<number>();
+      let before = 0;
+      for (let time = 1; time <= times; time++) {
+        const at = () => browsersOf(tmp.dir).filter((b) => b.type === type && !seen.has(b.pid));
+        // The progress of the first is still told of the second, but not the steps to its tenth
+        // picture, those that the first may still have told of among them.
+        if (time > 1) await steps.begun(before + 25);
+        await until(() => s.progress() > 0 && at().length > 0);
+        if (time === times) {
+          const own = readdirSync(work, { recursive: true, encoding: "utf8" })
+            .filter((file) => file.endsWith("held.js"))
+            .map((file) => join(work, file));
+          for (const file of [join(project, "held.js"), ...own]) {
+            writeFileSync(file, "const held = false;");
+          }
+        }
+        before = steps.count();
+        // Chrome may keep a second one of a kind in store.
+        for (const { pid } of at()) {
+          seen.add(pid);
+          process.kill(pid, "SIGKILL");
+        }
       }
-    }
-    return { s, ...(await done) };
-  };
+      return { s, ...(await done) };
+    });
 
   for (const [type, what] of [
     ["browser", "the browser closed by itself"],
@@ -466,7 +488,7 @@ describe("a cancelled scene leaves no program, no folder and no half a video", (
     ["as its browser starts", () => until(() => browsersOf(tmp.dir).length > 0)],
     ["while it draws", (s) => until(() => s.progress() > 0)],
   ] as [string, (s: ReturnType<typeof setup>) => Promise<unknown>][]) {
-    test(name, onChip, (t) => onGpu(t, () => cancelled(setup(page(SLOW)), when)));
+    test(name, onChip, (t) => onGpu(t, () => cancelled(setup(page(HOLDS)), when)));
   }
 
   test("just as its finished video would take the place of the old one", onChip, (t) =>

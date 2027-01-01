@@ -6,22 +6,26 @@ import type { RoomFilmResponse } from "@framevise/spec";
 import { serve } from "../../src/api/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { type Clock, once, stillClock } from "../helpers/clock.ts";
 import { test } from "../helpers/spawning.ts";
 import { rig } from "./rig.ts";
 
 const GRACE_MS = 300;
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 type Rig = Awaited<ReturnType<typeof rig>>;
 
 /** A film with Intent on screen and a Director who rests, and what the app reads of it. */
-const onScreen = async (work: (r: Rig, film: ReturnType<typeof readerOf>) => Promise<void>) => {
+const onScreen = async (
+  work: (r: Rig, film: ReturnType<typeof readerOf>, clock: Clock) => Promise<void>,
+) => {
+  const clock = stillClock();
   const r = await rig("lio", { graceMs: GRACE_MS });
   try {
     await r.begin();
     await r.show("intent");
     await rests(r);
-    await work(r, readerOf(r));
+    await work(r, readerOf(r), clock);
   } finally {
+    clock.stop();
     await r.close();
   }
 };
@@ -51,7 +55,7 @@ const linesOf = async (r: Rig) =>
   ((await r.client.next({ film: r.dir })) as { lines: string[] }).lines.join("\n");
 
 test("sent, worked on and shown again: the team has it until then, and its time counts", () =>
-  onScreen(async (r, film) => {
+  onScreen(async (r, film, clock) => {
     assert.equal((await film()).state, "yours");
     const note = await send(r, "Rounder letters");
     const next = await linesOf(r);
@@ -62,7 +66,7 @@ test("sent, worked on and shown again: the team has it until then, and its time 
     assert.match(next, /The user can say yes all the same/);
     await works(r);
     await r.client.stepAnswer({ film: r.dir, note, words: "They get rounder now.", now: true });
-    await pause(1_200);
+    await clock.pass(1_200);
     const now = await film();
     assert.deepEqual(
       [now.state, now.comments, now.running, now.limit],
@@ -83,14 +87,15 @@ test("sent, worked on and shown again: the team has it until then, and its time 
   }));
 
 test("a question answered in words is with the team until the Director waits again", () =>
-  onScreen(async (r, film) => {
+  onScreen(async (r, film, clock) => {
     const note = await send(r, "Is it day or night?");
     await works(r);
-    await pause(50);
+    await clock.pass(50);
     await r.client.stepAnswer({ film: r.dir, note, words: "It is night." });
     assert.equal((await film()).state, "working", "his turn goes on");
     const waits = r.client.stepWait({ film: r.dir, maxMs: 1_500 });
-    await pause(200);
+    await once(film, ({ state }) => state === "yours", "the wait holds");
+    await clock.pass(200);
     const now = await film();
     assert.deepEqual(
       [now.state, now.comments, now.running, now.limit],
@@ -98,15 +103,15 @@ test("a question answered in words is with the team until the Director waits aga
     );
     await works(r);
     assert.equal((await film()).state, "yours", "what else he does is no work on it");
-    await waits;
+    await clock.until(waits);
   }));
 
 test("his yes is taken while the team works on his comment, and ends the round", () =>
-  onScreen(async (r, film) => {
+  onScreen(async (r, film, clock) => {
     const note = await send(r, "Rounder letters");
     await works(r);
     await r.client.stepAnswer({ film: r.dir, note, words: "They get rounder now.", now: true });
-    await pause(50);
+    await clock.pass(50);
     assert.equal((await film()).state, "working");
     const { status } = await r.decide("intent", { verdict: "approve", pick: "a" });
     assert.equal(status, 200);
@@ -119,6 +124,7 @@ test("his yes is taken while the team works on his comment, and ends the round",
   }));
 
 test("a restart in the middle of a round keeps its time, and it goes on", async () => {
+  const clock = stillClock();
   const r = await rig("lio", { graceMs: GRACE_MS });
   try {
     await r.begin();
@@ -126,30 +132,32 @@ test("a restart in the middle of a round keeps its time, and it goes on", async 
     const note = await send(r, "Rounder letters");
     await works(r);
     await r.client.stepAnswer({ film: r.dir, note, words: "They get rounder now.", now: true });
-    await pause(1_200);
+    await clock.pass(1_200);
     await r.engine.stop();
     const again = await serve({ home: r.home, log: () => {}, pictureOf: async () => undefined });
     try {
       const token = readFileSync(enginePaths(r.home).token, "utf8");
       const url = `http://127.0.0.1:${again.pagePort}/room/v0/films/lio?token=${token}`;
       const read = async () => (await (await fetch(url)).json()) as RoomFilmResponse;
-      const { clock } = await read();
-      assert.equal(clock?.comments, true);
-      assert.ok((clock?.used ?? 0) >= 1, "the time before counts");
+      const before = (await read()).clock;
+      assert.equal(before?.comments, true);
+      assert.ok((before?.used ?? 0) >= 1, "the time before counts");
       await works(r);
-      await pause(1_200);
+      await clock.pass(1_200);
       const later = await read();
       assert.deepEqual([later.who?.state, later.clock?.running], ["working", true]);
-      assert.ok((later.clock?.used ?? 0) > (clock?.used ?? 0));
+      assert.ok((later.clock?.used ?? 0) > (before?.used ?? 0));
     } finally {
       await again.stop();
     }
   } finally {
+    clock.stop();
     await r.close();
   }
 });
 
 test("a computer that was switched off in a round counts until the team last saved a file", async () => {
+  const time = stillClock();
   const r = await rig("lio", { graceMs: GRACE_MS });
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
   try {
@@ -171,14 +179,16 @@ test("a computer that was switched off in a round counts until the team last sav
       const token = readFileSync(enginePaths(r.home).token, "utf8");
       const url = `http://127.0.0.1:${again.pagePort}/room/v0/films/lio?token=${token}`;
       await fetch(url);
-      await pause(100);
+      await time.pass(100);
       const { clock } = (await (await fetch(url)).json()) as RoomFilmResponse;
       assert.equal(clock?.running, false);
-      assert.ok(Math.abs((clock?.used ?? 0) - 600) < 5, `${clock?.used} seconds`);
+      // A file's time may lose a part of its last millisecond.
+      assert.equal(Math.round((clock?.used ?? 0) / 10), 60, `${clock?.used} seconds`);
     } finally {
       await again.stop();
     }
   } finally {
+    time.stop();
     await r.close();
   }
 });

@@ -1,6 +1,7 @@
 /**
  * How long a voice's take runs is measured before a film is read, never inside the read. A stand-in
- * ffprobe on PATH says how often it was asked and takes as long as a test needs.
+ * ffprobe on PATH says how often it was asked, and never ends on a take that is held. What time a
+ * measuring has left is read off a clock that the test moves.
  */
 import assert from "node:assert/strict";
 import {
@@ -15,14 +16,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock } from "node:test";
 import { measureSounds } from "../../src/cues/index.ts";
 import { measureTakes, readFilm } from "../../src/film/read.ts";
 import { soundOf } from "../../src/media/sound.ts";
 import { beat, beatRef, film, VOICE } from "../cues/film.ts";
+import { test } from "../helpers/spawning.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fv-measure-"));
 const asked = join(root, "asked");
+const held = join(root, "held");
+/** A time for a film's takes that no machine needs, so that only a clock moved by hand ends it. */
+const LONG_MS = 40_000;
 const PATH = process.env.PATH;
 before(() => {
   mkdirSync(join(root, "bin"));
@@ -31,8 +36,8 @@ before(() => {
     `#!/bin/sh
 for a; do f=$a; done
 echo "$f" >> "${asked}"
-read -r kind wait < "$f"
-sleep "$wait" > /dev/null 2>&1
+read -r kind < "$f"
+while [ "$kind" = held ] && [ -e "${held}" ]; do sleep 0.02 > /dev/null 2>&1; done
 [ "$kind" = bad ] && exit 1
 echo '{"streams":[{"codec_type":"audio","duration":"4"}],"format":{}}'
 `,
@@ -49,8 +54,9 @@ const calls = () => (existsSync(asked) ? readFileSync(asked, "utf8").trim().spli
 let made = 0;
 
 /**
- * A film whose one beat plays `to` seconds of each voice; each take is what the stand-in is to do,
- * `ok <seconds it takes>` or `bad <seconds>`. Every take says 4 s and has bytes of its own.
+ * A film whose one beat plays `to` seconds of each voice; each take is what the stand-in is to do:
+ * `ok`, `bad`, or `held`, which is `ok` once nothing holds it. Every take says 4 s and has bytes of
+ * its own.
  */
 function folder(takes: string[], to = 1): string {
   const n = made++;
@@ -90,13 +96,31 @@ function folder(takes: string[], to = 1): string {
 
 const unmeasured = (dir: string) =>
   (readFilm(dir).unmeasured ?? []).map((u) => [u.source, u.why] as const);
+const voice = (dir: string, i = 0) => join(realpathSync(dir), `v${i}.wav`);
+const measure = (dir: string) => measureTakes(dir, LONG_MS);
+
+/** Runs `fn` while the stand-in holds each take that says so, on a clock that only `pass` moves. */
+async function holding(fn: (pass: (ms: number) => void) => Promise<void>): Promise<void> {
+  writeFileSync(held, "");
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  // The time to read a take in is the computer's own, and no part of what is tested here.
+  const signal = mock.method(AbortSignal, "timeout", () => new AbortController().signal);
+  try {
+    await fn((ms) => mock.timers.setTime(Date.now() + ms));
+  } finally {
+    signal.mock.restore();
+    mock.timers.reset();
+    rmSync(held, { force: true });
+  }
+}
+
 const notYet = /not been measured yet/;
 const ranOut = /ran out/;
 const noSound = /ffprobe reads no sound/;
 
 describe("measuring a voice's take", () => {
   test("is never done by the read, which says the length is not measured yet", () => {
-    const dir = folder(["ok 0"], 9);
+    const dir = folder(["ok"], 9);
     const before = calls().length;
     const [first] = unmeasured(dir);
     assert.match(first?.[1] ?? "", notYet);
@@ -104,69 +128,69 @@ describe("measuring a voice's take", () => {
   });
 
   test("lets the read refuse a piece past the take, and asks once for one content", async () => {
-    const dir = folder(["ok 0"], 9);
+    const dir = folder(["ok"], 9);
     const before = calls().length;
-    await measureTakes(dir);
-    await measureTakes(dir);
+    await measure(dir);
+    await measure(dir);
     assert.equal(calls().length, before + 1);
     assert.throws(() => readFilm(dir), /is not valid/);
   });
 
   test("keeps a failure, so a take that is no sound is asked once", async () => {
-    const dir = folder(["bad 0"], 9);
+    const dir = folder(["bad"], 9);
     const before = calls().length;
-    await measureTakes(dir);
-    await measureTakes(dir);
+    await measure(dir);
+    await measure(dir);
     assert.equal(calls().length, before + 1);
     assert.match(unmeasured(dir)[0]?.[1] ?? "", noSound);
   });
 
   test("stops at the film's time, says so, and takes the rest up the next time", async () => {
-    const dir = folder(["ok 0.5", "ok 0.5", "ok 0.5"]);
-    await measureTakes(dir, 800);
+    const dir = folder(["ok", "held", "ok"]);
+    const files = [0, 1, 2].map((i) => voice(dir, i));
+    // The first take has half the time, the second the other half, and the third finds none.
+    await holding((pass) => measureSounds(files, () => pass(LONG_MS / 2), LONG_MS));
     const left = unmeasured(dir);
     assert.deepEqual(
       left.map(([source]) => source),
       ["v1", "v2"],
     );
     for (const [, why] of left) assert.match(why, ranOut);
-    await measureTakes(dir, 800);
-    await measureTakes(dir, 800);
+    await measure(dir);
     assert.deepEqual(unmeasured(dir), []);
   });
 
   test("keeps as failed a take that had all the film's time and gave nothing", async () => {
-    const dir = folder(["ok 2"]);
+    const dir = folder(["held"]);
     const before = calls().length;
-    await measureTakes(dir, 1000);
-    await measureTakes(dir, 1000);
+    await holding(async () => {
+      await measureTakes(dir, 1000);
+      await measureTakes(dir, 1000);
+    });
     assert.equal(calls().length, before + 1);
     assert.match(unmeasured(dir)[0]?.[1] ?? "", noSound);
   });
 
   test("does not keep as failed a take whose time went on reading it", async () => {
-    const dir = folder(["ok 0.7"]);
-    const file = join(realpathSync(dir), "v0.wav");
-    const slow = () => {
-      const until = Date.now() + 500;
-      while (Date.now() < until);
-    };
-    await measureSounds([file], slow, 1000);
+    const dir = folder(["held"]);
+    await holding((pass) => measureSounds([voice(dir)], () => pass(500), 1000));
     assert.match(unmeasured(dir)[0]?.[1] ?? "", ranOut);
-    await measureTakes(dir);
+    await measure(dir);
     assert.deepEqual(unmeasured(dir), []);
   });
 
   test("gives a film that waits its turn all of its own time", async () => {
-    const first = folder(["ok 0.6"]);
-    const second = folder(["ok 0.6"]);
-    await Promise.all([measureTakes(first, 1000), measureTakes(second, 1000)]);
-    assert.deepEqual([...unmeasured(first), ...unmeasured(second)], []);
+    const films = [folder(["ok"]), folder(["ok"])];
+    await holding(async (pass) => {
+      // Each takes more than half the time.
+      const spend = () => pass(LONG_MS * 0.6);
+      await Promise.all(films.map((dir) => measureSounds([voice(dir)], spend, LONG_MS)));
+    });
+    assert.deepEqual(films.flatMap(unmeasured), []);
   });
 
   test("opens no file of one film until the film before it is measured", async () => {
-    const at = (dir: string) => join(realpathSync(dir), "v0.wav");
-    const [first, second] = [at(folder(["ok 0"])), at(folder(["ok 0"]))];
+    const [first, second] = [voice(folder(["ok"])), voice(folder(["ok"]))];
     const order: string[] = [];
     const before = measureSounds([first], () => {}).then(() => order.push("first measured"));
     const after = measureSounds([second], () => order.push("second opened"));
@@ -175,22 +199,24 @@ describe("measuring a voice's take", () => {
   });
 
   test("is done by the mix, which then refuses a piece past the take", async () => {
-    const dir = folder(["ok 0"], 9);
+    const dir = folder(["ok"], 9);
     await assert.rejects(soundOf(readFilm(dir), undefined, "16x9"), /is not valid/);
   });
 
   test("runs one at a time, and a film with nothing to measure never waits", async () => {
-    const slow = folder(["ok 1"]);
+    const slow = folder(["held"]);
     const none = folder([]);
-    const done = folder(["ok 0"]);
-    await measureTakes(done);
+    const done = folder(["ok"]);
+    await measure(done);
+    writeFileSync(held, "");
     let over = false;
-    const waiting = measureTakes(slow).then(() => {
+    const waiting = measure(slow).then(() => {
       over = true;
     });
-    await measureTakes(none);
-    await measureTakes(done);
+    await measure(none);
+    await measure(done);
     assert.equal(over, false);
+    rmSync(held);
     await waiting;
   });
 });

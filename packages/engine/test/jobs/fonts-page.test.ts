@@ -32,7 +32,22 @@ const cli = await cliScript(dir);
 const exe = chrome();
 const COURIER = "/System/Library/Fonts/Supplemental/Courier New.ttf";
 
-/** What the page at `/` answers in the renderer's Chrome, 800 ms after it was read and `after_` ran. */
+/**
+ * Waits until a page was laid out, its frames are there, and each font it declares has come or
+ * failed, but for one named Slow.
+ */
+const SETTLED = `new Promise((go) => {
+  const look = () => {
+    const fonts = [...document.fonts].filter((f) => f.family !== "Slow");
+    const frames = [...document.querySelectorAll("iframe")].map((f) => f.contentDocument);
+    const there = (d) => d.URL === "about:srcdoc" && d.readyState === "complete";
+    if (fonts.every((f) => /^(loaded|error)$/.test(f.status)) && frames.every(there)) go();
+    else setTimeout(look, 50);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(look));
+})`;
+
+/** What the page at `/` answers in the renderer's Chrome, once it is settled and `after_` ran. */
 async function ask(
   html: string,
   file: (url: string, response: ServerResponse) => void,
@@ -58,7 +73,7 @@ const puppeteer = require(require("module").createRequire(cli).resolve("puppetee
     await page.setViewport({ width: 1200, height: 2400 });
     await page.evaluateOnNewDocument(require("fs").readFileSync(script, "utf8"));
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await new Promise((go) => setTimeout(go, 800));
+    await page.evaluate(${JSON.stringify(SETTLED)});
     if (after) await page.evaluate(after);
     console.log(JSON.stringify(await page.evaluate(() => window.__fvFonts())));
   } finally {
@@ -149,7 +164,8 @@ ${TEXTS.map(([id, style, text]) => `<p id="${id}" style="${style}">${text}</p>`)
       html,
       (url, response) => {
         if (url === "/own.ttf") return void response.end(font);
-        if (url === "/slow.ttf") return void setTimeout(() => response.end(font), 30_000);
+        // It never comes.
+        if (url === "/slow.ttf") return;
         if (url === "/junk.ttf") return void response.end("not a font");
         if (url === "/404.ttf") response.statusCode = 404;
         response.end("");
@@ -225,16 +241,21 @@ ${TEXTS.map(([id, style, text]) => `<p id="${id}" style="${style}">${text}</p>`)
 
   test("says which font its file lets the browser skip", { timeout: 90_000 }, async () => {
     const html = `<!doctype html><style>@font-face{font-family:Own;src:url(/own.ttf);
-font-display:optional}</style><p style="font-family:Own,serif">Quick</p>`;
+font-display:optional}</style>
+<script>document.fonts.onloading = () => setTimeout(() => fetch("/go"), 300)</script>
+<p style="font-family:Own,serif">Quick</p>`;
     const font = readFileSync(COURIER);
-    const late = (_: string, response: ServerResponse) =>
-      void setTimeout(() => response.end(font), 500);
-    // A busy machine takes longer than `ask` waits: the font has to be there, too late to be drawn.
-    const came = `new Promise((go) => {
-      const look = () => ([...document.fonts].every((f) => f.status === "loaded") ? go() : setTimeout(look, 50));
-      look();
-    })`;
-    const answer = await ask(html, late, came);
+    // The browser waits 100 ms for such a font, and asks for the other 300 ms after: only then is
+    // it sent, too late to be drawn.
+    let send = () => {};
+    const asked = new Promise<void>((go) => {
+      send = go;
+    });
+    const answer = await ask(html, (url, response) => {
+      if (url === "/go") send();
+      if (url !== "/own.ttf") return void response.end();
+      void asked.then(() => response.end(font));
+    });
     const own = answer.said.find((s) => s.named[0] === "Own");
     assert.equal(own?.skipped, true, JSON.stringify(answer.said));
   });

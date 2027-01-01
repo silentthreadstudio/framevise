@@ -66,13 +66,16 @@ test("the room shows the film in the hands of who made it, and as it was after a
     const work = () => workAt(r.engine.pagePort, r.token);
     /** The work once it is `so`: files are looked at, and measured by a process of their own. */
     const once = async (so: (now: RoomWork) => unknown, read = work) => {
-      for (const until = Date.now() + 20_000; Date.now() < until; await pause(50)) {
+      for (const until = Date.now() + 50_000; Date.now() < until; await pause(50)) {
         const now = await read();
         if (so(now)) return now;
       }
       return read();
     };
-    /** Long enough for a file to count, if it did. */
+    /**
+     * Long enough for a file to count, if it did. What does not count sets nothing off that could be
+     * waited for, and a slow machine can only make this pass.
+     */
     const settled = async () => {
       await pause(4 * LOOK_MS);
       return work();
@@ -170,6 +173,7 @@ test("the room shows the film in the hands of who made it, and as it was after a
       (now) => now.pictures?.length === 2,
       () => workAt(pagePort, token),
     );
+    // Long enough for one more to be there, if it came: a slow machine can only make this pass.
     await pause(4 * LOOK_MS);
     const after = await workAt(pagePort, token);
     assert.deepEqual(

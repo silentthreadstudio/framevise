@@ -132,12 +132,13 @@ test("a note's place has to be there: a file of the team, or something that was 
 });
 
 test("without a host that brings them, the Director's own commands hand the notes over, once", async () => {
-  const wait = () => r.client.stepWait({ film: r.dir, notes: true, maxMs: 5000 });
+  const wait = () => r.client.stepWait({ film: r.dir, notes: true, maxMs: 20_000 });
   const { lines = [] } = (await r.client.next({ film: r.dir })) as { lines?: string[] };
   assert.match(lines.join("\n"), /keep framevise wait --notes running/);
 
   const waiting = wait();
-  await new Promise((done) => setTimeout(done, 50));
+  while ((await detail()).work?.director !== "resting")
+    await new Promise((next) => setImmediate(next));
   await write("Make the snail braver.");
   const first = await waiting;
   assert.ok(first.status === "notes" && /snail braver\./.test(first.say), JSON.stringify(first));

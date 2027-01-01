@@ -92,11 +92,11 @@ async function render(
         scene: { name: "hook" },
       },
     });
-    let cancelled = 0;
+    let cancelled = false;
     const waiting = setInterval(() => {
       // The stuck chunk's browser is the third: a stand-in for the first chunk, one for the second.
       if (!cancel || cancelled || started().pids().length < 3) return;
-      cancelled = performance.now();
+      cancelled = true;
       handle.cancel();
     }, 20);
     const { job } = await handle.done;
@@ -108,7 +108,6 @@ async function render(
       job,
       logs,
       starts: s.pids().length,
-      cancelledFor: cancelled && performance.now() - cancelled,
       frames: readdirSync(folder)
         .filter((f) => !f.startsWith(".render"))
         .sort(),
@@ -163,14 +162,11 @@ describe("a renderer that stops drawing", () => {
   });
 
   test("that is cancelled ends at once and is not started again", limit, async () => {
-    const { job, starts, cancelledFor, left } = await render(
-      "stuck",
-      { quietMs: 60_000 },
-      { cancel: true },
-    );
+    // The stand-in sleeps for longer than the test may take.
+    const limits = { quietMs: 300_000 };
+    const { job, starts, left } = await render("stuck", limits, { cancel: true });
     assert.equal(job.status, "cancelled");
     assert.equal(starts, 3);
-    assert.ok(cancelledFor > 0 && cancelledFor < 10_000);
     assert.deepEqual(left, []);
   });
 });

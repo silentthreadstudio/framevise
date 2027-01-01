@@ -33,6 +33,7 @@ import {
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
 import { holdGpu } from "../helpers/gpu-lock.ts";
+import { timersOf } from "../helpers/timers.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { IDLE, SPAWNS } from "./helpers.ts";
 
@@ -239,9 +240,9 @@ describe("a job and its disk", () => {
   });
 
   // The volumes are asked at once: one wait of 5 s, not one for each.
-  test("goes on beside a volume that never answers how much room it has", {
-    timeout: 12_000,
-  }, async () => {
+  test("goes on beside a volume that never answers how much room it has", async () => {
+    const waits = timersOf(5_000);
+    void waits.begun(2).then(waits.ring);
     let asked = 0;
     const freeDiskGb = () => {
       asked++;
@@ -250,7 +251,7 @@ describe("a job and its disk", () => {
     await withRunner({ ...fake, freeDiskGb, watchMs: 5 }, async (render) => {
       const { status, reason } = await render({ project: at });
       assert.equal(status, "done", reason);
-    });
+    }).finally(waits.stop);
     // The cache's volume and the frames'; the watch asks nothing again while they are asked.
     assert.ok(asked <= 3, `${asked} questions`);
   });
@@ -409,6 +410,7 @@ process.exit(spawnSync(process.execPath, [${JSON.stringify(FAKE_CLI)}, ...args],
         assert.equal(drawn(frames).length, 6);
       });
       const ended = looks;
+      // Ten more looks, if it did: a slow machine has fewer in it and can only make this pass.
       await new Promise((go) => setTimeout(go, 50));
       assert.equal(looks, ended, "the watch outlived its job");
     }

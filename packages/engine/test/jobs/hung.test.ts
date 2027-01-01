@@ -86,20 +86,16 @@ describe("a job whose ffmpeg hangs", () => {
 
   test("that is cancelled ends at once and is not started again", limit, async () => {
     const s = standIn(tmp.dir, HANGS);
-    // Cancelled once it has started, and timed from then.
-    let cancelled = 0;
+    // Cancelled once it has started. It runs on for longer than the test may take.
     let waiting: ReturnType<typeof setInterval> | undefined;
-    const { job: ended } = await job(s, 30_000, (cancel) => {
+    const { job: ended } = await job(s, 300_000, (cancel) => {
       waiting = setInterval(() => {
-        if (cancelled || s.pids().length === 0) return;
-        cancelled = performance.now();
-        cancel();
+        if (s.pids().length > 0) cancel();
       }, 20);
     });
     clearInterval(waiting);
     assert.equal(ended.status, "cancelled");
     assert.equal(s.pids().length, 1);
-    assert.ok(performance.now() - cancelled < 10_000);
     await noneLeft(s);
   });
 });

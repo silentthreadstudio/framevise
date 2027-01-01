@@ -7,8 +7,12 @@ import { join } from "node:path";
 import type { Job, Resources } from "@framevise/spec";
 import type { Exit, Runner, Spawn } from "../../src/jobs/index.ts";
 import { openDb } from "../../src/journal/db/node.ts";
+import { waitMs } from "../helpers/spawning.ts";
 
 export const SLEEPER = join(import.meta.dirname, "children", "sleeper.ts");
+
+/** Longer than a test may take: a sleeper that runs until it is stopped or `finish`ed. */
+export const HELD_MS = 60_000;
 
 export const SPAWNS: { name: string; spawn: Spawn }[] = [
   ...(process.versions.bun
@@ -56,6 +60,13 @@ export function recording(spawn: Spawn) {
     });
     return proc;
   };
+  /** Resolves once the sleeper with this label has printed its pid, so its handlers are set. */
+  const isReady = (label: string): Promise<Run> => {
+    const found = runs.find((r) => r.label === label && r.lines.some((l) => l.startsWith("pid ")));
+    return found
+      ? Promise.resolve(found)
+      : new Promise((resolve) => ready.push({ label, resolve }));
+  };
   return {
     spawn: wrapped,
     runs,
@@ -66,14 +77,10 @@ export function recording(spawn: Spawn) {
         ? Promise.resolve(found)
         : new Promise((resolve) => waiting.push({ label, resolve }));
     },
-    /** Resolves once the sleeper with this label has printed its pid, so its handlers are set. */
-    ready(label: string): Promise<Run> {
-      const found = runs.find(
-        (r) => r.label === label && r.lines.some((l) => l.startsWith("pid ")),
-      );
-      return found
-        ? Promise.resolve(found)
-        : new Promise((resolve) => ready.push({ label, resolve }));
+    ready: isReady,
+    /** Ends the sleep of the one with this label: it exits 0. */
+    async finish(label: string): Promise<void> {
+      process.kill((await isReady(label)).pid, "SIGUSR2");
     },
   };
 }
@@ -137,7 +144,7 @@ export function alive(pid: number): boolean {
 }
 
 /** Waits until `pid` is gone, up to `ms`; resolves whether it went. */
-export async function gone(pid: number, ms = 2_000): Promise<boolean> {
+export async function gone(pid: number, ms = waitMs()): Promise<boolean> {
   const until = performance.now() + ms;
   while (alive(pid)) {
     if (performance.now() > until) return false;

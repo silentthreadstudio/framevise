@@ -1340,7 +1340,7 @@ describe("what a person meets at a gate that waits", () => {
     await r.deliverables();
     const stage = stageGraph().stages.find((s) => s.id === "film");
     assert.ok(stage);
-    const shown = async () => (await readSubmission(r.dir, stage)).material;
+    const shown = async () => (await readSubmission(r.dir, stage, { now: () => 0 })).material;
     const before = await shown();
     writeFileSync(join(r.dir, "film/renders/x.ts"), "one");
     const after = await shown();

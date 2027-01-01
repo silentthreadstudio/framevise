@@ -154,7 +154,8 @@ type There = Extract<RoomFinished["publish"], { path: string }>;
 
 /** The files once both copies are there. */
 async function made(files: () => Promise<RoomFinished | undefined>) {
-  for (let i = 0; i < 400; i++) {
+  // Encoding takes as long as the machine needs: just under the runner's own limit.
+  for (let i = 0; i < 1_100; i++) {
     const now = await files();
     if (now && "path" in now.publish && "path" in now.send) {
       return { ...now, publish: now.publish as There, send: now.send as There };

@@ -8,6 +8,7 @@ import { serve } from "../../src/api/index.ts";
 import { enginePaths } from "../../src/client/paths.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { clockOf, limitOf, timeLine } from "../../src/steps/clock.ts";
+import { stillClock } from "../helpers/clock.ts";
 import { test } from "../helpers/spawning.ts";
 import { rig } from "./rig.ts";
 
@@ -181,11 +182,11 @@ test("film.json changes a limit or switches it off, and is told where it cannot 
 });
 
 const GRACE_MS = 300;
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const clockIn = async (r: Awaited<ReturnType<typeof rig>>) =>
   ((await r.app("films/lio")).body as unknown as RoomFilmResponse).clock;
 
 test("next, show, wait and the app say the same time, also after a restart", async () => {
+  const time = stillClock();
   const r = await rig();
   try {
     await r.begin();
@@ -193,7 +194,7 @@ test("next, show, wait and the app say the same time, also after a restart", asy
     assert.equal(lines[1], "Time for Intent: 0 of 10 minutes.");
     const { at: read, ...clock } = (await clockIn(r)) ?? {};
     assert.deepEqual(clock, { used: 0, limit: 600, running: true });
-    assert.ok(Math.abs(Date.parse(read ?? "") - Date.now()) < 5_000);
+    assert.equal(read, new Date().toISOString());
 
     const film = JSON.parse(readFileSync(join(r.dir, "film.json"), "utf8"));
     r.put("film.json", JSON.stringify({ ...film, limits: { intent: 30, explore: false } }));
@@ -205,56 +206,59 @@ test("next, show, wait and the app say the same time, also after a restart", asy
     assert.ok(heard.status === "answered");
     assert.match(heard.answer.lines.at(-1) ?? "", /^Time for Explore: 0 minutes so far/);
 
-    await pause(1_100);
+    await time.pass(1_100);
     await r.engine.stop();
     const again = await serve({ home: r.home, log: () => {}, pictureOf: async () => undefined });
     try {
       const token = readFileSync(enginePaths(r.home).token, "utf8");
       const url = `http://127.0.0.1:${again.pagePort}/room/v0/films/lio?token=${token}`;
       const { clock } = (await (await fetch(url)).json()) as RoomFilmResponse;
-      assert.ok((clock?.used ?? 0) >= 1, "it began at the yes, not with the engine");
+      assert.equal(clock?.used, 1, "it began at the yes, not with the engine");
     } finally {
       await again.stop();
     }
   } finally {
+    time.stop();
     await r.close();
   }
 });
 
 test("it stands still once nobody works, and goes on with the next sign of the Director", async () => {
+  const time = stillClock();
   const r = await rig("lio", { graceMs: GRACE_MS });
   const main = { session: "s1", who: "main" as const, cwd: r.folder, reads: true as const };
   try {
     await r.begin();
     await r.client.host({ ...main, kind: "used" });
-    await pause(3 * GRACE_MS);
+    await time.pass(3 * GRACE_MS);
     assert.equal((await clockIn(r))?.running, true, "his turn goes on");
     await r.client.host({ ...main, kind: "rested", text: "Who tells it?", running: [] });
-    await pause(3 * GRACE_MS);
+    await time.pass(3 * GRACE_MS);
     const still = await clockIn(r);
     assert.equal(still?.running, false);
-    await pause(1_100);
+    await time.pass(1_100);
     assert.equal((await clockIn(r))?.used, still?.used);
     await r.client.host({ ...main, kind: "used" });
-    await pause(GRACE_MS);
+    await time.pass(GRACE_MS);
     assert.equal((await clockIn(r))?.running, true);
   } finally {
+    time.stop();
     await r.close();
   }
 });
 
 test("a computer that slept while somebody worked used up no time", async () => {
+  const time = stillClock();
   const r = await rig("lio", { graceMs: 60_000, signMs: 100, sleptMs: 1_000, lookMs: 20 });
   try {
     await r.client.newFilm({ slug: "lio", root: r.folder });
     await r.client.next({ film: r.dir });
-    await pause(50);
-    // Nothing in this process goes on, the engine's timers among it.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3_000);
-    await pause(200);
-    const clock = await clockIn(r);
-    assert.ok(clock && clock.used <= 1, `${clock?.used} seconds of the 3 it slept`);
+    await time.pass(50);
+    time.sleep(3_000);
+    await time.pass(200);
+    assert.equal((await clockIn(r))?.used, 0, "none of the 3 seconds it slept");
   } finally {
+    time.stop();
     await r.close();
   }
 });

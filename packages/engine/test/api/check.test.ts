@@ -37,7 +37,8 @@ import { readFilm } from "../../src/film/index.ts";
 import { pictureOf } from "../../src/film/made.ts";
 import { type Journal, openJournal } from "../../src/journal/index.ts";
 import { beat, beatRef, film } from "../cues/film.ts";
-import { watchLoop } from "../helpers/busy.ts";
+import { hashedInOneGo } from "../helpers/busy.ts";
+import { stillClock } from "../helpers/clock.ts";
 import { test } from "../helpers/deadline.ts";
 import { runMs } from "../helpers/spawning.ts";
 import { ffmpeg, scratch } from "../media/fixtures.ts";
@@ -406,12 +407,20 @@ describe("the check report and its queue", () => {
     const dir = made("busy");
     await slow(dir);
     const checks = createChecks({ abandonMs: 200 });
-    const first = await checks.check(dir, { film: dir, maxMs: 1 });
-    assert.equal(first.status, "pending");
-    // The engine does nothing but this for far longer than the time it waits for a caller.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
-    await sleep(20);
-    const summary = await done(checks, dir, first);
+    const clock = stillClock();
+    let asked: Promise<CheckResponse>;
+    try {
+      const first = await clock.until(checks.check(dir, { film: dir, maxMs: 1 }));
+      assert.ok(first.status === "pending");
+      // The engine did nothing else for all the time it waits for a caller, and gets to what its
+      // caller sent meanwhile after that time is over.
+      clock.sleep(1000);
+      await clock.pass(20);
+      asked = checks.check(dir, { film: dir, run: first.run });
+    } finally {
+      clock.stop();
+    }
+    const summary = await done(checks, dir, await asked);
     assert.ok(summary.reports.length > 0);
   });
 
@@ -493,13 +502,15 @@ describe("the check report and its queue", () => {
     const [left, next] = [made("left"), made("next")];
     await slow(left);
     const checks = createChecks({ abandonMs: 20 });
-    const first = await checks.check(left, { film: left, maxMs: 1 });
-    assert.equal(first.status, "pending");
-    await sleep(100);
-    await assert.rejects(
-      checks.check(left, { film: left, run: first.status === "pending" ? first.run : "" }),
-      /no check run/,
-    );
+    const clock = stillClock();
+    try {
+      const first = await clock.until(checks.check(left, { film: left, maxMs: 1 }));
+      assert.ok(first.status === "pending");
+      await clock.pass(100);
+      await assert.rejects(checks.check(left, { film: left, run: first.run }), /no check run/);
+    } finally {
+      clock.stop();
+    }
     const summary = await ask(checks, next, { kind: "length" });
     assert.equal(summary.reports.length, 2);
     assert.equal(existsSync(join(left, "critique")), false);
@@ -649,6 +660,7 @@ describe("how a check reads and writes a film's files", () => {
     await run(checks, dir, { kind: "sync" });
     const file = join(dir, "cues.json");
     const { atime, mtime } = statSync(file);
+    // Another change time: a pause that is too long does no harm, and a slow machine only adds to it.
     await sleep(20);
     writeFileSync(file, "NOT JSON");
     utimesSync(file, atime, mtime);
@@ -661,16 +673,14 @@ describe("how a check reads and writes a film's files", () => {
     const dir = made("footage");
     writeFileSync(join(dir, "footage.mov"), "");
     truncateSync(join(dir, "footage.mov"), 2e9);
-    await sleep(30);
-    const loop = watchLoop();
+    const hashed = hashedInOneGo();
     try {
       const s = await run(createChecks(), dir);
       assert.ok(s.reports.length > 15);
-      // The bound asked for is 250 ms on an idle machine; this leaves room for a slower core.
-      const held = loop.longest();
-      assert.ok(held < 500, `held ${held.toFixed(0)} ms`);
+      const most = hashed.most();
+      assert.ok(most > 0 && most < 5e8, `${most} bytes in one go`);
     } finally {
-      loop.stop();
+      hashed.stop();
     }
   });
 });

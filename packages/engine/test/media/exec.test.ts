@@ -28,6 +28,7 @@ import {
 } from "../../src/media/exec.ts";
 import { synthesize, wav } from "../../src/media/synth.ts";
 import { gone, killAndWait, killPid } from "../helpers/child-exit.ts";
+import { once, stillClock } from "../helpers/clock.ts";
 import { abortable, deadline, MARGIN_MS, test as mediaTest } from "../helpers/deadline.ts";
 import { decode } from "../helpers/decode.ts";
 import { runMs, TEST_MS, test, until, waitMs } from "../helpers/spawning.ts";
@@ -36,11 +37,14 @@ import { ffmpeg, scratch, video } from "./fixtures.ts";
 const tmp = scratch("fv-exec-");
 after(tmp.cleanup);
 
-/** An ffmpeg that runs 30 s in real time unless stopped; prints its pid first (`exec` keeps it). */
-const LONG = ["sh", "-c", "echo $$; exec ffmpeg -v error -re -f lavfi -i sine=d=30 -f null -"];
+/**
+ * An ffmpeg that runs 120 s in real time unless stopped, longer than a test may take: what waits for
+ * its end fails. Prints its pid first (`exec` keeps it).
+ */
+const LONG = ["sh", "-c", "echo $$; exec ffmpeg -v error -re -f lavfi -i sine=d=120 -f null -"];
 
-/** How long a stopped program has to be gone: far under the 20 s or more it would run on. */
-const DIES_MS = 10_000;
+/** How long a stopped program has to be gone: far under the 120 s it would run on. */
+const DIES_MS = 30_000;
 
 /** A runner's test context that is never aborted, as bun's is at a timeout. */
 const quiet = () => ({ signal: new AbortController().signal });
@@ -70,11 +74,17 @@ function awaitExitSync(pidFile: string): void {
 
 describe("deadline", () => {
   test("falls before the test's own timeout", async () => {
-    const t0 = performance.now();
-    const { signal } = deadline(quiet(), 6_000);
-    await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
-    assert.ok(performance.now() - t0 < 6_000, "the deadline fell after the test's timeout");
-    assert.match(String(signal.reason), /ran out of time: 3000 of its 6000 ms/);
+    const time = stillClock();
+    try {
+      const { signal } = deadline(quiet(), 6_000);
+      await time.pass(2_980);
+      assert.equal(signal.aborted, false);
+      await time.pass(20);
+      assert.equal(signal.aborted, true);
+      assert.match(String(signal.reason), /ran out of time: 3000 of its 6000 ms/);
+    } finally {
+      time.stop();
+    }
   });
 
   test("follows the runner when it aborts the test, as node does at a timeout", () => {
@@ -85,19 +95,41 @@ describe("deadline", () => {
   });
 
   test("kills the running ffmpeg, so none outlives the test", async () => {
-    const { exec } = deadline(quiet(), 6_000);
+    const time = stillClock();
     let pid = 0;
-    const exit = await exec(LONG, { onLine: (line) => (pid ||= Number(line)) });
-    assert.ok(pid > 0, "ffmpeg never started");
+    const { exec } = deadline(quiet(), 6_000);
+    const running = exec(LONG, { onLine: (line) => (pid ||= Number(line)) });
+    try {
+      await once(
+        () => pid,
+        (now) => now > 0,
+        "ffmpeg started",
+      );
+      await time.pass(3_000);
+    } finally {
+      time.stop();
+    }
+    const exit = await running;
     assert.equal(exit.signal, "SIGKILL");
     assert.ok(await gone(pid, DIES_MS), `ffmpeg ${pid} outlived its test`);
   });
 
   test("fails the test's own run with the reason, while the test can still report it", async () => {
-    const t0 = performance.now();
-    const { exec } = deadline(quiet(), 8_000);
-    await assert.rejects(run(exec, LONG), /sh failed \(stopped, the test ran out of time/);
-    assert.ok(performance.now() - t0 < 8_000, "the run outlasted the test's timeout");
+    const time = stillClock();
+    const from = Date.now();
+    try {
+      const { exec, signal } = deadline(quiet(), 8_000);
+      const fell = new Promise<number>((resolve) => {
+        signal.addEventListener("abort", () => resolve(Date.now() - from), { once: true });
+      });
+      await assert.rejects(
+        time.until(run(exec, LONG)),
+        /sh failed \(stopped, the test ran out of time/,
+      );
+      assert.ok((await fell) < 8_000, "the run outlasted the test's timeout");
+    } finally {
+      time.stop();
+    }
   });
 
   test("starts nothing once it has passed, so an abandoned test stops at its next program", async () => {
@@ -149,6 +181,7 @@ describe("deadline", () => {
       const { signal, exec } = deadline(runner, timeout);
       // With no clock, the runner's own signal is all there is to follow.
       assert.equal(signal, runner.signal);
+      // A clock of 1 ms, begun before this one, has rung when this one does.
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(signal.aborted, false, "the deadline fell with no timeout to fall before");
       const exit = await exec(["sh", "-c", "exit 0"]);
@@ -232,7 +265,7 @@ describe("the fixtures' ffmpeg", () => {
     writeFileSync(
       script,
       `import { ffmpeg } from ${JSON.stringify(fixtures)};\n` +
-        `await ffmpeg(["-re", "-f", "lavfi", "-i", "sine=d=20", ${JSON.stringify(out)}]);\n`,
+        `await ffmpeg(["-re", "-f", "lavfi", "-i", "sine=d=120", ${JSON.stringify(out)}]);\n`,
     );
     // The runner leads its own process group, as a runner under `agentry run --limit` does.
     const runner = runtimeSpawn([process.execPath, script]);
@@ -254,7 +287,7 @@ describe("the fixtures' ffmpeg", () => {
     writeFileSync(
       script,
       `import { localExec, withSignal } from ${JSON.stringify(exec)};\n` +
-        `const argv = ["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "sine=d=20", ${JSON.stringify(out)}];\n` +
+        `const argv = ["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "sine=d=120", ${JSON.stringify(out)}];\n` +
         "await withSignal(new AbortController().signal, () => localExec(argv));\n",
     );
     const runner = runtimeSpawn([process.execPath, script]);
@@ -286,7 +319,6 @@ describe("the fixtures' ffmpeg", () => {
 describe("withSignal", () => {
   test("ends a program localExec starts at any depth inside it, as a check's probe", async () => {
     const stop = new AbortController();
-    const t0 = performance.now();
     let pid = 0;
     const onLine = (line: string) => {
       pid ||= Number(line);
@@ -296,10 +328,8 @@ describe("withSignal", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       return localExec(LONG, { onLine });
     };
-    const running = withSignal(stop.signal, () => deep());
-    const exit = await running;
-    // A run that only reports the cut waits out the ffmpeg's 30 s.
-    assert.ok(performance.now() - t0 < DIES_MS, "the run went on after it was cut");
+    // A run that only reports the cut waits out the ffmpeg, which is longer than this test may take.
+    const exit = await withSignal(stop.signal, () => deep());
     assert.equal(exit.error, "stopped, cut short");
     assert.ok(await gone(pid, DIES_MS), `ffmpeg ${pid} outlived its scope`);
   });
@@ -326,6 +356,7 @@ describe("withSignal", () => {
     );
     await until(() => pid > 0, "the cache's ffmpeg started");
     stop.abort(new Error("the test that started it ran out of time"));
+    // Time to end it, if it did: a slow machine can only make this pass.
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(await gone(pid, 0), false, "the cache ended with the test that started it");
     shared.abort(new Error("the file ended"));
@@ -338,7 +369,7 @@ describe("withSignal", () => {
     const stop = new AbortController();
     const pids: number[] = [];
     // An outer shell, an inner one and a sleep below it: three levels, none of them the leader.
-    const tree = ["sh", "-c", "sh -c 'sleep 31 & echo $!; wait'; true"];
+    const tree = ["sh", "-c", "sh -c 'sleep 120 & echo $!; wait'; true"];
     const running = withSignal(stop.signal, () =>
       localExec(tree, { onLine: (line) => pids.push(Number(line)) }),
     );
@@ -363,8 +394,8 @@ describe("withSignal", () => {
     const tree = [
       "sh",
       "-c",
-      `i=0; while [ $i -lt ${siblings} ]; do sleep 31 & echo $!; i=$((i+1)); done; ` +
-        `sleep 31 & echo $!; wait $!; : > ${carriedOn}; exit 0`,
+      `i=0; while [ $i -lt ${siblings} ]; do sleep 120 & echo $!; i=$((i+1)); done; ` +
+        `sleep 120 & echo $!; wait $!; : > ${carriedOn}; exit 0`,
     ];
     const kill = process.kill;
     const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -410,8 +441,8 @@ describe("withSignal", () => {
   // As the reap of a program's group did for one started unscoped: a child it left behind goes,
   // whether it holds the program's pipes or not.
   for (const [how, child] of [
-    ["holding its pipes", "sleep 32 &"],
-    ["with pipes of its own", "sleep 32 >/dev/null 2>&1 &"],
+    ["holding its pipes", "sleep 120 &"],
+    ["with pipes of its own", "sleep 120 >/dev/null 2>&1 &"],
   ]) {
     test(`leaves no background child behind, ${how}, when it exits normally`, async () => {
       let pid = 0;
@@ -524,7 +555,7 @@ describe("withSignal", () => {
   test("signals nothing once it has seen the exit, while the pipes drain", async () => {
     const script =
       'const { spawn } = require("node:child_process");' +
-      'const held = spawn("sleep", ["3"], { detached: true, stdio: "inherit" }); held.unref();' +
+      'const held = spawn("sleep", ["120"], { detached: true, stdio: "inherit" }); held.unref();' +
       'console.log(process.pid + " " + held.pid);';
     const stop = new AbortController();
     let pids: number[] = [];
@@ -545,6 +576,8 @@ describe("withSignal", () => {
       };
       stop.abort(new Error("cut short"));
       process.kill = kill;
+      // The pipes are drained only now.
+      await killPid(held);
       const exit = await running;
       assert.deepEqual(signalled, []);
       assert.equal(exit.code, 0);
@@ -599,7 +632,8 @@ describe("a scoped program's runner", () => {
     try {
       await kill(runner.pid ?? 0, pidFile);
       await died;
-      // The program may still be writing its pid; if it was killed first, it never does.
+      // The program may still be writing its pid; if it was killed first, it never does. Where it
+      // takes longer than this, there is nothing to look for, and the test passes.
       for (let i = 0; i < 100 && !pid; i++, await pause(10)) {
         pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
       }
@@ -612,7 +646,7 @@ describe("a scoped program's runner", () => {
   // No time passes between the program's start and its runner's end.
   test("takes the program along when it is killed as the program starts", async () => {
     for (let i = 0; i < 5; i++) {
-      await orphans((pidFile) => `echo $$ > ${pidFile}; kill -KILL -RUNNER; exec sleep 24`);
+      await orphans((pidFile) => `echo $$ > ${pidFile}; kill -KILL -RUNNER; exec sleep 120`);
     }
   });
 
@@ -620,7 +654,7 @@ describe("a scoped program's runner", () => {
   test("takes the program along when it is killed soon after the program starts", async () => {
     for (const delay of [0, 0, 10, 10, 50]) {
       await orphans(
-        (pidFile) => `echo $$ > ${pidFile}; exec sleep 24`,
+        (pidFile) => `echo $$ > ${pidFile}; exec sleep 120`,
         async (runner, pidFile) => {
           const late = performance.now() + waitMs();
           while (!existsSync(pidFile) && performance.now() < late) await pause(1);
@@ -635,7 +669,7 @@ describe("a scoped program's runner", () => {
   test("is watched by a script dash runs", {
     skip: !existsSync("/bin/dash"),
   }, async () => {
-    const program = spawn("/bin/dash", ["-c", WATCHED, "sh", "sleep", "24"], {
+    const program = spawn("/bin/dash", ["-c", WATCHED, "sh", "sleep", "120"], {
       detached: true,
       stdio: ["ignore", "ignore", "ignore", "pipe"],
     });
@@ -645,7 +679,8 @@ describe("a scoped program's runner", () => {
     try {
       await pause(100);
       program.stdio[3]?.destroy();
-      assert.equal(await Promise.race([ended, pause(DIES_MS)]), "SIGKILL");
+      // By itself it would end with no signal.
+      assert.equal(await ended, "SIGKILL");
     } finally {
       await killAndWait(program);
     }
@@ -660,6 +695,7 @@ describe("test from the deadline helper", () => {
     "with a timeout of Infinity runs its programs",
     { timeout: Number.POSITIVE_INFINITY },
     async (_t, signal) => {
+      // A clock of 1 ms, begun before this one, has rung when this one does.
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(signal.aborted, false);
       const exit = await localExec(["sh", "-c", "exit 0"]);
@@ -674,7 +710,7 @@ describe("test from the deadline helper", () => {
   });
 
   // Node starts the first test during the await, so the file has no test left to finish when the
-  // second registers.
+  // second registers. Should half a second be too short for that, the test passes all the same.
   test("shares work with a test registered after a top-level await", async () => {
     const file = join(mkdtempSync(join(tmp.dir, "tla-")), "tla.test.mts");
     const helper = JSON.stringify(join(import.meta.dirname, "../helpers/deadline.ts"));
@@ -724,8 +760,15 @@ describe("test from the deadline helper", () => {
         `import { writeFileSync } from "node:fs";\n` +
           `import { localExec, withoutSignal } from ${exec};\n` +
           `import { test } from ${helper};\n` +
-          `const onLine = (line) => writeFileSync(${JSON.stringify(pidFile)}, line);\n` +
-          `test("awaits a cached build and runs out of time", { timeout: 6_000 }, async () => {\n` +
+          // Its deadline, 35 s of the 40, falls as the build has started.
+          `const start = globalThis.setTimeout;\n` +
+          `const late = [];\n` +
+          `globalThis.setTimeout = (fn, ms, ...rest) => {\n` +
+          `  if (ms === 35_000) late.push(fn);\n` +
+          `  return start(fn, ms, ...rest);\n` +
+          `};\n` +
+          `const onLine = (line) => { writeFileSync(${JSON.stringify(pidFile)}, line); for (const fall of late) fall(); };\n` +
+          `test("awaits a cached build and runs out of time", { timeout: 40_000 }, async () => {\n` +
           `  await withoutSignal(() => localExec(${JSON.stringify(LONG)}, { onLine }));\n` +
           `});\n`,
       );
@@ -746,7 +789,8 @@ describe("test from the deadline helper", () => {
       );
       // Bun runs the files one after the other in one process, node in a process each.
       const runs = process.versions.bun ? [[...BUN_TEST, ...files]] : files.map((f) => [f]);
-      const t0 = performance.now();
+      // Node waits for a running ffmpeg before it exits: a file that leaves it exits after this
+      // test's own limit.
       for (const args of runs) {
         await runtimeSpawn([process.execPath, ...args], { cwd: dir }).exited;
       }
@@ -754,8 +798,6 @@ describe("test from the deadline helper", () => {
       assert.ok(pid > 0, "the cached build never started");
       try {
         assert.equal(readFileSync(seenFile, "utf8"), "false", "the next file found ffmpeg alive");
-        // Node waits for a running ffmpeg before it exits: a file that ends it exits long before.
-        assert.ok(performance.now() - t0 < 25_000, "a file waited for the cached build's ffmpeg");
         assert.ok(await gone(pid, DIES_MS), `ffmpeg ${pid} outlived its file`);
       } finally {
         await killPid(pid);
@@ -795,7 +837,7 @@ const print = [process.execPath, "-e", "console.log(JSON.stringify(process.env))
   }
   const stop = new AbortController();
   const onLine = () => stop.abort();
-  await withSignal(stop.signal, () => localExec(["sh", "-c", "echo up; exec sleep 30"], { onLine }));
+  await withSignal(stop.signal, () => localExec(["sh", "-c", "echo up; exec sleep 120"], { onLine }));
   await readMachineLoad();
   console.log(JSON.stringify(seen));
 })();

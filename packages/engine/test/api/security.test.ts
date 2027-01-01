@@ -26,7 +26,7 @@ import {
   enginePaths,
   writeRegistry,
 } from "../../src/client/index.ts";
-import { cpuOf } from "../helpers/busy.ts";
+import { apart } from "../helpers/apart.ts";
 import { stopPid } from "../helpers/child-exit.ts";
 import { onEnd } from "../helpers/limits.ts";
 import { test, waitMs } from "../helpers/spawning.ts";
@@ -566,8 +566,6 @@ function withPage(
     client: EngineClient;
     url: URL;
     port: number;
-    /** The engine's process. */
-    engine: number;
     /** The page as it is now. */
     read: () => Promise<{ status: number; text: string }>;
     /** Posts the form with these fields. */
@@ -583,7 +581,6 @@ function withPage(
     );
     files(film, root);
     const client = await reach({ home });
-    const engine = readLock(home)?.pid ?? 0;
     await client.submit({ film, step: stage, ...(options ? { options } : {}) });
     const url = new URL((await client.gateOpen({ film, stage })).url);
     const port = Number(url.port);
@@ -596,7 +593,7 @@ function withPage(
         headers: FORM,
         body: new URLSearchParams(fields).toString(),
       });
-    await fn({ film, client, url, port, engine, read, post });
+    await fn({ film, client, url, port, read, post });
   });
 }
 
@@ -1141,12 +1138,13 @@ describe("the gate page holds what is broken or unsure", () => {
       },
     ));
 
+  const PAGE = join(import.meta.dirname, "../../src/api/page.ts");
   // Each repeats one opening that a pattern could search the rest of the file from.
   const hostile = ["<!--", "-->", "<!---->", "<svg ", "</svg", "<", "< ", "<a:"].map((unit) =>
     `<svg>${unit.repeat(Math.ceil(65_000 / unit.length))}`.slice(0, 65_200),
   );
 
-  test("hostile SVGs, one or five hundred, are read in a time that stays small", async () => {
+  test("hostile SVGs, one or five hundred, are read in one pass", async () => {
     // One of each kind; then 500 of the kind the replaced pattern was slow on.
     for (const units of [hostile, Array<string>(500).fill(hostile[0] ?? "")]) {
       await withPage(
@@ -1156,14 +1154,17 @@ describe("the gate page holds what is broken or unsure", () => {
           // Each file differs, so no engine can answer one from another.
           for (const [i, body] of units.entries()) put(film, `research/e${i}.svg`, `${body}${i}`);
         },
-        async ({ read, engine }) => {
-          // The engine's own CPU: its wall time is the machine's load as much as its work.
-          const before = cpuOf(engine);
-          const page = await read();
-          const took = cpuOf(engine) - before;
-          assert.equal(page.status, 200);
-          // Well under half a second here; the replaced pattern took 15 s and more for the 500.
-          assert.ok(took < 3_000, `${units.length} files: ${Math.round(took)} ms`);
+        async ({ read, film }) => {
+          assert.equal((await read()).status, 200);
+          if (units !== hostile) return;
+          // What the page asks of each file, so often that a pattern which searches the rest of the
+          // file again from each opening does not end.
+          const paths = units.map((_, i) => `research/e${i}.svg`);
+          const code = `const { isWhole } = await import(${JSON.stringify(PAGE)});
+            const { film, paths } = JSON.parse(process.env.INPUT);
+            for (let i = 0; i < 4_000; i++) for (const path of paths) isWhole(film, path);
+            process.stdout.write("read");`;
+          assert.equal(apart(code, { film, paths }), "read");
         },
       );
     }

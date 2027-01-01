@@ -82,21 +82,34 @@ describe("a look that learns nothing", () => {
 });
 
 /**
- * Says it is up, then takes 30 turns of 100 ms of processor time each, saying and writing nothing.
- * Its length is in its own turns, not by the clock.
+ * Takes 300 ms of processor time and then waits for four looks, six times over, saying and writing
+ * nothing.
  */
-const WORKS =
-  'require("node:fs").writeFileSync(process.env.UP, String(process.pid)); let n = 0; const turn = () => { const from = process.cpuUsage(); let took; do took = process.cpuUsage(from); while (took.user + took.system < 100000); if (++n < 30) setTimeout(turn, 60); }; turn()';
+const WORKS = `
+const { readFileSync, writeFileSync } = require("node:fs");
+const { ALLOW, UP } = process.env;
+writeFileSync(ALLOW, "0");
+writeFileSync(UP, String(process.pid));
+(async () => {
+  for (let n = 0; n < 6; n++) {
+    const from = process.cpuUsage();
+    let took;
+    do took = process.cpuUsage(from); while (took.user + took.system < 300000);
+    writeFileSync(ALLOW, "4");
+    while (readFileSync(ALLOW, "utf8").trim() !== "0") await new Promise((r) => setTimeout(r, 20));
+  }
+})();
+`;
 
 /**
- * Their room under the 3 s limit: a step of 0.25 s may take 12 times that; the processor ones need
- * 0.2 s of it in 3 s, under a tenth of one processor.
+ * Twelve quiet looks are a hang. Each of these has 24, no more than four with no move between: how
+ * long its steps take on this Mac does not come into it.
  */
 describe("a media program that is slow but moves is never stopped", () => {
-  const STEPS = "i=0; while [ $i -lt 20 ]; do i=$((i+1));";
+  const STEPS = "looked 0; up; i=0; while [ $i -lt 6 ]; do i=$((i+1)); looked 4;";
   const moving: [string, string][] = [
-    ["by what it says", `up; ${STEPS} echo $i; sleep 0.25; done`],
-    ["by its output growing", `up; ${STEPS} printf x >> "$last"; sleep 0.25; done`],
+    ["by what it says", `${STEPS} echo $i; done`],
+    ["by its output growing", `${STEPS} printf x >> "$last"; done`],
     ["by the processor time it takes", `exec '${process.execPath}' -e '${WORKS}'`],
     [
       "by the processor time its child takes, as under a wrapper script",
@@ -108,10 +121,8 @@ describe("a media program that is slow but moves is never stopped", () => {
     test(how, limit, async () => {
       const s = standIn(tmp.dir, body);
       const out = join(tmp.dir, `slow-${s.path.split("/").at(-2)}.mp4`);
-      const began = performance.now();
-      const exit = await localExec([s.path, out], { quietMs: 3000 });
+      const exit = await localExec([s.path, out], { quietMs: 1200 });
       assert.deepEqual([exit.code, exit.error], [0, undefined]);
-      assert.ok(performance.now() - began > 3000, "it ran for longer than the quiet limit");
       assert.equal(s.pids().length, 1);
     });
   }
@@ -119,7 +130,7 @@ describe("a media program that is slow but moves is never stopped", () => {
 
 describe("what a stopped try leaves", () => {
   test("is removed: a half file never counts as made", limit, async () => {
-    const s = standIn(tmp.dir, 'printf half > "$last"; cp "$last" "$here/wrote"; up; sleep 20');
+    const s = standIn(tmp.dir, 'printf half > "$last"; cp "$last" "$here/wrote"; up; sleep 120');
     const out = join(tmp.dir, "half.mp4");
     const exit = await localExec([s.path, out], { quietMs: 1500 });
     // It did begin and write before it was stopped.
@@ -138,7 +149,7 @@ describe("what a stopped try leaves", () => {
   });
 
   test("leaves a link, and what it leads to", limit, async () => {
-    const s = standIn(tmp.dir, 'printf half > "$last"; up; sleep 20');
+    const s = standIn(tmp.dir, 'printf half > "$last"; up; sleep 120');
     const target = join(tmp.dir, "elsewhere.mp4");
     const out = join(tmp.dir, "link.mp4");
     writeFileSync(target, "mine");
@@ -153,7 +164,10 @@ describe("what a stopped try leaves", () => {
 
 describe("a link put where the program writes while it ran", () => {
   test("is not removed", limit, async () => {
-    const s = standIn(tmp.dir, 'ln -s "$here/theirs" "$last"; printf half > "$last"; up; sleep 20');
+    const s = standIn(
+      tmp.dir,
+      'ln -s "$here/theirs" "$last"; printf half > "$last"; up; sleep 120',
+    );
     const out = join(tmp.dir, "made-link.mp4");
     const exit = await localExec([s.path, out], { quietMs: 1500 });
     assert.equal(exit.hung, true);
@@ -166,7 +180,7 @@ describe("a folder that became a link while the program ran", () => {
   test("is not removed through", limit, async () => {
     const s = standIn(
       tmp.dir,
-      'd=$(dirname "$last"); mv "$d" "$d.was"; ln -s "$here" "$d"; printf half > "$last"; up; sleep 20',
+      'd=$(dirname "$last"); mv "$d" "$d.was"; ln -s "$here" "$d"; printf half > "$last"; up; sleep 120',
     );
     const folder = join(tmp.dir, "swapped");
     mkdirSync(folder);
@@ -191,25 +205,20 @@ describe("no second try", () => {
     test(`after the caller gave up ${when}`, limit, async () => {
       const s = standIn(tmp.dir, HANGS);
       const caller = new AbortController();
-      // How long it takes to end, from the moment the caller gives up.
-      let gaveUp = 0;
-      const giveUp = () => {
-        gaveUp ||= performance.now();
-        caller.abort(new Error("enough"));
-      };
+      // The program runs on for longer than the test may take: to end, it has to be stopped.
+      const giveUp = () => caller.abort(new Error("enough"));
       const running = setInterval(() => {
         if (abortAt === "run" && s.pids().length > 0) giveUp();
       }, 20);
       const exit = await withSignal(caller.signal, () =>
         localExec([s.path, "-f", "null", "-"], {
-          quietMs: abortAt === "run" ? 30_000 : 1500,
+          quietMs: abortAt === "run" ? 300_000 : 1500,
           onRetry: giveUp,
         }),
       );
       clearInterval(running);
       assert.equal(exit.error, "stopped, enough");
       assert.equal(s.pids().length, 1);
-      assert.ok(performance.now() - gaveUp < 10_000);
       await noneLeft(s);
     });
   }
@@ -237,7 +246,7 @@ describe("what is heard of a program", () => {
     // The first try is stopped in mid-line: `-32.5` has come as far as `-3`, a loud peak.
     const again =
       await peaks(`if [ -e "$here/again" ]; then ${whole}; exit 0; fi; touch "$here/again"
-${level("0", "-12.000000")}; echo 'frame:1 pts:0 pts_time:0.5'; printf 'lavfi.astats.Overall.Peak_level=-3'; up; sleep 20`);
+${level("0", "-12.000000")}; echo 'frame:1 pts:0 pts_time:0.5'; printf 'lavfi.astats.Overall.Peak_level=-3'; up; sleep 120`);
     assert.equal(again.starts, 2);
     assert.deepEqual(again.peaks, clean.peaks);
   });

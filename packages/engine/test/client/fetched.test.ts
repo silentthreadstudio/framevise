@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import type { ToolEntry, ToolFile, ToolSystem } from "@framevise/spec";
 import { type ToolPlace, type ToolRun, toolFolder } from "../../src/client/fetched.ts";
 import { audioFault, getTool, toolPlan, withTools } from "../../src/client/index.ts";
+import { runMs } from "../helpers/spawning.ts";
 import { type Maker, maker, says } from "../tools/maker.ts";
 
 let home: string;
@@ -139,7 +140,9 @@ describe("a tool fetched from its maker", () => {
       await get(drawer([google.file("drawer 1", { drawer: says("1") })]));
       const file = google.file("drawer 2", { drawer: says("2") });
 
-      await assert.rejects(get(drawer([breaks(file) ?? file]), { quietMs: 300 }), { message });
+      // Only the one that never ends is silent for good: no other may be taken for it.
+      const quietMs = name === "never ends" ? 300 : runMs();
+      await assert.rejects(get(drawer([breaks(file) ?? file]), { quietMs }), { message });
 
       assert.equal(drawn(), says("1"));
       assert.deepEqual(readdirSync(join(home, "tools")), ["browser"]);

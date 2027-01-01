@@ -33,7 +33,10 @@ const [W, H] = [320, 400];
  * A page that says which picture it draws in ten squares, and is white below them for 0.1 s from
  * each effect on. `small` is the size of its line of text.
  */
-const page = (colour: string, { fps = 30, small = 0, times = false, slowMs = 0 } = {}) =>
+const page = (
+  colour: string,
+  { fps = 30, small = 0, times = false, holdFrom = Number.POSITIVE_INFINITY } = {},
+) =>
   `<!doctype html><meta charset="utf-8"><title>page</title>
 <style>body { margin: 0; background: ${colour}; color: #fff; font: ${small || 90}px Arial }
 #bits { display: flex } #bits b { width: 32px; height: 32px }
@@ -49,7 +52,7 @@ window.draw = async (t) => {
   [...bits.children].forEach((b, k) => { b.style.background = (i >> k) & 1 ? "#fff" : "#000"; });
   n.textContent = "Words " + (i % 7);
   flash.style.background = hits.some((h) => t >= h - 1e-6 && t < h + 0.1) ? "#fff" : "#000";
-  if (${slowMs}) await new Promise((r) => setTimeout(r, ${slowMs}));
+  if (t >= ${holdFrom}) await new Promise(() => {});
 };
 </script>`;
 
@@ -238,17 +241,17 @@ describe("a film with a page for each scene", () => {
         f.scene("a", "beats/a/index.html");
         f.scene("b", "beats/b/index.html");
         f.put("beats/a/index.html", page("#204060"));
-        f.put("beats/b/index.html", page("#0a5a3a", { slowMs: 60 }));
+        f.put("beats/b/index.html", page("#0a5a3a", { holdFrom: 0.8 }));
         let job: string | undefined;
         let done = 0;
-        for (let look = 0; look < 600 && !(job && done === 1); look++) {
+        // It stops near the end of the second scene, and is still at it whenever it is cancelled.
+        while (!job) {
           const seen = await f.ask("all", { maxMs: 50 });
           assert.equal(seen.status, "pending", JSON.stringify(seen));
           if (seen.status !== "pending") return;
           done = seen.done;
           job = done === 1 && seen.progress > 0.55 ? seen.job : undefined;
         }
-        assert.ok(job, "it was never found at work on the second scene");
         await f.work.cancelJob(f.film, job);
         const ended = await settled(() => f.ask("all"));
         // The answer of the cancelled render, unless that was given before it ended.
@@ -257,6 +260,8 @@ describe("a film with a page for each scene", () => {
         assert.deepEqual(browsersOf(tmp.dir), []);
         const video = (id: string) => join(f.dir, `.fv/frames/${id}/${FORMAT}.noindex/scene.mp4`);
         assert.equal(existsSync(video("a")), true);
+        assert.equal(existsSync(video("b")), false);
+        f.put("beats/b/index.html", page("#0a5a3a"));
         await f.render();
         assert.equal(existsSync(video("b")), true);
         assert.equal(f.drawn().filter((id) => id === "a").length, 1);

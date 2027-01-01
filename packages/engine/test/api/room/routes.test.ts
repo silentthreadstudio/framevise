@@ -151,6 +151,7 @@ for (const { name, listen } of LISTENS) {
       withRoom(listen, async (room) => {
         await openGate(room);
         const waiting = room.client.gateWait({ gate_id: "toy.research", maxMs: startMs() });
+        // Time for the wait to hold first. One that came later would be given the decision as well.
         await pause(100);
         const body = { verdict: "approve", note: "go", pick: "b" };
         const decided = await post(room, "/room/v0/gates/toy.research/decide", body);

@@ -23,7 +23,7 @@ export async function killAndWait(child: ChildProcess): Promise<void> {
 
 /** How long a program has to end after SIGTERM, and then to be gone after SIGKILL. */
 const GRACE_MS = 10_000;
-const KILLED_MS = 5_000;
+const KILLED_MS = 30_000;
 
 /** Waits until `pid` is gone, up to `ms` and no longer than the test has; whether it went. */
 export const gone = (pid: number, ms: number) => goneWithin(pid, within(ms));

@@ -219,8 +219,9 @@ test("a clip shows and sounds its seconds, at the end as at the start", onChip, 
 test("a clip that is cancelled leaves nothing", onChip, (t) =>
   onGpu(t, async () => {
     await toLooks();
-    const slow = "window.draw = () => new Promise((r) => setTimeout(r, 70));";
-    r.put("tests/a/index.html", page(slow));
+    // It stops near the end, and is still at it whenever it is cancelled.
+    const held = "window.draw = (t) => (t < 4 ? undefined : new Promise(() => {}));";
+    r.put("tests/a/index.html", page(held));
     const { job } = await clip();
     for (;;) {
       const now = await r.client.makeWait({ film: r.dir, job, maxMs: 50 });

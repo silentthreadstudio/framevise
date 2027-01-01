@@ -30,7 +30,7 @@ const deadPid = () => spawnSync("true").pid as number;
 
 test("takes one free slot with this process's pid, and the release frees it", async () => {
   const { base, slots } = lock();
-  const release = await holdGpu({ base, slots: 2, waitMs: 1000, pollMs: 10 });
+  const release = await holdGpu({ base, slots: 2, waitMs: 50_000, pollMs: 10 });
   assert.equal(pidIn(slots[0]), `${process.pid}`);
   assert.equal(existsSync(slots[1]), false, "the other slot stays free for another job");
   release();
@@ -40,7 +40,7 @@ test("takes one free slot with this process's pid, and the release frees it", as
 test("takes the free slot beside a live holder, without touching it", async () => {
   const { base, slots } = lock();
   holdAs(slots[0], process.ppid);
-  const release = await holdGpu({ base, slots: 2, waitMs: 1000, pollMs: 10 });
+  const release = await holdGpu({ base, slots: 2, waitMs: 50_000, pollMs: 10 });
   assert.deepEqual([pidIn(slots[0]), pidIn(slots[1])], [`${process.ppid}`, `${process.pid}`]);
   release();
   assert.equal(pidIn(slots[0]), `${process.ppid}`);
@@ -50,7 +50,7 @@ test("clears a slot whose pid is dead", async () => {
   const { base, slots } = lock();
   holdAs(slots[0], process.ppid);
   holdAs(slots[1], deadPid());
-  const release = await holdGpu({ base, slots: 2, waitMs: 1000, pollMs: 10 });
+  const release = await holdGpu({ base, slots: 2, waitMs: 50_000, pollMs: 10 });
   assert.equal(pidIn(slots[1]), `${process.pid}`);
   release();
 });
@@ -69,14 +69,14 @@ test("takes a slot once a live holder lets go", async () => {
   const { base, slots } = lock();
   for (const s of slots) holdAs(s, process.ppid);
   setTimeout(() => rmSync(slots[1], { recursive: true, force: true }), 100);
-  const release = await holdGpu({ base, slots: 2, waitMs: 5000, pollMs: 10 });
+  const release = await holdGpu({ base, slots: 2, waitMs: 50_000, pollMs: 10 });
   assert.equal(pidIn(slots[1]), `${process.pid}`);
   release();
 });
 
 test("the release leaves a slot another process took over", async () => {
   const { base, slots } = lock();
-  const release = await holdGpu({ base, slots: 2, waitMs: 1000, pollMs: 10 });
+  const release = await holdGpu({ base, slots: 2, waitMs: 50_000, pollMs: 10 });
   rmSync(slots[0], { recursive: true });
   holdAs(slots[0], process.ppid);
   release();

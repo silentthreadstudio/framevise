@@ -16,12 +16,15 @@ import {
   broken,
   browsersOf,
   FAULTS,
+  FIRST_PICTURE,
   HANGS,
+  hangingFrom,
   onChip,
   onGpu,
   page,
   project,
   SIZE,
+  stepping,
   VERSION,
 } from "./helpers.ts";
 
@@ -39,7 +42,7 @@ async function film(
   const filmed = await filmScene(
     {
       ...{ root, page: "index.html", version: VERSION, ...SIZE, fps: 10, from: 0, to: 20, out },
-      ...{ scratch: join(tmp.dir, "work"), limits: { noPictureMs: 20_000 }, ...given },
+      ...{ scratch: join(tmp.dir, "work"), ...given },
     },
     localExec,
     (fraction) => progress.push(fraction),
@@ -292,17 +295,15 @@ describe("a broken page ends its film in one sentence, with", () => {
   for (const [name, script, says] of FAULTS) {
     test(name, onChip, (t) =>
       onGpu(t, async () => {
-        // Chrome tells of an address a moment later than of the rest: on a busy computer some frames on.
-        const second = name === "an address outside" ? "1.[3-9]" : "1.3";
-        assert.match(await stopped(film(broken(script))), says(second));
+        assert.match(await stopped(film(broken(script))), says("1.3"));
       }),
     );
   }
-  for (const [name, script, says] of HANGS) {
+  for (const [name, script, says, step] of HANGS) {
     test(name, onChip, (t) =>
       onGpu(t, async () => {
-        const given = { limits: { noPictureMs: 2_000 } };
-        assert.match(await stopped(film(broken(script), given)), says("1.3"));
+        const filming = () => film(broken(script));
+        assert.match(await stopped(hangingFrom(step.film, filming)), says("1.3"));
       }),
     );
   }
@@ -358,22 +359,23 @@ describe("a broken page ends its film in one sentence, with", () => {
       const script = `window.draw = (t) => {
   if (t > 1.2) top.VideoEncoder.prototype.flush = () => new Promise(() => {});
 };`;
+      // The chip has half of this to answer: no time at all for the ten pictures before.
       assert.match(
-        await stopped(film(broken(script), { limits: { noPictureMs: 4_000 } }), GaveUp),
+        await stopped(film(broken(script), { limits: { noPictureMs: 20_000 } }), GaveUp),
         /^the video chip gave up at second 1\.9 \(it did not answer\): try again$/,
       );
     }),
   );
 });
 
-test("a slow page has the whole limit for each picture", onChip, (t) =>
+test("a page has the whole limit for each picture", onChip, (t) =>
   onGpu(t, async () => {
-    // Ten pictures are asked for at a time, and take longer than one may.
-    const html = page("window.draw = () => new Promise((r) => setTimeout(r, 300));");
-    assert.equal(
-      (await film({ "index.html": html }, { limits: { noPictureMs: 2_000 } })).frames,
-      20,
-    );
+    // Ten pictures are asked for at a time, and the limit begins anew for each.
+    await stepping(async (steps) => {
+      const { frames } = await film({ "index.html": page("window.draw = () => {};") });
+      assert.equal(frames, 20);
+      assert.ok(steps.count() >= FIRST_PICTURE + 20, `${steps.count()}`);
+    });
   }),
 );
 
@@ -383,14 +385,15 @@ describe("a film whose page is asked for its run-up ends, though the page", () =
       `window.draw = () => {}; Object.defineProperty(window, "film", { get() { ${does} } });`,
     ),
   });
-  const limits = { noPictureMs: 2_000 };
+  /** The step that asks the page for its run-up. */
+  const RUN_UP = 3;
 
   test("never answers", onChip, (t) =>
     onGpu(t, async () => {
-      const said = await stopped(film(asked("for (;;);"), { limits }));
+      const said = await stopped(hangingFrom(RUN_UP, () => film(asked("for (;;);"))));
       assert.match(
         said,
-        /^the page stood still for 2 s before its first picture: .* window\.film /,
+        /^the page stood still for 60 s before its first picture: .* window\.film /,
       );
     }),
   );
@@ -411,36 +414,42 @@ describe("a film whose page is asked for its run-up ends, though the page", () =
     test(name, onChip, (t) =>
       onGpu(t, async () => {
         const cancel = new AbortController();
-        const over = withSignal(cancel.signal, () => film(asked("for (;;);"))).then(
-          () => assert.fail("it was filmed"),
-          (e: Error) => e.message,
-        );
-        await new Promise((r) => setTimeout(r, 2_000));
-        if (end === "cancel") cancel.abort(new Error("the person stopped it"));
-        else {
-          for (const { pid, type } of browsersOf(tmp.dir)) {
-            if (type === "browser") process.kill(pid, "SIGKILL");
+        await stepping(async (steps) => {
+          const over = withSignal(cancel.signal, () => film(asked("for (;;);"))).then(
+            () => assert.fail("it was filmed"),
+            (e: Error) => e.message,
+          );
+          await steps.begun(RUN_UP);
+          if (end === "cancel") cancel.abort(new Error("the person stopped it"));
+          else {
+            for (const { pid, type } of browsersOf(tmp.dir)) {
+              if (type === "browser") process.kill(pid, "SIGKILL");
+            }
           }
-        }
-        assert.match(await over, says);
+          assert.match(await over, says);
+        });
         nothingLeft();
       }),
     );
   }
 });
 
+/** The step that draws second 1.2 of the film above, its middle being drawn first. */
+const AT_1_2 = 23;
+
 test("a page cannot make its time longer by telling of pictures nobody asked for", onChip, (t) =>
   onGpu(t, async () => {
     const script = `window.draw = (t) => {
   if (t < 1.2) return;
   let n = 13;
-  setInterval(() => window.__fvTell(String(n++)), 1000);
+  setInterval(() => window.__fvTell(String(n++)), 100);
   return new Promise(() => {});
 };`;
-    const began = performance.now();
-    await stopped(film(broken(script), { limits: { noPictureMs: 2_000 } }));
-    // Eight more of the ten asked for at a time, at most.
-    assert.ok(performance.now() - began < 20_000);
+    await hangingFrom(AT_1_2, async (steps) => {
+      await stopped(film(broken(script)));
+      // Eight more of the ten asked for at a time, at most, though it tells of more without end.
+      assert.ok(steps.count() <= AT_1_2 + 8, `${steps.count()}`);
+    });
   }),
 );
 
@@ -452,8 +461,8 @@ test("a page cannot make its time longer by telling of pictures it does not draw
   return new Promise(() => {});
 };`;
     assert.match(
-      await stopped(film(broken(script), { limits: { noPictureMs: 2_000 } })),
-      /^the page stood still for 2 s at second 1\.2: /,
+      await stopped(hangingFrom(AT_1_2, () => film(broken(script)))),
+      /^the page stood still for 60 s at second 1\.2: /,
     );
   }),
 );

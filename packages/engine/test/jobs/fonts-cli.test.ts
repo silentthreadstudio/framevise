@@ -32,6 +32,7 @@ import {
   type Spawn,
 } from "../../src/jobs/index.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { runMs } from "../helpers/spawning.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import { cliScript } from "./cli-script.ts";
 import { IDLE, SPAWNS } from "./helpers.ts";
@@ -626,7 +627,7 @@ test("the CLI's own process tells the server the address as the renderer wrote i
           ...process.env,
           FRAMEVISE_FONT_PROXY: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
         },
-        timeout: 20_000,
+        timeout: runMs(),
       },
     );
   } finally {

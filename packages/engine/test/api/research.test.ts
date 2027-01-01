@@ -1,10 +1,14 @@
 /** The rules of the research approval: the summary's sections, plain text and safe Markdown. */
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe } from "node:test";
 import { markdown, safeAddress } from "../../src/api/room/markdown.ts";
-import { headed, isPlainText, lifted, measurementOf } from "../../src/api/room/research.ts";
+import { isPlainText, lifted, measurementOf } from "../../src/api/room/research.ts";
+import { apart } from "../helpers/apart.ts";
 import { test } from "../helpers/deadline.ts";
 import { HOSTILE } from "./hostile.ts";
+
+const ROOM = join(import.meta.dirname, "../../src/api/room");
 
 const SUBJECT = `# Subject
 
@@ -146,18 +150,19 @@ describe("Markdown of a film", () => {
   });
 
   test("is not held by a hostile file", () => {
-    const started = performance.now();
-    for (const text of [
-      "[".repeat(200_000),
-      "<http://".repeat(30_000),
-      `http://e.example/${".".repeat(200_000)}x`,
-      "*a ".repeat(70_000),
-      `|${"a|".repeat(20_000)}\n|${"-|".repeat(20_000)}\n${"|b|\n".repeat(20_000)}`,
-      `${"|".repeat(3)}${" ".repeat(100_000)}x`,
-    ]) {
-      assert.ok(markdown(text).length < 4_000_000);
-    }
-    assert.ok(performance.now() - started < 5_000);
+    const code = `const { markdown } = await import(${JSON.stringify(join(ROOM, "markdown.ts"))});
+      const lengths = [
+        "[".repeat(200_000),
+        "<http://".repeat(30_000),
+        "http://e.example/" + ".".repeat(200_000) + "x",
+        "*a ".repeat(70_000),
+        "|" + "a|".repeat(20_000) + "\\n|" + "-|".repeat(20_000) + "\\n" + "|b|\\n".repeat(20_000),
+        "|".repeat(3) + " ".repeat(100_000) + "x",
+      ].map((text) => markdown(text).length);
+      process.stdout.write(JSON.stringify(lengths));`;
+    const lengths = JSON.parse(apart(code)) as number[];
+    assert.equal(lengths.length, 6);
+    for (const length of lengths) assert.ok(length < 4_000_000, `${length} letters`);
   });
 });
 
@@ -188,15 +193,18 @@ test("no direction character of a film is left to turn what is drawn", () => {
 });
 
 describe("a hostile file of the largest size", () => {
-  for (const [kind, make] of Object.entries(HOSTILE)) {
-    test(`ends soon: ${kind}`, () => {
-      const text = make();
-      const started = performance.now();
-      lifted(text);
-      headed(text, "t");
-      markdown(text);
-      const took = performance.now() - started;
-      assert.ok(took < 10_000, `${took} ms`);
+  // A pattern that goes back takes hours over one; one pass takes a moment.
+  const code = `const { HOSTILE } = await import(${JSON.stringify(join(import.meta.dirname, "hostile.ts"))});
+    const { headed, lifted } = await import(${JSON.stringify(join(ROOM, "research.ts"))});
+    const { markdown } = await import(${JSON.stringify(join(ROOM, "markdown.ts"))});
+    const text = HOSTILE[JSON.parse(process.env.INPUT)]();
+    lifted(text);
+    headed(text, "t");
+    markdown(text);
+    process.stdout.write("read");`;
+  for (const kind of Object.keys(HOSTILE)) {
+    test(`is read to its end: ${kind}`, () => {
+      assert.equal(apart(code, kind), "read");
     });
   }
 });

@@ -11,6 +11,7 @@ import { describe, type TestContext, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { elevenLabsRunner } from "../../src/jobs/elevenlabs.ts";
 import { ELEVENLABS_KEY, readSecrets, SECRET_NAMES } from "../../src/jobs/secrets.ts";
+import { runMs } from "../helpers/spawning.ts";
 
 const SRC = join(import.meta.dirname, "..", "..", "src");
 const KEY = "sk_FAKEKEY0123456789abcdef";
@@ -185,7 +186,7 @@ test("probe", () => {
       // Neither mark: the command run here sets its own.
       env: { PATH: process.env.PATH, HOME: stand },
       encoding: "utf8",
-      timeout: 30_000,
+      timeout: runMs(),
     });
     assert.equal(out.match(/REFUSED a test may not use the owner's own/g)?.length, 3, out);
     assert.doesNotMatch(out, /READ\b|STANDIN|Application Support/);

@@ -48,7 +48,7 @@ if (command === "snapshot" || how === "stuck") {
     }
   }
   writeFileSync(join(import.meta.dirname, "up"), process.pid + "\\n");
-  await new Promise((done) => setTimeout(done, 20_000));
+  await new Promise((done) => setTimeout(done, 120_000));
   process.exit(1);
 }
 if (how === "busy") {

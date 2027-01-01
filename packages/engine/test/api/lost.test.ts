@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DEFAULT_HYPERFRAMES_VERSION } from "@framevise/spec";
 import { noteFor } from "../../src/api/watch.ts";
@@ -24,13 +24,14 @@ import { clientOn, type EnginePaths, enginePaths } from "../../src/client/index.
 import { writeRegistry } from "../../src/client/registry.ts";
 import { stageGraph } from "../../src/film/stages.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { testOver } from "../helpers/limits.ts";
+import { test } from "../helpers/spawning.ts";
 import { type ChildEvents, type Serve, serve, stop, withHome } from "./helpers.ts";
 
-/** Waits up to `ms` for `done` to answer true. */
-async function until(done: () => boolean, ms: number, what: string): Promise<void> {
-  const deadline = Date.now() + ms;
+/** Waits for `done` to answer true, until just before the test's own limit. */
+async function until(done: () => boolean, what: string): Promise<void> {
   while (!done()) {
-    assert.ok(Date.now() < deadline, `timed out waiting for ${what}`);
+    assert.ok(!testOver()?.aborted, `timed out waiting for ${what}`);
     await sleep(50);
   }
 }
@@ -144,7 +145,7 @@ describe("an engine whose home is taken", () => {
         const pids: number[] = [];
         let second: Serve | undefined;
         try {
-          await until(() => existsSync(join(tools, "ready")), 20_000, `the engine: ${stderr}`);
+          await until(() => existsSync(join(tools, "ready")), `the engine: ${stderr}`);
           const asked = await send(paths.socket, "POST", "/v0/render", {
             film,
             target: "all",
@@ -154,7 +155,7 @@ describe("an engine whose home is taken", () => {
           for (const name of ["job.pid", "other.pid"]) {
             const file = join(tools, name);
             const written = () => existsSync(file) && readFileSync(file, "utf8").trim() !== "";
-            await until(written, 20_000, `${name}: ${stderr}`);
+            await until(written, `${name}: ${stderr}`);
             pids.push(Number(readFileSync(file, "utf8")));
           }
           assert.deepEqual(pids.map(alive), [true, true]);
@@ -164,11 +165,11 @@ describe("an engine whose home is taken", () => {
           assert.equal(second.outcome, "ready", second.stderr);
           const before = files(paths);
 
-          await until(() => code !== undefined, 30_000, `the first engine to end: ${stderr}`);
+          await until(() => code !== undefined, `the first engine to end: ${stderr}`);
           assert.equal(code, 0, stderr);
           assert.equal(lines(stderr).length, 1, stderr);
           assert.match(stderr, /stopping: engine\.sock is .* looks in a row/);
-          await until(() => !pids.some(alive), 10_000, "its programs to end");
+          await until(() => !pids.some(alive), "its programs to end");
           assert.deepEqual(files(paths), before);
           assert.equal((await clientOn(paths).info()).pid, second.pid);
         } finally {
@@ -206,9 +207,9 @@ describe("an engine whose home is taken", () => {
         });
         const other = join(tools, "other.pid");
         try {
-          await until(() => existsSync(join(tools, "ready")), 20_000, "the engine");
+          await until(() => existsSync(join(tools, "ready")), "the engine");
           writeFileSync(paths.lock, '{"pid":1}\n');
-          await until(() => code !== undefined, 30_000, "the engine to end");
+          await until(() => code !== undefined, "the engine to end");
           assert.equal(code, 0);
           assert.equal(readFileSync(paths.lock, "utf8"), '{"pid":1}\n');
           assert.equal(existsSync(paths.socket), false);
@@ -253,10 +254,10 @@ describe("an engine whose home is taken", () => {
         const other = join(tools, "other.pid");
         let note = "";
         try {
-          await until(() => existsSync(join(tools, "ready")), 20_000, `the engine: ${stderr}`);
+          await until(() => existsSync(join(tools, "ready")), `the engine: ${stderr}`);
           renameSync(home, join(root, "moved"));
           writeFileSync(home, "not a folder");
-          await until(() => code !== undefined, 30_000, `the engine to end: ${stderr}`);
+          await until(() => code !== undefined, `the engine to end: ${stderr}`);
           assert.equal(code, 0, stderr);
           assert.equal(stderr.trimEnd().split("\n").length, 1, stderr);
           note = /also written to (.*)$/m.exec(stderr)?.[1] ?? "";
@@ -271,7 +272,7 @@ describe("an engine whose home is taken", () => {
   );
 
   // The engine as it ships, at its own pace: a minute of looks.
-  test("as it ships, ends a minute after its home is deleted", { timeout: 180_000 }, () =>
+  test("as it ships, ends a minute after its home is deleted", { timeout: 240_000 }, () =>
     withHome(async ({ home }) => {
       assert.ok(home.startsWith(tmpdir()), `not a throwaway home: ${home}`);
       const paths = enginePaths(home);
@@ -284,8 +285,8 @@ describe("an engine whose home is taken", () => {
       };
       try {
         const first = await start();
-        rmSync(home, { recursive: true, force: true });
         const lost = Date.now();
+        rmSync(home, { recursive: true, force: true });
         const second = await start();
         const before = files(paths);
         let code: number | undefined;
@@ -293,7 +294,8 @@ describe("an engine whose home is taken", () => {
           code = c;
         });
 
-        await until(() => code !== undefined, 120_000, "the first engine to end");
+        await until(() => code !== undefined, "the first engine to end");
+        // Never sooner: a slow machine only adds to it.
         assert.ok(Date.now() - lost >= 50_000, `it ended after ${Date.now() - lost} ms`);
         assert.equal(code, 0, first.stderr);
         assert.equal(lines(first.stderr).length, 1, first.stderr);

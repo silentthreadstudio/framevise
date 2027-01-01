@@ -281,9 +281,7 @@ describe("the film's fingerprint", () => {
     assert.ok(await filmState(dir, { maxBytes: 1 << 20, maxFiles: 100 }));
   });
 
-  test("never waits on a pipe where film.json or a drawn file should be", {
-    timeout: 20_000,
-  }, async () => {
+  test("never waits on a pipe where film.json or a drawn file should be", async () => {
     const dir = folder("pipes");
     put(dir, "styleframes/a.png", "x");
     rmSync(join(dir, "film.json"));
@@ -308,6 +306,7 @@ describe("the film's fingerprint", () => {
     const first = await fileDigest(file, { digests });
     assert.equal(digests.size, 1);
     const { atime, mtime } = statSync(file);
+    // Another change time: a pause that is too long does no harm, and a slow machine only adds to it.
     await sleep(20);
     put(dir, "footage.mov", "b".repeat(32 << 20));
     utimesSync(file, atime, mtime);

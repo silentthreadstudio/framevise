@@ -87,7 +87,8 @@ test("a copy is made once, can be stopped, and is made anew only for another yes
     writeFileSync(join(r.root, path), "film");
     utimesSync(join(r.root, path), 1_000, 1_000);
     r.ends.at(-1)?.({ status: "done" });
-    await new Promise((soon) => setTimeout(soon, 5));
+    // What follows the end of a job runs before the next turn.
+    await new Promise((next) => setImmediate(next));
     assert.deepEqual(now(), { path, bytes: 4 });
     exports.make(r.film, "publish", MOVING);
     assert.equal(r.jobs.length, 2);

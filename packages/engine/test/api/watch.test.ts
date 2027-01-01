@@ -18,13 +18,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
+import { describe } from "node:test";
 import { pathToFileURL } from "node:url";
 import { type Engine, serve } from "../../src/api/index.ts";
 import { place, type Seen } from "../../src/api/owned.ts";
 import { LOOKS_TO_LOSE, watchFiles } from "../../src/api/watch.ts";
 import { clientOn, enginePaths } from "../../src/client/index.ts";
+import { once } from "../helpers/clock.ts";
+import { test } from "../helpers/spawning.ts";
 import { withHome } from "./helpers.ts";
 
 /** One look: what the lock is seen as, and what the clock does during it or after it. */
@@ -111,7 +112,8 @@ describe("how long a loss must hold", () => {
       },
     };
     watchFiles([lock], () => assert.fail("ended after it was stopped"), { everyMs: EVERY })();
-    await sleep(20 * EVERY);
+    // One begun after it, at the same pace, has looked by now.
+    await watched([{ at: "ours" }]);
     assert.equal(looks, 0);
   });
 
@@ -126,7 +128,7 @@ describe("how long a loss must hold", () => {
           `watchFiles([], () => {}, { everyMs: 600000 });\n`,
       );
       // Throws when it is still running at the limit.
-      execFileSync(process.execPath, [script], { timeout: 20_000, stdio: "pipe" });
+      execFileSync(process.execPath, [script], { timeout: 50_000, stdio: "pipe" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -210,9 +212,30 @@ describe("what stands at an engine's file", () => {
   );
 });
 
-/** An engine in this process that looks every `everyMs`. */
-const hosted = (home: string, log: string[]): Promise<Engine> =>
-  serve({ home, log: (m) => log.push(m), watch: { everyMs: 100 } });
+/**
+ * An engine in this process that looks every 20 ms, and `looked`, which waits for that many looks
+ * more. Its clock stands still, so a look that comes late on a busy machine counts like any other.
+ */
+async function hosted(home: string, log: string[]) {
+  let reads = 0;
+  let next = () => {};
+  const now = () => {
+    reads++;
+    next();
+    return 0;
+  };
+  const engine = await serve({ home, log: (m) => log.push(m), watch: { everyMs: 20, now } });
+  /** A look reads the clock as it begins and as it ends. */
+  const looked = (looks: number) => {
+    const until = reads + 2 * looks;
+    return new Promise<void>((resolve) => {
+      next = () => {
+        if (reads >= until) resolve();
+      };
+    });
+  };
+  return { engine, looked };
+}
 
 const answers = (home: string) =>
   clientOn(enginePaths(home))
@@ -222,11 +245,12 @@ const answers = (home: string) =>
       () => false,
     );
 
-/** Waits up to 20 s for the engine to stop answering. */
 async function stopped(engine: Engine, home: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  while ((await answers(home)) && Date.now() < deadline) await sleep(100);
-  assert.equal(await answers(home), false, "the engine still answers");
+  await once(
+    () => answers(home),
+    (still) => !still,
+    "the engine answers no more",
+  );
   await engine.stop();
 }
 
@@ -237,14 +261,14 @@ describe("an engine hosted in this process", () => {
       renameSync(home, real);
       symlinkSync(real, home);
       const log: string[] = [];
-      const engine = await hosted(home, log);
+      const { engine, looked } = await hosted(home, log);
       try {
-        await sleep(1_000);
+        await looked(2 * LOOKS_TO_LOSE);
         assert.equal(await answers(home), true);
         renameSync(real, `${real}-away`);
-        await sleep(250);
+        await looked(LOOKS_TO_LOSE / 2);
         renameSync(`${real}-away`, real);
-        await sleep(1_000);
+        await looked(2 * LOOKS_TO_LOSE);
         assert.equal(await answers(home), true);
         assert.deepEqual(log, []);
       } finally {
@@ -255,13 +279,13 @@ describe("an engine hosted in this process", () => {
   test("runs on when its files are dated back and its lock is restored as a copy", () =>
     withHome(async ({ home }) => {
       const log: string[] = [];
-      const engine = await hosted(home, log);
+      const { engine, looked } = await hosted(home, log);
       const { lock, socket } = enginePaths(home);
       try {
         for (const path of [lock, socket]) utimesSync(path, new Date(0), new Date(0));
         writeFileSync(`${lock}.copy`, readFileSync(lock));
         renameSync(`${lock}.copy`, lock);
-        await sleep(1_500);
+        await looked(2 * LOOKS_TO_LOSE);
         assert.equal(await answers(home), true);
         assert.deepEqual(log, []);
       } finally {
@@ -272,7 +296,7 @@ describe("an engine hosted in this process", () => {
   test("stops itself once its lock is deleted, saying why in one line", () =>
     withHome(async ({ home }) => {
       const log: string[] = [];
-      const engine = await hosted(home, log);
+      const { engine } = await hosted(home, log);
       rmSync(enginePaths(home).lock);
       await stopped(engine, home);
       assert.equal(log.length, 1, log.join("\n"));

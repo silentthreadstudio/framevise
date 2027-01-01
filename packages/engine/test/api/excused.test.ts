@@ -24,6 +24,7 @@ import { openJournal } from "../../src/journal/index.ts";
 import { approvalInputs } from "../../src/process/hashes.ts";
 import { excusedIn, whereWords } from "../../src/process/submitted.ts";
 import { test } from "../helpers/deadline.ts";
+import { unhurried } from "./room/helpers.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "fv-excused-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -122,7 +123,9 @@ async function rig(at: "styleframes" | "beat" | "film", areas: Record<string, ob
   const page = () => get(createPage(shared), `/gate/${gate}`);
   const room = async () => {
     const handler = createRoom({ ...shared, events: {} as never, home, log: assert.fail });
-    const detail = RoomFilmResponse.parse(JSON.parse(await get(handler, "/room/v0/films/demo")));
+    const hurried = unhurried();
+    const answer = await get(handler, "/room/v0/films/demo").finally(hurried);
+    const detail = RoomFilmResponse.parse(JSON.parse(answer));
     return detail.gates.find((g) => g.gate.gate_id === gate)?.submission?.excused;
   };
   const told = () => excusedIn(journal, film, stage);

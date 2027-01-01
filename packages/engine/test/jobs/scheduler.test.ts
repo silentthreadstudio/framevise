@@ -21,6 +21,8 @@ import {
 } from "../../src/jobs/index.ts";
 import { killGroup } from "../../src/jobs/proc/port.ts";
 import { openJournal } from "../../src/journal/index.ts";
+import { once, stillClock } from "../helpers/clock.ts";
+import { runMs, waitMs } from "../helpers/spawning.ts";
 import { tempJournal } from "../journal/adapters.ts";
 import {
   alive,
@@ -28,6 +30,7 @@ import {
   type FakeInput,
   fakeRunner,
   gone,
+  HELD_MS,
   IDLE,
   jobHistory,
   overlap,
@@ -39,12 +42,17 @@ import {
 const FILM = "demo";
 const req = (kind: string, input: FakeInput): JobRequest => ({ film: FILM, kind, input });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Resolves `"timeout"` when `p` has not settled within `ms`, so a stuck queue fails, not hangs. */
-const within = <T>(p: Promise<T>, ms: number) =>
-  Promise.race([p, sleep(ms).then(() => "timeout" as const)]);
-/** Waits until `ok()` holds, up to `ms`; resolves whether it did, so load only slows it. */
-const until = async (ok: () => boolean, ms = 5_000) => {
-  const end = performance.now() + ms;
+/** Resolves `"timeout"` when `p` never settles, so a stuck queue fails by name, not by hanging. */
+const within = async <T>(p: Promise<T>) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const never = new Promise<"timeout">((r) => {
+    timer = setTimeout(r, runMs(), "timeout");
+  });
+  return Promise.race([p, never]).finally(() => clearTimeout(timer));
+};
+/** Waits until `ok()` holds; resolves whether it ever did, so load only slows it. */
+const until = async (ok: () => boolean) => {
+  const end = performance.now() + waitMs();
   while (!ok()) {
     if (performance.now() > end) return false;
     await sleep(10);
@@ -114,11 +122,18 @@ function setup(spawn: Spawn, options: Partial<SchedulerOptions> = {}) {
     ...options,
   });
   const latest = (id: string) => journal.jobs(FILM).find((j) => j.id === id);
+  /** Waits until a job's record gives this reason, and returns the record. */
+  const given = async (id: string, reason: string) => {
+    await until(() => latest(id)?.reason === reason);
+    assert.equal(latest(id)?.reason, reason);
+    return latest(id);
+  };
   return {
     journal,
     rec,
     scheduler,
     latest,
+    given,
     /** Closes the scheduler and the journal, then returns the journal's job history. */
     async history() {
       await scheduler.close();
@@ -160,13 +175,11 @@ for (const { name, spawn } of SPAWNS) {
     test("two jobs whose peaks exceed the memory budget never run at once; the second shows queued", async () => {
       const s = setup(spawn, { machine: { memBudgetGb: 10 } });
       try {
-        const first = s.scheduler.submit(req("fake.big", { label: "a", ms: 300 }));
+        const first = s.scheduler.submit(req("fake.big", { label: "a", ms: HELD_MS }));
         const second = s.scheduler.submit(req("fake.big", { label: "b", ms: 20 }));
-        await s.rec.started("a#1");
-        await sleep(20);
-        const waiting = s.latest(second.id);
+        const waiting = await s.given(second.id, "waiting for memory: needs 6 GB, 4 of 10 GB free");
         assert.equal(waiting?.status, "queued");
-        assert.equal(waiting?.reason, "waiting for memory: needs 6 GB, 4 of 10 GB free");
+        await s.rec.finish("a#1");
         await Promise.all([first.done, second.done]);
         const [a, b] = s.rec.runs;
         assert.ok(a && b && !overlap(a, b), "the two 6 GB jobs overlapped");
@@ -180,16 +193,15 @@ for (const { name, spawn } of SPAWNS) {
       const warning =
         "needs 6 GB of memory and 5 GB is what framevise may use on this machine, so it runs alone and may be slow";
       try {
-        const big = s.scheduler.submit(req("fake.big", { label: "a", ms: 300 }));
+        const big = s.scheduler.submit(req("fake.big", { label: "a", ms: HELD_MS }));
         const before = s.latest(big.id);
         assert.deepEqual([before?.status, before?.reason], ["queued", warning]);
         await s.rec.started("a#1");
         const running = s.latest(big.id);
         assert.deepEqual([running?.status, running?.reason], ["running", warning]);
         const behind = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 20 }));
-        await sleep(20);
-        const waiting = s.latest(behind.id);
-        assert.equal(waiting?.reason, "waiting for memory: needs 1 GB, 0 of 5 GB free");
+        await s.given(behind.id, "waiting for memory: needs 1 GB, 0 of 5 GB free");
+        await s.rec.finish("a#1");
         assert.equal((await big.done).job.status, "done");
         await behind.done;
         const [a, b] = s.rec.runs;
@@ -203,12 +215,13 @@ for (const { name, spawn } of SPAWNS) {
       const s = setup(spawn);
       try {
         const jobs = [
-          s.scheduler.submit(req("fake.heavy", { label: "render", ms: 400 })),
-          s.scheduler.submit(req("fake.light", { label: "aligner", ms: 400 })),
+          s.scheduler.submit(req("fake.heavy", { label: "render", ms: HELD_MS })),
+          s.scheduler.submit(req("fake.light", { label: "aligner", ms: HELD_MS })),
         ];
+        const both = Promise.all([s.rec.ready("render#1"), s.rec.ready("aligner#1")]);
+        assert.notEqual(await within(both), "timeout", "the scheduler ran them in turn");
+        await Promise.all([s.rec.finish("render#1"), s.rec.finish("aligner#1")]);
         await Promise.all(jobs.map((j) => j.done));
-        const [render, aligner] = s.rec.runs;
-        assert.ok(render && aligner && overlap(render, aligner), "the scheduler ran them in turn");
       } finally {
         await s.teardown();
       }
@@ -275,11 +288,12 @@ for (const { name, spawn } of SPAWNS) {
         const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
         const p1 = await s.rec.started("p#1");
         assert.ok(await until(() => p1.exit !== undefined), "p#1 is still running");
-        assert.deepEqual(s.latest(next.id), {
+        const reason = "waiting behind an earlier fake.pausing job";
+        assert.deepEqual(await s.given(next.id, reason), {
           id: next.id,
           kind: "fake.heavy",
           status: "queued",
-          reason: "waiting behind an earlier fake.pausing job",
+          reason,
         });
         paused.cancel();
         resume();
@@ -299,7 +313,7 @@ for (const { name, spawn } of SPAWNS) {
       const s = setup(spawn);
       try {
         const render = s.scheduler.submit(
-          req("fake.heavy", { label: "render", ms: 10_000, chunks: 3 }),
+          req("fake.heavy", { label: "render", ms: HELD_MS, chunks: 3 }),
         );
         const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
         const chunk = await s.rec.ready("render#1");
@@ -348,7 +362,7 @@ for (const { name, spawn } of SPAWNS) {
       try {
         const job = s.scheduler.submit({ film: FILM, kind: "fake.stray", input: {} });
         assert.equal((await job.done).job.status, "done");
-        await sleep(50);
+        assert.ok(await until(() => exits.length === 2), "the late processes never answered");
         const late = {
           code: null,
           signal: null,
@@ -386,7 +400,7 @@ for (const { name, spawn } of SPAWNS) {
           void ownReady.then(() =>
             ctx.exec(sleeper(10, "overlap#2")).then((exit) => exits.push(exit)),
           );
-          await ctx.exec(sleeper(10_000, "overlap#1"));
+          await ctx.exec(sleeper(HELD_MS, "overlap#1"));
           return { credits: 0 };
         },
       };
@@ -394,7 +408,7 @@ for (const { name, spawn } of SPAWNS) {
       try {
         ownReady = s.rec.ready("overlap#1");
         const job = s.scheduler.submit({ film: FILM, kind: "fake.overlap", input: {} });
-        const ended = await within(job.done, 3_000);
+        const ended = await within(job.done);
         assert.notEqual(ended, "timeout", "the job's own process was not stopped");
         const reason = "fake.overlap started a process while another ran: a job runs one at a time";
         assert.equal((await job.done).job.status, "failed");
@@ -425,7 +439,7 @@ for (const { name, spawn } of SPAWNS) {
       const s = setup(spawn, { killGraceMs: 20, log });
       let pid = 0;
       try {
-        const job = s.scheduler.submit(req("fake.heavy", { label: "held", ms: 10_000 }));
+        const job = s.scheduler.submit(req("fake.heavy", { label: "held", ms: HELD_MS }));
         ({ pid } = await s.rec.ready("held#1"));
         // A live group that refuses every signal (EPERM), as a member that changed identity would.
         process.kill = ((target: number, signal?: string | number) => {
@@ -436,11 +450,7 @@ for (const { name, spawn } of SPAWNS) {
         }) as typeof process.kill;
         assert.doesNotThrow(() => job.cancel());
         // The SIGKILL after the grace is refused too: that is what gets said.
-        assert.notEqual(
-          await within(firstLog, 2_000),
-          "timeout",
-          "the refused SIGKILL was not logged",
-        );
+        assert.notEqual(await within(firstLog), "timeout", "the refused SIGKILL was not logged");
         const reason = `stopped, but process ${pid} refused SIGKILL; its slot stays held until it exits`;
         assert.deepEqual(logged, [`job ${job.id} (fake.heavy): ${reason}`]);
         assert.deepEqual(s.latest(job.id), {
@@ -464,17 +474,28 @@ for (const { name, spawn } of SPAWNS) {
       try {
         const client = new AbortController();
         const first = s.scheduler.submit(
-          req("fake.heavy", { label: "a", ms: 10_000, flags: ["ignore-term"] }),
+          req("fake.heavy", { label: "a", ms: HELD_MS, flags: ["ignore-term"] }),
           { signal: client.signal },
         );
         const second = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 20 }));
         const a = await s.rec.ready("a#1");
 
-        client.abort();
-        await sleep(300);
-        assert.ok(alive(a.pid), "the job process should outlive SIGTERM here");
-        assert.equal(s.latest(second.id)?.status, "queued");
-        assert.ok(!s.rec.runs.some((r) => r.label === "b#1"), "b started while a's process lived");
+        // The grace lasts until this clock is moved.
+        const time = stillClock();
+        try {
+          client.abort();
+          await once(
+            () => a.lines.includes("term"),
+            (told) => told,
+            "the SIGTERM",
+          );
+          assert.ok(alive(a.pid), "the job process should outlive SIGTERM here");
+          assert.equal(s.latest(second.id)?.status, "queued");
+          assert.ok(!s.rec.runs.some((r) => r.label === "b#1"), "b started while a's lived");
+          await time.pass(800);
+        } finally {
+          time.stop();
+        }
 
         const b = await s.rec.started("b#1");
         assert.ok(a.exit !== undefined && b.start >= a.exit, "b started before a's process exited");
@@ -601,16 +622,16 @@ for (const { name, spawn } of SPAWNS) {
       try {
         const heavy = s.scheduler.submit(req("fake.heavy", { label: "heavy", ms: 10 }));
         const cpu = s.scheduler.submit(req("fake.big", { label: "cpu", ms: 10 }));
-        await sleep(100);
-        assert.equal(s.latest(heavy.id)?.reason, "paused: load 25.0 is above 20");
-        assert.deepEqual(s.latest(cpu.id), {
+        await s.given(heavy.id, "paused: load 25.0 is above 20");
+        const reason = "waiting behind a paused GPU job";
+        assert.deepEqual(await s.given(cpu.id, reason), {
           id: cpu.id,
           kind: "fake.big",
           status: "queued",
-          reason: "waiting behind a paused GPU job",
+          reason,
         });
         heavy.cancel();
-        assert.notEqual(await within(cpu.done, 2_000), "timeout", "cpu never ran");
+        assert.notEqual(await within(cpu.done), "timeout", "cpu never ran");
         assert.deepEqual(
           s.rec.runs.map((r) => r.label),
           ["cpu#1"],
@@ -631,7 +652,7 @@ for (const { name, spawn } of SPAWNS) {
       try {
         const stills = s.scheduler.submit(req("fake.looks", { label: "stills", ms: 10 }));
         const film = s.scheduler.submit(req("fake.marked", { label: "film", ms: 10 }));
-        assert.notEqual(await within(stills.done, 2_000), "timeout", "the stills never ran");
+        assert.notEqual(await within(stills.done), "timeout", "the stills never ran");
         assert.ok(await until(() => s.latest(film.id)?.reason?.startsWith("paused") === true));
         assert.deepEqual(
           s.rec.runs.map((r) => r.label),
@@ -648,16 +669,14 @@ for (const { name, spawn } of SPAWNS) {
         headroom: { read: async () => ({ load, freePct: 80 }), recheckMs: 30 },
       });
       try {
-        const a = s.scheduler.submit(req("fake.heavy", { label: "a", ms: 400 }));
+        const a = s.scheduler.submit(req("fake.heavy", { label: "a", ms: HELD_MS }));
         const b = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 10 }));
         const c = s.scheduler.submit(req("fake.heavy", { label: "c", ms: 10 }));
-        await sleep(80);
-        assert.equal(s.latest(c.id)?.reason, "waiting behind a paused GPU job");
+        await s.given(c.id, "waiting behind a paused GPU job");
         load = 1;
-        await s.rec.started("a#1");
-        await sleep(80);
-        assert.equal(s.latest(b.id)?.reason, "waiting for a GPU slot (1 of 1 in use)");
-        assert.equal(s.latest(c.id)?.reason, "waiting behind earlier jobs");
+        await s.given(b.id, "waiting for a GPU slot (1 of 1 in use)");
+        await s.given(c.id, "waiting behind earlier jobs");
+        await s.rec.finish("a#1");
         await Promise.all([a.done, b.done, c.done]);
       } finally {
         await s.teardown();
@@ -719,7 +738,7 @@ for (const { name, spawn } of SPAWNS) {
         kind: "fake.halting",
         run: async (_, ctx) => {
           for (const label of ["halted", "after"]) {
-            exits.push(await ctx.exec(sleeper(10_000, label), { signal: stop.signal }));
+            exits.push(await ctx.exec(sleeper(HELD_MS, label), { signal: stop.signal }));
           }
           throw new Error("short of disk");
         },
@@ -748,7 +767,7 @@ for (const { name, spawn } of SPAWNS) {
         ...rawHeavy,
         kind: "fake.halting",
         run: async (_, ctx) => {
-          await ctx.exec(sleeper(10_000, "both"), { signal: stop.signal });
+          await ctx.exec(sleeper(HELD_MS, "both"), { signal: stop.signal });
           throw new Error("short of disk");
         },
       };
@@ -767,7 +786,7 @@ for (const { name, spawn } of SPAWNS) {
     test("close cancels every job and stops its process", async () => {
       const s = setup(spawn);
       try {
-        const running = s.scheduler.submit(req("fake.heavy", { label: "long", ms: 10_000 }));
+        const running = s.scheduler.submit(req("fake.heavy", { label: "long", ms: HELD_MS }));
         const queued = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 20 }));
         const long = await s.rec.ready("long#1");
         await s.scheduler.close();
@@ -819,10 +838,10 @@ for (const { name, spawn } of SPAWNS) {
     test("a process that cannot start fails its job and gives the GPU slot back", async () => {
       const s = setup(spawn, { runners: [rawHeavy, FAKES.heavy] });
       try {
-        const bad = await within(s.scheduler.submit(raw([process.execPath, "a\0b"])).done, 2_000);
+        const bad = await within(s.scheduler.submit(raw([process.execPath, "a\0b"])).done);
         assert.notEqual(bad, "timeout", "the job whose process cannot start never ended");
         const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
-        const ran = await within(next.done, 3_000);
+        const ran = await within(next.done);
         assert.notEqual(ran, "timeout", `the slot leaked: ${JSON.stringify(s.latest(next.id))}`);
       } finally {
         await s.teardown();
@@ -832,8 +851,8 @@ for (const { name, spawn } of SPAWNS) {
     test("a job ends when its process exits, even with a leftover child holding its stdout", async () => {
       const s = setup(spawn, { runners: [rawHeavy] });
       try {
-        const job = s.scheduler.submit(raw(["sh", "-c", "sleep 4 & echo leader-done"]));
-        const end = await within(job.done, 2_500);
+        const job = s.scheduler.submit(raw(["sh", "-c", "sleep 60 & echo leader-done"]));
+        const end = await within(job.done);
         assert.notEqual(end, "timeout", "the job (and its slot) waited for the leftover child");
       } finally {
         await s.teardown();
@@ -851,9 +870,9 @@ for (const { name, spawn } of SPAWNS) {
       };
       const s = setup(refusing);
       try {
-        await within(s.scheduler.submit(req("fake.heavy", { label: "a", ms: 10 })).done, 2_000);
+        await within(s.scheduler.submit(req("fake.heavy", { label: "a", ms: 10 })).done);
         const next = s.scheduler.submit(req("fake.heavy", { label: "b", ms: 10 }));
-        const ran = await within(next.done, 3_000);
+        const ran = await within(next.done);
         assert.notEqual(ran, "timeout", `the slot leaked: ${JSON.stringify(s.latest(next.id))}`);
       } finally {
         await s.teardown();
@@ -939,7 +958,7 @@ describe("scheduler admission", () => {
         "fake.twice started a process while another ran: a job runs one at a time",
       );
       const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
-      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      assert.notEqual(await within(next.done), "timeout", "the place was never freed");
     } finally {
       await s.teardown();
     }
@@ -985,17 +1004,17 @@ describe("scheduler places", () => {
     try {
       const job = s.scheduler.submit(BEFORE);
       const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
-      await sleep(50);
-      assert.deepEqual(s.latest(next.id), {
+      const reason = "waiting behind an earlier fake.before job";
+      assert.deepEqual(await s.given(next.id, reason), {
         id: next.id,
         kind: "fake.heavy",
         status: "queued",
-        reason: "waiting behind an earlier fake.before job",
+        reason,
       });
       job.cancel();
       open();
       assert.equal((await job.done).job.status, "cancelled");
-      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      assert.notEqual(await within(next.done), "timeout", "the place was never freed");
       assert.deepEqual(
         s.rec.runs.map((r) => r.label),
         ["next#1"],
@@ -1016,7 +1035,7 @@ describe("scheduler places", () => {
       const job = s.scheduler.submit(BEFORE);
       const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
       assert.equal((await job.done).job.status, "failed");
-      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      assert.notEqual(await within(next.done), "timeout", "the place was never freed");
     } finally {
       await s.teardown();
     }
@@ -1032,7 +1051,7 @@ describe("scheduler places", () => {
       const job = s.scheduler.submit(BEFORE);
       const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
       assert.equal((await job.done).job.status, "done");
-      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      assert.notEqual(await within(next.done), "timeout", "the place was never freed");
     } finally {
       await s.teardown();
     }
@@ -1049,12 +1068,13 @@ describe("scheduler places", () => {
     };
     const s = setup(spawn, { runners: [dangling, FAKES.heavy] });
     try {
-      const busy = s.scheduler.submit(req("fake.heavy", { label: "busy", ms: 150 }));
+      const busy = s.scheduler.submit(req("fake.heavy", { label: "busy", ms: HELD_MS }));
       await s.rec.started("busy#1");
       const job = s.scheduler.submit({ film: FILM, kind: "fake.dangling", input: {} });
       const next = s.scheduler.submit(req("fake.heavy", { label: "next", ms: 10 }));
       assert.equal((await job.done).job.status, "done");
-      assert.notEqual(await within(next.done, 3_000), "timeout", "the place was never freed");
+      await s.rec.finish("busy#1");
+      assert.notEqual(await within(next.done), "timeout", "the place was never freed");
       await busy.done;
       assert.deepEqual(
         s.rec.runs.map((r) => r.label),
@@ -1085,21 +1105,27 @@ const spend = (label: string, declare: number, credits: number, ms = 20): JobReq
   input: { label, ms, declare, credits },
 });
 
+/** The processes in the order they started. */
+const order = (s: ReturnType<typeof setup>) => s.rec.runs.map((r) => r.label);
+
 describe("scheduler light jobs", () => {
   const plain = SPAWNS[0]?.spawn as Spawn;
-  const order = (s: ReturnType<typeof setup>) => s.rec.runs.map((r) => r.label);
 
   test("pass the heavy ones that wait, one at a time", async () => {
     const s = setup(plain);
     try {
       const heavy = ["a", "b"].map((label) =>
-        s.scheduler.submit(req("fake.heavy", { label, ms: 500 })),
+        s.scheduler.submit(req("fake.heavy", { label, ms: HELD_MS })),
       );
       await s.rec.started("a#1");
       const light = ["x", "y"].map((label) =>
         s.scheduler.submit(req("fake.light", { label, ms: 50 })),
       );
-      await Promise.all([...heavy, ...light].map((j) => j.done));
+      const passed = Promise.all(light.map((j) => j.done));
+      assert.notEqual(await within(passed), "timeout", "the light ones waited for the heavy one");
+      await s.rec.finish("a#1");
+      await s.rec.finish("b#1");
+      await Promise.all(heavy.map((j) => j.done));
       assert.deepEqual(order(s), ["a#1", "x#1", "y#1", "b#1"]);
       const [, x, y] = s.rec.runs;
       assert.ok(x && y && !overlap(x, y), "two light ones ran at once");
@@ -1161,15 +1187,16 @@ describe("scheduler work that starts no program", () => {
       letGo = done;
     });
     let began = 0;
-    const s = setup(plain, { runners: [held(end, () => began++), FAKES.heavy] });
+    const s = setup(plain, { runners: [held(end, () => began++), FAKES.heavy, FAKES.light] });
     try {
       const ask = () => s.scheduler.submit({ film: FILM, kind: "fake.held", input: {} });
       const first = ask();
       const second = ask();
       const last = s.scheduler.submit(req("fake.heavy", { label: "z", ms: 1 }));
       assert.ok(await until(() => s.latest(first.id)?.status === "running"));
-      await sleep(30);
-      assert.deepEqual([began, s.latest(second.id)?.status, s.rec.runs.length], [1, "queued", 0]);
+      // A light one passes them, so the queue was looked through again before this is read.
+      await s.scheduler.submit(req("fake.light", { label: "x", ms: 1 })).done;
+      assert.deepEqual([began, s.latest(second.id)?.status, order(s)], [1, "queued", ["x#1"]]);
       first.cancel();
       assert.equal((await first.done).job.status, "cancelled");
       assert.ok(await until(() => began === 2));

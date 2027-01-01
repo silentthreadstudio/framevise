@@ -20,6 +20,8 @@ import {
 } from "../../../src/jobs/page-engine/keep.ts";
 import { localExec } from "../../../src/media/exec.ts";
 import { test } from "../../helpers/deadline.ts";
+import { until } from "../../helpers/spawning.ts";
+import { timersOf } from "../../helpers/timers.ts";
 import { scratch } from "../../media/fixtures.ts";
 import { onChip, onGpu, page, project, real, SIZE, VERSION } from "./helpers.ts";
 
@@ -52,7 +54,7 @@ async function keeping(
   const keep = openKeep({ headroom: { read: async () => ({ load: 0, freePct: 90 }) }, ...options });
   const on = (more: Partial<KeptFor> = {}): KeptFor => ({
     ...{ film: filmBorder(dir), project: dir, page: "index.html", version: VERSION, ...SIZE },
-    ...{ kind: "look", limits: { noPictureMs: 20_000 }, ...more },
+    ...{ kind: "look", ...more },
   });
   const look = (second: number) =>
     keep.use(on(), new AbortController().signal, async (kept) => {
@@ -79,10 +81,7 @@ async function fresh(dir: string, second: number): Promise<Buffer> {
 }
 
 const waiting = () => readdirSync(work).filter((name) => name.startsWith("fv-kept-"));
-const settled = async (ok: () => boolean) => {
-  for (let i = 0; i < 200 && !ok(); i++) await new Promise((done) => setTimeout(done, 25));
-  assert.ok(ok());
-};
+const settled = (ok: () => boolean) => until(ok, "what it waits for");
 
 test("a page stays open, and is loaded anew once a file it read is another", real, (t) =>
   onGpu(t, () =>
@@ -144,24 +143,26 @@ test("a file behind a link out of the film is not given, and is named", real, (t
 
 test("one that waits ends by itself, when its browser dies and when memory is short", real, (t) =>
   onGpu(t, async () => {
+    const keepMs = 654_321;
+    const waits = timersOf(keepMs);
     await keeping(
       FILES,
       async ({ keep, look }) => {
         await look(1);
         assert.ok(keep.memGb() > 0);
+        waits.ring();
         await settled(() => keep.memGb() === 0 && waiting().length === 0);
       },
-      { keepMs: 300 },
-    );
+      { keepMs },
+    ).finally(waits.stop);
     let freePct = 90;
     const headroom = { read: async () => ({ load: 0, freePct }) };
     await keeping(
       FILES,
       async ({ keep, look, on }) => {
         await look(1);
-        await keep.use(on(), new AbortController().signal, async ({ browser }) => {
-          setTimeout(() => void browser.send("Browser.crash").catch(() => {}), 100);
-        });
+        const kept = await keep.use(on(), new AbortController().signal, async (one) => one);
+        void kept.browser.send("Browser.crash").catch(() => {});
         await settled(() => keep.memGb() === 0);
         assert.equal((await look(1)).was, false);
         freePct = 10;
@@ -177,8 +178,10 @@ test("a use that is cancelled ends its browser", real, (t) =>
     keeping(FILES, async ({ keep, on, look }) => {
       await look(1);
       const cancel = new AbortController();
-      const used = keep.use(on(), cancel.signal, () => new Promise(() => {}));
-      setTimeout(() => cancel.abort(new Error("no more")), 50);
+      const used = keep.use(on(), cancel.signal, () => {
+        setImmediate(() => cancel.abort(new Error("no more")));
+        return new Promise(() => {});
+      });
       await assert.rejects(used, /no more/);
       assert.deepEqual([keep.memGb(), waiting().length], [0, 0]);
     }),
