@@ -28,3 +28,4 @@ and makes the hardest scene first. Every step waits for your yes.
 - **One line** for a Mac with an Apple chip, or the app as a download.
 - **Your choice of place:** a folder for all your films, one project, or everywhere.
 - **Tools:** the app fetches what a film needs, after you say so.
+- **Updates:** the app says when a new version is out and brings it when you press. It waits until the team is done.

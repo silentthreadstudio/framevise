@@ -3,8 +3,8 @@
  * is there to read them. While the Director is in its turn, a note comes with the answer to its next
  * hook; at rest, a listener that its host started ends with the note and wakes it. A note counts as
  * read once the host's side tells that it arrived (`handed`), and until then it is nobody's. Where
- * no host tells anything, as in OpenCode, the Director's own commands bring the notes. That the time
- * of a step comes to its end goes the same way, and what became of a suggested tool.
+ * no host tells anything, the Director's own commands bring the notes. That the time of a step comes
+ * to its end goes the same way, and what became of a suggested tool.
  */
 import type { HostListenResponse, RoomWork } from "@framevise/spec";
 import { MAX_WAIT_MS } from "../gates/index.ts";

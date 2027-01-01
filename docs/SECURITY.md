@@ -177,10 +177,11 @@ a person at a terminal.
 - **Every chat sees the names of the team and its skills.** Claude Code may then call one of them by itself in a chat about
   something else.
 
-**In OpenCode there is no guard of ours yet** ([what differs there](install.md#in-opencode)).
-A folder gets the Director as its default agent and `framevise` commands are allowed, in `opencode.jsonc`. Everywhere, your
-settings stay as they are. The next step still opens only after your yes, which counts only in the app. But nothing
-stops the team from working ahead of it.
+**In OpenCode the same guard stands in a small plugin,** `fv-plugin.js`, among the files framevise installs. It runs
+`framevise hook` before the team uses a tool, holds the steps as above, and brings your comments into the chat. It acts in
+chats with the Director and in no other. If you remove it, the next step still opens only after your yes, but nothing stops
+the team from working ahead of it. In a folder, the Director is the default agent and `framevise` commands are allowed, in
+`opencode.jsonc`. Everywhere, your settings stay as they are.
 
 **Who may do what.** Three things work only for a person at a terminal, and never for an agent or a script: `framevise`
 alone, which opens the Director; `framevise tools install`; and `framevise uninstall --everything`. The commands that set up,
