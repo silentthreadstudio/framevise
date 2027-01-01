@@ -23,7 +23,11 @@ export function runScenario(
   { stallMs = 90_000, limitMs, tickMs = 5_000, gapMs = 30_000 }: Limits,
 ): Promise<{ output: string; stopped?: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(electron, [runner], { env, stdio: ["ignore", "pipe", "pipe"] });
+    // The films play as they do for a user, and nothing is heard of it where the tests run.
+    const child = spawn(electron, ["--mute-audio", runner], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let output = "";
     let last = "the start of Electron";
     let why: string | undefined;
