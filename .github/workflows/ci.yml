@@ -99,6 +99,8 @@ jobs:
         if: matrix.browser == 'capture'
         run: bun install --cwd workers/capture --frozen-lockfile && bun run --cwd workers/capture browser
       - name: Test
+        env:
+          FV_TWICE: "1"
         run: ${{ matrix.run }}
 
   # One name to ask for before a merge, whatever the parts above are called.

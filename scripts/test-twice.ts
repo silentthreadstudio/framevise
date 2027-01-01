@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readReport } from "./gate-report.ts";
 
 /** More files than this at once are no moment's standstill. */
 const MOST = 3;
@@ -23,6 +24,14 @@ export function failedFiles(report: string): string[] {
   return [...new Set(files)];
 }
 
+/** Those of the report at `path` that run once more: none where it is missing or names too many. */
+export function filesToRepeat(path: string): string[] {
+  const report = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const files = failedFiles(report);
+  // A focused test left others out, which the repeat would hide.
+  return files.length <= MOST && readReport(report, "").focused.length === 0 ? files : [];
+}
+
 function run(args: string[]): number {
   const all = ["test", "--timeout", "60000", ...args];
   return spawnSync("bun", all, { stdio: "inherit" }).status ?? 1;
@@ -32,9 +41,9 @@ if (import.meta.main) {
   const folder = mkdtempSync(join(tmpdir(), "fv-twice-"));
   const report = join(folder, "report.xml");
   let code = run(["--reporter=junit", `--reporter-outfile=${report}`, ...process.argv.slice(2)]);
-  const failed = code !== 0 && existsSync(report) ? failedFiles(readFileSync(report, "utf8")) : [];
+  const failed = code === 0 ? [] : filesToRepeat(report);
   rmSync(folder, { recursive: true, force: true });
-  if (failed.length > 0 && failed.length <= MOST) {
+  if (failed.length > 0) {
     console.log(`\nOnce more, alone: ${failed.join(", ")}\n`);
     code = Math.max(...failed.map((file) => run([`./${file}`])));
     if (code === 0) console.log(`::warning::passed only the second time: ${failed.join(", ")}`);

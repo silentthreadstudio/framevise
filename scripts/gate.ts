@@ -28,6 +28,7 @@ import {
   type Options,
   run as start,
 } from "./gate-run.ts";
+import { filesToRepeat } from "./test-twice.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const AUDIO = join(ROOT, "workers/audio");
@@ -95,12 +96,16 @@ async function electron() {
   if (!existsSync(binary)) throw new Failed(`Electron's installer left no binary at ${binary}`);
 }
 
-/** A node test script of a workspace, run with a JUnit report beside its usual output. */
+/**
+ * A node test script of a workspace, run with a JUnit report beside its usual output. With
+ * `FV_TWICE=1`, as on GitHub's borrowed Macs, files that failed run once more, alone (test-twice.ts).
+ */
 async function nodeTests(folder: string, script: string, name: string) {
   const cwd = join(ROOT, folder);
   const command = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts[script];
   const preload = pathToFileURL(join(import.meta.dirname, "gate-node-preload.ts")).href;
-  await reported("node", name, async (report) => {
+  const report = join(REPORTS, `${name}.xml`);
+  const test = async (report: string, files?: string[]) => {
     const flags =
       `--import ${JSON.stringify(preload)} ` +
       "--test-reporter=spec --test-reporter-destination=stdout " +
@@ -110,12 +115,20 @@ async function nodeTests(folder: string, script: string, name: string) {
     // The workspace's tools and the root's (tsc), as `bun run` would find them.
     const bins = [join(cwd, "node_modules/.bin"), join(ROOT, "node_modules/.bin")];
     const env = { ...process.env, PATH: [...bins, process.env.PATH].join(delimiter) };
-    await run(command.replace("node --test ", `node --test ${flags} `), [], {
-      cwd,
-      env,
-      shell: true,
-    });
-  });
+    const line = files
+      ? `node --test ${flags} ${files.map((file) => JSON.stringify(file)).join(" ")}`
+      : command.replace("node --test ", `node --test ${flags} `);
+    await run(line, [], { cwd, env, shell: true });
+  };
+  try {
+    await reported("node", name, test);
+  } catch (e) {
+    const again = process.env.FV_TWICE === "1" && !interruption() ? filesToRepeat(report) : [];
+    if (again.length === 0) throw e;
+    console.log(`\nOnce more, alone: ${again.join(", ")}\n`);
+    await reported("node", `${name}-again`, (report) => test(report, again));
+    console.log(`::warning::passed only the second time: ${again.join(", ")}`);
+  }
 }
 
 async function testNode() {

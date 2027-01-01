@@ -50,10 +50,11 @@ const nodePackage = (source: string) => ({
   "packages/p/a.mjs": NODE_TEST + source,
 });
 
-function gate(step: string, files: Record<string, string>) {
+function gate(step: string, files: Record<string, string>, env: Record<string, string> = {}) {
   const done = spawnSync(process.execPath, ["scripts/gate.ts", step], {
     cwd: repo(files),
     encoding: "utf8",
+    env: { ...process.env, FV_TWICE: "", ...env },
     timeout: 60_000,
   });
   return { status: done.status, output: `${done.stdout}\n${done.stderr}` };
@@ -91,6 +92,35 @@ describe("a focused test", () => {
     expect(found.status).not.toBe(0);
     expect(found.output).toMatch(new RegExp(`focused \\(only\\) in node-p: .*a\\.mjs: ${name}\\b`));
     expect(found.output).toContain(failedAt("test:node"));
+  });
+});
+
+describe("a node test that failed, with FV_TWICE", () => {
+  const twice = { FV_TWICE: "1" };
+  const shaky = `import { existsSync, writeFileSync } from "node:fs";
+test("shaky", () => { if (!existsSync("seen")) { writeFileSync("seen", ""); throw new Error("x"); } });
+`;
+
+  test("runs once more, and is named", () => {
+    const found = gate("test:node", nodePackage(shaky), twice);
+
+    expect(found.status).toBe(0);
+    expect(found.output).toMatch(/::warning::passed only the second time: .*a\.mjs/);
+  });
+
+  test.each([
+    ["is broken", 'test("bad", () => { throw new Error("x"); });'],
+    ["stands beside a focused one", `${shaky}test.only("o", () => {});`],
+    ["is in a file that exits 0", `${shaky}test("bye", () => { process.exit(0); });`],
+  ])("still fails where it %s", (_, source) => {
+    const found = gate("test:node", nodePackage(source), twice);
+
+    expect(found.status).not.toBe(0);
+    expect(found.output).toContain(failedAt("test:node"));
+  });
+
+  test("is not run again without it", () => {
+    expect(gate("test:node", nodePackage(shaky)).status).not.toBe(0);
   });
 });
 
