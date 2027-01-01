@@ -1,7 +1,7 @@
 /**
  * Stands in for the engine's room: answers for the invented films, keeps what the owner sends and
  * says when a film changes. What it gets and gives is read with the shared types, as the engine does.
- * Usage: bun room.ts <home> <file to write what was sent to>
+ * Usage: bun room.ts <home> <file to write what was sent to> [a module with other `films`]
  */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -23,12 +23,14 @@ import {
 } from "@framevise/spec";
 import { type Film, films } from "./film.ts";
 
-const [home = "", sent = ""] = process.argv.slice(2);
+const [home = "", sent = "", other] = process.argv.slice(2);
 const font = (name: string) =>
   new Uint8Array(
     readFileSync(join(import.meta.dirname, "../../../../src/renderer/shared/ui/fonts", name)),
   );
-const all = films(font("Geist-Medium.woff2"), font("GeistMono-Medium.woff2"));
+const all: Film[] = other
+  ? (await import(other)).films()
+  : films(font("Geist-Medium.woff2"), font("GeistMono-Medium.woff2"));
 const bySlug = (slug: string) => all.find((film) => film.slug === slug);
 const at = () => new Date().toISOString();
 const tell = new Set<(event: unknown) => void>();
@@ -65,6 +67,7 @@ const summary = ({ slug, title, answer }: Film) => ({
 const TYPES: Record<string, string> = {
   svg: "image/svg+xml",
   wav: "audio/wav",
+  mp4: "video/mp4",
   md: "text/plain; charset=utf-8",
 };
 
@@ -109,6 +112,10 @@ async function answer(request: Request, path: string): Promise<Response | undefi
   const film = bySlug((rest[0] ?? "").split(".")[0] ?? "");
   if (head === "films") return film && Response.json(film.answer);
   if (head === "media") return film && media(film, rest.slice(1).join("/"), request);
+  if (head === "timeline") {
+    const found = film?.timelines?.[rest.slice(1).join("/")];
+    return found && Response.json(found);
+  }
   if (request.method !== "POST") return undefined;
   const body = await request.json();
   appendFileSync(sent, `${JSON.stringify({ path, body })}\n`);
@@ -178,6 +185,11 @@ async function answer(request: Request, path: string): Promise<Response | undefi
     const gate_id = `${film.slug}.${stage}`;
     film.answer.gates.push({ gate: { gate_id, stage, status: "pending" }, ...film.next });
     say({ type: "gate", film: film.slug, gate: { gate_id, stage, status: "pending" } });
+    return Response.json({});
+  }
+  if (head === "turn" && film?.turn) {
+    film.turn(body);
+    say({ type: "work", film: film.slug });
     return Response.json({});
   }
   const gateId = rest[0] ?? "";

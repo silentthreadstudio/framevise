@@ -10,6 +10,7 @@ import {
   RoomFilmResponse,
   type RoomFind,
   type RoomGate,
+  type RoomTimeline,
   type Sheet,
   type Shown,
   type StepId,
@@ -21,7 +22,7 @@ const svg = (w: number, h: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#8d8d8d"/>${body}</svg>`;
 
 /** Three quick grey pictures, for a wide film and an upright one. */
-const baker = (w: number, h: number) => {
+export const baker = (w: number, h: number) => {
   const x = w / 2;
   const y = h * 0.62;
   return svg(
@@ -30,13 +31,13 @@ const baker = (w: number, h: number) => {
     `<rect y="${h * 0.8}" width="${w}" height="${h * 0.2}" fill="#5f5f5f"/><rect x="${w * 0.08}" y="${h * 0.12}" width="${w * 0.22}" height="${h * 0.36}" fill="#d9d9d9"/><circle cx="${x}" cy="${y - 250}" r="86" fill="#3a3a3a"/><path d="M${x - 170} ${h * 0.8}V${y - 60}q0-90 170-90t170 90V${h * 0.8}Z" fill="#474747"/><rect x="${x - 110}" y="${y - 40}" width="220" height="${h * 0.8 - y + 40}" fill="#c9c9c9"/><ellipse cx="${x}" cy="${h * 0.8}" rx="180" ry="46" fill="#efefef"/>`,
   );
 };
-const dough = (w: number, h: number) =>
+export const dough = (w: number, h: number) =>
   svg(
     w,
     h,
     `<rect y="${h * 0.72}" width="${w}" height="${h * 0.28}" fill="#6a6a6a"/><path d="M${w * 0.14} ${h * 0.5}h${w * 0.72}l${-w * 0.1} ${h * 0.3}H${w * 0.24}Z" fill="#4b4b4b"/><ellipse cx="${w / 2}" cy="${h * 0.5}" rx="${w * 0.33}" ry="${h * 0.16}" fill="#ececec"/><circle cx="${w * 0.42}" cy="${h * 0.44}" r="${w * 0.02}" fill="#bdbdbd"/><circle cx="${w * 0.56}" cy="${h * 0.41}" r="${w * 0.03}" fill="#bdbdbd"/>`,
   );
-const street = (w: number, h: number) =>
+export const street = (w: number, h: number) =>
   svg(
     w,
     h,
@@ -97,11 +98,15 @@ export interface Film {
   files: Put;
   /** What is made meanwhile: the room shows it when it is told to. */
   next?: Pick<RoomGate, "submission" | "options">;
+  /** The sound and the small pictures of its videos. */
+  timelines?: Record<string, RoomTimeline>;
+  /** The team does what a scenario says. */
+  turn?(what: unknown): void;
 }
 
 const at = "2026-12-20T19:42:10.000Z";
 
-function film(slug: string, title: string, steps: Step[], next?: Step): Film {
+export function film(slug: string, title: string, steps: Step[], next?: Step): Film {
   const files: Put = {};
   if (next) {
     const made = film(slug, title, [next]);
