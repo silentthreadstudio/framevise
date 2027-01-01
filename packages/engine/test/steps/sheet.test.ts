@@ -140,6 +140,11 @@ describe("a sheet that cannot be shown", () => {
     ["a comma too many", '{ "say": "x",\n "ask": "Which?",\n}', 'Line 2 is not JSON. Write: "ask"'],
     ["a shape of its own", '{ "say": "x", "format": "16:9" }', 'Write: "format": "16x9"'],
     [
+      "too many finds behind a way",
+      '{ "say": "x", "answers": [{ "id": "a", "title": "A", "from": ["a", "b", "c", "d", "e"] }] }',
+      'Write: "from": \\["a","b","c","d"\\]',
+    ],
+    [
       "one reading",
       '{"say":"x","answers":[{"id":"a","title":"t","line":"l"}]}',
       "two or three ways",

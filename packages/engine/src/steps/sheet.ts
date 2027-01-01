@@ -333,6 +333,7 @@ function better(field: string, value: unknown, inside: boolean): unknown {
     case "kind":
       return "voice";
     case "from":
+      if (Array.isArray(value) && value.length > 0) return value.slice(0, 4);
       return typeof value === "string" ? [value] : ["ball"];
     case "part":
     case "voice":
