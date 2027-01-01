@@ -323,6 +323,9 @@ describe("the host's question", () => {
     const again = (message: string) => r.host.may("SendMessage", { to: "h1", message });
     assert.match(await again("Video: lio\nOnce more."), /which skills this job needs/);
     assert.equal(await again("Video: lio\nOpen: nothing new\nOnce more."), "");
+    // A small model asks for the work every few seconds.
+    assert.match(await again("Video: lio\nOpen: nothing new\nOnce more."), /end your turn now/);
+    assert.equal(await again("Video: lio\nOpen: nothing new\nAnd warmer."), "");
   });
 
   test("lets the animator work once the look is open, and the film cannot be shown yet", async () => {

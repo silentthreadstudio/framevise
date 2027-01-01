@@ -31,8 +31,8 @@ async function heard(session: string, pid: number) {
     for (;;) {
       try {
         const engine: EngineClient = await linkEngine(false);
-        const answer = await engine.hostListen({ session, pid });
         linked = true;
+        const answer = await engine.hostListen({ session, pid });
         if (answer.status === "pending") continue;
         return answer.status === "over" || !lives(pid) ? undefined : { engine, answer };
       } catch (e) {

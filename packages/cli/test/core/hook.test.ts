@@ -266,6 +266,45 @@ describe("framevise hook guard", () => {
       assert.ok((await film()).notes.every((n) => n.read));
     }));
 
+  test("listens on when the engine is started again, as an update does", () =>
+    withRig(async ({ root, home }) => {
+      const hook = (name: string, event: string, more: object = {}) => {
+        const input = { session_id: "s1", cwd: root, hook_event_name: event, ...more };
+        return framevise(["hook", name], root, home, JSON.stringify(input));
+      };
+      const paths = enginePaths(home);
+      const lock = () =>
+        JSON.parse(readFileSync(paths.lock, "utf8")) as { page: number; pid: number };
+      const room = async (path: string, body?: object) => {
+        const init = body ? { method: "POST", body: JSON.stringify(body) } : {};
+        const token = readFileSync(paths.token, "utf8");
+        const at = `http://127.0.0.1:${lock().page}/room/v0/${path}?token=${token}`;
+        return (await fetch(at, init)).json();
+      };
+      const rests = async () => {
+        for (;;) {
+          const { work } = RoomFilmResponse.parse(await room("films/snail"));
+          if (work?.director === "resting") return;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      const make = { tool_name: "Bash", tool_input: { command: "framevise new snail" } };
+      await hook("guard", "PreToolUse", make);
+      assert.equal((await framevise(["new", "snail"], root, home)).code, 0);
+      const listening = hook("listen", "Stop");
+      await rests();
+      const first = lock().pid;
+      process.kill(first, "SIGTERM");
+      while (existsSync(paths.lock)) await new Promise((r) => setTimeout(r, 20));
+      assert.equal((await framevise(["next", "--film", "snail"], root, home)).code, 0);
+      assert.notEqual(lock().pid, first);
+      await rests();
+      await room("notes", { film: "snail", text: "A slower snail." });
+      const woken = await listening;
+      assert.equal(woken.code, 2, woken.stdout);
+      assert.match(woken.stderr, /A slower snail\./);
+    }));
+
   test("starts no engine only to tell it something", () =>
     withRig(async ({ root }) => {
       const home = join(root, "none");

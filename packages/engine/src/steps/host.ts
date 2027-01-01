@@ -79,6 +79,8 @@ export interface HostMemory {
   led: Map<string, string | undefined>;
   /** When each helper last did something that the host asks about. */
   seen: Map<string, number>;
+  /** What was written last to a helper that goes on, by its id or name. */
+  sent: Map<string, string>;
   /** What each helper's last calls of a tool say of the pictures it makes. */
   uses: Map<string, Use[]>;
   team: Team;
@@ -88,6 +90,7 @@ export const openMemory = (): HostMemory => ({
   unled: new Map(),
   led: new Map(),
   seen: new Map(),
+  sent: new Map(),
   uses: new Map(),
   team: openTeam(),
 });
@@ -386,18 +389,23 @@ export function openHost({ journal, films, home, memory, changed }: HostOptions)
       const said = text(input.prompt) || text(input.message);
       const agent = agentOf(input) || undefined;
       const to = toOf(input);
-      const maker =
-        agent ??
-        (led && to
-          ? helpersIn(journal.host(led.slug)).findLast((h) => h.id === to || h.name === to)?.agent
-          : undefined);
+      const known =
+        led && to
+          ? helpersIn(journal.host(led.slug)).findLast((h) => h.id === to || h.name === to)
+          : undefined;
+      const maker = agent ?? known?.agent;
       if (led || agent?.startsWith("fv-") || /^\s*Video:/.test(said)) {
         const plain = !agent?.startsWith("fv-") && !/^\s*Video:/.test(said);
         if (plain && !led?.steps.now().step) return undefined;
-        return (
+        const wrong =
           brief(said, agent, led, session, cwd) ??
-          (led ? (unnamed(said, maker) ?? tooLong(said)) : undefined)
-        );
+          (led ? (unnamed(said, maker) ?? tooLong(said)) : undefined);
+        if (wrong || !known) return wrong;
+        if (known.until === undefined && memory.sent.get(to) === said) {
+          return "This helper has the same message from you already and works. It tells you by itself when it is done. Is there nothing else to do? Then end your turn now.";
+        }
+        memory.sent.set(to, said);
+        return undefined;
       }
       return undefined;
     }

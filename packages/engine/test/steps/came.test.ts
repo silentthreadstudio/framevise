@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import type { RoomFilmResponse, SheetCame } from "@framevise/spec";
 import { test } from "../helpers/spawning.ts";
-import { refusal, rig } from "./rig.ts";
+import { png, refusal, rig } from "./rig.ts";
 
 let r: Awaited<ReturnType<typeof rig>>;
 beforeEach(async () => {
@@ -68,6 +68,41 @@ test("a yes with words is answered in the next step's first sheet; presses need 
   await r.show("explore", { came: await r.came() });
   await r.decide("explore", { verdict: "approve", pick: "a" });
   await r.show("plan");
+});
+
+test("a comment on a picture is not done while the picture is the same", async () => {
+  const pictures = [1, 2].map((n) => ({ title: `Sketch ${n}`, file: `tried/${n}.png` }));
+  for (const { file } of pictures) r.put(file, png());
+  const sheet = { answers: undefined, pictures };
+  await r.show("intent", sheet);
+  const id = await write("No hand, please.", { step: "intent", picture: 1 });
+  const other = await write("Shorter.", { step: "intent" });
+  const all = [entry(id), entry(other)];
+  const refused = await refusal(r.show("intent", { ...sheet, came: all }));
+  assert.match(refused, new RegExp(`"${id}" is said to be done.*the same file as before`));
+  assert.doesNotMatch(refused, new RegExp(other));
+  // Left as it is, he reads why; or it was made again.
+  const stays = entry(id, { done: false, why: "It shows who holds it." });
+  assert.equal((await r.show("intent", { ...sheet, came: [stays, all[1]] })).shown.round, 2);
+  const again = await write("Still there.", { step: "intent", picture: 1 });
+  r.put("tried/1.png", png(40));
+  assert.equal((await r.show("intent", { ...sheet, came: [entry(again)] })).shown.round, 3);
+});
+
+test("go on is no yes while a comment waits", async () => {
+  await r.show("intent");
+  const id = await write("No hand, please.", { step: "intent", answer: "a" });
+  await r.host.said("go on");
+  const refused = await refusal(r.yes("intent", "go on", { pick: "a" }));
+  assert.match(refused, new RegExp(`it is no yes.*\\[${id}\\].*No hand, please`, "s"));
+  await r.show("intent", { came: await r.came() });
+  await r.host.said("Go on.");
+  await r.yes("intent", "Go on.", { pick: "a" });
+  // A comment on a step with a yes is answered with the step that is open.
+  const late = await write("Bluer.", { step: "intent", answer: "a" });
+  const words = { film: r.dir, note: late, words: "Yes.", now: true as const };
+  const { lines } = await r.client.stepAnswer(words);
+  assert.match(lines.join("\n"), /run framevise show explore once/);
 });
 
 test("a note to the team does not hold up a first round, and is due with the second", async () => {
