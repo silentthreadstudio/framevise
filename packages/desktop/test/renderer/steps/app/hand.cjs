@@ -163,7 +163,11 @@ module.exports = async (window, pause) => {
       return bad;
     })()`;
     let bad = await js(code);
-    for (let i = 0; bad.length > 0 && i < 10; i++) {
+    // One page goes over into the next under a cover, which takes long on a Mac without a video chip.
+    const covered = "Boolean(document.activeViewTransition)";
+    const end = Date.now() + 10_000;
+    for (let i = 0; bad.length > 0 && i < 10; ) {
+      if (!(await js(covered)) || Date.now() > end) i++;
       await pause(100);
       bad = await js(code);
     }

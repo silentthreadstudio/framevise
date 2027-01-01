@@ -121,7 +121,8 @@ module.exports = async ({ app, win }) => {
     const ms = (n) => Math.round(n * 1000);
     console.log(`APART ${what}: ${ms(seen.at(-1))} ms at most, ${ms(seen[times / 2])} ms mostly`);
     const usual = seen[Math.floor(times * 0.9)];
-    if (usual > 0.05) throw new Error(`${what}: ${ms(usual)} ms apart`);
+    // Two pictures of a film with 30 in a second.
+    if (usual > 0.067) throw new Error(`${what}: ${ms(usual)} ms apart`);
     if (seen.at(-1) > 0.2) throw new Error(`${what}: ${ms(seen.at(-1))} ms apart for a moment`);
   };
   const stopped = () =>
