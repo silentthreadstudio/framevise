@@ -322,7 +322,7 @@ test("the big moment and the film are shown with what was measured, or refused",
   assert.match(said, /film\.mp4: silent from second 1 to 4/);
 });
 
-test("a clip of a scene says whether the film that grows takes it, and why not", real, (t) =>
+test("a clip of a scene says whether the film that grows takes it, and why not", onChip, (t) =>
   onGpu(t, async () => {
     write();
     await toLooks();

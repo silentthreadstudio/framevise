@@ -13,7 +13,7 @@ import type { Helper } from "../../src/steps/work.ts";
 import { once } from "../helpers/clock.ts";
 import { test } from "../helpers/deadline.ts";
 import { decode } from "../helpers/decode.ts";
-import { CHROME, onGpu, page } from "../jobs/page-engine/helpers.ts";
+import { onChip, onGpu, page } from "../jobs/page-engine/helpers.ts";
 import { ffmpeg } from "../media/fixtures.ts";
 import { png, refusal, rig } from "./rig.ts";
 
@@ -329,8 +329,8 @@ test("a plan that he changed with his yes is the film: its order, seconds and sk
     const next = JSON.stringify(await r.client.next({ film: r.dir }));
     assert.match(next, /on scene 2, \\"The rain\\", 0:03\.0: Slower/);
 
-    // Only a browser draws what a maker's command makes.
-    if (!CHROME) return;
+    // Only a browser draws what a maker's command makes, and it packs a clip with a video chip.
+    if (onChip.skip) return;
     await onGpu(t, async () => {
       r.put("tests/a/index.html", page("window.draw = (t) => { a.textContent = t.toFixed(2); };"));
       const makes = { film: r.dir, folder: r.dir, page: "tests/a/index.html", draft: true };
